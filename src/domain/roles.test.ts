@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { can, canOpen, homeSection, isRole, permissionsOf, ROLES, sectionsFor, WORKSHOP_ROLES } from './roles';
+import {
+  can,
+  canManageShop,
+  canOpen,
+  hasDailyCapacity,
+  homeSection,
+  isRole,
+  keepsAnOwner,
+  permissionsOf,
+  RELEASE_1_PERMISSIONS,
+  ROLES,
+  sectionsFor,
+  WORKSHOP_ROLES,
+} from './roles';
 
 describe('permissions (PERMS in the prototype)', () => {
   it('gives the owner every permission', () => {
@@ -48,5 +61,46 @@ describe('sections per role (ROLEV in the prototype)', () => {
   it('recognises role names', () => {
     expect(isRole('qc')).toBe(true);
     expect(isRole('admin')).toBe(false);
+  });
+});
+
+describe('shop management', () => {
+  it('belongs to the owner only', () => {
+    expect(ROLES.filter(canManageShop)).toEqual(['owner']);
+  });
+
+  it('leaves stock and reports out of release 1', () => {
+    expect(RELEASE_1_PERMISSIONS).not.toContain('stock');
+    expect(RELEASE_1_PERMISSIONS).not.toContain('reports');
+    expect(RELEASE_1_PERMISSIONS).toHaveLength(8);
+  });
+
+  it('gives a daily capacity to workshop roles only', () => {
+    expect(ROLES.filter(hasDailyCapacity)).toEqual(['cutter', 'tailor', 'embroiderer', 'finisher', 'qc']);
+  });
+
+  describe('always keeps an owner who can sign in', () => {
+    const owner = { id: 'o', role: 'owner', active: true, joined: true } as const;
+    const desk = { id: 'd', role: 'reception', active: true, joined: true } as const;
+
+    it('refuses to demote or deactivate the last owner', () => {
+      expect(keepsAnOwner([owner, desk], { ...owner, role: 'reception' })).toBe(false);
+      expect(keepsAnOwner([owner, desk], { ...owner, active: false })).toBe(false);
+    });
+
+    it('allows it once another owner has joined', () => {
+      const second = { id: 'o2', role: 'owner', active: true, joined: true } as const;
+      expect(keepsAnOwner([owner, second], { ...owner, role: 'reception' })).toBe(true);
+    });
+
+    it('does not count an owner who was invited but has not signed in yet', () => {
+      const invited = { id: 'o2', role: 'owner', active: true, joined: false } as const;
+      expect(keepsAnOwner([owner, invited], { ...owner, active: false })).toBe(false);
+    });
+
+    it('accepts changes to other people', () => {
+      expect(keepsAnOwner([owner, desk], { ...desk, role: 'driver' })).toBe(true);
+      expect(keepsAnOwner([owner], { id: 'new', role: 'tailor', active: true, joined: false })).toBe(true);
+    });
   });
 });

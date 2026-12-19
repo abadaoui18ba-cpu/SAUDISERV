@@ -84,3 +84,37 @@ export function homeSection(role: Role): Section {
   if (!first) throw new Error(`Role ${role} has no section`);
   return first;
 }
+
+/**
+ * Permissions shown in release 1. Stock and reports are outside it (brief section 11), so
+ * they stay in the table above for later but out of the screens.
+ */
+export const RELEASE_1_PERMISSIONS = PERMISSIONS.filter((p) => p !== 'stock' && p !== 'reports');
+
+/** Setting up the shop (profile, branches, people and their roles) is the owner's job. */
+export function canManageShop(role: Role): boolean {
+  return role === 'owner';
+}
+
+/** Workshop roles have a daily capacity, which sets promised dates and the workshop load. */
+export function hasDailyCapacity(role: Role): boolean {
+  return (WORKSHOP_ROLES as readonly Role[]).includes(role);
+}
+
+/** One person of the team, as far as the owner rule is concerned. */
+export interface TeamSeat {
+  id: string;
+  role: Role;
+  active: boolean;
+  /** Has signed in and can use the app. */
+  joined: boolean;
+}
+
+/**
+ * A shop always keeps an active owner who can sign in: otherwise nobody could change its
+ * setup again. Checks the team as it would be after `change` (a new or edited person).
+ */
+export function keepsAnOwner(team: readonly TeamSeat[], change: TeamSeat): boolean {
+  const after = team.some((s) => s.id === change.id) ? team.map((s) => (s.id === change.id ? change : s)) : [...team, change];
+  return after.some((s) => s.role === 'owner' && s.active && s.joined);
+}
