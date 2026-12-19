@@ -33,6 +33,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 - Lint and typecheck clean. Unit tests: 8 files, 83 tests (phone numbers, code limits, registration and VAT numbers, roles and the last-owner rule, images checked by their bytes, no left/right CSS, Arabic/English text parity). Database tests: 9 files, 51 tests (codes and limits, sessions, sign-up, invitations across shops, isolation and row-level security on the new tables, logo storage with permissions and isolation, the scoped layer loaded twice, seed, queue, counters).
 - Browser flows: 24 (12 on desktop 1440 px, 12 on phone 390 px), passed against the development server, the production build, and the standalone server the Docker image runs. They cover sign-up with a code (wrong code, Arabic digits), a new shop, sign-out; an invitation accepted in a second browser, where the front desk gets "not found" on Setup; a new branch; shop details with their checks; a logo refused when not a picture, then stored, shown and removed; language and theme saved on the account; no sideways scrolling on any new screen; and the M0 shell flows, now signed in.
 - Screens looked at in Arabic and English, desktop and 390 px, light and dark.
+- CI on GitHub passed all three jobs: the database tests and browser flows ran against the production build with S3-compatible storage, and both Docker images built and started.
 
 **Not checked yet**
 - Real SMS delivery: no provider is chosen, so no text leaves the app.
