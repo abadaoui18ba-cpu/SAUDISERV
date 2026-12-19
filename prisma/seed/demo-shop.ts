@@ -8,9 +8,13 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
-import { DEFAULT_OPTIONS, designPrice, type DesignOptions, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
+import { addDays, riyadhDay, riyadhMoment } from '../../src/domain/calendar';
+import { DEFAULT_OPTIONS, designPrice, parseSpec, type DesignOptions, type DesignPrice, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
 import { linkExpiry } from '../../src/domain/design';
 import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
+import { designNeedsEmbroidery, itemPrice, orderType, type Stage } from '../../src/domain/order';
+import { parseItemSnapshot, type FrozenMeasurements, type ItemSnapshot } from '../../src/domain/order-item';
+import { DEFAULT_SETTINGS } from '../../src/domain/settings';
 import { searchKey } from '../../src/domain/search';
 import { riyadhYear } from '../../src/i18n/format';
 import type {
@@ -75,7 +79,6 @@ export const demoGarments: {
   workDays: number;
 }[] = [
   { code: 'thobe', kind: 'thobe', nameAr: 'ثوب', nameEn: 'Thobe', basePrice: SAR(280), fabricCm: 325, workDays: 5 },
-  { code: 'thobe_premium', kind: 'thobe', nameAr: 'ثوب فاخر', nameEn: 'Premium thobe', basePrice: SAR(420), fabricCm: 350, workDays: 7 },
   { code: 'kid_thobe', kind: 'kid_thobe', nameAr: 'ثوب ولادي', nameEn: 'Boy’s thobe', basePrice: SAR(170), fabricCm: 200, workDays: 4 },
   { code: 'abaya', kind: 'other', nameAr: 'عباية', nameEn: 'Abaya', basePrice: SAR(360), fabricCm: 350, workDays: 6 },
   { code: 'bisht', kind: 'other', nameAr: 'بشت', nameEn: 'Bisht', basePrice: SAR(1400), fabricCm: 400, workDays: 12 },
@@ -214,8 +217,9 @@ export const demoCustomers: {
     marketingConsent: false,
     channel: 'sms',
     notes: 'يفضّل الياقة الكويتية.',
-    // studio.js moves this set to 430 days ago, so the demo shows measurements that are out of date.
-    profiles: [{ name: 'ماجد', relation: 'self', sets: [{ daysAgo: 430, by: 'lay', cm: [152, 49, 64, 118, 112, 116, 43, 25, 64] }] }],
+    // studio.js moves this set to 430 days ago, so the demo shows measurements that are out of date. Here it is
+    // 370 days old: out of date now (after 365 days), and still valid when A-1031 was ordered nine days ago.
+    profiles: [{ name: 'ماجد', relation: 'self', sets: [{ daysAgo: 370, by: 'lay', cm: [152, 49, 64, 118, 112, 116, 43, 25, 64] }] }],
   },
   {
     name: 'نورة القحطاني',
@@ -226,7 +230,17 @@ export const demoCustomers: {
     marketingConsent: true,
     channel: 'whatsapp',
     notes: 'أكمام العباية واسعة والطول إلى الأرض مع الكعب.',
-    profiles: [{ name: 'نورة', relation: 'self', sets: [{ daysAgo: 9, by: 'ham', cm: [146, 40, 58, 96, 78, 102, 35, 30, 70] }] }],
+    // Measured again for her latest abaya; the first set is the one A-1029 was made from.
+    profiles: [
+      {
+        name: 'نورة',
+        relation: 'self',
+        sets: [
+          { daysAgo: 9, by: 'ham', cm: [146, 40, 58, 96, 78, 102, 35, 30, 70] },
+          { daysAgo: 25, by: 'ham', cm: [146, 40, 58, 95, 77, 101, 35, 30, 70] },
+        ],
+      },
+    ],
   },
   {
     name: 'مدارس الروابي',
@@ -430,6 +444,176 @@ export const demoDesigns: {
       { daysAgo: 9, version: 1, kind: 'approved_counter' },
     ],
   },
+  // The designs of the prototype's thobe orders (RAW in core.js), approved at the counter when each order was
+  // taken: the prototype took thobes without the studio, and here every thobe is made from an approved design
+  // (rule 4). Their choices follow the orders' add-ons (hidden placket, cufflink cuffs, monogram, hand embroidery
+  // as tone-on-tone) and fabrics; the prototype's premium thobe is the thobe in a premium cloth.
+  ...(
+    [
+      [207, '4821', 0, 'lay', 26, thobe({ placket: 'hidden', cuff: 'kabak' }, { cloth: 'sw', colour: 'W-01' })],
+      [208, '5148', 0, 'lay', 16, thobe({}, { colour: 'B-36', button: 'BT-05' })],
+      [209, '2087', 0, 'lay', 12, thobe({ placket: 'hidden' })],
+      [210, '6612', 0, 'lay', 9, thobe({ cuff: 'kabak', trim: 'tone' }, { cloth: 'wl', colour: 'G-26', button: 'BT-05' })],
+      [211, '2087', 0, 'lay', 7, thobe({ cuff: 'kabak' }, { cloth: 'sw', colour: 'W-01', monogram: 'AZ' })],
+      [212, '4821', 1, 'lay', 5, thobe({})],
+      [213, '7730', 0, 'ham', 2, thobe({}, { colour: 'C-11', monogram: 'FA' })],
+      [214, '7730', 0, 'ham', 1, thobe({}, { colour: 'C-11' })],
+    ] as const
+  ).map(([number, customer, profile, by, daysAgo, spec]) => ({
+    number,
+    customer,
+    profile,
+    by,
+    spec,
+    status: 'approved' as const,
+    version: 1,
+    events: [
+      { daysAgo, version: 1, kind: 'created' as const },
+      { daysAgo, version: 1, kind: 'approved_counter' as const },
+    ],
+  })),
+];
+
+export interface DemoOrder {
+  number: number;
+  /** The customer's four digits; null for Abu Saleh, who has no phone */
+  customer: string | null;
+  profile: number;
+  branch: 'olaya' | 'malqa';
+  /** Made from this approved design */
+  design?: number;
+  /** Ordered directly: the garment's code and the add-ons' codes */
+  garment?: string;
+  addOns?: string[];
+  /** Made again at no charge: the order whose delivered piece it remakes */
+  reworkOf?: number;
+  quantity: number;
+  stage: Stage;
+  createdDaysAgo: number;
+  dueInDays: number;
+  /** The share of the total paid as the deposit when ordered: by mada card when all of it, else cash */
+  paid: number;
+  rush?: boolean;
+  fitting?: { inDays: number; time: string };
+  delivery?: boolean;
+  /** What to change, for alterations and rework */
+  note?: string;
+}
+
+/**
+ * The orders of the prototype (RAW in prototype/core.js), A-1027 to A-1048, as the counter
+ * would have taken them: thobes from the designs above, other garments and alterations
+ * directly, with the prototype's deposits, fittings, deliveries and pickup codes. Two changes
+ * keep the rules: A-1040, a delivered alteration, is added so that the rework A-1047 remakes a
+ * real piece; and A-1031, late, has no fitting booked after its promised date: the one of
+ * Faisal's A-1043 takes its place in the week. Stages are set as the prototype has them; their
+ * history comes with production (M5), the handover of the delivered ones with M6.
+ */
+export const demoOrders: DemoOrder[] = [
+  { number: 1027, customer: '4821', profile: 0, branch: 'olaya', design: 207, quantity: 2, stage: 'done', createdDaysAgo: 26, dueInDays: -19, paid: 1 },
+  { number: 1029, customer: '3356', profile: 0, branch: 'malqa', garment: 'abaya', quantity: 2, stage: 'done', createdDaysAgo: 20, dueInDays: -13, paid: 1 },
+  { number: 1031, customer: '6612', profile: 0, branch: 'olaya', design: 210, quantity: 3, stage: 'cut', createdDaysAgo: 9, dueInDays: -1, paid: 0.45 },
+  { number: 1033, customer: '5148', profile: 0, branch: 'olaya', design: 208, quantity: 2, stage: 'done', createdDaysAgo: 16, dueInDays: -9, paid: 1 },
+  { number: 1035, customer: '2087', profile: 0, branch: 'olaya', design: 209, quantity: 2, stage: 'ready', createdDaysAgo: 12, dueInDays: -5, paid: 0.5 },
+  {
+    number: 1036,
+    customer: '2087',
+    profile: 0,
+    branch: 'olaya',
+    design: 211,
+    quantity: 6,
+    stage: 'emb',
+    createdDaysAgo: 7,
+    dueInDays: 3,
+    paid: 0.5,
+    fitting: { inDays: 1, time: '18:00' },
+    delivery: true,
+  },
+  {
+    number: 1038,
+    customer: '5148',
+    profile: 0,
+    branch: 'olaya',
+    garment: 'bisht',
+    addOns: ['embroidery'],
+    quantity: 1,
+    stage: 'emb',
+    createdDaysAgo: 10,
+    dueInDays: 4,
+    paid: 0.6,
+    fitting: { inDays: 0, time: '16:30' },
+  },
+  { number: 1039, customer: '3356', profile: 0, branch: 'malqa', garment: 'abaya', addOns: ['embroidery'], quantity: 1, stage: 'ready', createdDaysAgo: 8, dueInDays: -2, paid: 1 },
+  {
+    number: 1040,
+    customer: '6612',
+    profile: 0,
+    branch: 'olaya',
+    garment: 'alteration',
+    quantity: 1,
+    stage: 'done',
+    createdDaysAgo: 6,
+    dueInDays: -5,
+    paid: 1,
+    note: 'تقصير الأكمام 1.5 سم.',
+  },
+  { number: 1041, customer: '4821', profile: 1, branch: 'olaya', design: 212, quantity: 2, stage: 'fin', createdDaysAgo: 5, dueInDays: 1, paid: 1 },
+  { number: 1042, customer: '4821', profile: 0, branch: 'olaya', design: 201, quantity: 2, stage: 'sew', createdDaysAgo: 4, dueInDays: 0, paid: 0.5, rush: true },
+  {
+    number: 1043,
+    customer: '7730',
+    profile: 0,
+    branch: 'malqa',
+    design: 213,
+    quantity: 1,
+    stage: 'cut',
+    createdDaysAgo: 2,
+    dueInDays: 5,
+    paid: 1,
+    fitting: { inDays: 2, time: '17:30' },
+  },
+  { number: 1044, customer: '9010', profile: 0, branch: 'malqa', garment: 'uniform', quantity: 40, stage: 'sew', createdDaysAgo: 3, dueInDays: 9, paid: 0, delivery: true },
+  {
+    number: 1045,
+    customer: '7730',
+    profile: 0,
+    branch: 'malqa',
+    design: 214,
+    quantity: 3,
+    stage: 'new',
+    createdDaysAgo: 1,
+    dueInDays: 6,
+    paid: 0.3,
+    fitting: { inDays: 0, time: '19:00' },
+  },
+  {
+    number: 1046,
+    customer: null,
+    profile: 0,
+    branch: 'olaya',
+    garment: 'alteration',
+    quantity: 2,
+    stage: 'qc',
+    createdDaysAgo: 2,
+    dueInDays: 0,
+    paid: 1,
+    note: 'تقصير ثوبين 3 سم من الأسفل.',
+  },
+  {
+    number: 1047,
+    customer: '6612',
+    profile: 0,
+    branch: 'olaya',
+    reworkOf: 1040,
+    quantity: 1,
+    stage: 'sew',
+    createdDaysAgo: 0,
+    dueInDays: 1,
+    paid: 0,
+    rush: true,
+    note: 'الأكمام ما زالت أطول من المطلوب.',
+  },
+  { number: 1048, customer: '9010', profile: 1, branch: 'malqa', garment: 'uniform', quantity: 25, stage: 'new', createdDaysAgo: 0, dueInDays: 12, paid: 0 },
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -556,6 +740,7 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       }
 
       await seedDesigns(tx, staffIds, now);
+      await seedOrders(tx, staffIds, branchIds, now);
     },
     { timeout: 60_000 },
   );
@@ -680,4 +865,163 @@ async function seedDesigns(tx: SeedTx, staffIds: Map<string | undefined, string>
   }
   // The next design the shop starts follows the last one (D-207).
   await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'design', value: Math.max(...demoDesigns.map((d) => d.number)) } });
+}
+
+/** The pickup code the prototype gives an order (core.js), four digits. */
+export const demoPickupCode = (n: number) => String(1000 + ((n * 7919) % 9000));
+
+/** The orders, their pieces, deposits, fittings and first timeline entries, as the counter would have taken them. */
+async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>, branchIds: Map<string, string>, now: number): Promise<void> {
+  const today = riyadhDay(new Date(now));
+  const garments = await tx.garmentType.findMany({ where: { tenantId: DEMO_TENANT_ID } });
+  const addOns = await tx.addOn.findMany({ where: { tenantId: DEMO_TENANT_ID } });
+  const settings = DEFAULT_SETTINGS.orders;
+  const taken = new Map<number, { orderId: string; snapshot: ItemSnapshot; needsEmbroidery: boolean; garmentTypeId: string; design: { id: string; version: number; number: number } | null }>();
+  // Orders taken today were taken half an hour ago; earlier ones twenty minutes after their design was approved.
+  const takenAt = (daysAgo: number) => new Date(now - daysAgo * DAY_MS + (daysAgo > 0 ? 20 : -30) * 60_000);
+
+  for (const o of [...demoOrders].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
+    const customer = await tx.customer.findFirstOrThrow({
+      where: { tenantId: DEMO_TENANT_ID, mobile: o.customer ? demoCustomerMobile(o.customer) : null },
+      select: { id: true, profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true } } },
+    });
+    const profile = customer.profiles[o.profile];
+    if (!profile) throw new Error(`Demo order ${o.number}: no profile ${o.profile}`);
+    const at = takenAt(o.createdDaysAgo);
+    const by = staffIds.get(o.branch === 'olaya' ? 'lay' : 'ham') ?? '';
+    const branchId = branchIds.get(o.branch) ?? '';
+    const set = await tx.measurementSet.findFirst({ where: { tenantId: DEMO_TENANT_ID, profileId: profile.id, takenAt: { lte: at } }, orderBy: { takenAt: 'desc' } });
+    const measurements: FrozenMeasurements | null = set
+      ? { setId: set.id, takenAt: set.takenAt.toISOString(), source: set.source, mm: Object.fromEntries(MEASURES.map((m) => [m, set[m]])) as Measurements }
+      : null;
+
+    let piece: { snapshot: ItemSnapshot; garmentTypeId: string; kind: 'design' | 'garment' | 'rework'; base: number; addOns: number[]; needsEmbroidery: boolean; design: { id: string; version: number; number: number } | null };
+    if (o.design !== undefined) {
+      const design = await tx.design.findFirstOrThrow({
+        where: { tenantId: DEMO_TENANT_ID, number: o.design },
+        select: { id: true, version: true, approvals: { orderBy: { version: 'desc' }, take: 1 } },
+      });
+      const approval = design.approvals[0];
+      const snap = approval?.snapshot as { spec?: unknown; garment?: string; price?: DesignPrice } | undefined;
+      const spec = parseSpec(snap?.spec);
+      const garment = garments.find((g) => g.code === (snap?.garment === 'kid_thobe' ? 'kid_thobe' : 'thobe'));
+      if (!approval || !spec || !snap?.price || !garment) throw new Error(`Demo order ${o.number}: design ${o.design} is not approved`);
+      piece = {
+        kind: 'design',
+        garmentTypeId: garment.id,
+        base: approval.total,
+        addOns: [],
+        needsEmbroidery: designNeedsEmbroidery(spec),
+        design: { id: design.id, version: approval.version, number: o.design },
+        snapshot: {
+          kind: 'design',
+          garment: { code: garment.code, kind: garment.kind, nameAr: garment.nameAr, nameEn: garment.nameEn },
+          design: { id: design.id, number: o.design, version: approval.version, approvedAt: approval.approvedAt.toISOString() },
+          spec,
+          price: snap.price,
+          measurements,
+        },
+      };
+    } else if (o.garment !== undefined) {
+      const garment = garments.find((g) => g.code === o.garment);
+      const chosen = (o.addOns ?? []).map((code) => addOns.find((a) => a.code === code));
+      if (!garment || chosen.some((a) => !a)) throw new Error(`Demo order ${o.number}: unknown garment or add-on`);
+      const frozen = chosen.map((a) => ({ code: a?.code ?? '', nameAr: a?.nameAr ?? '', nameEn: a?.nameEn ?? null, price: a?.price ?? 0, needsEmbroidery: a?.needsEmbroidery ?? false }));
+      piece = {
+        kind: 'garment',
+        garmentTypeId: garment.id,
+        base: garment.basePrice,
+        addOns: frozen.map((a) => a.price),
+        needsEmbroidery: frozen.some((a) => a.needsEmbroidery),
+        design: null,
+        snapshot: {
+          kind: 'garment',
+          garment: { code: garment.code, kind: garment.kind, nameAr: garment.nameAr, nameEn: garment.nameEn },
+          basePrice: garment.basePrice,
+          addOns: frozen,
+          measurements: garment.kind === 'other' ? measurements : null,
+        },
+      };
+    } else {
+      const original = o.reworkOf === undefined ? undefined : taken.get(o.reworkOf);
+      if (!original) throw new Error(`Demo order ${o.number}: rework of an order not taken yet`);
+      const snapshot = parseItemSnapshot(JSON.parse(JSON.stringify(original.snapshot)));
+      if (!snapshot) throw new Error(`Demo order ${o.number}: unreadable piece`);
+      piece = {
+        kind: 'rework',
+        garmentTypeId: original.garmentTypeId,
+        base: 0,
+        addOns: [],
+        needsEmbroidery: original.needsEmbroidery,
+        design: original.design,
+        snapshot,
+      };
+    }
+
+    const garmentKind = garments.find((g) => g.id === piece.garmentTypeId)?.kind ?? 'other';
+    const price = itemPrice({ base: piece.base, addOns: piece.addOns, quantity: o.quantity, rush: !!o.rush, rushPercent: settings.rushPercent, free: piece.kind === 'rework' });
+    const order = await tx.order.create({
+      data: {
+        tenantId: DEMO_TENANT_ID,
+        number: o.number,
+        customerId: customer.id,
+        profileId: profile.id,
+        branchId,
+        type: orderType(piece.kind, garmentKind, o.quantity),
+        rush: !!o.rush,
+        promisedOn: new Date(`${addDays(today, o.dueInDays)}T00:00:00.000Z`),
+        stage: o.stage,
+        total: price.total,
+        pickupCode: demoPickupCode(o.number),
+        delivery: !!o.delivery,
+        reworkOfId: o.reworkOf === undefined ? null : (taken.get(o.reworkOf)?.orderId ?? null),
+        createdById: by,
+        createdAt: at,
+        updatedAt: at,
+      },
+    });
+    const item = await tx.orderItem.create({
+      data: {
+        tenantId: DEMO_TENANT_ID,
+        orderId: order.id,
+        position: 1,
+        garmentTypeId: piece.garmentTypeId,
+        designId: piece.design?.id ?? null,
+        designVersion: piece.design?.version ?? null,
+        quantity: o.quantity,
+        unitPrice: price.unit,
+        total: price.total,
+        needsEmbroidery: piece.needsEmbroidery,
+        stage: o.stage,
+        note: o.note ?? null,
+        snapshot: JSON.parse(JSON.stringify(piece.snapshot)) as Prisma.InputJsonValue,
+      },
+    });
+    taken.set(o.number, { orderId: order.id, snapshot: piece.snapshot, needsEmbroidery: piece.needsEmbroidery, garmentTypeId: piece.garmentTypeId, design: piece.design });
+
+    await tx.orderEvent.create({
+      data: {
+        tenantId: DEMO_TENANT_ID,
+        orderId: order.id,
+        itemId: item.id,
+        at,
+        kind: piece.kind === 'design' ? 'created_from_design' : 'created',
+        staffId: by,
+        ...(piece.kind === 'design' && piece.design ? { data: { design: piece.design.number, version: piece.design.version } } : {}),
+      },
+    });
+    if (o.paid > 0 && price.total > 0) {
+      const amount = o.paid >= 1 ? price.total : Math.round((price.total * o.paid) / 100) * 100;
+      const method = o.paid >= 1 ? 'mada' : 'cash';
+      await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at, kind: 'deposit', method, amount, staffId: by } });
+      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'deposit', staffId: by, data: { amount, method } } });
+    }
+    if (o.fitting) {
+      const fittingAt = riyadhMoment(addDays(today, o.fitting.inDays), o.fitting.time);
+      await tx.fitting.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: fittingAt, createdAt: at } });
+      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'fitting_booked', staffId: by, data: { at: fittingAt.toISOString() } } });
+    }
+  }
+  // The next order the shop takes follows the last one (A-1049).
+  await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'order', value: Math.max(...demoOrders.map((o) => o.number)) } });
 }

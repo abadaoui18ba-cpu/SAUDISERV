@@ -12,6 +12,8 @@ import {
   demoCustomers,
   demoDesigns,
   demoGarments,
+  demoOrders,
+  demoPickupCode,
   demoStaff,
   demoTemplates,
   seedDemoShop,
@@ -87,7 +89,7 @@ describe('demo shop seed', () => {
     expect(shop.customers.find((c) => c.isCompany)?.profiles.map((p) => p.relation)).toEqual(['size', 'size']);
   });
 
-  it('has the prototype designs D-201 to D-206, priced from the demo catalog', async () => {
+  it('has the prototype designs D-201 to D-206 and those of its thobe orders, priced from the demo catalog', async () => {
     const studio = await withTenant(DEMO_TENANT_ID, async (tx) => ({
       choices: await tx.catalogChoice.count(),
       designs: await tx.design.findMany({
@@ -104,7 +106,7 @@ describe('demo shop seed', () => {
     }));
     expect(studio.choices).toBe(demoCatalog.length);
     expect(studio.designs.map((d) => [d.number, d.status, d.version])).toEqual(demoDesigns.map((d) => [d.number, d.status, d.version]));
-    expect(studio.counter?.value).toBe(206);
+    expect(studio.counter?.value).toBe(214);
 
     const [d201, d202, d203, , d205, d206] = studio.designs;
     // D-201: thobe 280 + hidden placket 15 + cufflinks 25 + monogram 20, approved on the link (version 2).
@@ -122,5 +124,38 @@ describe('demo shop seed', () => {
     // D-206: thobe 280 + wool 120 + hidden placket 15 + cufflinks 25, approved at the counter.
     expect(d206?.approvals).toMatchObject([{ version: 1, channel: 'counter', total: 44_000 }]);
     expect(d206?.approvals[0]?.snapshot).toMatchObject({ garment: 'thobe', person: { name: 'تركي', child: false }, measurements: { state: 'valid' } });
+  });
+});
+
+describe('demo orders', () => {
+  it('are the prototype orders, priced and paid as the counter would have taken them', async () => {
+    const orders = await withTenant(DEMO_TENANT_ID, async (tx) => ({
+      rows: await tx.order.findMany({
+        orderBy: { number: 'asc' },
+        include: { items: { include: { design: { select: { number: true } } } }, payments: true, fittings: true, reworkOf: { select: { number: true } }, events: true },
+      }),
+      counter: await tx.counter.findUnique({ where: { tenantId_name: { tenantId: DEMO_TENANT_ID, name: 'order' } } }),
+    }));
+    expect(orders.rows.map((o) => o.number)).toEqual(demoOrders.map((o) => o.number).sort((a, b) => a - b));
+    // The next order is A-1049.
+    expect(orders.counter?.value).toBe(1048);
+    const by = (n: number) => orders.rows.find((o) => o.number === n);
+
+    // A-1042: two of D-201 (340 SAR), rush +30%: 442 each, half paid in cash.
+    expect(by(1042)).toMatchObject({ type: 'new', rush: true, stage: 'sew', total: 88_400, pickupCode: demoPickupCode(1042) });
+    expect(by(1042)?.items).toMatchObject([{ quantity: 2, unitPrice: 44_200, needsEmbroidery: true, designVersion: 2, design: { number: 201 } }]);
+    expect(by(1042)?.payments).toMatchObject([{ kind: 'deposit', method: 'cash', amount: 44_200 }]);
+    // Bulk uniforms, delivered by the driver, nothing paid yet.
+    expect(by(1044)).toMatchObject({ type: 'bulk', delivery: true, total: 560_000, payments: [] });
+    // A-1047 remakes the alteration A-1040 at no charge.
+    expect(by(1047)).toMatchObject({ type: 'rework', total: 0, reworkOf: { number: 1040 }, payments: [] });
+    expect(by(1046)).toMatchObject({ type: 'alteration', items: [{ note: 'تقصير ثوبين 3 سم من الأسفل.' }] });
+    // Every thobe is made from an approved design; other garments are ordered directly.
+    for (const o of orders.rows) {
+      const kind = (o.items[0]?.snapshot as { kind?: string; garment?: { kind?: string } }).garment?.kind;
+      expect(o.items[0]?.designId !== null).toBe(kind === 'thobe' || kind === 'kid_thobe');
+    }
+    expect(orders.rows.filter((o) => o.fittings.length).map((o) => o.number)).toEqual([1036, 1038, 1043, 1045]);
+    expect(by(1036)?.events.map((e) => e.kind).sort()).toEqual(['created_from_design', 'deposit', 'fitting_booked']);
   });
 });
