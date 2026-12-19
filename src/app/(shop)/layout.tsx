@@ -4,5 +4,5 @@ import { requireViewer } from '@/server/viewer';
 
 export default async function ShopLayout({ children }: { children: ReactNode }) {
   const viewer = await requireViewer();
-  return <AppShell role={viewer.role}>{children}</AppShell>;
+  return <AppShell viewer={viewer}>{children}</AppShell>;
 }

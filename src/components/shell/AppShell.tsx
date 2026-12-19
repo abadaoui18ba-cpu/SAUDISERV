@@ -1,13 +1,14 @@
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import type { Role } from '@/domain/roles';
+import { localName } from '@/i18n/text';
+import type { Viewer } from '@/server/viewer';
 import { BottomTabs } from './BottomTabs';
 import { SideNav } from './SideNav';
 import { TopBar } from './TopBar';
 
 /** The back office: side menu on desktop, bottom tabs on phones. */
-export async function AppShell({ role, children }: { role: Role; children: ReactNode }) {
-  const t = await getTranslations('shell');
+export async function AppShell({ viewer, children }: { viewer: Viewer; children: ReactNode }) {
+  const [t, locale] = await Promise.all([getTranslations('shell'), getLocale()]);
   return (
     <div className="flex min-h-dvh">
       <a
@@ -16,14 +17,14 @@ export async function AppShell({ role, children }: { role: Role; children: React
       >
         {t('skipToContent')}
       </a>
-      <SideNav role={role} />
+      <SideNav role={viewer.role} person={localName(locale, viewer.nameAr, viewer.nameEn)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar />
+        <TopBar shop={localName(locale, viewer.shopNameAr, viewer.shopNameEn)} isDemo={viewer.isDemo} />
         <main id="main" tabIndex={-1} className="flex w-full max-w-[1500px] flex-col gap-4 p-5 pb-28 outline-none max-wide:p-4 max-wide:pb-28 wide:pb-5">
           {children}
         </main>
       </div>
-      <BottomTabs role={role} />
+      <BottomTabs role={viewer.role} />
     </div>
   );
 }

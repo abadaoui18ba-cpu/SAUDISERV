@@ -1,0 +1,95 @@
+import type { Metadata } from 'next';
+import { getLocale, getTranslations } from 'next-intl/server';
+import { cookies } from 'next/headers';
+import { signOutAction } from '@/app/(auth)/actions';
+import { savePreferencesAction } from '@/app/actions/preferences';
+import { RadioCards, SubmitButton } from '@/components/forms/fields';
+import { buttonClass, ButtonLink } from '@/components/ui/Button';
+import { Card, DefinitionList } from '@/components/ui/Card';
+import { Chip } from '@/components/ui/Chip';
+import { Icon } from '@/components/ui/Icon';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { formatSaudiMobile } from '@/domain/phone';
+import { isTheme, THEME_COOKIE } from '@/i18n/config';
+import { localName, ltr } from '@/i18n/text';
+import { requireViewer } from '@/server/viewer';
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations('account'))('title') };
+}
+
+/** The person's own account: number, language and theme, shops, sign out. */
+export default async function AccountPage() {
+  const viewer = await requireViewer();
+  const [t, locale, jar] = await Promise.all([getTranslations(), getLocale(), cookies()]);
+  const themeCookie = jar.get(THEME_COOKIE)?.value;
+  const theme = isTheme(themeCookie) ? themeCookie : 'system';
+
+  return (
+    <>
+      <PageHeader title={t('account.title')} subtitle={t('account.lead')} />
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))] items-start gap-4">
+        <Card title={t('account.mobile')}>
+          <p className="m-0 text-[18px] font-semibold [font-variant-numeric:tabular-nums]">{ltr(formatSaudiMobile(viewer.mobile))}</p>
+          <p className="m-0 text-[12.5px] text-muted">{t('account.mobileHint')}</p>
+        </Card>
+
+        <Card title={t('account.shops')}>
+          <DefinitionList
+            items={[
+              {
+                term: t('account.currentShop'),
+                value: (
+                  <span className="inline-flex flex-wrap items-center justify-end gap-2">
+                    {localName(locale, viewer.shopNameAr, viewer.shopNameEn)}
+                    {viewer.isDemo ? <Chip>{t('shell.demoShop')}</Chip> : null}
+                  </span>
+                ),
+              },
+              { term: t('team.role'), value: t(`roles.${viewer.role}`) },
+            ]}
+          />
+          <ButtonLink href="/sign-in/shop" className="self-start">
+            <Icon name="store" size={16} />
+            {t('account.switchShop')}
+          </ButtonLink>
+        </Card>
+
+        <Card title={`${t('account.language')} · ${t('account.theme')}`}>
+          <form action={savePreferencesAction} className="flex flex-col gap-4">
+            <RadioCards
+              name="locale"
+              legend={t('account.language')}
+              defaultValue={locale}
+              options={[
+                { value: 'ar', label: 'العربية', lang: 'ar' },
+                { value: 'en', label: 'English', lang: 'en' },
+              ]}
+            />
+            <RadioCards
+              name="theme"
+              legend={t('account.theme')}
+              defaultValue={theme}
+              options={[
+                { value: 'light', label: t('account.themes.light') },
+                { value: 'dark', label: t('account.themes.dark') },
+                { value: 'system', label: t('account.themes.system') },
+              ]}
+            />
+            <SubmitButton className="self-start">{t('forms.save')}</SubmitButton>
+          </form>
+        </Card>
+
+        <Card title={t('shell.signOut')}>
+          <p className="m-0 text-muted">{t('account.signOutHint')}</p>
+          <form action={signOutAction}>
+            <button type="submit" className={buttonClass('danger')}>
+              <Icon name="exit" size={16} />
+              {t('shell.signOut')}
+            </button>
+          </form>
+        </Card>
+      </div>
+    </>
+  );
+}

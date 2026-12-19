@@ -1,13 +1,17 @@
 import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { Wordmark } from '@/components/brand/Wordmark';
+import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
 import type { Role } from '@/domain/roles';
 import { NavLink } from './NavLink';
 import { menuFor, SECTION_ICON, SECTION_PATH } from './nav';
 
-/** The side menu on desktop: logo, then the sections in groups along a stitched seam. */
-export async function SideNav({ role }: { role: Role }) {
+/**
+ * The side menu on desktop: logo, then the sections in groups along a stitched seam, and at
+ * the bottom the person signed in, with their account.
+ */
+export async function SideNav({ role, person }: { role: Role; person: string }) {
   const t = await getTranslations();
   const groups = menuFor(role);
   const hrefs = groups.flatMap((g) => g.sections.map((s) => SECTION_PATH[s]));
@@ -46,6 +50,18 @@ export async function SideNav({ role }: { role: Role }) {
           </div>
         ))}
       </nav>
+      <div className="mt-auto flex flex-col gap-1 border-t border-line pt-3">
+        <Link
+          href="/account"
+          className="flex min-h-[46px] items-center gap-2.5 rounded-[10px] px-2 text-side-ink no-underline hover:bg-idle-bg"
+        >
+          <Avatar name={person} />
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate font-semibold">{person}</span>
+            <span className="truncate text-[12px] text-side-muted">{t(`roles.${role}`)}</span>
+          </span>
+        </Link>
+      </div>
     </aside>
   );
 }

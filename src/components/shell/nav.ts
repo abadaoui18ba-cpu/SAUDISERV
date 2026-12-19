@@ -47,7 +47,9 @@ export function menuFor(role: Role): { key: NavGroupKey; sections: Section[] }[]
   );
 }
 
-export type TabKey = Section | 'new' | 'more';
+/** Sections that can be a bottom tab, in order of preference. */
+const TAB_SECTIONS = ['dashboard', 'orders', 'customers', 'station', 'board'] as const satisfies readonly Section[];
+export type TabKey = (typeof TAB_SECTIONS)[number] | 'new' | 'more';
 
 /**
  * Bottom tabs on phones (the prototype's phone app: Home, Orders, New, Customers),
@@ -55,8 +57,7 @@ export type TabKey = Section | 'new' | 'more';
  */
 export function tabsFor(role: Role): TabKey[] {
   const allowed = sectionsFor(role);
-  const preferred: Section[] = ['dashboard', 'orders', 'customers', 'station', 'board'];
-  const main = preferred.filter((s) => allowed.includes(s)).slice(0, 3);
+  const main = TAB_SECTIONS.filter((s) => allowed.includes(s)).slice(0, 3);
   const tabs: TabKey[] = [...main];
   if (can(role, 'takeOrders')) {
     // "New" sits in the middle, as in the prototype's phone app.
