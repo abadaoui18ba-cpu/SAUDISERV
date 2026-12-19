@@ -1,6 +1,6 @@
 # Khayt launch plan: marketing and social media, 3 weeks
 
-Khayt (خيط) is the system a tailoring shop runs on. This plan covers the first 21 days on TikTok and Instagram: 12 reels, 10 feed posts and a caption for every post. Every asset is already rendered in `marketing/out/`.
+Khayt (خيط) is the system a tailoring shop runs on. This plan covers the first 21 days on TikTok and Instagram: 13 reels, 10 feed posts and a caption for every post. Every asset is already rendered in `marketing/out/`. Every reel has a Saudi Arabic voiceover, a music bed and UI sounds.
 
 ## Two rules for every post
 
@@ -15,8 +15,9 @@ Khayt (خيط) is the system a tailoring shop runs on. This plan covers the firs
 | Call to action | «احجز عرضاً تجريبياً» with «أو اطلب عرض سعر لمحلّك» underneath, and the link in the bio | Point the bio link to WhatsApp Business or a short form. To change the wording, edit `CONFIG` in `studio/content.js` and re-render |
 | Example shop numbers in r03 | The cost-of-remakes reel uses example figures: 300 thobes, an average of 320 ر.س, and 2,400 ر.س a month. That is the shop's own money, not Khayt's price | Drop r03 (Day 5) if you want no riyal amounts at all |
 | Handle | Not chosen yet. No handle is printed on any asset | Register the same name on TikTok, Instagram and Snapchat |
-| What is live | Customer approval by link, order tracking and reminders are simulated in the prototype. The reels show only what the prototype shows | Pull any reel whose feature will not be live on launch day |
-| Voiceover | A voiceover line is written for every scene. The ElevenLabs key has no Text to Speech permission, so the reels have text on screen and a silent track | Turn on that permission for the key, then run `generate-vo.cjs` |
+| What is live | The reels show features as the prototype shows them: the customer's file, the measurements on the thobe and the warning on a wrong number, customer approval by link, the workshop stages and the pickup message. Some of these are simulated in the prototype | Before Day 1, check that every feature a reel shows will be live. Pull any reel whose feature will not be |
+| Voiceover | Every scene has a line read by Mansour, a Saudi voice from the ElevenLabs library | Listen to r05 and r13 first. To change a line, edit `vo` in `studio/content.js` and re-run the sound steps in [How the assets are made](#how-the-assets-are-made) |
+| Music licence | The music under the voice was generated with ElevenLabs Music | Check that your ElevenLabs plan allows commercial use. If it does not, delete `out/music/bed.mp3` and re-render, and the reels keep the voice and UI sounds |
 
 ## Who we are talking to
 
@@ -56,7 +57,7 @@ These rules come from the design system, applied to social:
 
 | Channel | Role | Rhythm |
 | --- | --- | --- |
-| TikTok | Reach. Shop owners and their staff scroll it after closing | 4 reels a week, 9:00 pm |
+| TikTok | Reach. Shop owners and their staff scroll it after closing | 4 to 5 reels a week, 9:00 pm |
 | Instagram | Credibility. It is where a shop owner checks before replying. Reels, carousels and stories | The same reels, plus 3 carousels a week at 1:30 pm and daily stories |
 | WhatsApp Business | Conversion. Every call to action ends here: book a demo or ask for a quote. Quotes are sent here, privately | Reply within the hour during shop hours |
 | Snapchat | Optional. Repost the reels to Spotlight; make no separate content | Same days as TikTok |
@@ -145,11 +146,12 @@ Story: a countdown sticker that ends at the launch post, so followers get a remi
 **Day 8 · Sunday · LAUNCH · Reel `r05-launch` + carousel `p05-launch` (5 slides)**
 
 > هذا خيط. نظام محل الخياطة.
-> من رقم جوال العميل إلى ثوب اعتمده بنفسه، يُقصّ مرة واحدة ويُسلَّم في موعده.
-> نظام واحد على الحاسوب والجوال وتابلت الورشة. بالعربية أولاً.
+> تابع معنا ثوباً واحداً: رقم جوال العميل، المقاسات، التصميم، الاعتماد، الورشة، والتسليم.
+> يُقصّ مرة واحدة ويُسلَّم في موعده. على الحاسوب والجوال وتابلت الورشة، بالعربية أولاً.
 > احجز عرضاً تجريبياً أو اطلب عرض سعر لمحلّك، الرابط في البايو.
 
-EN: This is Khayt, the system a tailoring shop runs on. It takes an order from the customer's phone number to a thobe he approved himself, cut once and delivered on time. One system for the computer, the phone and the workshop tablet, Arabic first. Book a demo or request a quote for your shop; the link is in the bio.
+EN: This is Khayt, the system a tailoring shop runs on. Follow one thobe with us: the customer's phone number, the measurements, the design, the approval, the workshop and the handover. Cut once and delivered on time, on the computer, the phone and the workshop tablet, Arabic first. Book a demo or request a quote for your shop; the link is in the bio.
+The launch film runs about 70 seconds and follows one order through six steps, with a progress bar along the top. Instagram and TikTok both take reels of this length.
 On the day:
 - Pin the launch reel on both platforms.
 - Put the booking link in the bio.
@@ -158,23 +160,34 @@ On the day:
 
 Stories: the launch reel, then a screen recording of one order from start to finish, then the link sticker.
 
-**Day 9 · Monday · Reel `r06-studio`**
+**Day 9 · Monday · Reel `r13-measure`**
+
+> كل مرة تقيس العميل من جديد؟
+> في خيط رقم الجوال يكفي: يفتح ملفه، ويقول لك إذا مقاساته تحتاج تحديث.
+> تكتب المقاسات على الجوال وتشوف كل مقاس على الثوب قدّامك. ولو انكتب رقم غلط، ينبّهك قبل القص.
+> ينقاس مرة، وينحفظ: له ولعياله.
+
+EN: Do you measure the customer from scratch every time? In Khayt his phone number is enough: it opens his file and tells you if his measurements need updating. You enter the measurements on the phone and see each one on the thobe in front of you. If a number is wrong, it warns you before cutting. Measured once and saved, for him and his sons.
+Story: a question box: «وش أكثر مقاس ينكتب غلط عندكم؟»
+
+**Day 10 · Tuesday · Reel `r06-studio` + carousel `p06-how-it-moves` (7 slides)**
+
+Reel:
 
 > العميل يقول: «أبيه مثل اللي قبل، بس غير.»
 > في خيط تصمّمه قدّامه: الياقة، الأكمام، الجبزور، ويشوف كل اختيار على ثوبه.
 > يشوف ثوبه قبل ما ينقصّ.
 
 EN: The customer says he wants it "like the last one, but different." In Khayt you design it in front of him, choosing the collar, cuffs and placket, and he sees every choice on his thobe. He sees his thobe before it is cut.
-Story: a poll: «قلاب ولا سادة؟»
 
-**Day 10 · Tuesday · Carousel `p06-how-it-moves` (7 slides)**
+Carousel:
 
 > كيف يمرّ الثوب في المحل مع خيط، في 5 خطوات.
 > من رقم الجوال، إلى الاعتماد، إلى الورشة، إلى الفحص، إلى التسليم.
 > احفظ المنشور وأرسله لشريكك في المحل.
 
 EN: How a thobe moves through the shop with Khayt, in five steps. Save this post and send it to your business partner.
-Stories: one slide per story, ending on the link sticker.
+Stories: a poll, «قلاب ولا سادة؟», then one carousel slide per story, ending on the link sticker.
 
 **Day 11 · Wednesday · Reel `r07-approval`**
 
@@ -268,24 +281,36 @@ EN: What changes in your shop with Khayt? Measurements saved, designs approved w
 
 ## Reel scripts
 
-Every reel is 1080 × 1920 at 30 fps and runs 10 to 28 seconds, with the text inside the safe area. The voiceover line for each scene is in `studio/content.js` (`vo`). Every reel that shows the product ends on «احجز عرضاً تجريبياً» with «أو اطلب عرض سعر لمحلّك» underneath.
+Every reel is 1080 × 1920 at 30 fps, with the text inside the safe area. Most run 20 to 25 seconds. The launch film runs 70 seconds, and the measurements reel 34. The voiceover line for each scene is in `studio/content.js` (`vo`). Every reel that shows the product ends on «احجز عرضاً تجريبياً» with «أو اطلب عرض سعر لمحلّك» underneath.
 
-| Reel | Hook (first 2 seconds) | Middle | Close |
-| --- | --- | --- | --- |
-| r01-teaser | كل ثوب يبدأ بخيط | ومحلّك يستاهل نظاماً يمسك الخيط من أوّله | The logo draws itself, then «لمحلات وورش الخياطة» |
-| r02-notebook | وين دفتر المقاسات؟ | A notebook page fills up with crossed-out numbers | مقاس غلط = ثوب ينعاد, then the logo |
-| r03-math | خلّنا نحسبها | 300 thobes × 320 ر.س × 5% = 4,800 ر.س | 2,400 ر.س كل شهر, then the logo |
-| r04-tomorrow | بكرة | من رقم جوال العميل إلى ثوب اعتمده بنفسه | The logo |
-| r05-launch | The logo, then نظام محل الخياطة | The design studio, the customer's approval, the workshop stages | ويُسلَّم في موعده, then the call to action |
-| r06-studio | «أبيه مثل اللي قبل… بس غير.» | The collar, cuffs and placket are picked on the thobe | يشوف ثوبه قبل ما ينقصّ |
-| r07-approval | «ما قلت لك كذا!» | The design arrives on the customer's phone, he signs, and it is approved | لا يُقصّ شيء قبل الاعتماد |
-| r08-workshop | الورشة ما تقرأ أفكارك | The workshop screen with the specs, the measurements and «انتهيت» | ورشة بلا ورق |
-| r09-promise | «متى يجهز؟» | The workshop's load by day, a suggested date and an at-risk chip | موعد تقدر توفي به |
-| r10-fabric | آخر طاقة قماش… وانحجزت لطلبين | The roll's meter drops as orders reserve fabric, then a low-stock warning | كم ثوب باقي؟ |
-| r11-ramadan | رمضان قرّب | والعيد موسمك, then one order moving through the stages | ادخل الموسم ومحلّك مرتّب |
-| r12-recap | وش يتغيّر في محلّك مع خيط؟ | Five changes, one at a time | يُقصّ مرة واحدة, then the call to action |
+| Reel | Length | Hook (first 2 seconds) | Middle | Close |
+| --- | --- | --- | --- | --- |
+| r01-teaser | 12 s | كل ثوب يبدأ بخيط | ومحلّك يستاهل نظاماً يمسك الخيط من أوّله | The logo draws itself, then «لمحلات وورش الخياطة» |
+| r02-notebook | 21 s | وين دفتر المقاسات؟ | A notebook page fills up with crossed-out numbers | مقاس غلط = ثوب ينعاد, then the logo |
+| r03-math | 25 s | خلّنا نحسبها | 300 thobes × 320 ر.س × 5% = 4,800 ر.س | 2,400 ر.س كل شهر, then the logo |
+| r04-tomorrow | 11 s | بكرة | من رقم جوال العميل إلى ثوب اعتمده بنفسه | The logo |
+| r05-launch | 70 s | The logo, then «تعال نتابع ثوب واحد، من أول مقاس» | One thobe through six steps, with a progress bar along the top. The customer's file opens from his phone number. His measurements are drawn on the thobe, and a wrong sleeve length is caught before cutting. Then the design studio, his signature, the workshop screen and stages, and the pickup message | يُقصّ مرة واحدة، ويُسلَّم في موعده, then the call to action |
+| r06-studio | 21 s | «أبيه مثل اللي قبل… بس غير.» | The collar, cuffs and placket are picked on the thobe | يشوف ثوبه قبل ما ينقصّ |
+| r07-approval | 22 s | «ما قلت لك كذا!» | The design arrives on the customer's phone, he signs, and it is approved | لا يُقصّ شيء قبل الاعتماد |
+| r08-workshop | 24 s | الورشة ما تقرأ أفكارك | The workshop screen with the specs, the measurements and «انتهيت» | ورشة بلا ورق |
+| r09-promise | 21 s | «متى يجهز؟» | The workshop's load by day, a suggested date and an at-risk chip | موعد تقدر توفي به |
+| r10-fabric | 23 s | آخر طاقة قماش… وانحجزت لطلبين | The roll's meter drops as orders reserve fabric, then a low-stock warning | كم ثوب باقي؟ |
+| r11-ramadan | 22 s | رمضان قرّب | والعيد موسمك, then one order moving through the stages | ادخل الموسم ومحلّك مرتّب |
+| r12-recap | 23 s | وش يتغيّر في محلّك مع خيط؟ | Five changes, one at a time | يُقصّ مرة واحدة, then the call to action |
+| r13-measure | 34 s | كل مرة تقيس العميل من جديد؟ | His phone number opens his file and flags measurements more than a year old. Each measurement is typed in and drawn on the thobe. A wrong sleeve length is caught and fixed, and the card is saved for him and his sons | ينقاس مرة، وينحفظ, then the call to action |
 
-Sound: until the voiceover is ready, add a calm instrumental track from each platform's own library when you upload. A platform sound helps reach and keeps the licence clean.
+### Sound
+
+Every reel has three layers of sound, mixed into the file:
+
+- **Voice.** Mansour, a Saudi male voice from the ElevenLabs library, speaks Arabic with the `eleven_v4` model. Each line was transcribed back with ElevenLabs Speech to Text and compared with the script. Three mispronounced lines were regenerated. The voice plays 12% faster than generated, at the same pitch, so it fits the pace of a reel.
+- **Music.** One 90-second instrumental bed with frame drum, oud and a soft pad. It sits far below the voice and dips further while he speaks.
+- **UI sounds.** A soft tap on every press, typing as numbers are entered, a whoosh between scenes and a chime on the logo.
+- **Level.** About −14 LUFS with peaks under −1 dB, as loud as most audio on TikTok and Instagram. Each finished reel was transcribed once more to check that every line can be heard over the music.
+
+Scenes stretch to fit their line. Every tap and highlight lands on the word it shows, using the word timings ElevenLabs returns.
+
+When you upload, keep the reel's own sound. Platform music on top competes with the voice. If you add a trending sound for reach, keep it very low under the original.
 
 ## Beyond the feed
 
@@ -315,10 +340,13 @@ Everything is generated from one file, `marketing/studio/content.js`. Change a l
 ```
 cd marketing/studio
 npm install
-node render-posts.cjs          # 40 slides → out/posts
-node render-reels.cjs          # 12 reels → out/reels
-node render-reels.cjs r05      # one reel
-ELEVENLABS_API_KEY=... ELEVENLABS_VOICE_ID=... node generate-vo.cjs   # voiceover → out/vo
+node render-posts.cjs           # 40 slides → out/posts
+export ELEVENLABS_API_KEY=...   # needs Text to Speech, Speech to Text and Music
+node generate-vo.cjs --check    # voiceover → out/vo, each line checked against the script
+node generate-music.cjs         # music bed → out/music/bed.mp3 (once)
+node render-reels.cjs           # 13 reels with sound → out/reels
+node render-reels.cjs r05       # one reel
+node render-reels.cjs --stills  # two stills per scene for review → out/stills
 ```
 
-After `generate-vo.cjs` has run, run `render-reels.cjs` again and the voiceover is mixed in at each scene. If you put a music bed at `out/music/bed.mp3`, it is laid underneath.
+`generate-vo.cjs` only regenerates the lines whose text changed. With `--check` it redoes any line that does not match the script closely enough, up to three times. Set `ELEVENLABS_VOICE_ID` to try another voice. The renderer needs `ffmpeg` with `rubberband`. Pass the API key in the environment and keep it out of the repo.
