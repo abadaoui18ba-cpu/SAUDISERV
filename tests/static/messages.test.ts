@@ -1,6 +1,7 @@
 /** Every screen, message and error exists in Arabic and English (brief section 3). */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { parse, TYPE, type MessageFormatElement } from '@formatjs/icu-messageformat-parser';
 import { describe, expect, it } from 'vitest';
 
 type Tree = { [key: string]: string | Tree };
@@ -16,7 +17,36 @@ function flatten(tree: Tree, prefix = ''): Record<string, string> {
 
 const ar = flatten(load('ar'));
 const en = flatten(load('en'));
-const placeholders = (s: string) => [...s.matchAll(/\{(\w+)/g)].map((m) => m[1]).sort();
+
+/** The arguments a message takes, with their kind: "count:plural", "name", "<b>"... */
+function argumentsOf(elements: MessageFormatElement[], found = new Set<string>()): Set<string> {
+  for (const el of elements) {
+    switch (el.type) {
+      case TYPE.argument:
+        found.add(el.value);
+        break;
+      case TYPE.number:
+      case TYPE.date:
+      case TYPE.time:
+        found.add(`${el.value}:${TYPE[el.type]}`);
+        break;
+      case TYPE.plural:
+      case TYPE.select:
+        found.add(`${el.value}:${TYPE[el.type]}`);
+        for (const option of Object.values(el.options)) argumentsOf(option.value, found);
+        break;
+      case TYPE.tag:
+        found.add(`<${el.value}>`);
+        argumentsOf(el.children, found);
+        break;
+      default:
+        break;
+    }
+  }
+  return found;
+}
+
+const argumentsIn = (text: string) => [...argumentsOf(parse(text, { requiresOtherClause: true }))].sort();
 
 describe('messages', () => {
   it('have the same keys in Arabic and English', () => {
@@ -27,13 +57,18 @@ describe('messages', () => {
     for (const [key, text] of [...Object.entries(ar), ...Object.entries(en)]) expect(text.trim(), key).not.toBe('');
   });
 
-  it('use the same placeholders in both languages', () => {
-    for (const key of Object.keys(ar)) expect(placeholders(ar[key] ?? ''), key).toEqual(placeholders(en[key] ?? ''));
+  it('are valid ICU messages with the same arguments in both languages', () => {
+    for (const key of Object.keys(ar)) expect(argumentsIn(ar[key] ?? ''), key).toEqual(argumentsIn(en[key] ?? ''));
   });
 
   it('write the Arabic file in Arabic', () => {
     // Brand names, codes and the language switch are the only Latin-only entries.
     const latinOnly = Object.entries(ar).filter(([, text]) => !/[\u0600-\u06FF]/.test(text));
     expect(latinOnly.map(([k]) => k).sort()).toEqual(['brand.latin', 'shell.otherLanguage']);
+  });
+
+  it('write the English file without Arabic, except the language switch', () => {
+    const withArabic = Object.entries(en).filter(([, text]) => /[\u0600-\u06FF]/.test(text));
+    expect(withArabic.map(([k]) => k)).toEqual(['shell.otherLanguage']);
   });
 });

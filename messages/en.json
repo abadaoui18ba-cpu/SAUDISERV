@@ -12,7 +12,10 @@
     "sections": "Sections",
     "appSections": "App sections",
     "otherLanguage": "العربية",
-    "switchTheme": "Switch light or dark"
+    "switchTheme": "Switch light or dark",
+    "account": "My account",
+    "signOut": "Sign out",
+    "demoShop": "Demo shop"
   },
   "nav": {
     "groups": {
@@ -54,6 +57,16 @@
     "qc": "Quality inspector",
     "driver": "Driver"
   },
+  "perms": {
+    "takeOrders": "Take orders",
+    "editPrices": "Edit prices",
+    "measure": "Measure",
+    "assignWork": "Assign work",
+    "doStages": "Do stages",
+    "inspect": "Inspect",
+    "takePayment": "Take payment",
+    "handOver": "Hand over"
+  },
   "placeholder": {
     "badge": "Being built",
     "body": "This screen arrives in milestone {milestone}: {name}."
@@ -76,5 +89,237 @@
     "errorTitle": "Something went wrong",
     "errorBody": "That did not go through. Please try again in a moment.",
     "retry": "Try again"
+  },
+  "sms": {
+    "signInCode": "Your Khayt sign-in code: {code}\nDo not share it with anyone.",
+    "invitation": "{shop} added you to their team on Khayt. Sign in with this mobile number at: {url}"
+  },
+  "auth": {
+    "hero": {
+      "kicker": "For tailoring shops and workshops",
+      "title": "From the customer’s phone number to a thobe he approved, cut once and delivered on time.",
+      "lead": "One system on the computer, the phone and the workshop tablet. Arabic first."
+    },
+    "signIn": {
+      "title": "Sign in",
+      "lead": "Enter your mobile number and we’ll text you a code.",
+      "mobile": "Mobile number",
+      "submit": "Send the code",
+      "newShop": "New shop? Start the same way: enter your number, then create your shop."
+    },
+    "code": {
+      "title": "Enter the code",
+      "sentTo": "We sent a {length}-digit code to {mobile}. It is valid for {minutes, plural, one {# minute} other {# minutes}}.",
+      "label": "Code",
+      "submit": "Sign in",
+      "changeNumber": "Change the number",
+      "resend": "Send a new code",
+      "resent": "We sent a new code."
+    },
+    "shops": {
+      "title": "Choose a shop",
+      "lead": "You are signed in as {mobile}.",
+      "yours": "Your shops",
+      "invitations": "Invitations",
+      "invitedAs": "Invites you to join as: {role}",
+      "open": "Open",
+      "join": "Join",
+      "decline": "Decline",
+      "joinFailed": "This invitation is no longer open.",
+      "none": "Your number isn’t linked to a shop yet. If you work at a shop, ask the owner to invite you.",
+      "create": "Create a new shop",
+      "notYou": "Not your number?"
+    },
+    "signUp": {
+      "title": "Create your shop",
+      "lead": "This is enough to start. You add the commercial registration, VAT number, branches and team in Setup.",
+      "shopNameAr": "Shop name in Arabic",
+      "shopNameEn": "Shop name in English",
+      "ownerName": "Your name",
+      "submit": "Create the shop",
+      "back": "Back to shops"
+    },
+    "errors": {
+      "mobileInvalid": "Type a Saudi mobile number: 10 digits starting with 05.",
+      "codeFormat": "Type the {length}-digit code.",
+      "wrong": "That code is not right. {tries, plural, one {# try left.} other {# tries left.}}",
+      "locked": "Too many wrong tries. Ask for a new code.",
+      "expired": "This code has expired. Ask for a new code.",
+      "used": "This code was already used. Ask for a new code.",
+      "missing": "Start with your mobile number.",
+      "wait": "Wait {seconds, plural, one {# second} other {# seconds}}, then ask for a new code.",
+      "tooMany": "Too many codes were asked for this number or from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "tooManyShops": "You have reached the limit of {max, plural, one {# shop} other {# shops}} per person."
+    }
+  },
+  "forms": {
+    "optional": "optional",
+    "required": "This field is required.",
+    "tooLong": "{max, plural, one {# character} other {# characters}} at most.",
+    "invalid": "Correct the marked fields.",
+    "save": "Save",
+    "saved": "Changes saved.",
+    "cancel": "Cancel",
+    "notAllowed": "You don’t have permission to do this.",
+    "mobileInvalid": "A Saudi mobile number: 10 digits starting with 05.",
+    "phoneInvalid": "A Saudi number: mobile, landline with area code, or unified number.",
+    "crInvalid": "The commercial registration number has 10 digits.",
+    "vatInvalid": "The VAT number has 15 digits and starts and ends with 3.",
+    "wholeNumber": "A whole number from {min} to {max}."
+  },
+  "setup": {
+    "title": "Setup",
+    "lead": "People, branches and the shop’s details.",
+    "tabs": {
+      "label": "Setup sections",
+      "team": "Team and roles",
+      "branches": "Branches and rules",
+      "shop": "Shop details"
+    }
+  },
+  "team": {
+    "people": "People",
+    "add": "Add a person",
+    "name": "Name",
+    "role": "Role",
+    "worksAt": "Works at",
+    "capacity": "Daily capacity",
+    "access": "Sign-in",
+    "pcs": "{count} pcs",
+    "joined": "Joined",
+    "invited": "Invited",
+    "notInvited": "Not invited",
+    "left": "No longer here",
+    "you": "You",
+    "permissions": "What each role may do",
+    "yes": "Yes",
+    "no": "No",
+    "backToTeam": "Team and roles",
+    "form": {
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "mobile": "Mobile number",
+      "mobileHint": "They sign in with it once you invite them.",
+      "mobileChange": "Changing the number ends their current sign-in; then invite the new number.",
+      "role": "Role",
+      "branch": "Works at",
+      "capacity": "Daily capacity in pieces",
+      "capacityHint": "For workshop roles: how many pieces they finish in a day.",
+      "active": "Currently works at the shop",
+      "created": "Added to the team."
+    },
+    "invite": {
+      "title": "Access to the app",
+      "joined": "Signs in to the app with {mobile}.",
+      "invited": "Invited on {date}. They join when they sign in with their number.",
+      "none": "Not invited yet. The invitation is a text message with the sign-in link.",
+      "send": "Send an invitation",
+      "resend": "Send the invitation again",
+      "sent": "Invitation sent to {mobile}.",
+      "remove": "Remove access",
+      "cancel": "Cancel the invitation",
+      "removed": "Access removed.",
+      "cancelled": "Invitation cancelled."
+    },
+    "errors": {
+      "notFound": "This person was not found.",
+      "mobileTaken": "Another person on the team has this number.",
+      "keepOwner": "The shop needs at least one owner who works there and signs in.",
+      "branchInactive": "Choose an open branch.",
+      "inactive": "People who no longer work here can’t be invited.",
+      "noMobile": "Add their mobile number first.",
+      "alreadyJoined": "This person has already joined.",
+      "tooSoon": "An invitation was just sent. Send it again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "dailyLimit": "The shop has reached today’s limit of invitations. Try again tomorrow."
+    }
+  },
+  "branches": {
+    "add": "Add a branch",
+    "kind": "Type",
+    "kinds": {
+      "showroom": "Showroom",
+      "workshop": "Workshop"
+    },
+    "phone": "Phone",
+    "address": "Address",
+    "people": "People",
+    "peopleCount": "{count, plural, =0 {nobody} one {# person} other {# people}}",
+    "closed": "Closed",
+    "edit": "Edit",
+    "rules": "Rules",
+    "vat": "VAT",
+    "vatValue": "15%, included in prices",
+    "backToBranches": "Branches and rules",
+    "form": {
+      "nameAr": "Branch name in Arabic",
+      "nameEn": "Branch name in English",
+      "kind": "Branch type",
+      "showroomHint": "Receives customers and orders.",
+      "workshopHint": "Where the pieces are made.",
+      "phone": "Phone number",
+      "address": "Address",
+      "active": "The branch is open",
+      "created": "Branch added."
+    },
+    "errors": {
+      "notFound": "This branch was not found.",
+      "hasPeople": "{count, plural, one {# person works} other {# people work}} at this branch. Move them to another branch first.",
+      "lastBranch": "The shop needs at least one open branch."
+    }
+  },
+  "shop": {
+    "nameAr": "Shop name in Arabic",
+    "nameEn": "Shop name in English",
+    "cr": "Commercial registration number",
+    "crHint": "10 digits.",
+    "vat": "VAT number",
+    "vatHint": "15 digits, shown on tax invoices.",
+    "demo": "This is a demo shop; all its data is invented."
+  },
+  "account": {
+    "title": "My account",
+    "lead": "Your number, your language, the app’s look and the shops you work in.",
+    "mobile": "Mobile number",
+    "mobileHint": "You sign in to Khayt with it, in every shop you work in.",
+    "language": "Language",
+    "theme": "Appearance",
+    "themes": {
+      "light": "Light",
+      "dark": "Dark",
+      "system": "Same as this device"
+    },
+    "shops": "Shops",
+    "currentShop": "Current shop",
+    "switchShop": "Change shop",
+    "signOutHint": "From this device only."
+  },
+  "checklist": {
+    "title": "Start here",
+    "lead": "A few steps to get the shop ready.",
+    "done": "Done",
+    "hide": "Hide this list",
+    "profile": {
+      "title": "Shop details",
+      "body": "Commercial registration and VAT numbers, for tax invoices.",
+      "action": "Complete the details"
+    },
+    "team": {
+      "title": "Your team",
+      "body": "Add the people who work with you, with their role and branch.",
+      "action": "Add people"
+    },
+    "invite": {
+      "title": "Invitations",
+      "body": "Invite each person to sign in with their mobile number.",
+      "action": "Send invitations"
+    }
+  },
+  "dev": {
+    "outboxTitle": "Development outbox",
+    "outboxLead": "Text messages are not sent until an SMS provider is chosen; they appear here instead.",
+    "empty": "No messages.",
+    "to": "To",
+    "sentAt": "Sent at",
+    "message": "Message"
   }
 }
