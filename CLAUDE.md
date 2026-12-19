@@ -18,25 +18,37 @@ The full brief is `docs/brief.md`. Read it before any milestone work. Progress i
 
 ## Stack
 
-TypeScript (strict) · Next.js App Router · React · PostgreSQL + Prisma (migrations in `prisma/migrations`) · Tailwind CSS with brand tokens as CSS variables · next-intl (`messages/ar.json`, `messages/en.json`) · pg-boss job queue · S3-compatible storage (MinIO locally) · PDFs from HTML with headless Chromium · Vitest (rules) and Playwright (flows) · GitHub Actions · Docker.
+TypeScript (strict) · Next.js 16 App Router (`proxy.ts` replaces middleware; its docs for this version are in `node_modules/next/dist/docs`) · React 19 · PostgreSQL + Prisma (migrations in `prisma/migrations`) · Tailwind CSS with brand tokens as CSS variables · next-intl (`messages/ar.json`, `messages/en.json`) · pg-boss job queue · S3-compatible storage (Versity S3 Gateway locally; MinIO no longer ships images) · PDFs from HTML with headless Chromium · Vitest (rules) and Playwright (flows) · GitHub Actions · Docker.
 
 Layout: `src/domain` pure business rules (unit-tested) · `src/server` data layer, auth and services (all tenant access goes through the scoped layer; Postgres row-level security is the second guard) · `src/app` routes and server actions · `src/components` UI · `src/worker` job worker · `e2e` Playwright flows.
 
 Multi-tenancy: every tenant-owned table has `tenant_id`, row-level security is enabled and forced, and the app connects as a role without BYPASSRLS. Use `withTenant()` for tenant data; global tables (users, sessions, link tokens, devices) are only read by the auth and link modules.
 
+Conventions for a new tenant table (`tests/db/rls-coverage.db.test.ts` fails when one of the first three is missing):
+- `tenantId String @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid`, `@@unique([tenantId, id])`, and every reference to another tenant table is composite: `fields: [tenantId, xId], references: [tenantId, id]`.
+- In its migration: `SELECT app_enable_tenant_rls('table_name');` (enables and forces row-level security with the `tenant_isolation` policy).
+- Add the model name to `TENANT_MODELS` in `src/server/tenant.ts`.
+- Add a row for it to `createShop()` in `tests/db/helpers.ts`, so the isolation tests cover it.
+- `pnpm db:migrate` re-runs `scripts/db-setup.ts`, which grants the app role access to new tables. Tables the app must not change or delete from (like `audit_logs`) get a REVOKE there.
+
+Money is integer halalas; dates Gregorian; digits Latin in both languages; time zone Asia/Riyadh. Job data carries ids only; a handler loads what it needs inside `withTenant()`.
+
 ## Run, test, seed
 
 ```bash
 pnpm install
-cp .env.example .env            # then adjust if needed
-docker compose up -d db minio   # Postgres and MinIO
-pnpm db:setup                   # create the app database role (once)
-pnpm db:migrate                 # apply migrations
-pnpm db:seed                    # demo shop "Al Noor Tailoring"
-pnpm dev                        # app on http://localhost:3000
-pnpm worker                     # job worker (messages, reminders)
+cp .env.example .env              # then adjust if needed
+docker compose up -d db storage   # Postgres and S3-compatible storage
+pnpm db:migrate                   # app database role, grants, migrations (pnpm db:setup redoes only the role and grants)
+pnpm db:seed                      # demo shop "Al Noor Tailoring" (replaces only that shop)
+pnpm dev                          # app on http://localhost:3000
+pnpm worker                       # job worker (messages, reminders)
 ```
 
-Checks: `pnpm lint` · `pnpm typecheck` · `pnpm test` (Vitest; integration tests need the database) · `pnpm test:e2e` (Playwright) · `pnpm check` runs lint, typecheck and unit tests.
+Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health`.
+
+Checks: `pnpm lint` · `pnpm typecheck` · `pnpm test` (Vitest: `test:unit`, and `test:db` which needs the database) · `pnpm test:e2e` (Playwright, desktop and 390 px phone; starts `pnpm dev` on port 3100 unless `E2E_PORT` names a running server) · `pnpm check` runs lint, typecheck and unit tests. CI (`.github/workflows/ci.yml`) runs all of them and builds and smoke-tests both Docker images.
+
+Prisma refuses `migrate reset` from an AI agent without the owner's consent: don't bypass that; drop and recreate test data instead.
 
 New migration: edit `prisma/schema.prisma`, then `pnpm db:migrate:dev --name <change>`; add row-level security for any new tenant table in the same migration.
