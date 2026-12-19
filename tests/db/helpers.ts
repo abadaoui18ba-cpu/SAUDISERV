@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { audit } from '@/server/audit';
 import { nextNumber } from '@/server/counters';
@@ -14,7 +14,22 @@ export interface TestShop {
   customerId: string;
   profileId: string;
   measurementSetId: string;
+  designId: string;
+  /** The approval link's token (only its hash is stored). */
+  linkToken: string;
+  linkId: string;
 }
+
+/** A design's choices as the studio saves them (src/domain/catalog.ts DesignSpec). */
+export const TEST_SPEC = {
+  cloth: 'jp',
+  colour: 'W-02',
+  pattern: 'plain',
+  options: { collar: 'saudi', placket: 'open', ptip: 'point', cuff: 'plain', pocket: 'point', side: 'two', hem: 'straight', fit: 'regular', trim: 'none' },
+  button: 'BT-01',
+  trimColour: 'Z-01',
+  monogram: '',
+};
 
 /** Creates a shop with one row in every shop table, through the app's own scoped layer. */
 export async function createShop(label: string): Promise<TestShop> {
@@ -45,6 +60,24 @@ export async function createShop(label: string): Promise<TestShop> {
       },
     });
     await tx.accessLog.create({ data: { staffId: staff.id, action: 'customer.view', customerId: customer.id } });
+    await tx.catalogChoice.create({ data: { key: 'collar.qatari', price: 2_500 } });
+    const design = await tx.design.create({
+      data: { number: await nextNumber(tx, 'design'), customerId: customer.id, profileId: profile.id, status: 'sent', spec: TEST_SPEC, createdById: staff.id },
+    });
+    await tx.designEvent.create({ data: { designId: design.id, version: 1, kind: 'created', staffId: staff.id } });
+    const linkToken = randomBytes(32).toString('base64url');
+    const link = await tx.designLink.create({
+      data: {
+        tokenHash: createHash('sha256').update(linkToken).digest('hex'),
+        designId: design.id,
+        version: 1,
+        createdById: staff.id,
+        expiresAt: new Date(Date.now() + 14 * 86_400_000),
+      },
+    });
+    await tx.designApproval.create({
+      data: { designId: design.id, version: 1, channel: 'counter', staffId: staff.id, snapshot: { spec: TEST_SPEC }, total: 28_000 },
+    });
     return {
       tenantId,
       branchId: branch.id,
@@ -55,6 +88,9 @@ export async function createShop(label: string): Promise<TestShop> {
       customerId: customer.id,
       profileId: profile.id,
       measurementSetId: measurementSet.id,
+      designId: design.id,
+      linkToken,
+      linkId: link.id,
     };
   });
 }

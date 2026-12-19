@@ -4,35 +4,28 @@
  * small aligned parts (collar, placket, pocket, cuffs), composed and recoloured on a canvas.
  * Everything here is pure; compose.ts does the drawing.
  */
+import {
+  buttonHex,
+  CLOTH_GLOSS,
+  colourHex,
+  DEFAULT_OPTIONS as CATALOG_DEFAULT_OPTIONS,
+  trimHex,
+  type Cloth,
+  type DesignOptions,
+  type DesignSpec,
+  type Pattern,
+} from '@/domain/catalog';
 import type { Measure, Measurements } from '@/domain/measurements';
 
 /** Size of every image in public/thobe, in pixels. */
 export const IMAGE = { width: 768, height: 1152 } as const;
 
-export type Collar = 'saudi' | 'kuwaiti' | 'qatari' | 'stand' | 'emirati' | 'omani';
-export type Placket = 'open' | 'hidden' | 'zip';
-export type PlacketTip = 'point' | 'square';
-export type Cuff = 'plain' | 'button' | 'kabak' | 'wide';
-export type Pocket = 'point' | 'square' | 'none';
-export type Side = 'two' | 'none';
-export type Hem = 'straight' | 'slit';
-export type Fit = 'slim' | 'regular' | 'loose';
-export type Trim = 'none' | 'contrast' | 'tone';
-export type Pattern = 'plain' | 'stripe' | 'twill';
-/** Cloth codes of the prototype (CLOTH in studio.js): Japanese blend, Swiss cotton, satin, wool, linen, crepe, bisht wool. */
-export type Cloth = 'jp' | 'sw' | 'sat' | 'wl' | 'ln' | 'cr' | 'bw';
-
-export interface ThobeOptions {
-  collar: Collar;
-  placket: Placket;
-  ptip: PlacketTip;
-  cuff: Cuff;
-  pocket: Pocket;
-  side: Side;
-  hem: Hem;
-  fit: Fit;
-  trim: Trim;
-}
+/** The option codes are the catalog's (src/domain/catalog.ts). */
+export type ThobeOptions = DesignOptions;
+export type Collar = DesignOptions['collar'];
+export type Fit = DesignOptions['fit'];
+/** Cloth codes of the prototype (CLOTH in studio.js); the thobe uses the catalog's first five. */
+export type FigureCloth = Cloth | 'cr' | 'bw';
 
 /** How the thobe looks: the design's choices and colours. */
 export interface ThobeLook {
@@ -45,23 +38,13 @@ export interface ThobeLook {
   buttonHex: string;
   trimHex: string;
   pattern: Pattern;
-  cloth: Cloth;
+  cloth: FigureCloth;
   /** Shine of the cloth, 0 to 1 */
   gloss: number;
 }
 
 /** TH0 in studio.js. */
-export const DEFAULT_OPTIONS: ThobeOptions = {
-  collar: 'saudi',
-  placket: 'open',
-  ptip: 'point',
-  cuff: 'plain',
-  pocket: 'point',
-  side: 'two',
-  hem: 'straight',
-  fit: 'regular',
-  trim: 'none',
-};
+export const DEFAULT_OPTIONS: ThobeOptions = CATALOG_DEFAULT_OPTIONS;
 
 /**
  * The figure of the measurement card (figD in pro.js): a soft white thobe in Japanese blend
@@ -78,6 +61,21 @@ export const MEASUREMENT_LOOK: ThobeLook = {
   cloth: 'jp',
   gloss: 0.1,
 };
+
+/** How a design looks from the front or the back (thobePhoto in photo.js). */
+export function lookOf(spec: DesignSpec, view: ThobeLook['view'] = 'front'): ThobeLook {
+  return {
+    view,
+    hex: colourHex(spec.colour),
+    options: spec.options,
+    monogram: spec.monogram,
+    buttonHex: buttonHex(spec.button),
+    trimHex: trimHex(spec.trimColour),
+    pattern: spec.pattern,
+    cloth: spec.cloth,
+    gloss: CLOTH_GLOSS[spec.cloth],
+  };
+}
 
 /** Where each part sits on the base photo, in image pixels (TPH.pos). */
 export const PART_POSITION = {

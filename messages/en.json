@@ -92,7 +92,8 @@
   },
   "sms": {
     "signInCode": "Your Khayt sign-in code: {code}\nDo not share it with anyone.",
-    "invitation": "{shop} added you to their team on Khayt. Sign in with this mobile number at: {url}"
+    "invitation": "{shop} added you to their team on Khayt. Sign in with this mobile number at: {url}",
+    "designApproval": "{shop}: your thobe design {no} is ready to review and approve."
   },
   "auth": {
     "hero": {

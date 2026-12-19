@@ -1,7 +1,7 @@
 import 'server-only';
 import type { TenantDb } from './tenant';
 
-export type CounterName = 'order' | 'invoice' | 'credit_note';
+export type CounterName = 'order' | 'invoice' | 'credit_note' | 'design';
 
 /**
  * The next number of a per-shop counter. The row stays locked until the surrounding

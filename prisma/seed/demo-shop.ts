@@ -6,14 +6,21 @@
  * the shop is marked `isDemo`, and real shops enter their own data.
  * Money is in halalas (SAR × 100).
  */
-import type { Measurements } from '../../src/domain/measurements';
+import { createHash, randomBytes } from 'node:crypto';
+import { DEFAULT_OPTIONS, designPrice, type DesignOptions, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
+import { linkExpiry } from '../../src/domain/design';
+import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
 import { searchKey } from '../../src/domain/search';
+import { riyadhYear } from '../../src/i18n/format';
 import type {
   BranchKind,
   CustomerChannel,
+  DesignEventKind,
+  DesignStatus,
   GarmentKind,
   MeasurementSource,
   MessagePurpose,
+  Prisma,
   PrismaClient,
   ProfileRelation,
   StaffRole,
@@ -284,6 +291,146 @@ export const demoCustomers: {
 /** The demo number of a customer: 05 0000 and the four digits the prototype shows. */
 export const demoCustomerMobile = (tail: string) => `+96650000${tail}`;
 
+/**
+ * The studio prices of the prototype (OG, CLOTH, PAT and the monogram in prototype/studio.js):
+ * extra charges per choice; everything else is offered at no extra charge. The thobe and the
+ * boy's thobe are priced by their garment types above.
+ */
+export const demoCatalog: { key: string; price: number }[] = [
+  { key: 'cloth.sw', price: SAR(140) },
+  { key: 'cloth.sat', price: SAR(60) },
+  { key: 'cloth.wl', price: SAR(120) },
+  { key: 'cloth.ln', price: SAR(90) },
+  { key: 'pattern.stripe', price: SAR(15) },
+  { key: 'pattern.twill', price: SAR(15) },
+  { key: 'collar.qatari', price: SAR(10) },
+  { key: 'collar.emirati', price: SAR(15) },
+  { key: 'collar.omani', price: SAR(15) },
+  { key: 'placket.hidden', price: SAR(15) },
+  { key: 'placket.zip', price: SAR(10) },
+  { key: 'cuff.kabak', price: SAR(25) },
+  { key: 'side.phone', price: SAR(10) },
+  { key: 'trim.tone', price: SAR(60) },
+  { key: 'trim.contrast', price: SAR(40) },
+  { key: 'monogram', price: SAR(20) },
+];
+
+const thobe = (options: Partial<DesignOptions>, rest: Partial<Omit<DesignSpec, 'options'>> = {}): DesignSpec => ({
+  cloth: 'jp',
+  colour: 'W-02',
+  pattern: 'plain',
+  button: 'BT-01',
+  trimColour: 'Z-01',
+  monogram: '',
+  ...rest,
+  options: { ...DEFAULT_OPTIONS, ...options },
+});
+
+interface DemoDesignEvent {
+  daysAgo: number;
+  version: number;
+  kind: DesignEventKind;
+  /** The customer's change request */
+  note?: string;
+}
+
+/**
+ * The designs of the prototype (DZ in prototype/studio.js), D-201 to D-206, with their
+ * timelines. Approvals in the demo have no signature or picture: nobody signed them.
+ */
+export const demoDesigns: {
+  number: number;
+  /** The customer's four digits, and which of their people */
+  customer: string;
+  profile: number;
+  by: string;
+  spec: DesignSpec;
+  status: DesignStatus;
+  version: number;
+  changeNote?: string;
+  events: DemoDesignEvent[];
+}[] = [
+  {
+    number: 201,
+    customer: '4821',
+    profile: 0,
+    by: 'lay',
+    // Version 1 had a visible placket; the customer asked for a hidden one.
+    spec: thobe({ placket: 'hidden', ptip: 'square', cuff: 'kabak', fit: 'slim' }, { monogram: 'KH' }),
+    status: 'approved',
+    version: 2,
+    events: [
+      { daysAgo: 34, version: 1, kind: 'created' },
+      { daysAgo: 34, version: 1, kind: 'sent' },
+      { daysAgo: 33, version: 1, kind: 'change_requested', note: 'أريد الجبزور مخفياً.' },
+      { daysAgo: 33, version: 2, kind: 'new_version' },
+      { daysAgo: 33, version: 2, kind: 'sent' },
+      { daysAgo: 32, version: 2, kind: 'approved_link' },
+    ],
+  },
+  {
+    number: 202,
+    customer: '4821',
+    profile: 0,
+    by: 'lay',
+    spec: thobe({ placket: 'hidden', cuff: 'kabak' }, { cloth: 'wl', colour: 'G-26', button: 'BT-05' }),
+    status: 'sent',
+    version: 1,
+    events: [
+      { daysAgo: 1, version: 1, kind: 'created' },
+      { daysAgo: 1, version: 1, kind: 'sent' },
+    ],
+  },
+  {
+    number: 203,
+    customer: '4821',
+    profile: 1,
+    by: 'lay',
+    spec: thobe({ collar: 'stand' }),
+    status: 'draft',
+    version: 1,
+    events: [{ daysAgo: 0, version: 1, kind: 'created' }],
+  },
+  {
+    number: 204,
+    customer: '6612',
+    profile: 0,
+    by: 'lay',
+    spec: thobe({ cuff: 'kabak' }, { colour: 'C-11', button: 'BT-02' }),
+    status: 'draft',
+    version: 1,
+    events: [{ daysAgo: 0, version: 1, kind: 'created' }],
+  },
+  {
+    number: 205,
+    customer: '2087',
+    profile: 0,
+    by: 'lay',
+    spec: thobe({ cuff: 'kabak', trim: 'tone' }, { cloth: 'sw', colour: 'W-01', button: 'BT-02' }),
+    status: 'changes',
+    version: 1,
+    changeNote: 'أريد أن أراه بدون التطريز قبل أن أقرر.',
+    events: [
+      { daysAgo: 2, version: 1, kind: 'created' },
+      { daysAgo: 2, version: 1, kind: 'sent' },
+      { daysAgo: 1, version: 1, kind: 'change_requested', note: 'أريد أن أراه بدون التطريز قبل أن أقرر.' },
+    ],
+  },
+  {
+    number: 206,
+    customer: '5148',
+    profile: 0,
+    by: 'lay',
+    spec: thobe({ placket: 'hidden', cuff: 'kabak' }, { cloth: 'wl', colour: 'B-36', button: 'BT-05' }),
+    status: 'approved',
+    version: 1,
+    events: [
+      { daysAgo: 9, version: 1, kind: 'created' },
+      { daysAgo: 9, version: 1, kind: 'approved_counter' },
+    ],
+  },
+];
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function millimetres(cm: Cm): Measurements {
@@ -348,6 +495,9 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       await tx.messageTemplate.createMany({
         data: demoTemplates.map((t) => ({ tenantId: DEMO_TENANT_ID, ...t })),
       });
+      await tx.catalogChoice.createMany({
+        data: demoCatalog.map((c) => ({ tenantId: DEMO_TENANT_ID, key: c.key, price: c.price })),
+      });
 
       const staffIds = new Map(
         (await tx.staff.findMany({ where: { tenantId: DEMO_TENANT_ID }, select: { id: true, nameEn: true } })).map((s) => [
@@ -403,7 +553,128 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
           });
         }
       }
+
+      await seedDesigns(tx, staffIds, now);
     },
     { timeout: 60_000 },
   );
+}
+
+type SeedTx = Prisma.TransactionClient;
+
+/** The designs, their links, timelines and approvals, as the studio would have made them. */
+async function seedDesigns(tx: SeedTx, staffIds: Map<string | undefined, string>, now: number): Promise<void> {
+  const garments = await tx.garmentType.findMany({ where: { tenantId: DEMO_TENANT_ID, code: { in: ['thobe', 'kid_thobe'] } } });
+  const catalog: ShopCatalog = {
+    thobe: garments.find((g) => g.code === 'thobe')?.basePrice ?? null,
+    kidThobe: garments.find((g) => g.code === 'kid_thobe')?.basePrice ?? null,
+    prices: Object.fromEntries(demoCatalog.map((c) => [c.key, c.price])),
+    off: [],
+  };
+  const at = (daysAgo: number, minutes: number) => new Date(now - daysAgo * DAY_MS + minutes * 60_000);
+
+  for (const d of demoDesigns) {
+    const customer = await tx.customer.findFirstOrThrow({
+      where: { tenantId: DEMO_TENANT_ID, mobile: demoCustomerMobile(d.customer) },
+      select: { id: true, profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, relation: true, birthYear: true } } },
+    });
+    const profile = customer.profiles[d.profile];
+    if (!profile) throw new Error(`Demo design ${d.number}: no profile ${d.profile}`);
+    const by = staffIds.get(d.by) ?? '';
+    // Events of the same day follow each other a few minutes apart, in the order listed.
+    const times = d.events.map((e, i) => at(e.daysAgo, i * 7));
+    const design = await tx.design.create({
+      data: {
+        tenantId: DEMO_TENANT_ID,
+        number: d.number,
+        customerId: customer.id,
+        profileId: profile.id,
+        status: d.status,
+        version: d.version,
+        revision: d.events.length,
+        spec: { ...d.spec, options: { ...d.spec.options } },
+        changeNote: d.changeNote ?? null,
+        createdById: by,
+        createdAt: times[0] ?? new Date(now),
+        updatedAt: times.at(-1) ?? new Date(now),
+      },
+    });
+
+    let linkId: string | null = null;
+    for (const [i, e] of d.events.entries()) {
+      const time = times[i] ?? new Date(now);
+      if (e.kind === 'sent') {
+        if (linkId) await tx.designLink.update({ where: { id: linkId }, data: { revokedAt: time } });
+        const link = await tx.designLink.create({
+          data: {
+            tenantId: DEMO_TENANT_ID,
+            // Nobody holds these tokens: to try the link, send the design again from the studio.
+            tokenHash: createHash('sha256').update(randomBytes(32)).digest('hex'),
+            designId: design.id,
+            version: e.version,
+            createdById: by,
+            createdAt: time,
+            expiresAt: linkExpiry(time),
+          },
+        });
+        linkId = link.id;
+      }
+      const viaLink = e.kind === 'change_requested' || e.kind === 'approved_link';
+      await tx.designEvent.create({
+        data: {
+          tenantId: DEMO_TENANT_ID,
+          designId: design.id,
+          at: time,
+          version: e.version,
+          kind: e.kind,
+          staffId: viaLink ? null : by,
+          linkId: viaLink ? linkId : null,
+          note: e.note ?? null,
+          channel: e.kind === 'sent' ? 'sms' : null,
+        },
+      });
+      if (e.kind === 'approved_counter' || e.kind === 'approved_link') {
+        const child = isChild(profile.birthYear, time, riyadhYear);
+        const price = designPrice(d.spec, catalog, child);
+        if (!price) throw new Error(`Demo design ${d.number}: no price`);
+        const set = await tx.measurementSet.findFirst({
+          where: { tenantId: DEMO_TENANT_ID, profileId: profile.id, takenAt: { lte: time } },
+          orderBy: { takenAt: 'desc' },
+        });
+        const garment = price.lines[0]?.kind === 'garment' ? price.lines[0].garment : 'thobe';
+        const snapshot = {
+          number: d.number,
+          version: e.version,
+          spec: d.spec,
+          garment,
+          price,
+          person: { profileId: profile.id, name: profile.name, relation: profile.relation, birthYear: profile.birthYear, child },
+          measurements: set
+            ? {
+                setId: set.id,
+                takenAt: set.takenAt.toISOString(),
+                source: set.source,
+                mm: Object.fromEntries(MEASURES.map((m) => [m, set[m]])),
+                state: freshness(set, child, time).state,
+              }
+            : null,
+        };
+        await tx.designApproval.create({
+          data: {
+            tenantId: DEMO_TENANT_ID,
+            designId: design.id,
+            version: e.version,
+            approvedAt: time,
+            channel: e.kind === 'approved_counter' ? 'counter' : 'link',
+            staffId: e.kind === 'approved_counter' ? by : null,
+            linkId: e.kind === 'approved_link' ? linkId : null,
+            snapshot: JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonValue,
+            total: price.total,
+          },
+        });
+      }
+    }
+  }
+  // The next design the shop starts follows the last one (D-207).
+  await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'design', value: Math.max(...demoDesigns.map((d) => d.number)) } });
 }

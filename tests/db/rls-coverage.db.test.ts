@@ -98,28 +98,28 @@ describe('app database role', () => {
     expect(role).toEqual({ rolsuper: false, rolbypassrls: false, rolcreaterole: false, rolcreatedb: false });
   });
 
-  it('can only add to the access log and the measurement sets, never change or delete them', async () => {
+  it('can only add to the logs, measurement sets and design history, never change or delete them', async () => {
+    const tables = ['access_logs', 'measurement_sets', 'design_events', 'design_approvals'];
     const can = await asOwner(async (client) => {
       const q = async (table: string, privilege: string) =>
         (await client.query('SELECT has_table_privilege($1, $2, $3) AS ok', [appRole, table, privilege])).rows[0].ok as boolean;
       const out: Record<string, boolean> = {};
-      for (const table of ['access_logs', 'measurement_sets']) {
+      for (const table of tables) {
         for (const privilege of ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) out[`${table} ${privilege}`] = await q(table, privilege);
       }
       return out;
     });
-    expect(can).toEqual({
-      'access_logs SELECT': true,
-      'access_logs INSERT': true,
-      'access_logs UPDATE': false,
-      'access_logs DELETE': false,
-      'access_logs TRUNCATE': false,
-      'measurement_sets SELECT': true,
-      'measurement_sets INSERT': true,
-      'measurement_sets UPDATE': false,
-      'measurement_sets DELETE': false,
-      'measurement_sets TRUNCATE': false,
-    });
+    const expected: Record<string, boolean> = {};
+    for (const table of tables) {
+      Object.assign(expected, {
+        [`${table} SELECT`]: true,
+        [`${table} INSERT`]: true,
+        [`${table} UPDATE`]: false,
+        [`${table} DELETE`]: false,
+        [`${table} TRUNCATE`]: false,
+      });
+    }
+    expect(can).toEqual(expected);
   });
 
   it('cannot change or delete the audit log, delete shops, or read migration history', async () => {

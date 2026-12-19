@@ -37,3 +37,15 @@ export function riyadhYear(date: Date): number {
 export function formatMonthYear(date: Date, locale: string): string {
   return new Intl.DateTimeFormat(tag(locale), { month: 'short', year: 'numeric', timeZone: TIME_ZONE }).format(date);
 }
+
+/**
+ * Money from halalas, as the prototype shows it: "1,240 ر.س" / "SAR 1,240", with halalas only
+ * when there are any ("15.50 ر.س"). Latin digits in both languages.
+ */
+export function formatMoney(halalas: number, locale: string): string {
+  const riyals = Math.abs(halalas) / 100;
+  const whole = Number.isInteger(riyals);
+  const n = new Intl.NumberFormat('en-US', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(riyals);
+  const sign = halalas < 0 ? '−' : '';
+  return locale === 'en' ? `${sign}SAR ${n}` : `${sign}${n} ر.س`;
+}

@@ -23,7 +23,9 @@ import { can, canOpen } from '@/domain/roles';
 import { parseCustomerQuery, searchKey, type CustomerQuery } from '@/domain/search';
 import { riyadhYear } from '@/i18n/format';
 import { audit } from './audit';
+import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
+import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, PermissionError, type Viewer } from './viewer';
 
@@ -407,19 +409,20 @@ export async function saveProfile(viewer: Viewer, customerId: string, profileId:
   });
 }
 
-export type RemoveProfileResult = { ok: true } | { ok: false; reason: 'notFound' | 'hasMeasurements' };
+export type RemoveProfileResult = { ok: true } | { ok: false; reason: 'notFound' | 'hasMeasurements' | 'hasDesigns' };
 
-/** Removes a person added by mistake. One with measurements stays: their history is kept. */
+/** Removes a person added by mistake. One with measurements or designs stays: their history is kept. */
 export async function removeProfile(viewer: Viewer, customerId: string, profileId: string): Promise<RemoveProfileResult> {
   assertCustomers(viewer);
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
   return withTenant(viewer.tenantId, async (tx): Promise<RemoveProfileResult> => {
     const profile = await tx.customerProfile.findFirst({
       where: { id: profileId, customerId },
-      select: { _count: { select: { measurementSets: true } } },
+      select: { _count: { select: { measurementSets: true, designs: true } } },
     });
     if (!profile) return { ok: false, reason: 'notFound' };
     if (profile._count.measurementSets > 0) return { ok: false, reason: 'hasMeasurements' };
+    if (profile._count.designs > 0) return { ok: false, reason: 'hasDesigns' };
     await tx.customerProfile.delete({ where: { id: profileId } });
     await audit(tx, { actorId: viewer.staffId, action: 'profile.removed', entity: 'customer_profile', entityId: profileId, after: { customerId } });
     return { ok: true };
@@ -583,6 +586,19 @@ export interface CustomerExport {
     /** Newest first; values in centimetres */
     measurements: { takenAt: string; source: Source; recordedBy: string; cm: Record<Measure, number> }[];
   }[];
+  /** Thobe designs and their approvals; each signature and picture as a data URL */
+  designs: (Omit<DesignExport, 'approvals'> & {
+    approvals: (Omit<DesignExport['approvals'][number], 'signatureKey' | 'imageKey'> & { signature: string | null; image: string | null })[];
+  })[];
+}
+
+/** A stored file as a data URL, for the export; null when it is gone. */
+async function dataUrl(key: string | null): Promise<string | null> {
+  if (!key) return null;
+  const file = await getFile(key);
+  if (!file) return null;
+  const bytes = Buffer.from(await new Response(file.body).arrayBuffer());
+  return `data:${file.contentType ?? 'application/octet-stream'};base64,${bytes.toString('base64')}`;
 }
 
 /**
@@ -593,7 +609,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
   assertCanManageShop(viewer);
   if (!isUuid(id)) return null;
   const now = new Date();
-  return withTenant(viewer.tenantId, async (tx) => {
+  const found = await withTenant(viewer.tenantId, async (tx) => {
     const c = await tx.customer.findUnique({
       where: { id },
       select: {
@@ -628,7 +644,8 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     if (!c) return null;
     await logAccess(tx, viewer, c.id, 'customer.export', now);
     await audit(tx, { actorId: viewer.staffId, action: 'customer.exported', entity: 'customer', entityId: c.id });
-    return {
+    const designs = await customerDesignsForExport(tx, c.id);
+    const data: Omit<CustomerExport, 'designs'> = {
       exportedAt: now.toISOString(),
       shop: c.tenant.nameAr,
       customer: {
@@ -655,23 +672,41 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
         })),
       })),
     };
+    return { data, designs };
   });
+  if (!found) return null;
+
+  // The files are read once the transaction is over.
+  const designs: CustomerExport['designs'] = [];
+  for (const d of found.designs) {
+    const approvals = [];
+    for (const { signatureKey, imageKey, ...a } of d.approvals) {
+      approvals.push({ ...a, signature: await dataUrl(signatureKey), image: await dataUrl(imageKey) });
+    }
+    designs.push({ ...d, approvals });
+  }
+  return { ...found.data, designs };
 }
 
 export type DeleteCustomerResult = { ok: true } | { ok: false; reason: 'notFound' };
 
 /**
- * Deletes a customer with their profiles and measurement history, on their request (PDPL).
- * The owner's. The audit and access logs keep only ids, so nothing personal stays behind.
+ * Deletes a customer with their profiles, measurement history and designs, on their request
+ * (PDPL), then the signatures and pictures of their approvals. The owner's. The audit and
+ * access logs keep only ids, so nothing personal stays behind.
  */
 export async function deleteCustomer(viewer: Viewer, id: string): Promise<DeleteCustomerResult> {
   assertCanManageShop(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
-  return withTenant(viewer.tenantId, async (tx): Promise<DeleteCustomerResult> => {
+  const files = await withTenant(viewer.tenantId, async (tx) => {
     const found = await tx.customer.findUnique({ where: { id }, select: { id: true } });
-    if (!found) return { ok: false, reason: 'notFound' };
+    if (!found) return null;
+    const keys = await customerApprovalFiles(tx, id);
     await tx.customer.delete({ where: { id } });
     await audit(tx, { actorId: viewer.staffId, action: 'customer.deleted', entity: 'customer', entityId: id });
-    return { ok: true };
+    return keys;
   });
+  if (!files) return { ok: false, reason: 'notFound' };
+  await deleteFiles(files);
+  return { ok: true };
 }

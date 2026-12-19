@@ -7,8 +7,10 @@ import {
   DEMO_TENANT_ID,
   demoAddOns,
   demoBranches,
+  demoCatalog,
   demoCustomerMobile,
   demoCustomers,
+  demoDesigns,
   demoGarments,
   demoStaff,
   demoTemplates,
@@ -83,5 +85,42 @@ describe('demo shop seed', () => {
     // Abu Saleh has no phone: he collects with the printed receipt.
     expect(shop.customers.filter((c) => c.mobile === null)).toMatchObject([{ name: 'أبو صالح', channel: 'receipt', marketingConsent: false }]);
     expect(shop.customers.find((c) => c.isCompany)?.profiles.map((p) => p.relation)).toEqual(['size', 'size']);
+  });
+
+  it('has the prototype designs D-201 to D-206, priced from the demo catalog', async () => {
+    const studio = await withTenant(DEMO_TENANT_ID, async (tx) => ({
+      choices: await tx.catalogChoice.count(),
+      designs: await tx.design.findMany({
+        orderBy: { number: 'asc' },
+        include: {
+          customer: { select: { name: true } },
+          profile: { select: { name: true } },
+          approvals: true,
+          links: { orderBy: { createdAt: 'asc' } },
+          events: { orderBy: [{ at: 'asc' }, { id: 'asc' }] },
+        },
+      }),
+      counter: await tx.counter.findUnique({ where: { tenantId_name: { tenantId: DEMO_TENANT_ID, name: 'design' } } }),
+    }));
+    expect(studio.choices).toBe(demoCatalog.length);
+    expect(studio.designs.map((d) => [d.number, d.status, d.version])).toEqual(demoDesigns.map((d) => [d.number, d.status, d.version]));
+    expect(studio.counter?.value).toBe(206);
+
+    const [d201, d202, d203, , d205, d206] = studio.designs;
+    // D-201: thobe 280 + hidden placket 15 + cufflinks 25 + monogram 20, approved on the link (version 2).
+    expect(d201?.approvals).toMatchObject([{ version: 2, channel: 'link', total: 34_000, signatureKey: null, imageKey: null }]);
+    expect(d201?.events.map((e) => e.kind)).toEqual(['created', 'sent', 'change_requested', 'new_version', 'sent', 'approved_link']);
+    expect(d201?.links.map((l) => [l.version, l.revokedAt !== null])).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+    expect(d202).toMatchObject({ status: 'sent', customer: { name: 'خالد الحربي' } });
+    expect(d202?.links[0]?.expiresAt.getTime()).toBeGreaterThan(Date.now());
+    // D-203 is for Saud, Khalid's son.
+    expect(d203?.profile.name).toBe('سعود');
+    expect(d205).toMatchObject({ status: 'changes', changeNote: 'أريد أن أراه بدون التطريز قبل أن أقرر.' });
+    // D-206: thobe 280 + wool 120 + hidden placket 15 + cufflinks 25, approved at the counter.
+    expect(d206?.approvals).toMatchObject([{ version: 1, channel: 'counter', total: 44_000 }]);
+    expect(d206?.approvals[0]?.snapshot).toMatchObject({ garment: 'thobe', person: { name: 'تركي', child: false }, measurements: { state: 'valid' } });
   });
 });

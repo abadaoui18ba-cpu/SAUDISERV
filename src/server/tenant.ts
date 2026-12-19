@@ -25,6 +25,11 @@ export const TENANT_MODELS = [
   'CustomerProfile',
   'MeasurementSet',
   'AccessLog',
+  'CatalogChoice',
+  'Design',
+  'DesignEvent',
+  'DesignApproval',
+  'DesignLink',
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**

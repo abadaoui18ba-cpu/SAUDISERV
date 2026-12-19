@@ -111,3 +111,35 @@ export function logoVersion(key: string): string {
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(0, dot) : name;
 }
+
+/** A picture drawn in the browser and sent with an approval: its type, exact size and weight. */
+export interface DrawnSpec {
+  types: readonly ImageType[];
+  width: number;
+  height: number;
+  maxBytes: number;
+}
+
+/** The customer's signature, drawn with a finger on the signature box (prototype: 640 × 200). */
+export const SIGNATURE: DrawnSpec = { types: ['png'], width: 640, height: 200, maxBytes: 200 * 1024 };
+
+/**
+ * Pixels of ink a signature needs: a stroke about 30 pixels long. An empty box or a stray tap
+ * has fewer; the server counts them (src/server/png.ts).
+ */
+export const SIGNATURE_MIN_INK = 100;
+
+/** The front view of the approved design, as the customer saw it (half the figure's size). */
+export const DESIGN_IMAGE: DrawnSpec = { types: ['png', 'webp'], width: 384, height: 576, maxBytes: 1024 * 1024 };
+
+export type DrawnCheck = { ok: true; image: ImageInfo } | { ok: false; reason: 'empty' | 'tooBig' | 'notImage' | 'dimensions' };
+
+/** Whether these bytes are the drawn picture they claim to be, checked by content. */
+export function checkDrawn(bytes: Uint8Array, spec: DrawnSpec): DrawnCheck {
+  if (bytes.length === 0) return { ok: false, reason: 'empty' };
+  if (bytes.length > spec.maxBytes) return { ok: false, reason: 'tooBig' };
+  const image = imageInfo(bytes);
+  if (!image || !spec.types.includes(image.type)) return { ok: false, reason: 'notImage' };
+  if (image.width !== spec.width || image.height !== spec.height) return { ok: false, reason: 'dimensions' };
+  return { ok: true, image };
+}

@@ -49,6 +49,11 @@ model Tenant {
   profiles         CustomerProfile[]
   measurementSets  MeasurementSet[]
   accessLogs       AccessLog[]
+  catalogChoices   CatalogChoice[]
+  designs          Design[]
+  designEvents     DesignEvent[]
+  designApprovals  DesignApproval[]
+  designLinks      DesignLink[]
 
   @@map("tenants")
 }
@@ -124,6 +129,8 @@ model Staff {
   user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
   measurementSets MeasurementSet[]
   accessLogs      AccessLog[]
+  designs         Design[]
+  designLinks     DesignLink[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -241,6 +248,7 @@ model Customer {
   tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   homeBranch Branch            @relation(fields: [tenantId, homeBranchId], references: [tenantId, id], onDelete: NoAction)
   profiles   CustomerProfile[]
+  designs    Design[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -276,6 +284,7 @@ model CustomerProfile {
   tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customer        Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
   measurementSets MeasurementSet[]
+  designs         Design[]
 
   @@unique([tenantId, id])
   @@index([tenantId, customerId, sortOrder])
@@ -341,6 +350,192 @@ model AccessLog {
   @@index([tenantId, customerId, at])
   @@index([tenantId, at])
   @@map("access_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Design studio and approval
+
+/// The shop's extra charge and offer for one choice of the design studio
+/// (src/domain/catalog.ts). A choice without a row is offered and costs nothing extra.
+/// The thobe's own price is its garment type's base price.
+model CatalogChoice {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// e.g. "collar.qatari", "cloth.sw", "colour.W-02", "pattern.stripe", "monogram"
+  key       String
+  /// Extra charge in halalas, VAT included
+  price     Int      @default(0)
+  offered   Boolean  @default(true)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+  @@map("catalog_choices")
+}
+
+enum DesignStatus {
+  draft
+  /// The approval link is with the customer
+  sent
+  /// The customer asked for a change
+  changes
+  /// Approved and locked
+  approved
+
+  @@map("design_status")
+}
+
+/// A thobe designed with the customer for one of their people (brief rule 4). Its choices
+/// are a DesignSpec (src/domain/catalog.ts). Approved versions are frozen in design_approvals.
+model Design {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  tenantId    String       @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// Per shop, shown as D-201
+  number      Int
+  customerId  String       @map("customer_id") @db.Uuid
+  profileId   String       @map("profile_id") @db.Uuid
+  status      DesignStatus @default(draft)
+  /// An edit after the customer saw or approved a version starts the next one
+  version     Int          @default(1)
+  /// Goes up with every change, so two people working on it can't overwrite each other
+  revision    Int          @default(1)
+  /// The design's choices: cloth, colour, weave, options, buttons, trim colour, monogram
+  spec        Json
+  /// The customer's latest change request, while the status is "changes"
+  changeNote  String?      @map("change_note")
+  createdById String       @map("created_by_id") @db.Uuid
+  createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer  Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  profile   CustomerProfile  @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
+  createdBy Staff            @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  events    DesignEvent[]
+  approvals DesignApproval[]
+  links     DesignLink[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, customerId])
+  @@index([tenantId, status, updatedAt])
+  @@map("designs")
+}
+
+enum DesignEventKind {
+  /// Started at the counter
+  created
+  /// Started as a copy of another design (note: its number)
+  copied
+  /// An edit after the customer saw or approved the last version started this one
+  new_version
+  /// Approval link sent (channel)
+  sent
+  /// Approved and signed on the shop's customer screen
+  approved_counter
+  /// Approved and signed by the customer through the link
+  approved_link
+  /// The customer asked for a change through the link (note)
+  change_requested
+  /// The shop stopped the approval link
+  link_stopped
+
+  @@map("design_event_kind")
+}
+
+/// A design's timeline. Append-only: the app role may insert and read, never change or delete.
+model DesignEvent {
+  id       String           @id @default(uuid(7)) @db.Uuid
+  tenantId String           @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  designId String           @map("design_id") @db.Uuid
+  at       DateTime         @default(now()) @db.Timestamptz(3)
+  version  Int
+  kind     DesignEventKind
+  /// The staff member who did it; none when the customer acted through the link
+  staffId  String?          @map("staff_id") @db.Uuid
+  /// The link the customer used
+  linkId   String?          @map("link_id") @db.Uuid
+  /// The customer's change request, or the number of the design copied
+  note     String?
+  /// How the link was sent
+  channel  CustomerChannel?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  design Design @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, designId, at])
+  @@index([tenantId, linkId])
+  @@map("design_events")
+}
+
+enum ApprovalChannel {
+  /// The shop's customer screen
+  counter
+  /// The customer's private link
+  link
+
+  @@map("approval_channel")
+}
+
+/// An approved version, frozen (brief section 5): the choices, the price, the person and the
+/// measurements shown, the picture the customer saw, the signature, when and where.
+/// Append-only. Its files are deleted with the customer.
+model DesignApproval {
+  id           String          @id @default(uuid(7)) @db.Uuid
+  tenantId     String          @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  designId     String          @map("design_id") @db.Uuid
+  version      Int
+  approvedAt   DateTime        @default(now()) @map("approved_at") @db.Timestamptz(3)
+  channel      ApprovalChannel
+  /// The staff member at the counter; none for a link
+  staffId      String?         @map("staff_id") @db.Uuid
+  /// The link used
+  linkId       String?         @map("link_id") @db.Uuid
+  /// Frozen copy: spec, price lines, garment, person, measurements (src/server/designs.ts)
+  snapshot     Json
+  /// Halalas, VAT included
+  total        Int
+  /// Storage key of the signature (PNG); none only in the demo shop
+  signatureKey String?         @map("signature_key")
+  /// Storage key of the front view the customer saw; none only in the demo shop
+  imageKey     String?         @map("image_key")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  design Design @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, designId, version])
+  @@map("design_approvals")
+}
+
+/// A private approval link (brief rule 11). Only the SHA-256 of its token is kept. The link
+/// page reads its row by that hash before it knows the shop (policy link_by_token);
+/// everything after that runs in the shop's context.
+model DesignLink {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  designId    String    @map("design_id") @db.Uuid
+  /// The version it was sent for
+  version     Int
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Stopped by the shop, or replaced by a newer link
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// When the customer last opened it
+  openedAt    DateTime? @map("opened_at") @db.Timestamptz(3)
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  design    Design @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
+  createdBy Staff  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, designId])
+  @@map("design_links")
 }
 
 // ---------------------------------------------------------------------------

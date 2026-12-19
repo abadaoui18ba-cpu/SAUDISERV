@@ -14,7 +14,7 @@ import { storageEnv } from './env';
 import { uuidv7 } from './ids';
 
 /**
- * Files (logos now; signatures, design images and PDFs later) live in S3-compatible storage,
+ * Files (logos, approval signatures and design pictures; PDFs later) live in S3-compatible storage,
  * never in the database or on the app's disk. The bucket is private: files reach a browser
  * only through routes that check who is asking.
  */
@@ -66,7 +66,7 @@ function ensureBucket(): Promise<void> {
 }
 
 /** A new, never reused key for a shop's file, e.g. shops/<tenant>/logo/<uuid>.png. */
-export function newShopFileKey(tenantId: string, kind: 'logo', extension: string): string {
+export function newShopFileKey(tenantId: string, kind: 'logo' | 'signature' | 'design', extension: string): string {
   return `shops/${tenantId}/${kind}/${uuidv7()}.${extension}`;
 }
 

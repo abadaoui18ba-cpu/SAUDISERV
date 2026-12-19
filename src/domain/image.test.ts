@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkLogo, imageInfo, LOGO, logoVersion } from './image';
+import { checkDrawn, checkLogo, DESIGN_IMAGE, imageInfo, LOGO, logoVersion, SIGNATURE } from './image';
 
 /** Small images written by a real encoder (Pillow), one per format and variant. */
 const fixture = (name: string) => new Uint8Array(readFileSync(path.join(import.meta.dirname, '../../tests/fixtures/images', name)));
@@ -66,5 +66,32 @@ describe('logoVersion', () => {
   it('is the file name of the stored key, which is new for every upload', () => {
     expect(logoVersion('shops/a1/logo/0193f0aa-7c1e-7000-8000-00000000abcd.png')).toBe('0193f0aa-7c1e-7000-8000-00000000abcd');
     expect(logoVersion('plain')).toBe('plain');
+  });
+});
+
+/** The start of a PNG of the given size: enough for the checks, which read the header. */
+function pngHeader(width: number, height: number, length = 64): Uint8Array {
+  const b = new Uint8Array(length);
+  b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+  new DataView(b.buffer).setUint32(16, width);
+  new DataView(b.buffer).setUint32(20, height);
+  return b;
+}
+
+describe('checkDrawn', () => {
+  it('accepts a signature of the signature box', () => {
+    expect(checkDrawn(pngHeader(640, 200), SIGNATURE)).toEqual({ ok: true, image: { type: 'png', width: 640, height: 200 } });
+  });
+
+  it('refuses anything else as a signature', () => {
+    expect(checkDrawn(new Uint8Array(), SIGNATURE)).toEqual({ ok: false, reason: 'empty' });
+    expect(checkDrawn(pngHeader(640, 201), SIGNATURE)).toEqual({ ok: false, reason: 'dimensions' });
+    expect(checkDrawn(pngHeader(640, 200, SIGNATURE.maxBytes + 1), SIGNATURE)).toEqual({ ok: false, reason: 'tooBig' });
+    expect(checkDrawn(fixture('logo-37x23-lossless.webp'), SIGNATURE)).toEqual({ ok: false, reason: 'notImage' });
+  });
+
+  it('accepts the picture of a design as PNG or WebP of its size', () => {
+    expect(checkDrawn(pngHeader(384, 576), DESIGN_IMAGE).ok).toBe(true);
+    expect(checkDrawn(pngHeader(768, 1152), DESIGN_IMAGE)).toEqual({ ok: false, reason: 'dimensions' });
   });
 });
