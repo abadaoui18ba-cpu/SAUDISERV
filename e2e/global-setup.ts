@@ -1,12 +1,14 @@
 /**
  * Before the browser tests: remove what earlier runs left (their shops, accounts, codes and
- * texts, and the customers they added to the demo shop, all under the test numbers), so a run starts clean and the per-address limit on
- * sign-in codes isn't used up by earlier runs. Then check that the demo owner can sign in.
+ * texts, and the customers they added to the demo shop, all under the test numbers, with their
+ * stored files), so a run starts clean and the per-address limit on sign-in codes isn't used up
+ * by earlier runs. Then check that the demo owner can sign in.
  */
 import { asOwner, DEMO_TENANT_ID, demoOwnerMobile, TEST_MOBILE_PREFIX, TEST_USER_AGENT } from './support/db';
+import { removeStoredFiles, shopFiles, warnFilesLeft } from '../scripts/files';
 
 export default async function globalSetup(): Promise<void> {
-  await asOwner(async (c) => {
+  const files = await asOwner(async (c) => {
     const role = await c.query<{ ok: boolean }>('SELECT rolsuper OR rolbypassrls AS ok FROM pg_roles WHERE rolname = current_user');
     if (!role.rows[0]?.ok) {
       throw new Error('The browser tests clean up across shops: DATABASE_OWNER_URL must be a role that bypasses row-level security.');
@@ -17,6 +19,17 @@ export default async function globalSetup(): Promise<void> {
       `SELECT DISTINCT tenant_id FROM staff WHERE role = 'owner' AND mobile LIKE $1 AND tenant_id <> $2`,
       [prefix, DEMO_TENANT_ID],
     );
+    // Their files: everything a test shop stored, and the approvals of the demo shop's test customers.
+    const approvals = await c.query<{ key: string }>(
+      `SELECT k AS key FROM design_approvals a
+         JOIN designs d ON d.tenant_id = a.tenant_id AND d.id = a.design_id
+         JOIN customers cu ON cu.tenant_id = d.tenant_id AND cu.id = d.customer_id
+         CROSS JOIN LATERAL unnest(ARRAY[a.signature_key, a.image_key]) AS k
+        WHERE a.tenant_id = $1 AND cu.mobile LIKE $2 AND k IS NOT NULL`,
+      [DEMO_TENANT_ID, prefix],
+    );
+    const stored = { keys: approvals.rows.map((r) => r.key), prefixes: shops.rows.map((r) => shopFiles(r.tenant_id)) };
+
     for (const { tenant_id: tenantId } of shops.rows) {
       await c.query('BEGIN');
       await c.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
@@ -42,5 +55,7 @@ export default async function globalSetup(): Promise<void> {
     if (owner.rowCount === 0) {
       throw new Error('The demo shop has no owner who can sign in: run `pnpm db:seed` with DEMO_OWNER_MOBILE set (see .env.example).');
     }
+    return stored;
   });
+  await removeStoredFiles(files).catch(warnFilesLeft);
 }

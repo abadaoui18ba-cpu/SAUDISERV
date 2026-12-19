@@ -1,6 +1,7 @@
 /**
- * `pnpm db:seed`: creates (or recreates) the demo shop "Al Noor Tailoring".
- * Connects as the database owner (DATABASE_OWNER_URL). Real shops are never seeded.
+ * `pnpm db:seed`: creates (or recreates) the demo shop "Al Noor Tailoring", and removes the
+ * files the shop it replaced had stored. Connects as the database owner (DATABASE_OWNER_URL).
+ * Real shops are never seeded.
  */
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';

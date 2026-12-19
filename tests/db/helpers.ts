@@ -3,6 +3,7 @@ import pg from 'pg';
 import { audit } from '@/server/audit';
 import { nextNumber } from '@/server/counters';
 import { withTenant } from '@/server/tenant';
+import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
 
 export interface TestShop {
   tenantId: string;
@@ -117,7 +118,7 @@ export async function asAppRole<T>(fn: (client: pg.Client) => Promise<T>): Promi
   }
 }
 
-/** Removes test shops (the app role may not delete shops; the owner can). */
+/** Removes test shops (the app role may not delete shops; the owner can), and their stored files. */
 export async function dropShops(ids: string[]): Promise<void> {
   await asOwner(async (client) => {
     for (const id of ids) {
@@ -127,6 +128,7 @@ export async function dropShops(ids: string[]): Promise<void> {
       await client.query('COMMIT');
     }
   });
+  await removeStoredFiles({ prefixes: ids.map(shopFiles) }).catch(warnFilesLeft);
 }
 
 /** Tables in the public schema that have a tenant_id column. */

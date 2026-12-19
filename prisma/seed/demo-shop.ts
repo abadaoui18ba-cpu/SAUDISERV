@@ -7,6 +7,7 @@
  * Money is in halalas (SAR × 100).
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
 import { DEFAULT_OPTIONS, designPrice, type DesignOptions, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
 import { linkExpiry } from '../../src/domain/design';
 import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
@@ -450,7 +451,7 @@ function millimetres(cm: Cm): Measurements {
 }
 
 /**
- * Creates the demo shop from scratch, replacing an earlier copy.
+ * Creates the demo shop from scratch, replacing an earlier copy and the files it stored.
  * `client` connects as the database owner. With `ownerMobile` (E.164), that number becomes
  * the demo owner's and can sign in to the shop.
  */
@@ -558,6 +559,8 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
     },
     { timeout: 60_000 },
   );
+  // The shop it replaced may have stored signatures and pictures (demos, the browser tests); this one has none.
+  await removeStoredFiles({ prefixes: [shopFiles(DEMO_TENANT_ID)] }).catch(warnFilesLeft);
 }
 
 type SeedTx = Prisma.TransactionClient;
