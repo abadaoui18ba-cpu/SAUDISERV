@@ -1,13 +1,33 @@
 'use server';
 
-import { cookies } from 'next/headers';
-import { isLocale, LOCALE_COOKIE } from '@/i18n/config';
+import { currentSession, savePreferences } from '@/server/auth/session';
+import { isLocale, isTheme } from '@/i18n/config';
+import { setLocaleCookie, setThemeCookie } from '@/server/preferences';
 
-const ONE_YEAR = 60 * 60 * 24 * 365;
-
-/** Switches the interface language. Works without JavaScript (plain form post). */
+/** Switches the interface language; signed in, the account remembers it. Works without JavaScript. */
 export async function setLocaleAction(formData: FormData): Promise<void> {
   const locale = formData.get('locale');
   if (!isLocale(locale)) return;
-  (await cookies()).set(LOCALE_COOKIE, locale, { path: '/', maxAge: ONE_YEAR, sameSite: 'lax' });
+  await setLocaleCookie(locale);
+  const session = await currentSession();
+  if (session) await savePreferences(session.userId, { locale });
+}
+
+/** The theme switch sets its cookie in the browser; this keeps the choice on the account. */
+export async function saveThemeAction(theme: string): Promise<void> {
+  if (!isTheme(theme)) return;
+  const session = await currentSession();
+  if (session) await savePreferences(session.userId, { theme });
+}
+
+/** From the account page: language and theme together ("system" follows the device). */
+export async function savePreferencesAction(formData: FormData): Promise<void> {
+  const locale = formData.get('locale');
+  const theme = formData.get('theme');
+  if (!isLocale(locale) || !(theme === 'system' || isTheme(theme))) return;
+  const chosen = theme === 'system' ? null : theme;
+  await setLocaleCookie(locale);
+  await setThemeCookie(chosen);
+  const session = await currentSession();
+  if (session) await savePreferences(session.userId, { locale, theme: chosen });
 }

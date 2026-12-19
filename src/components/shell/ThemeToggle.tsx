@@ -1,9 +1,13 @@
 'use client';
 
+import { saveThemeAction } from '@/app/actions/preferences';
 import { Icon } from '@/components/ui/Icon';
 import { THEME_COOKIE } from '@/i18n/config';
 
-/** Switches between light and dark; the choice is kept in a cookie so the next page loads in it. */
+/**
+ * Switches between light and dark at once. The choice is kept in a cookie, so the next page
+ * loads in it, and on the account when signed in, so the person's other devices follow.
+ */
 export function ThemeToggle({ label }: { label: string }) {
   function toggle() {
     const root = document.documentElement;
@@ -11,6 +15,7 @@ export function ThemeToggle({ label }: { label: string }) {
     const next = current === 'dark' ? 'light' : 'dark';
     root.dataset.theme = next;
     document.cookie = `${THEME_COOKIE}=${next}; path=/; max-age=31536000; samesite=lax`;
+    void saveThemeAction(next).catch(() => undefined);
   }
 
   return (
