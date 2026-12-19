@@ -44,6 +44,7 @@ model Tenant {
   messageTemplates MessageTemplate[]
   counters         Counter[]
   auditLogs        AuditLog[]
+  sessions         Session[]
 
   @@map("tenants")
 }
@@ -106,15 +107,23 @@ model Staff {
   /// Hash of the 4-digit workshop PIN
   pinHash       String?   @map("pin_hash")
   active        Boolean   @default(true)
+  /// The account this person signs in with, once they have joined the shop
+  userId        String?   @map("user_id") @db.Uuid
+  /// When the owner invited this person to sign in; cleared when they join or decline
+  invitedAt     DateTime? @map("invited_at") @db.Timestamptz(3)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
+  @@unique([tenantId, userId])
   @@index([tenantId, role])
+  @@index([userId])
+  @@index([mobile])
   @@map("staff")
 }
 
@@ -135,23 +144,23 @@ enum GarmentKind {
 }
 
 model GarmentType {
-  id           String      @id @default(uuid(7)) @db.Uuid
-  tenantId     String      @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  id        String      @id @default(uuid(7)) @db.Uuid
+  tenantId  String      @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
   /// Stable code within the shop, e.g. "thobe"
-  code         String
-  kind         GarmentKind
-  nameAr       String      @map("name_ar")
-  nameEn       String?     @map("name_en")
+  code      String
+  kind      GarmentKind
+  nameAr    String      @map("name_ar")
+  nameEn    String?     @map("name_en")
   /// Base price in halalas, VAT included
-  basePrice    Int         @map("base_price")
+  basePrice Int         @map("base_price")
   /// Fabric needed for one piece, in centimetres
-  fabricCm     Int?        @map("fabric_cm")
+  fabricCm  Int?        @map("fabric_cm")
   /// Working days to make one piece
-  workDays     Int         @map("work_days")
-  active       Boolean     @default(true)
-  sortOrder    Int         @default(0) @map("sort_order")
-  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workDays  Int         @map("work_days")
+  active    Boolean     @default(true)
+  sortOrder Int         @default(0) @map("sort_order")
+  createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
@@ -234,21 +243,96 @@ model Counter {
 
 /// Append-only: the app role may insert and read, never update or delete.
 model AuditLog {
-  id         String   @id @default(uuid(7)) @db.Uuid
-  tenantId   String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
-  at         DateTime @default(now()) @db.Timestamptz(3)
+  id       String   @id @default(uuid(7)) @db.Uuid
+  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(3)
   /// Staff member who did it (null for the system or a customer link)
-  actorId    String?  @map("actor_id") @db.Uuid
+  actorId  String?  @map("actor_id") @db.Uuid
   /// e.g. "price.change", "measurement.create", "design.approve"
-  action     String
-  entity     String
-  entityId   String?  @map("entity_id")
-  before     Json?
-  after      Json?
+  action   String
+  entity   String
+  entityId String?  @map("entity_id")
+  before   Json?
+  after    Json?
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, at])
   @@index([tenantId, entity, entityId])
   @@map("audit_logs")
+}
+
+// ---------------------------------------------------------------------------
+// Accounts. Shared by all shops, so there is no tenant_id and no row-level security:
+// only src/server/auth reads and writes these tables. A person's place in a shop is
+// their Staff row (staff.user_id).
+
+/// A person who signs in with their mobile number.
+model User {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  /// E.164, proven by an SMS code
+  mobile       String    @unique
+  /// Interface language: ar or en
+  locale       String?
+  /// light or dark; none follows the device
+  theme        String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastSignInAt DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
+
+  sessions Session[]
+  staff    Staff[]
+
+  @@map("users")
+}
+
+/// A signed-in browser. Its cookie holds a random token; only the token's SHA-256 is stored.
+model Session {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  tokenHash      String   @unique @map("token_hash")
+  /// The shop this browser works in
+  activeTenantId String?  @map("active_tenant_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt     DateTime @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  /// Ends after 30 idle days, and never later than 90 days after sign-in
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+  userAgent      String?  @map("user_agent")
+
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeTenant Tenant? @relation(fields: [activeTenantId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+/// A sign-in code sent by SMS. Only a keyed hash of the code is stored; rows are deleted after a day.
+model SignInCode {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  /// E.164
+  mobile      String
+  codeHash    String    @map("code_hash")
+  /// Keyed hash of the network address, for rate limits; never the address itself
+  addressHash String?   @map("address_hash")
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt  DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  @@index([mobile, createdAt])
+  @@index([addressHash, createdAt])
+  @@map("sign_in_codes")
+}
+
+/// What the development SMS adapter "sends": shown on /dev/outbox until a provider is chosen.
+model DevOutboxMessage {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// E.164
+  to        String   @map("to_number")
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([createdAt])
+  @@map("dev_outbox")
 }

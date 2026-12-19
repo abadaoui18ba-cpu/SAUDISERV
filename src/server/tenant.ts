@@ -23,8 +23,11 @@ export const TENANT_MODELS = [
   'AuditLog',
 ] as const satisfies readonly Prisma.ModelName[];
 
-/** Models shared by all shops, read only by the auth and link modules. */
-export const GLOBAL_MODELS = [] as const satisfies readonly Prisma.ModelName[];
+/**
+ * Models shared by all shops, with no tenant_id: accounts, sessions, sign-in codes and the
+ * development SMS outbox. Only src/server/auth reads and writes them, through db().
+ */
+export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'DevOutboxMessage'] as const satisfies readonly Prisma.ModelName[];
 
 const TENANT_MODEL_SET = new Set<string>(TENANT_MODELS);
 

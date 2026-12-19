@@ -33,7 +33,21 @@ describe('row-level security coverage', () => {
   it('lists every shop table in the scoped layer (one model per table)', async () => {
     const tables = await tenantTables();
     expect(TENANT_MODELS.length).toBe(tables.length);
-    expect(GLOBAL_MODELS.length).toBe(0);
+  });
+
+  it('knows every other table: the shops themselves and the declared account tables', async () => {
+    const tables = await asOwner(async (client) => {
+      const res = await client.query<{ relname: string }>(
+        `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND c.relname <> '_prisma_migrations'`,
+      );
+      return res.rows.map((r) => r.relname);
+    });
+    const shopTables = await tenantTables();
+    const others = tables.filter((t) => !shopTables.includes(t) && t !== 'tenants').sort();
+    // A new table without tenant_id must be added here and to GLOBAL_MODELS on purpose.
+    expect(others).toEqual(['dev_outbox', 'sessions', 'sign_in_codes', 'users']);
+    expect(GLOBAL_MODELS).toHaveLength(others.length);
   });
 
   it('gives tenant_id a default from the shop context on every shop table', async () => {
