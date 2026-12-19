@@ -13,7 +13,7 @@ import { keyedHash } from '@/server/auth/crypto';
 import { acceptInvitation, declineInvitation, listMemberships } from '@/server/auth/memberships';
 import { listBranches, saveBranch } from '@/server/branches';
 import { db } from '@/server/db';
-import { createShop, getShopProfile, setupProgress, updateShopProfile } from '@/server/shops';
+import { createShop, getShopProfile, hideChecklist, setupProgress, updateShopProfile } from '@/server/shops';
 import { inviteStaff, listTeam, removeAccess, saveStaff, type StaffInput } from '@/server/team';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
@@ -240,7 +240,7 @@ describe('team and invitations', () => {
     if (!added.ok) throw new Error(added.reason);
     expect((await listTeam(viewer)).find((p) => p.id === added.id)?.access).toBe('none');
 
-    expect(await inviteStaff(viewer, added.id)).toEqual({ ok: true });
+    expect(await inviteStaff(viewer, added.id)).toEqual({ ok: true, mobile: staffMobile });
     const text = await lastText(staffMobile);
     expect(text).toContain('محل الدعوات');
     expect(text).toContain('/sign-in');
@@ -396,11 +396,13 @@ describe('branches and shop details', () => {
     const owner = await signIn(newMobile());
     const tenantId = await newShop(owner);
     const viewer = await viewerOf(owner, tenantId);
-    expect(await setupProgress(viewer)).toEqual({ profileDone: false, branches: 1, people: 1, joined: 1 });
+    expect(await setupProgress(viewer)).toEqual({ profileDone: false, branches: 1, people: 1, joined: 1, hidden: false });
 
     await updateShopProfile(viewer, { nameAr: 'محل الاختبار', nameEn: 'Test shop', crNumber: '1010123456', vatNumber: '300000000000003' });
     expect(await getShopProfile(viewer)).toMatchObject({ crNumber: '1010123456', vatNumber: '300000000000003' });
     expect((await setupProgress(viewer)).profileDone).toBe(true);
+    await hideChecklist(viewer);
+    expect((await setupProgress(viewer)).hidden).toBe(true);
     const log = await withTenant(tenantId, (tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'shop.updated' } }));
     expect(log.before).toMatchObject({ crNumber: null });
     expect(log.after).toMatchObject({ crNumber: '1010123456' });

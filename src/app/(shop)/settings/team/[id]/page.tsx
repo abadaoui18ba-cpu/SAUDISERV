@@ -1,0 +1,84 @@
+import type { Metadata } from 'next';
+import { getLocale, getTranslations } from 'next-intl/server';
+import { notFound } from 'next/navigation';
+import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
+import { SubmitButton } from '@/components/forms/fields';
+import { BackLink } from '@/components/ui/BackLink';
+import { Card } from '@/components/ui/Card';
+import { Icon } from '@/components/ui/Icon';
+import { formatSaudiMobile } from '@/domain/phone';
+import { formatDate } from '@/i18n/format';
+import { localName, ltr } from '@/i18n/text';
+import { listBranches } from '@/server/branches';
+import { getTeamMember } from '@/server/team';
+import { requireSection } from '@/server/viewer';
+import { accessAction, savePersonAction } from '../../actions';
+import { PersonForm } from '../PersonForm';
+
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ added?: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const viewer = await requireSection('settings');
+  const person = await getTeamMember(viewer, (await params).id);
+  return { title: person ? localName(await getLocale(), person.nameAr, person.nameEn) : (await getTranslations('team'))('people') };
+}
+
+/** One person: their details, and whether they can sign in to the app. */
+export default async function PersonPage({ params, searchParams }: Props) {
+  const viewer = await requireSection('settings');
+  const { id } = await params;
+  const [person, branches, t, locale] = await Promise.all([getTeamMember(viewer, id), listBranches(viewer), getTranslations(), getLocale()]);
+  if (!person) notFound();
+  const added = (await searchParams).added === '1';
+  const mobile = person.mobile ? ltr(formatSaudiMobile(person.mobile)) : null;
+  const isSelf = person.id === viewer.staffId;
+
+  return (
+    <>
+      <BackLink href="/settings/team" label={t('team.backToTeam')} />
+      {added ? (
+        <p role="status" className="m-0 rounded-[10px] bg-good-bg px-3 py-2 font-semibold text-good">
+          {t('team.form.created')}
+        </p>
+      ) : null}
+      <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <Card title={localName(locale, person.nameAr, person.nameEn)}>
+          <PersonForm action={savePersonAction.bind(null, person.id)} person={person} branches={branches} />
+        </Card>
+
+        <Card title={t('team.invite.title')} titleId="access">
+          {person.access === 'joined' ? (
+            <p className="m-0">{t('team.invite.joined', { mobile: mobile ?? '' })}</p>
+          ) : person.access === 'invited' && person.invitedAt ? (
+            <p className="m-0">{t('team.invite.invited', { date: formatDate(person.invitedAt, locale) })}</p>
+          ) : (
+            <p className="m-0 text-muted">{t('team.invite.none')}</p>
+          )}
+
+          {!person.active ? (
+            <p className="m-0 text-[12.5px] text-muted">{t('team.errors.inactive')}</p>
+          ) : !person.mobile ? (
+            <p className="m-0 text-[12.5px] text-muted">{t('team.errors.noMobile')}</p>
+          ) : null}
+
+          <ActionForm action={accessAction.bind(null, person.id)} className="flex flex-col items-start gap-2">
+            <div className="flex flex-wrap gap-2">
+              {person.active && person.mobile && person.access !== 'joined' ? (
+                <SubmitButton name="intent" value="invite" variant={person.access === 'invited' ? 'secondary' : 'primary'}>
+                  <Icon name="send" size={16} />
+                  {person.access === 'invited' ? t('team.invite.resend') : t('team.invite.send')}
+                </SubmitButton>
+              ) : null}
+              {person.access !== 'none' && !isSelf ? (
+                <SubmitButton name="intent" value={person.access === 'invited' ? 'cancel' : 'remove'} variant="danger">
+                  {person.access === 'invited' ? t('team.invite.cancel') : t('team.invite.remove')}
+                </SubmitButton>
+              ) : null}
+            </div>
+            <FormMessage />
+          </ActionForm>
+        </Card>
+      </div>
+    </>
+  );
+}

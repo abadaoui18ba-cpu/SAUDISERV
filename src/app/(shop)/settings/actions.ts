@@ -1,0 +1,145 @@
+'use server';
+
+import { getTranslations } from 'next-intl/server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import type { FormState } from '@/components/forms/state';
+import { formatSaudiMobile } from '@/domain/phone';
+import { canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
+import { normalizeCrNumber, normalizeVatNumber } from '@/domain/shop';
+import { ltr } from '@/i18n/text';
+import { saveBranch, type BranchKind } from '@/server/branches';
+import { FormReader } from '@/server/form';
+import { hideChecklist, updateShopProfile } from '@/server/shops';
+import { inviteStaff, removeAccess, saveStaff } from '@/server/team';
+import { requireViewer, type Viewer } from '@/server/viewer';
+
+const BRANCH_KINDS: readonly BranchKind[] = ['showroom', 'workshop'];
+const MAX_DAILY_CAPACITY = 500;
+
+/**
+ * Setup actions start here. The services check the owner rule again; this only turns a
+ * refusal into a message instead of an error page.
+ */
+async function owner(): Promise<Viewer | FormState> {
+  const viewer = await requireViewer();
+  if (canManageShop(viewer.role)) return viewer;
+  return { status: 'error', message: (await getTranslations('forms'))('notAllowed') };
+}
+
+const isViewer = (v: Viewer | FormState): v is Viewer => 'tenantId' in v;
+
+async function saved(): Promise<FormState> {
+  revalidatePath('/', 'layout');
+  return { status: 'success', message: (await getTranslations('forms'))('saved') };
+}
+
+/** Adds a person (id null) or changes one. */
+export async function savePersonAction(id: string | null, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const nameAr = form.text('nameAr', { required: true });
+  const nameEn = form.text('nameEn');
+  const mobile = form.mobile('mobile');
+  const role = form.choice('role', ROLES);
+  const branchId = form.raw('branchId');
+  const dailyCapacity = role && hasDailyCapacity(role) ? form.int('dailyCapacity', { min: 1, max: MAX_DAILY_CAPACITY }) : null;
+  const active = id === null || form.checkbox('active');
+  if (!form.ok || !nameAr || !role) return form.refused();
+
+  const result = await saveStaff(viewer, id, { nameAr, nameEn, mobile, role, branchId, dailyCapacity, active });
+  if (!result.ok) {
+    const t = await getTranslations('team.errors');
+    if (result.reason === 'mobileTaken') form.fail('mobile', t('mobileTaken'));
+    if (result.reason === 'branchInactive') form.fail('branchId', t('branchInactive'));
+    return form.refused(result.reason === 'keepOwner' || result.reason === 'notFound' ? t(result.reason) : undefined);
+  }
+  if (id === null) {
+    revalidatePath('/', 'layout');
+    redirect(`/settings/team/${result.id}?added=1`);
+  }
+  return saved();
+}
+
+/** What the buttons of a person's "Access to the app" card ask for. */
+const ACCESS_INTENTS = ['invite', 'cancel', 'remove'] as const;
+
+/**
+ * The "Access to the app" card: send (or send again) the invitation text message, cancel the
+ * invitation, or disconnect the person's account. One form, so its message sits under both buttons.
+ */
+export async function accessAction(id: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer)) return viewer;
+  const intent = ACCESS_INTENTS.find((i) => i === formData.get('intent'));
+  const t = await getTranslations();
+  if (!intent) return { status: 'error', message: t('forms.invalid') };
+
+  if (intent === 'invite') {
+    const result = await inviteStaff(viewer, id);
+    revalidatePath('/', 'layout');
+    if (result.ok) {
+      return { status: 'success', message: t('team.invite.sent', { mobile: ltr(formatSaudiMobile(result.mobile)) }) };
+    }
+    return {
+      status: 'error',
+      message: result.reason === 'tooSoon' ? t('team.errors.tooSoon', { minutes: result.minutes }) : t(`team.errors.${result.reason}`),
+    };
+  }
+
+  const result = await removeAccess(viewer, id);
+  revalidatePath('/', 'layout');
+  if (!result.ok) return { status: 'error', message: t(`team.errors.${result.reason}`) };
+  return { status: 'success', message: intent === 'cancel' ? t('team.invite.cancelled') : t('team.invite.removed') };
+}
+
+export async function saveBranchAction(id: string | null, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const nameAr = form.text('nameAr', { required: true });
+  const nameEn = form.text('nameEn');
+  const kind = form.choice('kind', BRANCH_KINDS);
+  const phone = form.phone('phone');
+  const address = form.text('address', { max: 200 });
+  const active = id === null || form.checkbox('active');
+  if (!form.ok || !nameAr || !kind) return form.refused();
+
+  const result = await saveBranch(viewer, id, { nameAr, nameEn, kind, phone, address, active });
+  if (!result.ok) {
+    const t = await getTranslations('branches.errors');
+    return form.refused(result.reason === 'hasPeople' ? t('hasPeople', { count: result.people }) : t(result.reason));
+  }
+  if (id === null) {
+    revalidatePath('/', 'layout');
+    redirect('/settings/branches?added=1');
+  }
+  return saved();
+}
+
+export async function saveShopAction(_: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('forms');
+  const nameAr = form.text('nameAr', { required: true });
+  const nameEn = form.text('nameEn');
+  const crInput = form.raw('crNumber').trim();
+  const vatInput = form.raw('vatNumber').trim();
+  const crNumber = crInput ? normalizeCrNumber(crInput) : null;
+  const vatNumber = vatInput ? normalizeVatNumber(vatInput) : null;
+  if (crInput && !crNumber) form.fail('crNumber', t('crInvalid'));
+  if (vatInput && !vatNumber) form.fail('vatNumber', t('vatInvalid'));
+  if (!form.ok || !nameAr) return form.refused();
+
+  await updateShopProfile(viewer, { nameAr, nameEn, crNumber, vatNumber });
+  return saved();
+}
+
+export async function hideChecklistAction(): Promise<void> {
+  const viewer = await requireViewer();
+  if (!canManageShop(viewer.role)) return;
+  await hideChecklist(viewer);
+  revalidatePath('/dashboard');
+}

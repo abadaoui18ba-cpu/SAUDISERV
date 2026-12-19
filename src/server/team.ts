@@ -136,7 +136,8 @@ export async function saveStaff(viewer: Viewer, id: string | null, input: StaffI
 }
 
 export type InviteResult =
-  | { ok: true }
+  /** `mobile`: where the text message went (E.164) */
+  | { ok: true; mobile: string }
   | { ok: false; reason: 'notFound' | 'inactive' | 'noMobile' | 'alreadyJoined' | 'dailyLimit' }
   | { ok: false; reason: 'tooSoon'; minutes: number };
 
@@ -173,7 +174,7 @@ export async function inviteStaff(viewer: Viewer, id: string): Promise<InviteRes
     smsTexts('en')('invitation', { shop: result.shop.nameEn ?? result.shop.nameAr, url }),
   ].join('\n\n');
   await smsProvider().send({ to: result.mobile, body });
-  return { ok: true };
+  return { ok: true, mobile: result.mobile };
 }
 
 export type RemoveAccessResult = { ok: true } | { ok: false; reason: 'notFound' | 'keepOwner' };
