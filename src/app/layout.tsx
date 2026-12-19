@@ -47,7 +47,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang={locale} dir={directionOf(locale)} data-theme={isTheme(theme) ? theme : undefined} suppressHydrationWarning>
       <body>
         {/* Client components only get the messages they need. */}
-        <NextIntlClientProvider messages={{ errors: messages.errors }}>{children}</NextIntlClientProvider>
+        <NextIntlClientProvider messages={{ errors: messages.errors, forms: messages.forms }}>{children}</NextIntlClientProvider>
       </body>
     </html>
   );

@@ -246,6 +246,86 @@
     border-radius: 999px;
     pointer-events: none;
   }
+
+  /* tables (prototype): muted header on calico with a quiet stitch, rows that light up */
+  .k-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 640px;
+  }
+  .k-table :is(th, td) {
+    padding: 10px 14px;
+    text-align: start;
+    border-bottom: 1px solid var(--line);
+    vertical-align: middle;
+  }
+  .k-table thead th {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    white-space: nowrap;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    background: var(--stitch-q) no-repeat 0 100% / 100% 2px, var(--surface2);
+  }
+  [lang='ar'] .k-table thead th {
+    letter-spacing: 0;
+    font-size: 12.5px;
+  }
+  .k-table :is(th, td).n {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  .k-table :is(th, td).c {
+    text-align: center;
+  }
+  .k-table tbody th {
+    font-weight: 600;
+  }
+  .k-table tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+  .k-table tbody tr:hover {
+    background: var(--surface2);
+  }
+
+  /* the dark hero: bisht ink, a loose zari thread led by a needle (prototype "Final brand") */
+  .k-hero {
+    position: relative;
+    overflow: hidden;
+    --tape: #e0b04a;
+  }
+  .k-hero::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0 calc(clamp(22px, 4vw, 44px) + 58px);
+    bottom: 12px;
+    height: 34px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 34' preserveAspectRatio='none'%3E%3Cpath d='M0 17C70 -4 150 38 240 17S400 -4 500 17 680 38 760 17 900 6 1000 17' fill='none' stroke='%23E0B04A' stroke-width='3' stroke-dasharray='14 9' stroke-linecap='round' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E")
+      no-repeat 0 0 / 100% 100%;
+  }
+  .k-hero::before {
+    content: '';
+    position: absolute;
+    inset-inline-end: clamp(22px, 4vw, 44px);
+    bottom: 23px;
+    width: 62px;
+    height: 12px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 10'%3E%3Cpath fill='%23F4F3F0' fill-rule='evenodd' d='M0 5C2 2.4 6 2.2 11 3.2L52 5 11 6.8C6 7.8 2 7.6 0 5ZM3 5a2.6 1.1 0 1 0 5.2 0a2.6 1.1 0 1 0-5.2 0Z'/%3E%3C/svg%3E")
+      no-repeat center / contain;
+  }
+  [dir='rtl'] .k-hero::before,
+  [dir='rtl'] .k-hero::after {
+    transform: scaleX(-1);
+  }
+
+  /* workshop roles have a daily capacity: show its field only when one is chosen (no script) */
+  .k-capacity {
+    display: none;
+  }
+  form:has(select[name='role'] option[data-workshop]:checked) .k-capacity {
+    display: block;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
