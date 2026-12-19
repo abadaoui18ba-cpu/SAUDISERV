@@ -7,13 +7,37 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M0 Foundation | Done |
 | M1 Accounts and shop | Done |
 | M2 Customers and measurements | Done |
-| M3 Design studio and approval | Next |
-| M4 Orders | Not started |
+| M3 Design studio and approval | Done |
+| M4 Orders | Next |
 | M5 Production | Not started |
 | M6 Pickup, payments and invoices | Not started |
 | M7 Messages | Not started |
 | M8 Phone flow | Not started |
 | M9 Dashboard and hardening | Not started |
+
+## M3 Design studio and approval
+
+**Works**
+- The studio lists the designs in progress (drafts, sent, change requested) and the latest approvals, and starts a design from a customer search or from the customer's page, for one of their people.
+- The editor, as in the prototype: the Saudi and Gulf ready-made styles, cloth, colour by its code (or a code the customer brings), weave, the nine style groups, button and trim colours, and a monogram of up to 4 letters. Beside them, the live front and back view of the thobe with close-ups of the neck and cuff and the measurement labels, the measurement passport, the price lines with VAT, and the workshop sheet as a preview. Nothing is saved until "Save"; saving after the customer has seen a version starts the next one.
+- Sending for approval: a private link by text message (to the development outbox until a provider is chosen), shown once in the studio to copy; when it was sent and opened, and until when it works; stopping it; sending again; the design's history.
+- The customer's link page on his phone, without signing in, Arabic first: the thobe front and back, every choice and the price; he approves with a signature or asks for a change with a note. The studio shows the request, then the approval with his signature. A stopped, expired or changed link says why, without his name; an address that was never a link says it doesn't work.
+- The customer screen at the counter: full screen, in the customer's language, a few choices to try, the whole specification and the signature box. Approving saves and approves in one step, also for a design not saved yet.
+- Approval locks the version with its price, the person, their measurements, the signature and a picture of the design. Any edit after that starts a new version that needs approval again, and the link already sent says the design changed.
+- Setup → Catalog and prices, for the owner only: the thobe's and the boy's thobe's price and working days; extra charges and what the shop offers for cloth, weave, style options, monogram, colours, buttons and trim, and the ready-made styles. "Start here" has a step for the thobe's price.
+- The customer page lists the customer's designs. Deleting a customer removes their designs, signatures and pictures; the customer's download includes the designs.
+- The demo shop has the prototype's prices and its designs D-201 to D-206.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 15 files, 178 tests (now also the catalog and the price lines, prices typed in Arabic or Latin digits, the monogram, colour codes, the boy's thobe, the design's states and versions, the link's states, signatures and pictures checked by their bytes). Database tests: 11 files, 110 tests (now also the shop's catalog and who may change it, saving and versions, a stale save, sending with its wait and the daily limit, the link page showing nothing internal and the shop's phone, approval on the link and at the counter with the files stored, a price changed before signing, change requests and their limit, locking, stopped and replaced links, isolation and row-level security on the five new tables, customer deletion with the files, the seed).
+- Browser flows: 40 (20 on desktop 1440 px, 20 on phone 390 px), passed against the development server. New in M3: a design started from the customer's page, saved and sent; the link read from the text message and opened in a second browser without signing in (not indexed, no referrer); a change request (an empty note refused) seen in the studio; an approval refused without a signature, then signed; the approved link opened again without the signature; the studio showing the approval with the stored signature; an edit starting version 2, after which the old link says the design changed; a made-up link answering 404; at the counter, the customer screen switched to English while the studio stays in Arabic, a colour chosen on the screen, a signature required, and the design created and approved in one step; a new shop's studio without prices sending the owner to them, wrong values refused, an extra charge saved, every weave switched off refused, the studio pricing the design with the extra, and the "Start here" step done.
+- Screens looked at in Arabic and English, desktop and 390 px, light and dark: the studio list and editor, the customer screen at each step, the link page in each state, Setup's catalog, and the customer page's designs.
+- Fixed on the way: the Arabic heading font on the customer screen, and the tools now remove a shop's stored files with it (decision 90).
+
+**Not checked yet**
+- Real text messages: no provider is chosen, so the link goes to the development outbox (decision 8).
+- Signing with a finger on real phones and tablets, and the link page in Safari and Samsung Internet (checked in Chromium, with touch emulation).
+- With a screen reader. A customer who can't draw a signature has no other way to approve yet (decision 82).
 
 ## M2 Customers and measurements
 

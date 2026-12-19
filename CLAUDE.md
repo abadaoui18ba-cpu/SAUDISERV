@@ -20,6 +20,8 @@ The full brief is `docs/brief.md`. Read it before any milestone work. Progress i
 
 TypeScript (strict) · Next.js 16 App Router (`proxy.ts` replaces middleware; its docs for this version are in `node_modules/next/dist/docs`) · React 19 · PostgreSQL + Prisma (migrations in `prisma/migrations`) · Tailwind CSS with brand tokens as CSS variables · next-intl (`messages/ar.json`, `messages/en.json`) · pg-boss job queue · S3-compatible storage (Versity S3 Gateway locally; MinIO no longer ships images) · PDFs from HTML with headless Chromium · Vitest (rules) and Playwright (flows) · GitHub Actions · Docker.
 
+There is no formatter: keep the code's style (single quotes, lines up to about 180 characters) and don't run Prettier.
+
 Layout: `src/domain` pure business rules (unit-tested) · `src/server` data layer, auth and services (all tenant access goes through the scoped layer; Postgres row-level security is the second guard) · `src/app` routes and server actions · `src/components` UI · `src/worker` job worker · `e2e` Playwright flows.
 
 Multi-tenancy: every tenant-owned table has `tenant_id`, row-level security is enabled and forced, and the app connects as a role without BYPASSRLS. Use `withTenant()` for tenant data; global tables (users, sessions, sign-in codes, the dev outbox) are only read by the auth module. A customer link page knows only its token: `src/server/links.ts` reads that one link row through the `link_by_token` policy, then works in the shop with `withTenant()`.
@@ -40,14 +42,14 @@ pnpm install
 cp .env.example .env              # then adjust if needed
 docker compose up -d db storage   # Postgres and S3-compatible storage
 pnpm db:migrate                   # app database role, grants, migrations (pnpm db:setup redoes only the role and grants)
-pnpm db:seed                      # demo shop "Al Noor Tailoring" (replaces only that shop)
+pnpm db:seed                      # demo shop "Al Noor Tailoring" (replaces only that shop, and its stored files)
 pnpm dev                          # app on http://localhost:3000
 pnpm worker                       # job worker (messages, reminders)
 ```
 
 Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health`.
 
-Signing in locally: every SMS goes to `/dev/outbox` (`SMS_DRIVER=dev`); the demo shop's owner is `DEMO_OWNER_MOBILE`. The browser tests need the demo shop seeded with that number; they create shops, and customers in the demo shop, under made-up 0509 numbers and remove them at the start of the next run, so never point them at a database with real shops.
+Signing in locally: every SMS goes to `/dev/outbox` (`SMS_DRIVER=dev`); the demo shop's owner is `DEMO_OWNER_MOBILE`. The browser tests need the demo shop seeded with that number; they create shops, and customers in the demo shop, under made-up 0509 numbers and remove them (with their stored files) at the start of the next run, so never point them at a database with real shops.
 
 Checks: `pnpm lint` · `pnpm typecheck` · `pnpm test` (Vitest: `test:unit`, and `test:db` which needs the database) · `pnpm test:e2e` (Playwright, desktop and 390 px phone; starts `pnpm dev` on port 3100 unless `E2E_PORT` names a running server) · `pnpm check` runs lint, typecheck and unit tests. CI (`.github/workflows/ci.yml`) runs all of them and builds and smoke-tests both Docker images.
 
