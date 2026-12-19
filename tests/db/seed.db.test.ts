@@ -1,15 +1,21 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { describe, expect, it } from 'vitest';
+import { normalizeSaudiMobile } from '@/domain/phone';
 import { PrismaClient } from '@/generated/prisma/client';
 import { withTenant } from '@/server/tenant';
 import { DEMO_TENANT_ID, demoAddOns, demoBranches, demoGarments, demoStaff, demoTemplates, seedDemoShop } from '../../prisma/seed/demo-shop';
 
+// The number `pnpm db:seed` gives the demo owner, so running the tests keeps the demo shop's sign-in working.
+const ownerMobile = normalizeSaudiMobile(process.env.DEMO_OWNER_MOBILE ?? '') ?? '+966500000001';
+
 describe('demo shop seed', () => {
   it('creates Al Noor Tailoring, marked as a demo, and can run again', async () => {
     const owner = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_OWNER_URL ?? '' }) });
+    let account: { id: string } | null;
     try {
-      await seedDemoShop(owner);
-      await seedDemoShop(owner);
+      await seedDemoShop(owner, { ownerMobile });
+      await seedDemoShop(owner, { ownerMobile });
+      account = await owner.user.findUnique({ where: { mobile: ownerMobile }, select: { id: true } });
     } finally {
       await owner.$disconnect();
     }
@@ -29,6 +35,12 @@ describe('demo shop seed', () => {
     expect(shop.garments).toHaveLength(demoGarments.length);
     expect(shop.addOns).toBe(demoAddOns.length);
     expect(shop.templates).toHaveLength(demoTemplates.length);
+
+    // The owner's number signs in to the shop; nobody else has one yet.
+    const owners = shop.staff.filter((s) => s.role === 'owner');
+    expect(owners).toHaveLength(1);
+    expect(owners[0]).toMatchObject({ mobile: ownerMobile, userId: account?.id });
+    expect(shop.staff.filter((s) => s.mobile !== null)).toHaveLength(1);
 
     // Workshop roles sit in the workshop; prices are stored in halalas.
     const tailors = shop.staff.filter((s) => s.role === 'tailor');
