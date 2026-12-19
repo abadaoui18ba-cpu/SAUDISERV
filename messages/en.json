@@ -1,0 +1,80 @@
+{
+  "meta": {
+    "title": "Khayt",
+    "description": "Runs tailoring shops and their workshops: customers and measurements, design and customer approval, orders, the workshop, pickup, payments and invoices."
+  },
+  "brand": {
+    "latin": "KHAYT",
+    "home": "Khayt, home"
+  },
+  "shell": {
+    "skipToContent": "Skip to content",
+    "sections": "Sections",
+    "appSections": "App sections",
+    "otherLanguage": "العربية",
+    "switchTheme": "Switch light or dark"
+  },
+  "nav": {
+    "groups": {
+      "daily": "Daily work",
+      "workshop": "Workshop",
+      "business": "Business",
+      "system": "System"
+    },
+    "sections": {
+      "dashboard": "Dashboard",
+      "orders": "Orders",
+      "studio": "Design studio",
+      "customers": "Customers",
+      "fittings": "Fittings",
+      "board": "Production board",
+      "station": "Workshop screen",
+      "finance": "Finance",
+      "settings": "Setup"
+    },
+    "tabs": {
+      "dashboard": "Home",
+      "orders": "Orders",
+      "new": "New",
+      "customers": "Customers",
+      "station": "Workshop",
+      "board": "Production",
+      "more": "More"
+    },
+    "newOrder": "New order",
+    "more": "More"
+  },
+  "roles": {
+    "owner": "Owner",
+    "reception": "Front desk",
+    "cutter": "Cutter",
+    "tailor": "Tailor",
+    "embroiderer": "Embroiderer",
+    "finisher": "Finisher",
+    "qc": "Quality inspector",
+    "driver": "Driver"
+  },
+  "placeholder": {
+    "badge": "Being built",
+    "body": "This screen arrives in milestone {milestone}: {name}."
+  },
+  "milestones": {
+    "M1": "Accounts and shop",
+    "M2": "Customers and measurements",
+    "M3": "Design studio and approval",
+    "M4": "Orders",
+    "M5": "Production",
+    "M6": "Pickup, payments and invoices",
+    "M7": "Messages",
+    "M8": "Phone flow",
+    "M9": "Dashboard and hardening"
+  },
+  "errors": {
+    "notFoundTitle": "Page not found",
+    "notFoundBody": "The link may have changed, or the page no longer exists.",
+    "backHome": "Back to home",
+    "errorTitle": "Something went wrong",
+    "errorBody": "That did not go through. Please try again in a moment.",
+    "retry": "Try again"
+  }
+}

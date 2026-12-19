@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { menuFor, tabPath, tabsFor } from './nav';
+
+describe('phone tabs', () => {
+  it('give the owner and the front desk Home, Orders, New, Customers and More', () => {
+    expect(tabsFor('owner')).toEqual(['dashboard', 'orders', 'new', 'customers', 'more']);
+    expect(tabsFor('reception')).toEqual(['dashboard', 'orders', 'new', 'customers', 'more']);
+  });
+
+  it('give the workshop its screen and the production board, without New', () => {
+    expect(tabsFor('tailor')).toEqual(['station', 'board', 'more']);
+  });
+
+  it('give the driver the orders', () => {
+    expect(tabsFor('driver')).toEqual(['orders', 'more']);
+  });
+
+  it('point New at the new order page', () => {
+    expect(tabPath('new')).toBe('/orders/new');
+  });
+});
+
+describe('side menu', () => {
+  it('drops groups a role cannot open', () => {
+    expect(menuFor('reception').map((g) => g.key)).toEqual(['daily']);
+    expect(menuFor('qc')).toEqual([{ key: 'workshop', sections: ['board', 'station'] }]);
+    expect(menuFor('owner').map((g) => g.key)).toEqual(['daily', 'workshop', 'business', 'system']);
+  });
+});

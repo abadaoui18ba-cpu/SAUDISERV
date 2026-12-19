@@ -1,0 +1,258 @@
+@import 'tailwindcss';
+
+/*
+ * Khayt brand tokens, from the "Final brand" block of prototype/styles.css.
+ * Bisht ink, thobe white, one zari thread. Gold is thread, never paint and never a status.
+ * Status colours: ready = good, in work = info, late = late, problem = bad.
+ *
+ * Each token holds its light and dark value; `color-scheme` picks one. The device setting
+ * applies unless the person chose a theme (data-theme on <html>).
+ */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbf9f4, #16130f);
+  --surface: light-dark(#ffffff, #1c1813);
+  --surface2: light-dark(#f1ede4, #25201a);
+  --ink: light-dark(#16130f, #fbf9f4);
+  --muted: light-dark(#6b6359, #a8a196);
+  --line: light-dark(#e7e1d6, #39322a);
+  --brand: light-dark(#16130f, #fbf9f4);
+  --brand-ink: light-dark(#fbf9f4, #16130f);
+  /* zari gold (the logo's dot, one highlight per screen); zari light on dark */
+  --tape: light-dark(#a87412, #e0b04a);
+  --tape-ink: #16130f;
+  /* zari text: gold words on white */
+  --tape-text: light-dark(#8f6208, #e0b04a);
+  --side: light-dark(#f1ede4, #1c1813);
+  --side-ink: light-dark(#16130f, #fbf9f4);
+  --side-mut: light-dark(#6b6359, #a8a196);
+  --good: light-dark(#1f7a4d, #6ccb95);
+  --good-bg: light-dark(#e6f2eb, #15291d);
+  --late: light-dark(#a8430b, #f0a070);
+  --late-bg: light-dark(#fbeae0, #301c10);
+  --bad: light-dark(#b3261e, #f2867e);
+  --bad-bg: light-dark(#f8e7e5, #2e1614);
+  --info: light-dark(#2f5d8a, #9cbfe6);
+  --info-bg: light-dark(#e8eef5, #17222f);
+  --idle: light-dark(#4a443c, #d5cfc4);
+  --idle-bg: light-dark(#eae5da, #2a251e);
+  --shadow-color: light-dark(rgba(22, 19, 15, 0.1), rgba(0, 0, 0, 0.5));
+  --r: 14px;
+  /* Inter first: Latin text and every number in Inter; Arabic falls through to the Arabic faces. */
+  --body: 'Inter', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --display: 'Inter', system-ui, sans-serif;
+  /* the thread: running stitch, vertical seam, and the needle */
+  --stitch: repeating-linear-gradient(90deg, var(--tape) 0 7px, transparent 7px 12px);
+  --stitch-v: repeating-linear-gradient(180deg, var(--tape) 0 7px, transparent 7px 12px);
+  --stitch-q: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 11px);
+  --needle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 10'%3E%3Cpath fill='%238A8780' fill-rule='evenodd' d='M0 5C2 2.4 6 2.2 11 3.2L52 5 11 6.8C6 7.8 2 7.6 0 5ZM3 5a2.6 1.1 0 1 0 5.2 0a2.6 1.1 0 1 0-5.2 0Z'/%3E%3C/svg%3E");
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+:root[lang='ar'] {
+  --display: 'Inter', 'Alexandria', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+}
+
+/* Only brand colours exist: no stray palette colours. `wide` = side menu instead of bottom tabs. */
+@theme {
+  --breakpoint-wide: 56.3125rem;
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-black: #000000;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-ink: var(--brand-ink);
+  --color-tape: var(--tape);
+  --color-tape-ink: var(--tape-ink);
+  --color-tape-text: var(--tape-text);
+  --color-side: var(--side);
+  --color-side-ink: var(--side-ink);
+  --color-side-muted: var(--side-mut);
+  --color-good: var(--good);
+  --color-good-bg: var(--good-bg);
+  --color-late: var(--late);
+  --color-late-bg: var(--late-bg);
+  --color-bad: var(--bad);
+  --color-bad-bg: var(--bad-bg);
+  --color-info: var(--info);
+  --color-info-bg: var(--info-bg);
+  --color-idle: var(--idle);
+  --color-idle-bg: var(--idle-bg);
+  --font-sans: var(--body);
+  --font-display: var(--display);
+  --radius-card: var(--r);
+  --shadow-card: 0 12px 32px var(--shadow-color);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.45 var(--body);
+    -webkit-font-smoothing: antialiased;
+  }
+  :focus-visible {
+    outline: 2px dashed var(--tape);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--display);
+    text-wrap: balance;
+  }
+  html:not([lang='ar']) :is(h1, h2) {
+    letter-spacing: -0.02em;
+  }
+  /* Numbers line up in tables and totals. */
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * The thread layer (prototype "Thread layer"): a seam down the side menu with a knot
+ * on the open page, a running stitch and needle under each page title, sewn labels.
+ */
+@layer components {
+  /* side menu: subtle calico weave */
+  .k-side {
+    background-color: var(--side);
+    background-image:
+      linear-gradient(0deg, color-mix(in srgb, var(--ink) 1.6%, transparent) 1px, transparent 1px),
+      linear-gradient(90deg, color-mix(in srgb, var(--ink) 1.6%, transparent) 1px, transparent 1px);
+    background-size: 4px 4px;
+  }
+
+  /* seam and knots */
+  .k-seam {
+    position: relative;
+    padding-inline-start: 20px;
+  }
+  .k-seam::before {
+    content: '';
+    position: absolute;
+    inset-block: 4px;
+    inset-inline-start: 7px;
+    width: 2px;
+    background: var(--stitch-v);
+  }
+  .k-seam-link {
+    position: relative;
+  }
+  .k-seam-link::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -18px;
+    top: 50%;
+    width: 12px;
+    height: 12px;
+    margin-top: -6px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--side);
+    border: 2px solid var(--line);
+  }
+  .k-seam-link:hover::before {
+    border-color: var(--tape);
+  }
+  .k-seam-link[aria-current='page']::before {
+    background: var(--tape);
+    border-color: var(--tape);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--tape) 26%, transparent);
+  }
+  .k-seam-link[aria-current='page'] .k-seam-label {
+    background: var(--stitch) no-repeat 0 100% / 100% 2px;
+    padding-bottom: 5px;
+    margin-bottom: -5px;
+  }
+
+  /* running stitch and needle under the page title */
+  .k-title {
+    position: relative;
+    padding-bottom: 16px;
+  }
+  .k-title::after {
+    content: '';
+    position: absolute;
+    inset-inline-start: 0;
+    bottom: 4px;
+    width: min(200px, 45%);
+    height: 2px;
+    background: var(--stitch);
+  }
+  .k-title::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: min(200px, 45%);
+    bottom: 0;
+    width: 52px;
+    height: 10px;
+    background: var(--needle) no-repeat center / contain;
+  }
+  [dir='rtl'] .k-title::before {
+    transform: scaleX(-1);
+  }
+
+  /* section heading with a short stitch */
+  .k-sec {
+    padding-bottom: 9px;
+    background: var(--stitch) no-repeat 0 100% / 64px 2px;
+  }
+  [dir='rtl'] .k-sec {
+    background-position: 100% 100%;
+  }
+
+  /* sewn label: dashed inner border on cards and primary buttons */
+  .k-sewn {
+    position: relative;
+  }
+  .k-sewn::after {
+    content: '';
+    position: absolute;
+    inset: 5px;
+    border: 1.5px dashed color-mix(in srgb, var(--tape) 42%, transparent);
+    border-radius: calc(var(--r) - 5px);
+    pointer-events: none;
+  }
+  .k-btn-sewn {
+    position: relative;
+  }
+  .k-btn-sewn::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border: 1px dashed color-mix(in srgb, var(--brand-ink) 50%, transparent);
+    border-radius: 999px;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
