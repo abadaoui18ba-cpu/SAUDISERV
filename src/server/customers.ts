@@ -1,0 +1,653 @@
+import 'server-only';
+import type { Prisma } from '@/generated/prisma/client';
+import { contactRules, mobileTail, type Channel, type Relation } from '@/domain/customer';
+import {
+  changedMeasures,
+  freshness,
+  isChild,
+  MEASURE_LIMITS_CM,
+  MEASURES,
+  measurementWarnings,
+  quickCheck,
+  type Freshness,
+  type Measure,
+  type Measurements,
+  type QUICK_CHECK,
+  type Source,
+  type Warning,
+} from '@/domain/measurements';
+import { toLatinDigits } from '@/domain/phone';
+import { can, canOpen } from '@/domain/roles';
+import { parseCustomerQuery, searchKey, type CustomerQuery } from '@/domain/search';
+import { riyadhYear } from '@/i18n/format';
+import { audit } from './audit';
+import { isUuid } from './ids';
+import { withTenant, type TenantDb } from './tenant';
+import { assertCanManageShop, PermissionError, type Viewer } from './viewer';
+
+/**
+ * Customers, the people they order for (profiles), and their measurements. The owner and the
+ * front desk open customers; taking measurements needs the "measure" permission; exporting
+ * and deleting a customer's data is the owner's (brief section 7).
+ */
+
+function assertCustomers(viewer: Viewer): void {
+  if (!canOpen(viewer.role, 'customers')) throw new PermissionError('This role does not open customers');
+}
+
+function assertMeasure(viewer: Viewer): void {
+  assertCustomers(viewer);
+  if (!can(viewer.role, 'measure')) throw new PermissionError('This role does not take measurements');
+}
+
+/** Customers a list shows at most; more means typing more of the name or number. */
+export const LIST_LIMIT = 50;
+/** Sets shown per person; older ones stay in the database and in the export. */
+const SETS_SHOWN = 30;
+/** Profiles one customer may have: a family, or a company's standard sizes. */
+export const PROFILES_MAX = 20;
+/** Opening the same customer again within this time is not logged again. */
+const VIEW_LOG_EVERY_MINUTES = 10;
+
+const MEASURE_SELECT = Object.fromEntries(MEASURES.map((m) => [m, true])) as Record<Measure, true>;
+
+function measuresOf(row: Measurements): Measurements {
+  return Object.fromEntries(MEASURES.map((m) => [m, row[m]])) as Measurements;
+}
+
+const childNow = (birthYear: number | null, now: Date) => isChild(birthYear, now, riyadhYear);
+
+/* ---------- search ---------- */
+
+export interface CustomerListItem {
+  id: string;
+  name: string;
+  /** The last four digits: lists never show a whole number. */
+  mobileTail: string | null;
+  vip: boolean;
+  isCompany: boolean;
+}
+
+export interface CustomerSearch {
+  query: CustomerQuery;
+  items: CustomerListItem[];
+  /** More customers match than the list shows. */
+  more: boolean;
+  /** A whole mobile number was typed: the customer who has it, if any. */
+  exactId: string | null;
+}
+
+/** Prisma hands `contains` to LIKE as it is: % and _ typed in the search are letters, not patterns. */
+const literal = (text: string) => text.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+
+function whereFor(query: CustomerQuery): Prisma.CustomerWhereInput {
+  switch (query.kind) {
+    case 'all':
+      return {};
+    case 'mobile':
+      return { mobile: query.mobile };
+    case 'digits':
+      return { mobile: { contains: query.digits } };
+    case 'name':
+      return { AND: query.words.map((word) => ({ nameKey: { contains: literal(word) } })) };
+  }
+}
+
+/** The counter's search: by name or number, the most recently active customers first. */
+export async function searchCustomers(viewer: Viewer, typed: string): Promise<CustomerSearch> {
+  assertCustomers(viewer);
+  const query = parseCustomerQuery(typed);
+  const rows = await withTenant(viewer.tenantId, (tx) =>
+    tx.customer.findMany({
+      where: whereFor(query),
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: LIST_LIMIT + 1,
+      select: { id: true, name: true, mobile: true, vip: true, isCompany: true },
+    }),
+  );
+  return {
+    query,
+    items: rows.slice(0, LIST_LIMIT).map(({ mobile, ...c }) => ({ ...c, mobileTail: mobileTail(mobile) })),
+    more: rows.length > LIST_LIMIT,
+    exactId: query.kind === 'mobile' ? (rows[0]?.id ?? null) : null,
+  };
+}
+
+/* ---------- one customer ---------- */
+
+export interface MeasurementSetView {
+  id: string;
+  takenAt: Date;
+  source: Source;
+  takenByAr: string;
+  takenByEn: string | null;
+  /** Millimetres */
+  values: Measurements;
+}
+
+export interface ProfileView {
+  id: string;
+  name: string;
+  relation: Relation;
+  birthYear: number | null;
+  child: boolean;
+  /** Newest first */
+  sets: MeasurementSetView[];
+  freshness: Freshness;
+}
+
+export interface CustomerView {
+  id: string;
+  name: string;
+  /** E.164 */
+  mobile: string | null;
+  homeBranchId: string;
+  homeBranchAr: string;
+  homeBranchEn: string | null;
+  vip: boolean;
+  channel: Channel;
+  marketingConsent: boolean;
+  marketingConsentAt: Date | null;
+  notes: string | null;
+  isCompany: boolean;
+  vatNumber: string | null;
+  poNumber: string | null;
+  createdAt: Date;
+  profiles: ProfileView[];
+}
+
+type AccessAction = 'customer.view' | 'customer.export';
+
+/** The access log (brief section 7): who opened or exported a customer's data, and when. */
+async function logAccess(tx: TenantDb, viewer: Viewer, customerId: string, action: AccessAction, now: Date): Promise<void> {
+  if (action === 'customer.view') {
+    const since = new Date(now.getTime() - VIEW_LOG_EVERY_MINUTES * 60_000);
+    const recent = await tx.accessLog.findFirst({
+      where: { staffId: viewer.staffId, customerId, action, at: { gte: since } },
+      select: { id: true },
+    });
+    if (recent) return;
+  }
+  await tx.accessLog.create({ data: { staffId: viewer.staffId, customerId, action, at: now } });
+}
+
+/** A customer with their profiles and measurement history. Opening it is logged. */
+export async function getCustomer(viewer: Viewer, id: string): Promise<CustomerView | null> {
+  assertCustomers(viewer);
+  if (!isUuid(id)) return null;
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx) => {
+    const c = await tx.customer.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        mobile: true,
+        homeBranchId: true,
+        vip: true,
+        channel: true,
+        marketingConsent: true,
+        marketingConsentAt: true,
+        notes: true,
+        isCompany: true,
+        vatNumber: true,
+        poNumber: true,
+        createdAt: true,
+        homeBranch: { select: { nameAr: true, nameEn: true } },
+        profiles: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            id: true,
+            name: true,
+            relation: true,
+            birthYear: true,
+            measurementSets: {
+              orderBy: [{ takenAt: 'desc' }, { id: 'desc' }],
+              take: SETS_SHOWN,
+              select: { id: true, takenAt: true, source: true, ...MEASURE_SELECT, takenBy: { select: { nameAr: true, nameEn: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!c) return null;
+    await logAccess(tx, viewer, c.id, 'customer.view', now);
+
+    const { homeBranch, profiles, ...customer } = c;
+    return {
+      ...customer,
+      homeBranchAr: homeBranch.nameAr,
+      homeBranchEn: homeBranch.nameEn,
+      profiles: profiles.map(({ measurementSets, ...p }) => {
+        const child = childNow(p.birthYear, now);
+        const sets = measurementSets.map((s) => ({
+          id: s.id,
+          takenAt: s.takenAt,
+          source: s.source,
+          takenByAr: s.takenBy.nameAr,
+          takenByEn: s.takenBy.nameEn,
+          values: measuresOf(s),
+        }));
+        return { ...p, child, sets, freshness: freshness(sets[0] ?? null, child, now) };
+      }),
+    };
+  });
+}
+
+export interface AccessEntry {
+  at: Date;
+  action: AccessAction;
+  staffNameAr: string;
+  staffNameEn: string | null;
+}
+
+/** The latest entries of a customer's access log, for the owner. */
+export async function customerAccessLog(viewer: Viewer, customerId: string, limit = 20): Promise<AccessEntry[]> {
+  assertCanManageShop(viewer);
+  if (!isUuid(customerId)) return [];
+  const rows = await withTenant(viewer.tenantId, (tx) =>
+    tx.accessLog.findMany({
+      where: { customerId },
+      orderBy: [{ at: 'desc' }, { id: 'desc' }],
+      take: limit,
+      select: { at: true, action: true, staff: { select: { nameAr: true, nameEn: true } } },
+    }),
+  );
+  return rows.map((r) => ({ at: r.at, action: r.action as AccessAction, staffNameAr: r.staff.nameAr, staffNameEn: r.staff.nameEn }));
+}
+
+/* ---------- saving a customer ---------- */
+
+export interface CustomerInput {
+  name: string;
+  /** E.164 */
+  mobile: string | null;
+  homeBranchId: string;
+  vip: boolean;
+  channel: Channel;
+  marketingConsent: boolean;
+  notes: string | null;
+  isCompany: boolean;
+  vatNumber: string | null;
+  poNumber: string | null;
+}
+
+export type SaveCustomerResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: 'notFound' | 'branchInvalid' }
+  /** Another customer of the shop has this number. */
+  | { ok: false; reason: 'mobileTaken'; holderId: string };
+
+/** Fields whose change is written to the audit log, by name only: the log keeps no personal data. */
+const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'marketingConsent', 'notes', 'isCompany', 'vatNumber', 'poNumber'] as const;
+
+/**
+ * Creates a customer (id null) with a first profile for themselves (a company starts with
+ * none: it adds people or standard sizes), or changes one. Giving or withdrawing marketing
+ * consent records when.
+ */
+export async function saveCustomer(viewer: Viewer, id: string | null, input: CustomerInput): Promise<SaveCustomerResult> {
+  assertCustomers(viewer);
+  if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
+  if (!isUuid(input.homeBranchId)) return { ok: false, reason: 'branchInvalid' };
+  const contact = contactRules(input);
+  const now = new Date();
+
+  return withTenant(viewer.tenantId, async (tx): Promise<SaveCustomerResult> => {
+    const existing = id
+      ? await tx.customer.findUnique({
+          where: { id },
+          select: { ...(Object.fromEntries(CUSTOMER_FIELDS.map((f) => [f, true])) as Record<(typeof CUSTOMER_FIELDS)[number], true>) },
+        })
+      : null;
+    if (id && !existing) return { ok: false, reason: 'notFound' };
+
+    // Customers belong to a showroom that is open; one kept from before may stay where it is.
+    if (existing?.homeBranchId !== input.homeBranchId) {
+      const branch = await tx.branch.findUnique({ where: { id: input.homeBranchId }, select: { active: true, kind: true } });
+      if (!branch?.active || branch.kind !== 'showroom') return { ok: false, reason: 'branchInvalid' };
+    }
+
+    if (input.mobile) {
+      const holder = await tx.customer.findFirst({ where: { mobile: input.mobile, ...(id ? { id: { not: id } } : {}) }, select: { id: true } });
+      if (holder) return { ok: false, reason: 'mobileTaken', holderId: holder.id };
+    }
+
+    const data = {
+      name: input.name,
+      nameKey: searchKey(input.name),
+      mobile: input.mobile,
+      homeBranchId: input.homeBranchId,
+      vip: input.vip,
+      channel: contact.channel,
+      marketingConsent: contact.marketingConsent,
+      notes: input.notes,
+      isCompany: input.isCompany,
+      vatNumber: input.isCompany ? input.vatNumber : null,
+      poNumber: input.isCompany ? input.poNumber : null,
+    };
+    const consentChanged = (existing?.marketingConsent ?? false) !== data.marketingConsent;
+    const consent = consentChanged ? { marketingConsentAt: now } : {};
+
+    if (!id || !existing) {
+      const created = await tx.customer.create({ data: { ...data, ...consent }, select: { id: true } });
+      if (!input.isCompany) {
+        await tx.customerProfile.create({ data: { customerId: created.id, name: input.name, relation: 'self' } });
+      }
+      await audit(tx, {
+        actorId: viewer.staffId,
+        action: 'customer.created',
+        entity: 'customer',
+        entityId: created.id,
+        after: { homeBranchId: data.homeBranchId, channel: data.channel, marketingConsent: data.marketingConsent, isCompany: data.isCompany },
+      });
+      return { ok: true, id: created.id };
+    }
+
+    const changed = CUSTOMER_FIELDS.filter((f) => existing[f] !== data[f]);
+    if (!changed.length) return { ok: true, id };
+    await tx.customer.update({ where: { id }, data: { ...data, ...consent } });
+    await audit(tx, { actorId: viewer.staffId, action: 'customer.updated', entity: 'customer', entityId: id, after: { changed } });
+    if (consentChanged) {
+      await audit(tx, {
+        actorId: viewer.staffId,
+        action: data.marketingConsent ? 'customer.consent_given' : 'customer.consent_withdrawn',
+        entity: 'customer',
+        entityId: id,
+      });
+    }
+    return { ok: true, id };
+  });
+}
+
+/* ---------- profiles ---------- */
+
+export interface ProfileInput {
+  name: string;
+  relation: Relation;
+  birthYear: number | null;
+}
+
+export type SaveProfileResult = { ok: true; id: string } | { ok: false; reason: 'notFound' | 'tooMany' };
+
+/** Adds a person to a customer (profileId null) or changes one. */
+export async function saveProfile(viewer: Viewer, customerId: string, profileId: string | null, input: ProfileInput): Promise<SaveProfileResult> {
+  assertCustomers(viewer);
+  if (!isUuid(customerId) || (profileId !== null && !isUuid(profileId))) return { ok: false, reason: 'notFound' };
+  const now = new Date();
+
+  return withTenant(viewer.tenantId, async (tx): Promise<SaveProfileResult> => {
+    const customer = await tx.customer.findUnique({ where: { id: customerId }, select: { _count: { select: { profiles: true } } } });
+    if (!customer) return { ok: false, reason: 'notFound' };
+
+    if (profileId) {
+      const existing = await tx.customerProfile.findFirst({
+        where: { id: profileId, customerId },
+        select: { name: true, relation: true, birthYear: true },
+      });
+      if (!existing) return { ok: false, reason: 'notFound' };
+      const changed = (['name', 'relation', 'birthYear'] as const).filter((f) => existing[f] !== input[f]);
+      if (!changed.length) return { ok: true, id: profileId };
+      await tx.customerProfile.update({ where: { id: profileId }, data: input });
+      await audit(tx, { actorId: viewer.staffId, action: 'profile.updated', entity: 'customer_profile', entityId: profileId, after: { customerId, changed } });
+      await tx.customer.update({ where: { id: customerId }, data: { updatedAt: now } });
+      return { ok: true, id: profileId };
+    }
+
+    if (customer._count.profiles >= PROFILES_MAX) return { ok: false, reason: 'tooMany' };
+    const created = await tx.customerProfile.create({
+      data: { ...input, customerId, sortOrder: customer._count.profiles },
+      select: { id: true },
+    });
+    await audit(tx, { actorId: viewer.staffId, action: 'profile.created', entity: 'customer_profile', entityId: created.id, after: { customerId } });
+    await tx.customer.update({ where: { id: customerId }, data: { updatedAt: now } });
+    return { ok: true, id: created.id };
+  });
+}
+
+export type RemoveProfileResult = { ok: true } | { ok: false; reason: 'notFound' | 'hasMeasurements' };
+
+/** Removes a person added by mistake. One with measurements stays: their history is kept. */
+export async function removeProfile(viewer: Viewer, customerId: string, profileId: string): Promise<RemoveProfileResult> {
+  assertCustomers(viewer);
+  if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
+  return withTenant(viewer.tenantId, async (tx): Promise<RemoveProfileResult> => {
+    const profile = await tx.customerProfile.findFirst({
+      where: { id: profileId, customerId },
+      select: { _count: { select: { measurementSets: true } } },
+    });
+    if (!profile) return { ok: false, reason: 'notFound' };
+    if (profile._count.measurementSets > 0) return { ok: false, reason: 'hasMeasurements' };
+    await tx.customerProfile.delete({ where: { id: profileId } });
+    await audit(tx, { actorId: viewer.staffId, action: 'profile.removed', entity: 'customer_profile', entityId: profileId, after: { customerId } });
+    return { ok: true };
+  });
+}
+
+/* ---------- measurements ---------- */
+
+export type SaveMeasurementsResult =
+  | { ok: true; setId: string; changed: Measure[]; warnings: Warning[]; first: boolean }
+  /** Same values and source as the latest set, which is still valid: nothing to save. */
+  | { ok: false; reason: 'notFound' | 'unchanged' };
+
+async function latestSet(tx: TenantDb, customerId: string, profileId: string) {
+  return tx.customerProfile.findFirst({
+    where: { id: profileId, customerId },
+    select: {
+      birthYear: true,
+      measurementSets: { orderBy: [{ takenAt: 'desc' }, { id: 'desc' }], take: 1, select: { takenAt: true, source: true, ...MEASURE_SELECT } },
+    },
+  });
+}
+
+async function addSet(
+  tx: TenantDb,
+  viewer: Viewer,
+  customerId: string,
+  profileId: string,
+  source: Source,
+  values: Measurements,
+  changed: Measure[],
+  now: Date,
+): Promise<string> {
+  const set = await tx.measurementSet.create({
+    data: { profileId, takenById: viewer.staffId, takenAt: now, source, ...values },
+    select: { id: true },
+  });
+  // The values themselves are in the set, which can't be changed; the log says what moved.
+  await audit(tx, {
+    actorId: viewer.staffId,
+    action: 'measurement.created',
+    entity: 'measurement_set',
+    entityId: set.id,
+    after: { customerId, profileId, source, changed },
+  });
+  await tx.customer.update({ where: { id: customerId }, data: { updatedAt: now } });
+  return set.id;
+}
+
+/**
+ * Saves the nine measures as a new, dated set: a set is never changed. The sanity warnings
+ * come back with the result; they never block (brief rule 2).
+ */
+export async function saveMeasurements(
+  viewer: Viewer,
+  customerId: string,
+  profileId: string,
+  values: Measurements,
+  source: Exclude<Source, 'quick'>,
+): Promise<SaveMeasurementsResult> {
+  assertMeasure(viewer);
+  if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
+  for (const m of MEASURES) {
+    const mm = values[m];
+    if (!Number.isInteger(mm) || mm < MEASURE_LIMITS_CM.min * 10 || mm > MEASURE_LIMITS_CM.max * 10) throw new RangeError(`${m} is out of range`);
+  }
+  const now = new Date();
+
+  return withTenant(viewer.tenantId, async (tx): Promise<SaveMeasurementsResult> => {
+    const profile = await latestSet(tx, customerId, profileId);
+    if (!profile) return { ok: false, reason: 'notFound' };
+    const latest = profile.measurementSets[0] ?? null;
+    const changed = latest ? changedMeasures(measuresOf(latest), values) : [...MEASURES];
+    if (latest && !changed.length && latest.source === source && freshness(latest, childNow(profile.birthYear, now), now).state === 'valid') {
+      return { ok: false, reason: 'unchanged' };
+    }
+    const setId = await addSet(tx, viewer, customerId, profileId, source, values, changed, now);
+    return { ok: true, setId, changed, warnings: measurementWarnings(values), first: !latest };
+  });
+}
+
+type QuickMeasure = (typeof QUICK_CHECK.measures)[number];
+
+export type QuickCheckSaveResult =
+  | { ok: true; setId: string; bigChange: boolean; warnings: Warning[] }
+  /** No real measurements to check: take all of them instead. */
+  | { ok: false; reason: 'notFound' | 'notMeasured' }
+  | { ok: false; reason: 'invalid'; errors: Partial<Record<QuickMeasure, 'format' | 'range'>> };
+
+/**
+ * The quick check of out-of-date measurements: length, chest and sleeve are measured again
+ * and saved with the other six as a new set dated today (studio.js dzquick).
+ */
+export async function saveQuickCheck(
+  viewer: Viewer,
+  customerId: string,
+  profileId: string,
+  typed: Record<QuickMeasure, string>,
+): Promise<QuickCheckSaveResult> {
+  assertMeasure(viewer);
+  if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
+  const now = new Date();
+
+  return withTenant(viewer.tenantId, async (tx): Promise<QuickCheckSaveResult> => {
+    const profile = await latestSet(tx, customerId, profileId);
+    if (!profile) return { ok: false, reason: 'notFound' };
+    const latest = profile.measurementSets[0];
+    if (!latest || latest.source === 'estimate') return { ok: false, reason: 'notMeasured' };
+    const before = measuresOf(latest);
+    const result = quickCheck(before, typed, toLatinDigits);
+    if (!result.ok) return { ok: false, reason: 'invalid', errors: result.errors };
+    const changed = changedMeasures(before, result.measurements);
+    const setId = await addSet(tx, viewer, customerId, profileId, 'quick', result.measurements, changed, now);
+    return { ok: true, setId, bigChange: result.bigChange, warnings: measurementWarnings(result.measurements) };
+  });
+}
+
+/* ---------- the customer's rights: export and deletion ---------- */
+
+export interface CustomerExport {
+  exportedAt: string;
+  shop: string;
+  customer: {
+    name: string;
+    mobile: string | null;
+    homeBranch: string;
+    vip: boolean;
+    channel: Channel;
+    marketingConsent: boolean;
+    marketingConsentAt: string | null;
+    notes: string | null;
+    company: { vatNumber: string | null; poNumber: string | null } | null;
+    createdAt: string;
+  };
+  profiles: {
+    name: string;
+    relation: Relation;
+    birthYear: number | null;
+    /** Newest first; values in centimetres */
+    measurements: { takenAt: string; source: Source; recordedBy: string; cm: Record<Measure, number> }[];
+  }[];
+}
+
+/**
+ * Everything the shop holds about a customer, for a request to see their data (PDPL).
+ * The owner's; logged in the access log and the audit log.
+ */
+export async function exportCustomer(viewer: Viewer, id: string): Promise<CustomerExport | null> {
+  assertCanManageShop(viewer);
+  if (!isUuid(id)) return null;
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx) => {
+    const c = await tx.customer.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        mobile: true,
+        vip: true,
+        channel: true,
+        marketingConsent: true,
+        marketingConsentAt: true,
+        notes: true,
+        isCompany: true,
+        vatNumber: true,
+        poNumber: true,
+        createdAt: true,
+        tenant: { select: { nameAr: true } },
+        homeBranch: { select: { nameAr: true } },
+        profiles: {
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: {
+            name: true,
+            relation: true,
+            birthYear: true,
+            measurementSets: {
+              orderBy: [{ takenAt: 'desc' }, { id: 'desc' }],
+              select: { takenAt: true, source: true, ...MEASURE_SELECT, takenBy: { select: { nameAr: true } } },
+            },
+          },
+        },
+      },
+    });
+    if (!c) return null;
+    await logAccess(tx, viewer, c.id, 'customer.export', now);
+    await audit(tx, { actorId: viewer.staffId, action: 'customer.exported', entity: 'customer', entityId: c.id });
+    return {
+      exportedAt: now.toISOString(),
+      shop: c.tenant.nameAr,
+      customer: {
+        name: c.name,
+        mobile: c.mobile,
+        homeBranch: c.homeBranch.nameAr,
+        vip: c.vip,
+        channel: c.channel,
+        marketingConsent: c.marketingConsent,
+        marketingConsentAt: c.marketingConsentAt?.toISOString() ?? null,
+        notes: c.notes,
+        company: c.isCompany ? { vatNumber: c.vatNumber, poNumber: c.poNumber } : null,
+        createdAt: c.createdAt.toISOString(),
+      },
+      profiles: c.profiles.map((p) => ({
+        name: p.name,
+        relation: p.relation,
+        birthYear: p.birthYear,
+        measurements: p.measurementSets.map((s) => ({
+          takenAt: s.takenAt.toISOString(),
+          source: s.source,
+          recordedBy: s.takenBy.nameAr,
+          cm: Object.fromEntries(MEASURES.map((m) => [m, s[m] / 10])) as Record<Measure, number>,
+        })),
+      })),
+    };
+  });
+}
+
+export type DeleteCustomerResult = { ok: true } | { ok: false; reason: 'notFound' };
+
+/**
+ * Deletes a customer with their profiles and measurement history, on their request (PDPL).
+ * The owner's. The audit and access logs keep only ids, so nothing personal stays behind.
+ */
+export async function deleteCustomer(viewer: Viewer, id: string): Promise<DeleteCustomerResult> {
+  assertCanManageShop(viewer);
+  if (!isUuid(id)) return { ok: false, reason: 'notFound' };
+  return withTenant(viewer.tenantId, async (tx): Promise<DeleteCustomerResult> => {
+    const found = await tx.customer.findUnique({ where: { id }, select: { id: true } });
+    if (!found) return { ok: false, reason: 'notFound' };
+    await tx.customer.delete({ where: { id } });
+    await audit(tx, { actorId: viewer.staffId, action: 'customer.deleted', entity: 'customer', entityId: id });
+    return { ok: true };
+  });
+}

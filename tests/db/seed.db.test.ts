@@ -3,7 +3,17 @@ import { describe, expect, it } from 'vitest';
 import { normalizeSaudiMobile } from '@/domain/phone';
 import { PrismaClient } from '@/generated/prisma/client';
 import { withTenant } from '@/server/tenant';
-import { DEMO_TENANT_ID, demoAddOns, demoBranches, demoGarments, demoStaff, demoTemplates, seedDemoShop } from '../../prisma/seed/demo-shop';
+import {
+  DEMO_TENANT_ID,
+  demoAddOns,
+  demoBranches,
+  demoCustomerMobile,
+  demoCustomers,
+  demoGarments,
+  demoStaff,
+  demoTemplates,
+  seedDemoShop,
+} from '../../prisma/seed/demo-shop';
 
 // The number `pnpm db:seed` gives the demo owner, so running the tests keeps the demo shop's sign-in working.
 const ownerMobile = normalizeSaudiMobile(process.env.DEMO_OWNER_MOBILE ?? '') ?? '+966500000001';
@@ -27,6 +37,14 @@ describe('demo shop seed', () => {
       garments: await tx.garmentType.findMany(),
       addOns: await tx.addOn.count(),
       templates: await tx.messageTemplate.findMany(),
+      customers: await tx.customer.findMany({
+        include: {
+          profiles: {
+            orderBy: { sortOrder: 'asc' },
+            include: { measurementSets: { orderBy: { takenAt: 'desc' }, include: { takenBy: { select: { nameEn: true } } } } },
+          },
+        },
+      }),
     }));
 
     expect(shop.tenant).toMatchObject({ nameEn: 'Al Noor Tailoring', nameAr: 'النور للخياطة', isDemo: true });
@@ -49,5 +67,21 @@ describe('demo shop seed', () => {
     expect(shop.garments.find((g) => g.code === 'thobe')?.basePrice).toBe(28_000);
     // Marketing templates start switched off.
     expect(shop.templates.filter((t) => t.purpose === 'marketing').every((t) => !t.enabled)).toBe(true);
+
+    // The prototype's customers, with their measurement history in millimetres.
+    expect(shop.customers).toHaveLength(demoCustomers.length);
+    const khalid = shop.customers.find((c) => c.mobile === demoCustomerMobile('4821'));
+    expect(khalid).toMatchObject({ name: 'خالد الحربي', nameKey: 'خالد الحربي', vip: true, marketingConsent: true, channel: 'whatsapp' });
+    expect(khalid?.marketingConsentAt).toBeInstanceOf(Date);
+    expect(khalid?.profiles.map((p) => [p.name, p.relation, p.measurementSets.length])).toEqual([
+      ['خالد', 'self', 2],
+      ['سعود', 'son', 1],
+    ]);
+    expect(khalid?.profiles[0]?.measurementSets[0]).toMatchObject({ source: 'body', length: 1480, shoulder: 470, takenBy: { nameEn: 'Layla Hassan' } });
+    expect(khalid?.profiles[0]?.measurementSets[1]?.shoulder).toBe(465);
+    expect(khalid?.profiles[1]?.birthYear).toBe(new Date().getFullYear() - 11);
+    // Abu Saleh has no phone: he collects with the printed receipt.
+    expect(shop.customers.filter((c) => c.mobile === null)).toMatchObject([{ name: 'أبو صالح', channel: 'receipt', marketingConsent: false }]);
+    expect(shop.customers.find((c) => c.isCompany)?.profiles.map((p) => p.relation)).toEqual(['size', 'size']);
   });
 });

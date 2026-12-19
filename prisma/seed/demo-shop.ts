@@ -6,7 +6,18 @@
  * the shop is marked `isDemo`, and real shops enter their own data.
  * Money is in halalas (SAR × 100).
  */
-import type { BranchKind, GarmentKind, MessagePurpose, PrismaClient, StaffRole } from '../../src/generated/prisma/client';
+import type { Measurements } from '../../src/domain/measurements';
+import { searchKey } from '../../src/domain/search';
+import type {
+  BranchKind,
+  CustomerChannel,
+  GarmentKind,
+  MeasurementSource,
+  MessagePurpose,
+  PrismaClient,
+  ProfileRelation,
+  StaffRole,
+} from '../../src/generated/prisma/client';
 
 export const DEMO_TENANT_ID = 'a1000000-0000-4000-8000-000000000001';
 
@@ -24,6 +35,8 @@ export const demoBranches: { key: string; nameAr: string; nameEn: string; kind: 
 ];
 
 export const demoStaff: {
+  /** The prototype's id, for the people who recorded measurements */
+  key?: string;
   nameAr: string;
   nameEn: string;
   role: StaffRole;
@@ -31,9 +44,9 @@ export const demoStaff: {
   pieceRate?: number;
   dailyCapacity?: number;
 }[] = [
-  { nameAr: 'يوسف العامري', nameEn: 'Yusuf Al-Amri', role: 'owner', branch: 'olaya' },
-  { nameAr: 'ليلى حسن', nameEn: 'Layla Hassan', role: 'reception', branch: 'olaya' },
-  { nameAr: 'حمد سعيد', nameEn: 'Hamad Saeed', role: 'reception', branch: 'malqa' },
+  { key: 'yus', nameAr: 'يوسف العامري', nameEn: 'Yusuf Al-Amri', role: 'owner', branch: 'olaya' },
+  { key: 'lay', nameAr: 'ليلى حسن', nameEn: 'Layla Hassan', role: 'reception', branch: 'olaya' },
+  { key: 'ham', nameAr: 'حمد سعيد', nameEn: 'Hamad Saeed', role: 'reception', branch: 'malqa' },
   { nameAr: 'عمران خان', nameEn: 'Imran Khan', role: 'cutter', branch: 'workshop', pieceRate: SAR(12), dailyCapacity: 14 },
   { nameAr: 'رفيق أحمد', nameEn: 'Rafiq Ahmed', role: 'tailor', branch: 'workshop', pieceRate: SAR(45), dailyCapacity: 4 },
   { nameAr: 'سليم نور', nameEn: 'Salim Noor', role: 'tailor', branch: 'workshop', pieceRate: SAR(45), dailyCapacity: 4 },
@@ -134,6 +147,160 @@ export const demoTemplates: {
   },
 ];
 
+/** Centimetres, in the order of MEASURES: length, shoulder, sleeve, chest, waist, hip, neck, cuff, hem. */
+type Cm = readonly [number, number, number, number, number, number, number, number, number];
+
+interface DemoSet {
+  daysAgo: number;
+  /** Key of the person in demoStaff who recorded it */
+  by: string;
+  source?: MeasurementSource;
+  cm: Cm;
+}
+
+/**
+ * The customers of the prototype (CUST in prototype/core.js), with their invented numbers
+ * (05 0000 and the four digits the prototype shows), preferences and measurement history.
+ * The prototype's e-mail channel for the school becomes WhatsApp: release 1 has WhatsApp, SMS
+ * and the printed receipt.
+ */
+export const demoCustomers: {
+  name: string;
+  tail: string | null;
+  branch: string;
+  sinceDays: number;
+  vip: boolean;
+  marketingConsent: boolean;
+  channel: CustomerChannel;
+  notes: string;
+  isCompany?: boolean;
+  profiles: { name: string; relation: ProfileRelation; age?: number; sets: DemoSet[] }[];
+}[] = [
+  {
+    name: 'خالد الحربي',
+    tail: '4821',
+    branch: 'olaya',
+    sinceDays: 410,
+    vip: true,
+    marketingConsent: true,
+    channel: 'whatsapp',
+    notes: 'يفضّل الكم أطول بسنتيمتر عن المقاس. جبزور مخفي دائماً.',
+    profiles: [
+      {
+        name: 'خالد',
+        relation: 'self',
+        sets: [
+          { daysAgo: 30, by: 'lay', cm: [148, 47, 62, 112, 104, 110, 41, 24, 62] },
+          { daysAgo: 400, by: 'lay', cm: [148, 46.5, 61, 108, 99, 106, 40.5, 24, 60] },
+        ],
+      },
+      { name: 'سعود', relation: 'son', age: 11, sets: [{ daysAgo: 30, by: 'lay', cm: [118, 36, 48, 78, 72, 80, 32, 19, 48] }] },
+    ],
+  },
+  {
+    name: 'ماجد الدوسري',
+    tail: '6612',
+    branch: 'olaya',
+    sinceDays: 220,
+    vip: false,
+    marketingConsent: false,
+    channel: 'sms',
+    notes: 'يفضّل الياقة الكويتية.',
+    profiles: [{ name: 'ماجد', relation: 'self', sets: [{ daysAgo: 12, by: 'lay', cm: [152, 49, 64, 118, 112, 116, 43, 25, 64] }] }],
+  },
+  {
+    name: 'نورة القحطاني',
+    tail: '3356',
+    branch: 'malqa',
+    sinceDays: 95,
+    vip: false,
+    marketingConsent: true,
+    channel: 'whatsapp',
+    notes: 'أكمام العباية واسعة والطول إلى الأرض مع الكعب.',
+    profiles: [{ name: 'نورة', relation: 'self', sets: [{ daysAgo: 9, by: 'ham', cm: [146, 40, 58, 96, 78, 102, 35, 30, 70] }] }],
+  },
+  {
+    name: 'مدارس الروابي',
+    tail: '9010',
+    branch: 'malqa',
+    sinceDays: 300,
+    vip: true,
+    marketingConsent: true,
+    channel: 'whatsapp',
+    notes: 'حساب شركة. فاتورة شهرية ويلزم رقم أمر الشراء.',
+    isCompany: true,
+    profiles: [
+      { name: 'زي مقاس 10', relation: 'size', sets: [{ daysAgo: 60, by: 'ham', cm: [112, 34, 46, 76, 70, 78, 31, 18, 46] }] },
+      { name: 'زي مقاس 12', relation: 'size', sets: [{ daysAgo: 60, by: 'ham', cm: [122, 37, 50, 82, 74, 84, 33, 19, 50] }] },
+    ],
+  },
+  {
+    name: 'عبدالله الزهراني',
+    tail: '2087',
+    branch: 'olaya',
+    sinceDays: 640,
+    vip: true,
+    marketingConsent: false,
+    channel: 'whatsapp',
+    notes: 'يطلب 6 ثياب قبل كل عيد.',
+    profiles: [{ name: 'عبدالله', relation: 'self', sets: [{ daysAgo: 45, by: 'lay', cm: [155, 50, 65, 120, 116, 118, 44, 25, 66] }] }],
+  },
+  {
+    name: 'فيصل العتيبي',
+    tail: '7730',
+    branch: 'malqa',
+    sinceDays: 40,
+    vip: false,
+    marketingConsent: false,
+    channel: 'whatsapp',
+    notes: 'أول طلب. طلب بروفة قبل التشطيب.',
+    profiles: [{ name: 'فيصل', relation: 'self', sets: [{ daysAgo: 6, by: 'ham', cm: [150, 48, 63, 110, 100, 108, 41, 24, 62] }] }],
+  },
+  {
+    name: 'تركي الشمري',
+    tail: '5148',
+    branch: 'olaya',
+    sinceDays: 510,
+    vip: false,
+    marketingConsent: true,
+    channel: 'whatsapp',
+    notes: 'بشت لمناسبات الشتاء.',
+    profiles: [{ name: 'تركي', relation: 'self', sets: [{ daysAgo: 20, by: 'lay', cm: [151, 48.5, 63, 114, 106, 112, 42, 24, 63] }] }],
+  },
+  {
+    name: 'أبو صالح',
+    tail: null,
+    branch: 'olaya',
+    sinceDays: 3,
+    vip: false,
+    marketingConsent: false,
+    channel: 'receipt',
+    notes: 'بدون جوال. يستلم بالإيصال المطبوع.',
+    profiles: [{ name: 'أبو صالح', relation: 'self', sets: [{ daysAgo: 3, by: 'lay', cm: [144, 46, 60, 108, 106, 110, 41, 24, 60] }] }],
+  },
+];
+
+/** The demo number of a customer: 05 0000 and the four digits the prototype shows. */
+export const demoCustomerMobile = (tail: string) => `+96650000${tail}`;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function millimetres(cm: Cm): Measurements {
+  const [length, shoulder, sleeve, chest, waist, hip, neck, cuff, hem] = cm;
+  const mm = (v: number) => Math.round(v * 10);
+  return {
+    length: mm(length),
+    shoulder: mm(shoulder),
+    sleeve: mm(sleeve),
+    chest: mm(chest),
+    waist: mm(waist),
+    hip: mm(hip),
+    neck: mm(neck),
+    cuff: mm(cuff),
+    hem: mm(hem),
+  };
+}
+
 /**
  * Creates the demo shop from scratch, replacing an earlier copy.
  * `client` connects as the database owner. With `ownerMobile` (E.164), that number becomes
@@ -180,6 +347,59 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       await tx.messageTemplate.createMany({
         data: demoTemplates.map((t) => ({ tenantId: DEMO_TENANT_ID, ...t })),
       });
+
+      const staffIds = new Map(
+        (await tx.staff.findMany({ where: { tenantId: DEMO_TENANT_ID }, select: { id: true, nameEn: true } })).map((s) => [
+          demoStaff.find((d) => d.nameEn === s.nameEn)?.key,
+          s.id,
+        ]),
+      );
+      const now = Date.now();
+      const thisYear = new Date(now).getFullYear();
+      for (const c of demoCustomers) {
+        const since = new Date(now - c.sinceDays * DAY_MS);
+        const lastSeen = Math.min(...c.profiles.flatMap((p) => p.sets.map((s) => s.daysAgo)));
+        const customer = await tx.customer.create({
+          data: {
+            tenantId: DEMO_TENANT_ID,
+            name: c.name,
+            nameKey: searchKey(c.name),
+            mobile: c.tail ? demoCustomerMobile(c.tail) : null,
+            homeBranchId: branchIds.get(c.branch) ?? '',
+            vip: c.vip,
+            channel: c.channel,
+            marketingConsent: c.marketingConsent,
+            marketingConsentAt: c.marketingConsent ? since : null,
+            notes: c.notes,
+            isCompany: c.isCompany ?? false,
+            createdAt: since,
+            updatedAt: new Date(now - lastSeen * DAY_MS),
+          },
+        });
+        for (const [i, p] of c.profiles.entries()) {
+          const profile = await tx.customerProfile.create({
+            data: {
+              tenantId: DEMO_TENANT_ID,
+              customerId: customer.id,
+              name: p.name,
+              relation: p.relation,
+              birthYear: p.age === undefined ? null : thisYear - p.age,
+              sortOrder: i,
+              createdAt: since,
+            },
+          });
+          await tx.measurementSet.createMany({
+            data: p.sets.map((s) => ({
+              tenantId: DEMO_TENANT_ID,
+              profileId: profile.id,
+              takenById: staffIds.get(s.by) ?? '',
+              takenAt: new Date(now - s.daysAgo * DAY_MS),
+              source: s.source ?? 'body',
+              ...millimetres(s.cm),
+            })),
+          });
+        }
+      }
     },
     { timeout: 60_000 },
   );

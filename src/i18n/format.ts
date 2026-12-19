@@ -27,3 +27,8 @@ export function formatDateTime(date: Date, locale: string): string {
     timeZone: TIME_ZONE,
   }).format(date);
 }
+
+/** The year of a moment in Riyadh: on 31 December after 9 pm UTC it is already next year there. */
+export function riyadhYear(date: Date): number {
+  return Number(new Intl.DateTimeFormat('en-u-nu-latn-ca-gregory', { year: 'numeric', timeZone: TIME_ZONE }).format(date));
+}
