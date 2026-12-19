@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Measurements } from '@/domain/measurements';
+import { fromMm, MEASURES, type Measure, type Measurements, type Unit } from '@/domain/measurements';
 import type { Role } from '@/domain/roles';
 import {
   customerAccessLog,
@@ -20,6 +20,7 @@ import {
   saveQuickCheck,
   searchCustomers,
   type CustomerInput,
+  type MeasurementsInput,
 } from '@/server/customers';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
@@ -34,6 +35,11 @@ let workshopBranchId: string;
 
 /** Khalid's measurements in the prototype, in millimetres. */
 const KHALID: Measurements = { length: 1480, shoulder: 470, sleeve: 620, chest: 1120, waist: 1040, hip: 1100, neck: 410, cuff: 240, hem: 620 };
+
+/** The measurement form as the counter sends it. */
+function typed(m: Measurements, source: MeasurementsInput['source'] = 'body', unit: Unit = 'cm', basedOn: string | null = null): MeasurementsInput {
+  return { typed: Object.fromEntries(MEASURES.map((k) => [k, String(fromMm(m[k], unit))])) as Record<Measure, string>, unit, source, basedOn };
+}
 
 async function viewerAs(s: TestShop, role: Role): Promise<Viewer> {
   const staff = await withTenant(s.tenantId, (tx) => tx.staff.create({ data: { branchId: s.branchId, nameAr: `موظف ${role}`, role } }));
@@ -213,7 +219,7 @@ describe('profiles', () => {
     if (!son.ok) throw new Error('no son');
     expect(await removeProfile(reception, id, son.id)).toEqual({ ok: true });
     const self = view?.profiles[0]?.id ?? '';
-    await saveMeasurements(reception, id, self, KHALID, 'body');
+    await saveMeasurements(reception, id, self, typed(KHALID, 'body'));
     expect(await removeProfile(reception, id, self)).toEqual({ ok: false, reason: 'hasMeasurements' });
   });
 });
@@ -228,11 +234,11 @@ describe('measurements', () => {
   });
 
   it('saves a new dated set each time, never changing an earlier one', async () => {
-    const first = await saveMeasurements(reception, customerId, profileId, KHALID, 'body');
+    const first = await saveMeasurements(reception, customerId, profileId, typed(KHALID, 'body'));
     expect(first).toMatchObject({ ok: true, first: true, warnings: [] });
-    expect(await saveMeasurements(reception, customerId, profileId, KHALID, 'body')).toEqual({ ok: false, reason: 'unchanged' });
+    expect(await saveMeasurements(reception, customerId, profileId, typed(KHALID, 'body'))).toEqual({ ok: false, reason: 'unchanged' });
 
-    const second = await saveMeasurements(reception, customerId, profileId, { ...KHALID, chest: 1080 }, 'body');
+    const second = await saveMeasurements(reception, customerId, profileId, typed({ ...KHALID, chest: 1080 }, 'body'));
     expect(second).toMatchObject({ ok: true, changed: ['chest'], first: false });
 
     const view = await getCustomer(reception, customerId);
@@ -248,7 +254,7 @@ describe('measurements', () => {
   });
 
   it('returns the sanity warnings without blocking the save', async () => {
-    const odd = await saveMeasurements(reception, customerId, profileId, { ...KHALID, sleeve: 800, waist: 1500 }, 'body');
+    const odd = await saveMeasurements(reception, customerId, profileId, typed({ ...KHALID, sleeve: 800, waist: 1500 }, 'body'));
     expect(odd).toMatchObject({ ok: true, warnings: ['sleeve', 'waist'] });
   });
 
@@ -259,23 +265,23 @@ describe('measurements', () => {
       tx.measurementSet.create({ data: { profileId: profile, takenById: reception.staffId, source: 'body', takenAt: new Date(Date.now() - 400 * 864e5), ...KHALID } }),
     );
     expect((await getCustomer(reception, id))?.profiles[0]?.freshness).toEqual({ state: 'stale', validDays: 365 });
-    expect(await saveMeasurements(reception, id, profile, KHALID, 'body')).toMatchObject({ ok: true, changed: [] });
+    expect(await saveMeasurements(reception, id, profile, typed(KHALID, 'body'))).toMatchObject({ ok: true, changed: [] });
     expect((await getCustomer(reception, id))?.profiles[0]?.freshness.state).toBe('valid');
 
-    await saveMeasurements(reception, id, profile, KHALID, 'estimate');
+    await saveMeasurements(reception, id, profile, typed(KHALID, 'estimate'));
     expect((await getCustomer(reception, id))?.profiles[0]?.freshness).toEqual({ state: 'estimated' });
-    expect(await saveMeasurements(reception, id, profile, KHALID, 'body')).toMatchObject({ ok: true, changed: [] });
+    expect(await saveMeasurements(reception, id, profile, typed(KHALID, 'body'))).toMatchObject({ ok: true, changed: [] });
   });
 
   it('runs the quick check on real measurements only, and flags a change over 3 cm', async () => {
     const id = await create({ name: 'سلمان', mobile: '+966551110008' });
     const profile = (await getCustomer(reception, id))?.profiles[0]?.id ?? '';
-    const typed = { length: '148', chest: '112', sleeve: '62' };
-    expect(await saveQuickCheck(reception, id, profile, typed)).toEqual({ ok: false, reason: 'notMeasured' });
-    await saveMeasurements(reception, id, profile, KHALID, 'estimate');
-    expect(await saveQuickCheck(reception, id, profile, typed)).toEqual({ ok: false, reason: 'notMeasured' });
+    const check = { length: '148', chest: '112', sleeve: '62' };
+    expect(await saveQuickCheck(reception, id, profile, check)).toEqual({ ok: false, reason: 'notMeasured' });
+    await saveMeasurements(reception, id, profile, typed(KHALID, 'estimate'));
+    expect(await saveQuickCheck(reception, id, profile, check)).toEqual({ ok: false, reason: 'notMeasured' });
 
-    await saveMeasurements(reception, id, profile, KHALID, 'body');
+    await saveMeasurements(reception, id, profile, typed(KHALID, 'body'));
     expect(await saveQuickCheck(reception, id, profile, { length: '١٤٩', chest: '112', sleeve: '62' })).toMatchObject({ ok: true, bigChange: false });
     expect(await saveQuickCheck(reception, id, profile, { length: '149', chest: '116', sleeve: '62' })).toMatchObject({ ok: true, bigChange: true });
     expect(await saveQuickCheck(reception, id, profile, { length: '', chest: '500', sleeve: '62' })).toEqual({
@@ -288,13 +294,42 @@ describe('measurements', () => {
     expect(latest).toMatchObject({ source: 'quick', values: { ...KHALID, length: 1490, chest: 1160 } });
   });
 
-  it('refuses values outside 10 to 250 cm', async () => {
-    await expect(saveMeasurements(reception, customerId, profileId, { ...KHALID, length: 14800 }, 'body')).rejects.toThrow(RangeError);
+  it('refuses values outside 10 to 250 cm, and what is not a number', async () => {
+    const input = typed(KHALID);
+    expect(await saveMeasurements(reception, customerId, profileId, { ...input, typed: { ...input.typed, length: '1480', neck: '4l', cuff: '' } })).toEqual({
+      ok: false,
+      reason: 'invalid',
+      errors: { length: 'range', neck: 'format', cuff: 'format' },
+    });
+  });
+
+  it('keeps untouched values exact when saving in inches, and reads Arabic digits and commas', async () => {
+    const id = await create({ name: 'يزيد', mobile: '+966551110012' });
+    const profile = (await getCustomer(reception, id))?.profiles[0]?.id ?? '';
+    await saveMeasurements(reception, id, profile, typed(KHALID));
+    // 1480 mm shows as 58.3 in, which is 1481 mm: unchanged values keep the set's millimetres.
+    expect(await saveMeasurements(reception, id, profile, typed(KHALID, 'body', 'in'))).toEqual({ ok: false, reason: 'unchanged' });
+    const inches = typed(KHALID, 'body', 'in');
+    const saved = await saveMeasurements(reception, id, profile, { ...inches, typed: { ...inches.typed, chest: '٤٥٫٥' } });
+    expect(saved).toMatchObject({ ok: true, changed: ['chest'] });
+    expect((await getCustomer(reception, id))?.profiles[0]?.sets[0]?.values).toEqual({ ...KHALID, chest: 1156 });
+  });
+
+  it('starts a new version from an earlier one that was being viewed', async () => {
+    const id = await create({ name: 'زياد', mobile: '+966551110013' });
+    const profile = (await getCustomer(reception, id))?.profiles[0]?.id ?? '';
+    await saveMeasurements(reception, id, profile, typed(KHALID));
+    await saveMeasurements(reception, id, profile, typed({ ...KHALID, waist: 1000 }));
+    const earlier = (await getCustomer(reception, id))?.profiles[0]?.sets[1];
+    expect(earlier?.values.waist).toBe(1040);
+    const back = await saveMeasurements(reception, id, profile, typed(KHALID, 'body', 'in', earlier?.id ?? null));
+    expect(back).toMatchObject({ ok: true, changed: ['waist'] });
+    expect((await getCustomer(reception, id))?.profiles[0]?.sets[0]?.values).toEqual(KHALID);
   });
 
   it('is for the owner and the front desk, not the workshop', async () => {
-    expect((await saveMeasurements(owner, customerId, profileId, { ...KHALID, neck: 420 }, 'body')).ok).toBe(true);
-    await expect(saveMeasurements(tailor, customerId, profileId, KHALID, 'body')).rejects.toThrow(PermissionError);
+    expect((await saveMeasurements(owner, customerId, profileId, typed({ ...KHALID, neck: 420 }, 'body'))).ok).toBe(true);
+    await expect(saveMeasurements(tailor, customerId, profileId, typed(KHALID, 'body'))).rejects.toThrow(PermissionError);
     await expect(getCustomer(tailor, customerId)).rejects.toThrow(PermissionError);
     await expect(searchCustomers(tailor, '')).rejects.toThrow(PermissionError);
     const driver = await viewerAs(shop, 'driver');
@@ -321,7 +356,7 @@ describe('the customer’s rights', () => {
   it('exports everything held about a customer, for the owner only, and logs it', async () => {
     const id = await create({ name: 'راكان', mobile: '+966551110010', notes: 'يفضل الكم أطول', marketingConsent: true });
     const profile = (await getCustomer(reception, id))?.profiles[0]?.id ?? '';
-    await saveMeasurements(reception, id, profile, KHALID, 'body');
+    await saveMeasurements(reception, id, profile, typed(KHALID, 'body'));
 
     await expect(exportCustomer(reception, id)).rejects.toThrow(PermissionError);
     const data = await exportCustomer(owner, id);
@@ -336,7 +371,7 @@ describe('the customer’s rights', () => {
   it('deletes a customer with their profiles and measurements, for the owner only', async () => {
     const id = await create({ name: 'مشعل', mobile: '+966551110011' });
     const profile = (await getCustomer(reception, id))?.profiles[0]?.id ?? '';
-    await saveMeasurements(reception, id, profile, KHALID, 'body');
+    await saveMeasurements(reception, id, profile, typed(KHALID, 'body'));
 
     await expect(deleteCustomer(reception, id)).rejects.toThrow(PermissionError);
     expect(await deleteCustomer(owner, id)).toEqual({ ok: true });

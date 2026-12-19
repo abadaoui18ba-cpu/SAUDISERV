@@ -9,6 +9,8 @@ export interface FormState {
   /** Per field name. */
   errors?: Partial<Record<string, string>>;
   values?: Record<string, string>;
+  /** A way on from the message, e.g. to the customer who already has a number. */
+  link?: { href: string; label: string };
 }
 
 export const IDLE: FormState = { status: 'idle' };

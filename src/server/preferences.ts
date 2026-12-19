@@ -1,5 +1,6 @@
 import 'server-only';
 import { cookies } from 'next/headers';
+import { isUnit, type Unit } from '@/domain/measurements';
 import { isLocale, isTheme, LOCALE_COOKIE, THEME_COOKIE, type Locale, type Theme } from '@/i18n/config';
 import { savePreferences } from './auth/session';
 import { db } from './db';
@@ -34,4 +35,16 @@ export async function syncPreferencesAtSignIn(userId: string): Promise<void> {
   const locale = jar.get(LOCALE_COOKIE)?.value;
   const theme = jar.get(THEME_COOKIE)?.value;
   await savePreferences(userId, { locale: isLocale(locale) ? locale : 'ar', theme: isTheme(theme) ? theme : null });
+}
+
+/** Centimetres or inches for measurements, on this device (the counter's tailors may use either). */
+const UNIT_COOKIE = 'khayt_unit';
+
+export async function measurementUnit(): Promise<Unit> {
+  const value = (await cookies()).get(UNIT_COOKIE)?.value;
+  return isUnit(value) ? value : 'cm';
+}
+
+export async function setUnitCookie(unit: Unit): Promise<void> {
+  (await cookies()).set(UNIT_COOKIE, unit, options);
 }

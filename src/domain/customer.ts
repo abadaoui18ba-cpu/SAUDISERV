@@ -42,8 +42,13 @@ export function contactRules(input: { mobile: string | null; channel: Channel; m
   return { channel: input.channel, marketingConsent: input.marketingConsent };
 }
 
-/** The last four digits, as lists show a number: the full number is on the customer's page. */
+/** The last four digits: screens show a customer's number masked (the prototype's +966 5• ••• 4821). */
 export function mobileTail(e164: string | null): string | null {
   return e164 ? e164.slice(-4) : null;
+}
+
+/** A number as screens show it: only its last four digits. */
+export function maskedMobile(tail: string): string {
+  return `+966 5• ••• ${tail}`;
 }
 

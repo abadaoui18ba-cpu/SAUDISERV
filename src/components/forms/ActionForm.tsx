@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { createContext, Fragment, use, useActionState, useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
 import { IDLE, type FormAction, type FormState } from './state';
 
@@ -60,6 +61,14 @@ export function FormMessage() {
       className={`rounded-[10px] px-3 py-2 font-semibold outline-none ${error ? 'bg-bad-bg text-bad' : 'bg-good-bg text-good'}`}
     >
       {state.message}
+      {state.link ? (
+        <>
+          {' '}
+          <Link href={state.link.href} className="text-inherit underline underline-offset-4">
+            {state.link.label}
+          </Link>
+        </>
+      ) : null}
     </div>
   );
 }

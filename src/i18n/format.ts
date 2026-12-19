@@ -32,3 +32,8 @@ export function formatDateTime(date: Date, locale: string): string {
 export function riyadhYear(date: Date): number {
   return Number(new Intl.DateTimeFormat('en-u-nu-latn-ca-gregory', { year: 'numeric', timeZone: TIME_ZONE }).format(date));
 }
+
+/** "ديسمبر 2026" / "Dec 2026" */
+export function formatMonthYear(date: Date, locale: string): string {
+  return new Intl.DateTimeFormat(tag(locale), { month: 'short', year: 'numeric', timeZone: TIME_ZONE }).format(date);
+}

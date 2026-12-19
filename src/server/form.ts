@@ -31,9 +31,20 @@ export class FormReader {
     return typeof value === 'string' ? value : '';
   }
 
-  /** Trimmed text with inner runs of spaces collapsed; null when empty and optional. */
-  text(name: string, opts: { required?: boolean; max?: number } = {}): string | null {
-    const value = this.raw(name).replace(/\s+/g, ' ').trim();
+  /**
+   * Trimmed text with inner runs of spaces collapsed; null when empty and optional.
+   * Multiline text keeps single line breaks and at most one empty line.
+   */
+  text(name: string, opts: { required?: boolean; max?: number; multiline?: boolean } = {}): string | null {
+    const raw = this.raw(name);
+    const value = opts.multiline
+      ? raw
+          .replace(/\r\n?/g, '\n')
+          .replace(/[^\S\n]+/g, ' ')
+          .replace(/ ?\n ?/g, '\n')
+          .replace(/\n{3,}/g, '\n\n')
+          .trim()
+      : raw.replace(/\s+/g, ' ').trim();
     const max = opts.max ?? NAME_MAX;
     if (!value) {
       if (opts.required) this.errors[name] = this.t('required');

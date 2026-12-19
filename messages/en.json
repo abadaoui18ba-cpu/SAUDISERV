@@ -339,5 +339,200 @@
     "to": "To",
     "sentAt": "Sent at",
     "message": "Message"
+  },
+  "customers": {
+    "title": "Customers and measurements",
+    "lead": "Customers belong to your atelier. Measurements are versioned per person.",
+    "new": "New customer",
+    "back": "Customers",
+    "search": {
+      "label": "Search by name or mobile number",
+      "placeholder": "Name or mobile, e.g. 05X XXX 4821",
+      "submit": "Search",
+      "clear": "Clear search",
+      "notFound": "No profile with this number",
+      "create": "New customer, take measurements"
+    },
+    "list": {
+      "label": "Customers",
+      "recent": "Recent customers",
+      "results": "Search results",
+      "noPhone": "No phone",
+      "company": "Company",
+      "more": "Showing the first {count}. Type more of the name or number to narrow it down.",
+      "none": "No customer matches.",
+      "empty": "No customers yet. Start from the customer's mobile number at the counter."
+    },
+    "form": {
+      "title": "Customer details",
+      "name": "Name",
+      "nameHint": "As the customer likes to be called, in any language.",
+      "mobile": "Mobile number",
+      "mobileHint": "Without a number, the customer collects with the printed receipt.",
+      "homeBranch": "Branch",
+      "channel": "Channel",
+      "marketing": "Agrees to receive offers",
+      "marketingHint": "The date it is given or withdrawn is recorded. Needs a mobile number.",
+      "vip": "VIP customer",
+      "notes": "Preferences and notes",
+      "notesHint": "For the shop only; the customer never sees them.",
+      "company": "Company account",
+      "companyHint": "The company's invoices carry its name and VAT number.",
+      "vatNumber": "Company VAT number",
+      "poNumber": "Purchase order number",
+      "save": "Save customer",
+      "created": "Profile created. Take the measurements now.",
+      "createdCompany": "Company profile created. Add its people or standard sizes.",
+      "mobileTaken": "Another customer of your shop has this number.",
+      "openHolder": "Open their profile",
+      "branchInvalid": "Choose an open showroom.",
+      "notFound": "This customer no longer exists."
+    },
+    "channels": {
+      "whatsapp": "WhatsApp",
+      "sms": "SMS",
+      "receipt": "Printed receipt only"
+    },
+    "page": {
+      "since": "customer since {date}",
+      "edit": "Edit details",
+      "channel": "Channel",
+      "consent": "Marketing consent",
+      "given": "Given",
+      "notGiven": "Not given",
+      "consentSince": "since {date}",
+      "vat": "VAT number",
+      "po": "Purchase order",
+      "notes": "Preferences"
+    },
+    "measures": {
+      "length": "Length",
+      "shoulder": "Shoulder",
+      "sleeve": "Sleeve",
+      "chest": "Chest",
+      "waist": "Waist",
+      "hip": "Hip",
+      "neck": "Neck",
+      "cuff": "Cuff",
+      "hem": "Hem width"
+    },
+    "units": {
+      "label": "Unit",
+      "cm": "cm",
+      "in": "in",
+      "cmLong": "cm",
+      "inLong": "inches"
+    },
+    "sources": {
+      "body": "measured on the customer",
+      "sample": "taken from his own thobe",
+      "quick": "confirmed by a quick check",
+      "estimate": "estimated, not taken on the customer"
+    },
+    "measurements": {
+      "title": "Measurements",
+      "people": "People",
+      "addPerson": "Add a person",
+      "editPerson": "Edit {name}'s details",
+      "noPeople": "No people in this profile yet. Add a person or a standard size to take measurements.",
+      "source": "How they were taken",
+      "hint": "Changes are saved as a new version. Earlier versions are kept.",
+      "save": "Save as new version",
+      "saveFirst": "Save measurements",
+      "unchanged": "No measurement was changed.",
+      "saved": "New version saved, {count, plural, =0 {no measurement changed} one {# changed} other {# changed}}.",
+      "savedFirst": "Measurements saved.",
+      "format": "Enter a number, like 148 or 61.5.",
+      "range": "Between {min} and {max} {unit}.",
+      "delta": "{delta} from the previous version",
+      "figure": "Thobe figure with {name}'s measurements",
+      "history": "Version history",
+      "current": "Current version",
+      "earlier": "Earlier version",
+      "recordedBy": "Recorded by {name}",
+      "viewing": "This is an earlier version from {date}, for reference. Measurements are changed from the current version.",
+      "backToCurrent": "Back to the current version",
+      "none": "No measurements for this person yet.",
+      "notAllowed": "Taking measurements needs the measuring permission."
+    },
+    "warnings": {
+      "title": "Check before cutting",
+      "sleeve": "Sleeve is unusual for this length. Were length and sleeve swapped or mistyped?",
+      "chestShoulder": "Chest and shoulder do not fit together. Measure one of them again.",
+      "neck": "Neck looks off against the chest.",
+      "hem": "Hem is narrower than the hips, so walking will be tight.",
+      "cuff": "Cuff is outside the usual adult range.",
+      "waist": "Waist is much larger than the chest. Please confirm."
+    },
+    "passport": {
+      "title": "Measurement passport",
+      "valid": "Valid",
+      "stale": "Re-check needed",
+      "notMeasured": "Not measured yet",
+      "version": "Version of {date}, by {name}, {source}.",
+      "child": "A child: valid for 6 months.",
+      "adult": "Valid for 12 months.",
+      "estimated": "These measurements are estimated, not taken on the customer. No order can be created until the customer is measured.",
+      "none": "No order can be created for this person until they are measured.",
+      "takeNow": "Take measurements now",
+      "editAll": "Re-measure or edit all"
+    },
+    "quick": {
+      "title": "Quick check: measure these three again, in cm",
+      "save": "Save check",
+      "hint": "No order is cut from old measurements until this is saved.",
+      "saved": "Quick check saved as a new version dated today.",
+      "savedBig": "Saved. One value changed by more than 3 cm, so a full re-measure is recommended.",
+      "invalid": "Enter the three measurements in cm.",
+      "range": "Between 20 and 220 cm.",
+      "notMeasured": "There are no real measurements to check. Take all of them."
+    },
+    "profile": {
+      "addTitle": "Add a person to {name}'s profile",
+      "editTitle": "{name}'s details",
+      "name": "Name",
+      "relation": "Relation",
+      "birthYear": "Birth year",
+      "birthYearHint": "For children: measurements need a re-check after 6 months instead of 12.",
+      "save": "Save",
+      "created": "{name} was added. Take the measurements now.",
+      "saved": "The person's details were saved.",
+      "remove": "Remove this person",
+      "removeHint": "A person added by mistake can be removed while they have no measurements.",
+      "removed": "The person was removed.",
+      "tooMany": "That is the limit: {max} people per customer.",
+      "hasMeasurements": "This person has saved measurements, so they stay in the profile.",
+      "relationAge": "{relation}, {age, plural, one {# year} other {# years}}"
+    },
+    "relations": {
+      "self": "Self",
+      "son": "Son",
+      "father": "Father",
+      "brother": "Brother",
+      "relative": "Relative",
+      "size": "Standard size"
+    },
+    "privacy": {
+      "title": "Data and privacy",
+      "lead": "Under the Personal Data Protection Law, the customer may ask for a copy of their data or for its deletion.",
+      "export": "Download their data",
+      "exportHint": "A JSON file with everything the shop holds about them: details, people and measurement history.",
+      "delete": "Delete the customer and their data",
+      "access": "Who opened this profile",
+      "accessNone": "Nobody has opened it yet.",
+      "actions": {
+        "view": "Opened the profile",
+        "export": "Downloaded the data"
+      }
+    },
+    "delete": {
+      "title": "Delete {name}",
+      "body": "This deletes the customer, every person in their profile and their measurement history for good. It cannot be undone.",
+      "keeps": "The audit log keeps that a customer was deleted and by whom, without their name or number.",
+      "confirm": "I understand this is permanent",
+      "mustConfirm": "Confirm that you understand this is permanent.",
+      "submit": "Delete for good",
+      "done": "The customer and their data were deleted."
+    }
   }
 }

@@ -1,5 +1,5 @@
 /** Initials in a circle (the prototype's `.av`): the first letter of the first two words. */
-export function Avatar({ name }: { name: string }) {
+export function Avatar({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
   const initials = name
     .split(/\s+/)
     .filter(Boolean)
@@ -9,7 +9,7 @@ export function Avatar({ name }: { name: string }) {
   return (
     <span
       aria-hidden="true"
-      className="inline-grid size-8 flex-none place-items-center rounded-full bg-info-bg align-middle text-xs font-bold text-info"
+      className={`inline-grid flex-none place-items-center rounded-full bg-info-bg align-middle font-bold text-info ${size === 'lg' ? 'size-[46px] text-[15px]' : 'size-8 text-xs'}`}
     >
       {initials}
     </span>

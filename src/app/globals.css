@@ -37,6 +37,8 @@
   --idle: light-dark(#4a443c, #d5cfc4);
   --idle-bg: light-dark(#eae5da, #2a251e);
   --shadow-color: light-dark(rgba(22, 19, 15, 0.1), rgba(0, 0, 0, 0.5));
+  /* behind the thobe figure */
+  --stage: light-dark(#edebe6, #1e1e21);
   --r: 14px;
   /* Inter first: Latin text and every number in Inter; Arabic falls through to the Arabic faces. */
   --body: 'Inter', 'IBM Plex Sans Arabic', system-ui, sans-serif;
@@ -72,6 +74,7 @@
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface2);
+  --color-stage: var(--stage);
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-line: var(--line);
@@ -325,6 +328,14 @@
   }
   form:has(select[name='role'] option[data-workshop]:checked) .k-capacity {
     display: block;
+  }
+
+  /* a company account's VAT and purchase-order numbers: only when the box is ticked (no script) */
+  .k-company {
+    display: none;
+  }
+  form:has(input[name='isCompany']:checked) .k-company {
+    display: contents;
   }
 }
 

@@ -3,17 +3,19 @@ import type { Prisma } from '@/generated/prisma/client';
 import { contactRules, mobileTail, type Channel, type Relation } from '@/domain/customer';
 import {
   changedMeasures,
+  checkMeasure,
   freshness,
   isChild,
-  MEASURE_LIMITS_CM,
   MEASURES,
   measurementWarnings,
   quickCheck,
+  type FORM_SOURCES,
   type Freshness,
   type Measure,
   type Measurements,
   type QUICK_CHECK,
   type Source,
+  type Unit,
   type Warning,
 } from '@/domain/measurements';
 import { toLatinDigits } from '@/domain/phone';
@@ -426,19 +428,41 @@ export async function removeProfile(viewer: Viewer, customerId: string, profileI
 
 /* ---------- measurements ---------- */
 
+export type MeasureError = 'format' | 'range';
+
 export type SaveMeasurementsResult =
   | { ok: true; setId: string; changed: Measure[]; warnings: Warning[]; first: boolean }
   /** Same values and source as the latest set, which is still valid: nothing to save. */
-  | { ok: false; reason: 'notFound' | 'unchanged' };
+  | { ok: false; reason: 'notFound' | 'unchanged' }
+  | { ok: false; reason: 'invalid'; errors: Partial<Record<Measure, MeasureError>> };
 
-async function latestSet(tx: TenantDb, customerId: string, profileId: string) {
-  return tx.customerProfile.findFirst({
+export interface MeasurementsInput {
+  /** As typed, per measure */
+  typed: Record<Measure, string>;
+  unit: Unit;
+  source: (typeof FORM_SOURCES)[number];
+  /**
+   * The set the form showed (the latest, or an earlier one being viewed). A value that still
+   * reads as that set's keeps its exact millimetres, so saving in inches moves nothing untouched.
+   */
+  basedOn: string | null;
+}
+
+const SET_SELECT = { id: true, takenAt: true, source: true, ...MEASURE_SELECT } as const;
+
+/** A profile's birth year and latest set, and the set a form showed when it isn't the latest. */
+async function profileSets(tx: TenantDb, customerId: string, profileId: string, basedOn: string | null) {
+  const profile = await tx.customerProfile.findFirst({
     where: { id: profileId, customerId },
-    select: {
-      birthYear: true,
-      measurementSets: { orderBy: [{ takenAt: 'desc' }, { id: 'desc' }], take: 1, select: { takenAt: true, source: true, ...MEASURE_SELECT } },
-    },
+    select: { birthYear: true, measurementSets: { orderBy: [{ takenAt: 'desc' }, { id: 'desc' }], take: 1, select: SET_SELECT } },
   });
+  if (!profile) return null;
+  const latest = profile.measurementSets[0] ?? null;
+  const shown =
+    basedOn && isUuid(basedOn) && basedOn !== latest?.id
+      ? await tx.measurementSet.findFirst({ where: { id: basedOn, profileId }, select: SET_SELECT })
+      : null;
+  return { birthYear: profile.birthYear, latest, shown: shown ?? latest };
 }
 
 async function addSet(
@@ -468,33 +492,33 @@ async function addSet(
 }
 
 /**
- * Saves the nine measures as a new, dated set: a set is never changed. The sanity warnings
- * come back with the result; they never block (brief rule 2).
+ * Saves the nine measures, as typed in centimetres or inches, as a new dated set: a set is
+ * never changed. The sanity warnings come back with the result; they never block (brief rule 2).
  */
-export async function saveMeasurements(
-  viewer: Viewer,
-  customerId: string,
-  profileId: string,
-  values: Measurements,
-  source: Exclude<Source, 'quick'>,
-): Promise<SaveMeasurementsResult> {
+export async function saveMeasurements(viewer: Viewer, customerId: string, profileId: string, input: MeasurementsInput): Promise<SaveMeasurementsResult> {
   assertMeasure(viewer);
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
-  for (const m of MEASURES) {
-    const mm = values[m];
-    if (!Number.isInteger(mm) || mm < MEASURE_LIMITS_CM.min * 10 || mm > MEASURE_LIMITS_CM.max * 10) throw new RangeError(`${m} is out of range`);
-  }
   const now = new Date();
 
   return withTenant(viewer.tenantId, async (tx): Promise<SaveMeasurementsResult> => {
-    const profile = await latestSet(tx, customerId, profileId);
+    const profile = await profileSets(tx, customerId, profileId, input.basedOn);
     if (!profile) return { ok: false, reason: 'notFound' };
-    const latest = profile.measurementSets[0] ?? null;
+    const { latest, shown } = profile;
+
+    const values = {} as Measurements;
+    const errors: Partial<Record<Measure, MeasureError>> = {};
+    for (const m of MEASURES) {
+      const check = checkMeasure(input.typed[m], input.unit, shown?.[m] ?? null, toLatinDigits);
+      if (check.ok) values[m] = check.mm;
+      else errors[m] = check.reason;
+    }
+    if (Object.keys(errors).length) return { ok: false, reason: 'invalid', errors };
+
     const changed = latest ? changedMeasures(measuresOf(latest), values) : [...MEASURES];
-    if (latest && !changed.length && latest.source === source && freshness(latest, childNow(profile.birthYear, now), now).state === 'valid') {
+    if (latest && !changed.length && latest.source === input.source && freshness(latest, childNow(profile.birthYear, now), now).state === 'valid') {
       return { ok: false, reason: 'unchanged' };
     }
-    const setId = await addSet(tx, viewer, customerId, profileId, source, values, changed, now);
+    const setId = await addSet(tx, viewer, customerId, profileId, input.source, values, changed, now);
     return { ok: true, setId, changed, warnings: measurementWarnings(values), first: !latest };
   });
 }
@@ -522,9 +546,9 @@ export async function saveQuickCheck(
   const now = new Date();
 
   return withTenant(viewer.tenantId, async (tx): Promise<QuickCheckSaveResult> => {
-    const profile = await latestSet(tx, customerId, profileId);
+    const profile = await profileSets(tx, customerId, profileId, null);
     if (!profile) return { ok: false, reason: 'notFound' };
-    const latest = profile.measurementSets[0];
+    const { latest } = profile;
     if (!latest || latest.source === 'estimate') return { ok: false, reason: 'notMeasured' };
     const before = measuresOf(latest);
     const result = quickCheck(before, typed, toLatinDigits);
