@@ -1,0 +1,122 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  check:
+    name: Lint, types, unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test:unit
+
+  integration:
+    name: Database tests and browser flows
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: khayt
+          POSTGRES_USER: khayt
+          POSTGRES_PASSWORD: ci-owner-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U khayt -d khayt"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Throwaway passwords for the CI database container only.
+      DATABASE_OWNER_URL: postgresql://khayt:ci-owner-password@localhost:5432/khayt
+      DATABASE_URL: postgresql://khayt_app:ci-app-password@localhost:5432/khayt
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Database role and migrations
+        run: pnpm db:migrate
+      - name: Database tests (tenant isolation, row-level security, queue)
+        run: pnpm test:db
+      - name: Demo shop
+        run: pnpm db:seed
+      - name: Browser for the flows
+        run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm build
+      - name: Browser flows (desktop and phone)
+        run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: playwright-report
+          retention-days: 7
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: khayt
+          POSTGRES_USER: khayt
+          POSTGRES_PASSWORD: ci-owner-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U khayt -d khayt"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Throwaway passwords for the CI database container only.
+      DATABASE_OWNER_URL: postgresql://khayt:ci-owner-password@127.0.0.1:5432/khayt
+      DATABASE_URL: postgresql://khayt_app:ci-app-password@127.0.0.1:5432/khayt
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build the tools image
+        run: docker build --target tools --tag khayt-tools:ci .
+      - name: Build the app image
+        run: docker build --target app --tag khayt-app:ci .
+      - name: Migrate and seed from the tools image
+        run: |
+          docker run --rm --network host -e DATABASE_OWNER_URL -e DATABASE_URL khayt-tools:ci pnpm db:migrate
+          docker run --rm --network host -e DATABASE_OWNER_URL -e DATABASE_URL khayt-tools:ci pnpm db:seed
+      - name: Start the app image and check its health
+        run: |
+          docker run -d --name khayt-app --network host -e DATABASE_URL khayt-app:ci
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/api/health; then exit 0; fi
+            sleep 1
+          done
+          docker logs khayt-app
+          exit 1
