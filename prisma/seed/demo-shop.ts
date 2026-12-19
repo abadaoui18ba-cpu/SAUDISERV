@@ -206,7 +206,8 @@ export const demoCustomers: {
     marketingConsent: false,
     channel: 'sms',
     notes: 'يفضّل الياقة الكويتية.',
-    profiles: [{ name: 'ماجد', relation: 'self', sets: [{ daysAgo: 12, by: 'lay', cm: [152, 49, 64, 118, 112, 116, 43, 25, 64] }] }],
+    // studio.js moves this set to 430 days ago, so the demo shows measurements that are out of date.
+    profiles: [{ name: 'ماجد', relation: 'self', sets: [{ daysAgo: 430, by: 'lay', cm: [152, 49, 64, 118, 112, 116, 43, 25, 64] }] }],
   },
   {
     name: 'نورة القحطاني',
@@ -357,8 +358,10 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       const now = Date.now();
       const thisYear = new Date(now).getFullYear();
       for (const c of demoCustomers) {
-        const since = new Date(now - c.sinceDays * DAY_MS);
-        const lastSeen = Math.min(...c.profiles.flatMap((p) => p.sets.map((s) => s.daysAgo)));
+        const days = c.profiles.flatMap((p) => p.sets.map((s) => s.daysAgo));
+        // A customer is one from at least their first measurement.
+        const since = new Date(now - Math.max(c.sinceDays, ...days) * DAY_MS);
+        const lastSeen = Math.min(...days);
         const customer = await tx.customer.create({
           data: {
             tenantId: DEMO_TENANT_ID,
