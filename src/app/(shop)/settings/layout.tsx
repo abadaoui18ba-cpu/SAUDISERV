@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { SegNav } from '@/components/ui/SegNav';
 import { requireSection } from '@/server/viewer';
 
-/** Setup (owner only): the prototype's tabs that release 1 has so far. Each page checks again. */
+/** Setup (owner only): the prototype's tabs that release 1 has so far, catalog first. Each page checks again. */
 export default async function SettingsLayout({ children }: { children: ReactNode }) {
   await requireSection('settings');
   const t = await getTranslations('setup');
@@ -14,6 +14,7 @@ export default async function SettingsLayout({ children }: { children: ReactNode
       <SegNav
         label={t('tabs.label')}
         items={[
+          { href: '/settings/catalog', label: t('tabs.catalog') },
           { href: '/settings/team', label: t('tabs.team') },
           { href: '/settings/branches', label: t('tabs.branches') },
           { href: '/settings/shop', label: t('tabs.shop') },

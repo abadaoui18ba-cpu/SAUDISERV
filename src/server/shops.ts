@@ -149,6 +149,8 @@ export async function shopLogoFile(viewer: Viewer): Promise<{ key: string; file:
 /** What the first-run checklist needs to know (the "Start here" of the prototype, made real). */
 export interface SetupProgress {
   profileDone: boolean;
+  /** The thobe has a price, so the studio can price designs. */
+  pricesDone: boolean;
   branches: number;
   people: number;
   joined: number;
@@ -161,14 +163,16 @@ const settingsOf = (value: unknown): Record<string, unknown> =>
 
 export async function setupProgress(viewer: Viewer): Promise<SetupProgress> {
   return withTenant(viewer.tenantId, async (tx) => {
-    const [shop, branches, people, joined] = await Promise.all([
+    const [shop, thobes, branches, people, joined] = await Promise.all([
       tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { crNumber: true, vatNumber: true, settings: true } }),
+      tx.garmentType.count({ where: { code: 'thobe', active: true } }),
       tx.branch.count({ where: { active: true } }),
       tx.staff.count({ where: { active: true } }),
       tx.staff.count({ where: { active: true, userId: { not: null } } }),
     ]);
     return {
       profileDone: !!shop.crNumber && !!shop.vatNumber,
+      pricesDone: thobes > 0,
       branches,
       people,
       joined,

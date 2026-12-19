@@ -12,6 +12,7 @@ import { requestSignInCode, pendingCodeMobile, verifySignInCode } from '@/server
 import { keyedHash } from '@/server/auth/crypto';
 import { acceptInvitation, declineInvitation, listMemberships } from '@/server/auth/memberships';
 import { listBranches, saveBranch } from '@/server/branches';
+import { saveGarments } from '@/server/catalog';
 import { db } from '@/server/db';
 import { createShop, getShopProfile, hideChecklist, setupProgress, updateShopProfile } from '@/server/shops';
 import { inviteStaff, listTeam, removeAccess, saveStaff, type StaffInput } from '@/server/team';
@@ -335,7 +336,11 @@ describe('branches and shop details', () => {
     const owner = await signIn(newMobile());
     const tenantId = await newShop(owner);
     const viewer = await viewerOf(owner, tenantId);
-    expect(await setupProgress(viewer)).toEqual({ profileDone: false, branches: 1, people: 1, joined: 1, hidden: false });
+    expect(await setupProgress(viewer)).toEqual({ profileDone: false, pricesDone: false, branches: 1, people: 1, joined: 1, hidden: false });
+
+    // A new shop has no thobe price until the owner sets one.
+    expect(await saveGarments(viewer, { thobe: { price: '250', workDays: '6' }, kid_thobe: { price: '', workDays: '' } })).toEqual({ ok: true, changed: true });
+    expect((await setupProgress(viewer)).pricesDone).toBe(true);
 
     await updateShopProfile(viewer, { nameAr: 'محل الاختبار', nameEn: 'Test shop', crNumber: '1010123456', vatNumber: '300000000000003' });
     expect(await getShopProfile(viewer)).toMatchObject({ crNumber: '1010123456', vatNumber: '300000000000003' });

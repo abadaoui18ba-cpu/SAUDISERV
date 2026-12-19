@@ -1,15 +1,17 @@
 'use server';
 
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
+import type { OptionGroup } from '@/domain/catalog';
 import { LOGO } from '@/domain/image';
 import { formatSaudiMobile } from '@/domain/phone';
-import { canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
+import { can, canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
 import { normalizeCrNumber, normalizeVatNumber } from '@/domain/shop';
 import { ltr } from '@/i18n/text';
 import { saveBranch, type BranchKind } from '@/server/branches';
+import { saveChoices, saveGarments, sectionKeys, STUDIO_GARMENTS, WORK_DAYS_MAX, type CatalogSection, type GarmentProblem } from '@/server/catalog';
 import { FormReader } from '@/server/form';
 import { hideChecklist, removeShopLogo, setShopLogo, updateShopProfile } from '@/server/shops';
 import { inviteStaff, removeAccess, saveStaff } from '@/server/team';
@@ -181,3 +183,70 @@ export async function hideChecklistAction(): Promise<void> {
   await hideChecklist(viewer);
   revalidatePath('/dashboard');
 }
+
+/* ---------- catalog and prices ---------- */
+
+/** Prices are the owner's (the "edit prices" permission); the services check it again. */
+async function pricer(): Promise<Viewer | FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer) || can(viewer.role, 'editPrices')) return viewer;
+  return { status: 'error', message: (await getTranslations('forms'))('notAllowed') };
+}
+
+async function catalogSaved(changed: boolean): Promise<FormState> {
+  const t = await getTranslations('catalogSetup');
+  if (!changed) return { status: 'success', message: t('unchanged') };
+  // The studio and the customers' links price designs from these.
+  revalidatePath('/', 'layout');
+  return { status: 'success', message: t('saved') };
+}
+
+/** The thobe's and the boy's thobe's price and working days. */
+export async function saveGarmentsAction(_: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await pricer();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const input = Object.fromEntries(STUDIO_GARMENTS.map((code) => [code, { price: form.raw(`${code}.price`), workDays: form.raw(`${code}.workDays`) }])) as Parameters<
+    typeof saveGarments
+  >[1];
+
+  const result = await saveGarments(viewer, input);
+  if (!result.ok) {
+    const t = await getTranslations('catalogSetup.errors');
+    const message = (problem: GarmentProblem) => (problem === 'workDays' ? t('workDays', { max: WORK_DAYS_MAX }) : t(problem));
+    for (const [field, problem] of Object.entries(result.problems)) if (problem) form.fail(field, message(problem));
+    return form.refused();
+  }
+  return catalogSaved(result.changed);
+}
+
+/** One part of the catalog: what the shop offers, and the extra charges. */
+export async function saveChoicesAction(section: CatalogSection, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await pricer();
+  if (!isViewer(viewer)) return viewer;
+  const keys = sectionKeys(section);
+  const on = new Set(formData.getAll('on').filter((v): v is string => typeof v === 'string' && keys.includes(v)));
+  const prices: Record<string, string> = {};
+  const values: Record<string, string> = {};
+  for (const k of keys) {
+    const typed = formData.get(`price:${k}`);
+    if (typeof typed === 'string') prices[k] = values[`price:${k}`] = typed;
+    values[`on:${k}`] = on.has(k) ? '1' : '';
+  }
+
+  const result = await saveChoices(viewer, section, { prices, offered: on });
+  if (!result.ok) {
+    const t = await getTranslations('catalogSetup');
+    if (result.reason === 'invalid') {
+      return { status: 'error', errors: Object.fromEntries(Object.keys(result.problems).map((k) => [`price:${k}`, t('errors.extra')])), values };
+    }
+    const tc = await getTranslations('catalog');
+    const lists = result.lists.map((list) => (list in CATALOG_LIST_NAMES ? t(`lists.${list as keyof typeof CATALOG_LIST_NAMES}`) : tc(`groups.${list as OptionGroup}`)));
+    const named = new Intl.ListFormat(await getLocale(), { type: 'conjunction' }).format(lists);
+    return { status: 'error', message: t('errors.emptyList', { lists: named }), values };
+  }
+  return catalogSaved(result.changed > 0);
+}
+
+/** The lists that are not option groups, named in the catalog settings. */
+const CATALOG_LIST_NAMES = { cloth: true, pattern: true, colour: true, button: true, trimColour: true } as const;

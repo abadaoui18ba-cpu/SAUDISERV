@@ -18,6 +18,7 @@ async function StartHere({ viewer }: { viewer: Viewer }) {
   const progress = await setupProgress(viewer);
   const steps = [
     { key: 'profile', done: progress.profileDone, href: '/settings/shop' },
+    { key: 'prices', done: progress.pricesDone, href: '/settings/catalog' },
     { key: 'team', done: progress.people > 1, href: '/settings/team/new' },
     { key: 'invite', done: progress.joined > 1, href: '/settings/team' },
   ] as const;
