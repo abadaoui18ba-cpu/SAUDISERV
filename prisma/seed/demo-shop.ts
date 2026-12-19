@@ -136,9 +136,14 @@ export const demoTemplates: {
 
 /**
  * Creates the demo shop from scratch, replacing an earlier copy.
- * `client` connects as the database owner.
+ * `client` connects as the database owner. With `ownerMobile` (E.164), that number becomes
+ * the demo owner's and can sign in to the shop.
  */
-export async function seedDemoShop(client: PrismaClient): Promise<void> {
+export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?: string } = {}): Promise<void> {
+  const owner = options.ownerMobile
+    ? await client.user.upsert({ where: { mobile: options.ownerMobile }, create: { mobile: options.ownerMobile }, update: {}, select: { id: true } })
+    : null;
+
   await client.$transaction(
     async (tx) => {
       // The tenant context makes the run independent of whether the owner bypasses row-level security.
@@ -163,6 +168,7 @@ export async function seedDemoShop(client: PrismaClient): Promise<void> {
           role: s.role,
           pieceRate: s.pieceRate ?? null,
           dailyCapacity: s.dailyCapacity ?? null,
+          ...(s.role === 'owner' && owner && options.ownerMobile ? { mobile: options.ownerMobile, userId: owner.id } : {}),
         })),
       });
       await tx.garmentType.createMany({

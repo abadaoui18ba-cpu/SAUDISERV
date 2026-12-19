@@ -22,3 +22,6 @@ export const NAME_MAX = 80;
 
 /** Shops one person may create: enough for a group of shops, and a brake on abuse. */
 export const MAX_SHOPS_PER_PERSON = 5;
+
+/** The branch every new shop starts with; the owner renames it or adds others in Setup. */
+export const FIRST_BRANCH = { nameAr: 'الفرع الرئيسي', nameEn: 'Main branch', kind: 'showroom' } as const;

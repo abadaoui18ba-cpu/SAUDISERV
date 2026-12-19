@@ -1,0 +1,114 @@
+import 'server-only';
+import { cookies } from 'next/headers';
+import { cache } from 'react';
+import { isLocale, isTheme, type Locale, type Theme } from '@/i18n/config';
+import { db } from '../db';
+import { secureCookies } from '../env';
+import { isUuid } from '../ids';
+import { newToken, tokenHash } from './crypto';
+
+/** The session cookie: a random token; the database keeps only its hash. */
+export const SESSION_COOKIE = 'khayt_session';
+/** While signing in: the id of the code that was sent. */
+export const SIGN_IN_COOKIE = 'khayt_sign_in';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** A session ends after 30 days without use... */
+const IDLE_DAYS = 30;
+/** ...and 90 days after sign-in at the latest. */
+const MAX_DAYS = 90;
+
+export interface CurrentSession {
+  id: string;
+  userId: string;
+  /** E.164, as verified at sign-in */
+  mobile: string;
+  activeTenantId: string | null;
+  locale: Locale | null;
+  theme: Theme | null;
+}
+
+function cookieOptions(maxAgeSeconds: number) {
+  return { httpOnly: true, sameSite: 'lax' as const, secure: secureCookies(), path: '/', maxAge: maxAgeSeconds };
+}
+
+/** Starts a session for a verified account. Call from a server action. */
+export async function startSession(input: { userId: string; userAgent: string | null; activeTenantId?: string | null }): Promise<void> {
+  const token = newToken();
+  await db().session.create({
+    data: {
+      userId: input.userId,
+      tokenHash: tokenHash(token),
+      activeTenantId: input.activeTenantId ?? null,
+      expiresAt: new Date(Date.now() + IDLE_DAYS * DAY_MS),
+      userAgent: input.userAgent?.slice(0, 300) ?? null,
+    },
+  });
+  const jar = await cookies();
+  jar.set(SESSION_COOKIE, token, cookieOptions(MAX_DAYS * 24 * 60 * 60));
+  jar.delete(SIGN_IN_COOKIE);
+}
+
+/** The session of this request, if the cookie names a live one. Extends it once a day while in use. */
+export const currentSession = cache(async (): Promise<CurrentSession | null> => {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (!token) return null;
+  const row = await db().session.findUnique({
+    where: { tokenHash: tokenHash(token) },
+    select: {
+      id: true,
+      userId: true,
+      activeTenantId: true,
+      createdAt: true,
+      lastSeenAt: true,
+      expiresAt: true,
+      user: { select: { mobile: true, locale: true, theme: true } },
+    },
+  });
+  const now = Date.now();
+  if (!row || row.expiresAt.getTime() <= now) return null;
+
+  if (now - row.lastSeenAt.getTime() > DAY_MS) {
+    const latest = row.createdAt.getTime() + MAX_DAYS * DAY_MS;
+    await db().session.update({
+      where: { id: row.id },
+      data: { lastSeenAt: new Date(now), expiresAt: new Date(Math.min(now + IDLE_DAYS * DAY_MS, latest)) },
+    });
+  }
+  return {
+    id: row.id,
+    userId: row.userId,
+    mobile: row.user.mobile,
+    activeTenantId: row.activeTenantId,
+    locale: isLocale(row.user.locale) ? row.user.locale : null,
+    theme: isTheme(row.user.theme) ? row.user.theme : null,
+  };
+});
+
+/** Chooses the shop this browser works in (after checking the person belongs to it). */
+export async function setActiveShop(sessionId: string, tenantId: string | null): Promise<void> {
+  await db().session.update({ where: { id: sessionId }, data: { activeTenantId: tenantId } });
+}
+
+/** Signs this browser out. Call from a server action. */
+export async function endSession(): Promise<void> {
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
+  if (token) await db().session.deleteMany({ where: { tokenHash: tokenHash(token) } });
+  jar.delete(SESSION_COOKIE);
+}
+
+/** Remembers which code was sent, between the number page and the code page. */
+export async function rememberSentCode(codeId: string): Promise<void> {
+  (await cookies()).set(SIGN_IN_COOKIE, codeId, cookieOptions(15 * 60));
+}
+
+export async function sentCodeId(): Promise<string | null> {
+  const value = (await cookies()).get(SIGN_IN_COOKIE)?.value;
+  return isUuid(value) ? value : null;
+}
+
+/** Saves the person's language and theme on their account, so other devices follow. */
+export async function savePreferences(userId: string, prefs: { locale?: Locale; theme?: Theme | null }): Promise<void> {
+  await db().user.update({ where: { id: userId }, data: prefs });
+}

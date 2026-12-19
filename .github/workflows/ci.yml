@@ -53,6 +53,8 @@ jobs:
       # Throwaway passwords for the CI database container only.
       DATABASE_OWNER_URL: postgresql://khayt:ci-owner-password@localhost:5432/khayt
       DATABASE_URL: postgresql://khayt_app:ci-app-password@localhost:5432/khayt
+      AUTH_SECRET: ci-only-auth-secret-0123456789-abcdefghij
+      DEMO_OWNER_MOBILE: "+966500000001"
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -101,6 +103,7 @@ jobs:
       # Throwaway passwords for the CI database container only.
       DATABASE_OWNER_URL: postgresql://khayt:ci-owner-password@127.0.0.1:5432/khayt
       DATABASE_URL: postgresql://khayt_app:ci-app-password@127.0.0.1:5432/khayt
+      AUTH_SECRET: ci-only-auth-secret-0123456789-abcdefghij
     steps:
       - uses: actions/checkout@v5
       - name: Build the tools image
@@ -113,7 +116,7 @@ jobs:
           docker run --rm --network host -e DATABASE_OWNER_URL -e DATABASE_URL khayt-tools:ci pnpm db:seed
       - name: Start the app image and check its health
         run: |
-          docker run -d --name khayt-app --network host -e DATABASE_URL khayt-app:ci
+          docker run -d --name khayt-app --network host -e DATABASE_URL -e AUTH_SECRET khayt-app:ci
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3000/api/health; then exit 0; fi
             sleep 1

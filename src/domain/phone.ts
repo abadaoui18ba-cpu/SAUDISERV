@@ -30,3 +30,30 @@ export function formatSaudiMobile(e164: string): string {
   const local = e164.startsWith('+966') ? `0${e164.slice(4)}` : e164;
   return /^05\d{8}$/.test(local) ? `${local.slice(0, 3)} ${local.slice(3, 6)} ${local.slice(6)}` : e164;
 }
+
+/**
+ * Any Saudi phone a shop gives out: mobile, landline (011 234 5678), unified 9200 number or
+ * toll-free 800 number. Returned in E.164, or null.
+ */
+export function normalizeSaudiPhone(input: string): string | null {
+  const mobile = normalizeSaudiMobile(input);
+  if (mobile) return mobile;
+  let digits = toLatinDigits(input.trim()).replace(/[\s\-().\u200E\u200F]/g, '');
+  if (digits.startsWith('+')) digits = digits.slice(1);
+  else if (digits.startsWith('00')) digits = digits.slice(2);
+  if (digits.startsWith('966')) digits = digits.slice(3);
+  if (/^9200\d{5}$/.test(digits) || /^800\d{7}$/.test(digits)) return `+966${digits}`;
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  return /^1[1-7]\d{7}$/.test(digits) ? `+966${digits}` : null;
+}
+
+/** A stored phone as people write it locally. */
+export function formatSaudiPhone(e164: string): string {
+  if (!e164.startsWith('+966')) return e164;
+  const n = e164.slice(4);
+  if (/^5\d{8}$/.test(n)) return formatSaudiMobile(e164);
+  if (/^9200\d{5}$/.test(n)) return `${n.slice(0, 4)} ${n.slice(4)}`;
+  if (/^800\d{7}$/.test(n)) return `${n.slice(0, 3)} ${n.slice(3, 6)} ${n.slice(6)}`;
+  if (/^1[1-7]\d{7}$/.test(n)) return `0${n.slice(0, 2)} ${n.slice(2, 5)} ${n.slice(5)}`;
+  return e164;
+}

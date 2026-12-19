@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { menuFor, SECTION_ICON, SECTION_PATH } from '@/components/shell/nav';
 import { Icon } from '@/components/ui/Icon';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { getViewer } from '@/server/viewer';
+import { requireViewer } from '@/server/viewer';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('nav'))('more') };
@@ -12,7 +12,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** On phones: the whole menu of the role, grouped as in the side menu. */
 export default async function MorePage() {
-  const viewer = await getViewer();
+  const viewer = await requireViewer();
   const t = await getTranslations('nav');
   return (
     <>

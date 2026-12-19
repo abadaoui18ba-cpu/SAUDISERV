@@ -1,0 +1,90 @@
+import 'server-only';
+import { audit } from './audit';
+import { isUuid } from './ids';
+import { withTenant } from './tenant';
+import { assertCanManageShop, type Viewer } from './viewer';
+
+export type BranchKind = 'showroom' | 'workshop';
+
+export interface BranchRow {
+  id: string;
+  nameAr: string;
+  nameEn: string | null;
+  kind: BranchKind;
+  /** E.164 */
+  phone: string | null;
+  address: string | null;
+  active: boolean;
+  /** Active people who work there */
+  people: number;
+}
+
+export async function listBranches(viewer: Viewer): Promise<BranchRow[]> {
+  return withTenant(viewer.tenantId, async (tx) => {
+    const rows = await tx.branch.findMany({
+      orderBy: [{ active: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: {
+        id: true,
+        nameAr: true,
+        nameEn: true,
+        kind: true,
+        phone: true,
+        address: true,
+        active: true,
+        _count: { select: { staff: { where: { active: true } } } },
+      },
+    });
+    return rows.map(({ _count, ...b }) => ({ ...b, people: _count.staff }));
+  });
+}
+
+export async function getBranch(viewer: Viewer, id: string): Promise<BranchRow | null> {
+  if (!isUuid(id)) return null;
+  return (await listBranches(viewer)).find((b) => b.id === id) ?? null;
+}
+
+export interface BranchInput {
+  nameAr: string;
+  nameEn: string | null;
+  kind: BranchKind;
+  phone: string | null;
+  address: string | null;
+  active: boolean;
+}
+
+export type SaveBranchResult =
+  | { ok: true; id: string }
+  | { ok: false; reason: 'notFound' }
+  /** People still work there: move them first. */
+  | { ok: false; reason: 'hasPeople'; people: number }
+  /** A shop keeps at least one active branch. */
+  | { ok: false; reason: 'lastBranch' };
+
+/** Adds a branch (id null) or changes one. */
+export async function saveBranch(viewer: Viewer, id: string | null, input: BranchInput): Promise<SaveBranchResult> {
+  assertCanManageShop(viewer);
+  if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
+  return withTenant(viewer.tenantId, async (tx): Promise<SaveBranchResult> => {
+    if (id === null) {
+      const last = await tx.branch.aggregate({ _max: { sortOrder: true } });
+      const created = await tx.branch.create({ data: { ...input, sortOrder: (last._max.sortOrder ?? 0) + 1 } });
+      await audit(tx, { actorId: viewer.staffId, action: 'branch.created', entity: 'branch', entityId: created.id, after: { ...input } });
+      return { ok: true, id: created.id };
+    }
+
+    const before = await tx.branch.findUnique({
+      where: { id },
+      select: { nameAr: true, nameEn: true, kind: true, phone: true, address: true, active: true },
+    });
+    if (!before) return { ok: false, reason: 'notFound' };
+    if (before.active && !input.active) {
+      const people = await tx.staff.count({ where: { branchId: id, active: true } });
+      if (people > 0) return { ok: false, reason: 'hasPeople', people };
+      const others = await tx.branch.count({ where: { active: true, id: { not: id } } });
+      if (others === 0) return { ok: false, reason: 'lastBranch' };
+    }
+    await tx.branch.update({ where: { id }, data: input });
+    await audit(tx, { actorId: viewer.staffId, action: 'branch.updated', entity: 'branch', entityId: id, before, after: { ...input } });
+    return { ok: true, id };
+  });
+}

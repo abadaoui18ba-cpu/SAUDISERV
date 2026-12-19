@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSaudiMobile, normalizeSaudiMobile, toLatinDigits } from './phone';
+import { formatSaudiMobile, formatSaudiPhone, normalizeSaudiMobile, normalizeSaudiPhone, toLatinDigits } from './phone';
 
 describe('Saudi mobile numbers (rule 1)', () => {
   it.each([
@@ -37,5 +37,22 @@ describe('Saudi mobile numbers (rule 1)', () => {
 
   it('turns Arabic digits into Latin digits', () => {
     expect(toLatinDigits('رقم ١٢٣ و۴۵۶')).toBe('رقم 123 و456');
+  });
+});
+
+describe('Saudi shop phones', () => {
+  it.each([
+    ['011 234 5678', '+966112345678', '011 234 5678'],
+    ['+966 12 234 5678', '+966122345678', '012 234 5678'],
+    ['920012345', '+966920012345', '9200 12345'],
+    ['800 123 4567', '+9668001234567', '800 123 4567'],
+    ['0551234821', '+966551234821', '055 123 4821'],
+  ])('accepts %s', (input, e164, shown) => {
+    expect(normalizeSaudiPhone(input)).toBe(e164);
+    expect(formatSaudiPhone(e164)).toBe(shown);
+  });
+
+  it.each([['1234'], ['0812345678'], ['92001234'], ['+97142345678']])('refuses %s', (input) => {
+    expect(normalizeSaudiPhone(input)).toBeNull();
   });
 });
