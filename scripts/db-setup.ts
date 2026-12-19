@@ -1,0 +1,83 @@
+/**
+ * Creates or updates the restricted database role the app connects as, and its grants.
+ *
+ * Run it once on a new database and after every migration (`pnpm db:migrate` does both).
+ * It connects as the owner (DATABASE_OWNER_URL) and reads the app role's name and password
+ * from DATABASE_URL. The app role can never bypass row-level security.
+ */
+import 'dotenv/config';
+import pg from 'pg';
+
+/** Tables the app may read and insert into, but never change or delete from. */
+const APPEND_ONLY_TABLES = ['audit_logs'];
+/** Tables the app may never delete from (an operator removes a shop, not the app). */
+const NO_DELETE_TABLES = ['tenants'];
+/** Tables the app has no business reading. */
+const HIDDEN_TABLES = ['_prisma_migrations'];
+/** Schema owned by the app role, where pg-boss keeps its job queue. */
+const QUEUE_SCHEMA = 'pgboss';
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    console.error(`${name} is not set. Copy .env.example to .env and fill it in.`);
+    process.exit(1);
+  }
+  return value;
+}
+
+async function main() {
+  const ownerUrl = required('DATABASE_OWNER_URL');
+  const app = new URL(required('DATABASE_URL'));
+  const appRole = decodeURIComponent(app.username);
+  const appPassword = decodeURIComponent(app.password);
+  const database = decodeURIComponent(app.pathname.replace(/^\//, ''));
+  const owner = new URL(ownerUrl);
+
+  if (!appRole || !appPassword) throw new Error('DATABASE_URL must contain the app role and its password.');
+  if (appRole === decodeURIComponent(owner.username)) {
+    throw new Error('DATABASE_URL must use its own role, not the owner: row-level security would not protect the data.');
+  }
+
+  const client = new pg.Client({ connectionString: ownerUrl });
+  await client.connect();
+  const ident = (name: string) => client.escapeIdentifier(name);
+  const role = ident(appRole);
+
+  try {
+    const exists = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [appRole]);
+    const attrs = `LOGIN PASSWORD ${client.escapeLiteral(appPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`;
+    await client.query(exists.rowCount ? `ALTER ROLE ${role} WITH ${attrs}` : `CREATE ROLE ${role} WITH ${attrs}`);
+
+    await client.query(`GRANT CONNECT ON DATABASE ${ident(database)} TO ${role}`);
+    await client.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
+    await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
+    await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
+    // Tables and sequences created by later migrations get the same grants.
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role}`);
+    await client.query(`ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ${role}`);
+
+    const tables = await client.query<{ tablename: string }>("SELECT tablename FROM pg_tables WHERE schemaname = 'public'");
+    const present = new Set(tables.rows.map((r) => r.tablename));
+    for (const t of APPEND_ONLY_TABLES.filter((x) => present.has(x))) {
+      await client.query(`REVOKE UPDATE, DELETE, TRUNCATE ON TABLE ${ident(t)} FROM ${role}`);
+    }
+    for (const t of NO_DELETE_TABLES.filter((x) => present.has(x))) {
+      await client.query(`REVOKE DELETE, TRUNCATE ON TABLE ${ident(t)} FROM ${role}`);
+    }
+    for (const t of HIDDEN_TABLES.filter((x) => present.has(x))) {
+      await client.query(`REVOKE ALL ON TABLE ${ident(t)} FROM ${role}`);
+    }
+
+    await client.query(`CREATE SCHEMA IF NOT EXISTS ${ident(QUEUE_SCHEMA)} AUTHORIZATION ${role}`);
+
+    console.log(`Database role "${appRole}" is ready (no BYPASSRLS; ${present.size} tables granted).`);
+  } finally {
+    await client.end();
+  }
+}
+
+main().catch((err: unknown) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});

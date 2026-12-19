@@ -1,0 +1,254 @@
+// Khayt data model.
+//
+// Multi-tenancy: every tenant-owned table has `tenant_id`, which defaults to the
+// tenant of the current transaction (`app_current_tenant()`, set by withTenant()).
+// Row-level security is enabled and forced on every tenant table (see the
+// migrations), and relations between tenant tables use composite foreign keys
+// on (tenant_id, id), so a row can never point at another shop's row.
+// Money is stored as integer halalas (1 SAR = 100 halalas).
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ---------------------------------------------------------------------------
+// Shop, branches, staff
+
+model Tenant {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  nameAr    String   @map("name_ar")
+  nameEn    String?  @map("name_en")
+  /// Commercial registration number (السجل التجاري)
+  crNumber  String?  @map("cr_number")
+  /// VAT registration number (15 digits)
+  vatNumber String?  @map("vat_number")
+  /// Storage key of the shop's logo
+  logoKey   String?  @map("logo_key")
+  /// Shop settings, validated by src/domain/settings.ts
+  settings  Json     @default("{}")
+  /// The demo shop: its data is invented, it is labelled as sample data and it never sends real messages
+  isDemo    Boolean  @default(false) @map("is_demo")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  branches         Branch[]
+  staff            Staff[]
+  garmentTypes     GarmentType[]
+  addOns           AddOn[]
+  messageTemplates MessageTemplate[]
+  counters         Counter[]
+  auditLogs        AuditLog[]
+
+  @@map("tenants")
+}
+
+enum BranchKind {
+  showroom
+  workshop
+
+  @@map("branch_kind")
+}
+
+model Branch {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  tenantId  String     @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  nameAr    String     @map("name_ar")
+  nameEn    String?    @map("name_en")
+  kind      BranchKind @default(showroom)
+  /// E.164, e.g. +966112345678
+  phone     String?
+  address   String?
+  active    Boolean    @default(true)
+  sortOrder Int        @default(0) @map("sort_order")
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff  Staff[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, sortOrder])
+  @@map("branches")
+}
+
+enum StaffRole {
+  owner
+  reception
+  cutter
+  tailor
+  embroiderer
+  finisher
+  qc
+  driver
+
+  @@map("staff_role")
+}
+
+model Staff {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  tenantId      String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  branchId      String    @map("branch_id") @db.Uuid
+  nameAr        String    @map("name_ar")
+  nameEn        String?   @map("name_en")
+  /// E.164. Needed to sign in by SMS; workshop workers may have none.
+  mobile        String?
+  role          StaffRole
+  /// Piece rate in halalas, entered by the shop
+  pieceRate     Int?      @map("piece_rate")
+  /// Pieces per day this person can handle, entered by the shop
+  dailyCapacity Int?      @map("daily_capacity")
+  /// Hash of the 4-digit workshop PIN
+  pinHash       String?   @map("pin_hash")
+  active        Boolean   @default(true)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, mobile])
+  @@index([tenantId, role])
+  @@map("staff")
+}
+
+// ---------------------------------------------------------------------------
+// Catalog
+
+enum GarmentKind {
+  /// Adult thobe: designed in the studio, realistic view
+  thobe
+  /// Boy's thobe: used for profiles of children
+  kid_thobe
+  /// Alteration of an existing garment
+  alteration
+  /// Any other garment (abaya, bisht, uniform...)
+  other
+
+  @@map("garment_kind")
+}
+
+model GarmentType {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  tenantId     String      @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// Stable code within the shop, e.g. "thobe"
+  code         String
+  kind         GarmentKind
+  nameAr       String      @map("name_ar")
+  nameEn       String?     @map("name_en")
+  /// Base price in halalas, VAT included
+  basePrice    Int         @map("base_price")
+  /// Fabric needed for one piece, in centimetres
+  fabricCm     Int?        @map("fabric_cm")
+  /// Working days to make one piece
+  workDays     Int         @map("work_days")
+  active       Boolean     @default(true)
+  sortOrder    Int         @default(0) @map("sort_order")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("garment_types")
+}
+
+model AddOn {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  tenantId        String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  code            String
+  nameAr          String   @map("name_ar")
+  nameEn          String?  @map("name_en")
+  /// Price in halalas, VAT included
+  price           Int
+  /// The piece goes through the embroidery stage when this add-on is chosen
+  needsEmbroidery Boolean  @default(false) @map("needs_embroidery")
+  active          Boolean  @default(true)
+  sortOrder       Int      @default(0) @map("sort_order")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code])
+  @@map("add_ons")
+}
+
+// ---------------------------------------------------------------------------
+// Messages
+
+enum MessagePurpose {
+  /// Confirmed, fitting reminder, delayed, ready, delivered
+  service
+  /// Sent only to customers who opted in, always with an opt-out
+  marketing
+
+  @@map("message_purpose")
+}
+
+model MessageTemplate {
+  id        String         @id @default(uuid(7)) @db.Uuid
+  tenantId  String         @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// confirmed | fitting_reminder | delayed | ready | delivered | a shop-chosen key for marketing
+  key       String
+  purpose   MessagePurpose
+  nameAr    String         @map("name_ar")
+  nameEn    String?        @map("name_en")
+  bodyAr    String         @map("body_ar")
+  bodyEn    String         @map("body_en")
+  enabled   Boolean        @default(true)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, key])
+  @@map("message_templates")
+}
+
+// ---------------------------------------------------------------------------
+// Numbering and audit
+
+/// Gapless per-shop counters (order numbers, invoice numbers). Incremented inside
+/// the transaction that uses the number, so a rolled-back number is never lost.
+model Counter {
+  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  name      String
+  value     Int      @default(0)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, name])
+  @@map("counters")
+}
+
+/// Append-only: the app role may insert and read, never update or delete.
+model AuditLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  at         DateTime @default(now()) @db.Timestamptz(3)
+  /// Staff member who did it (null for the system or a customer link)
+  actorId    String?  @map("actor_id") @db.Uuid
+  /// e.g. "price.change", "measurement.create", "design.approve"
+  action     String
+  entity     String
+  entityId   String?  @map("entity_id")
+  before     Json?
+  after      Json?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, at])
+  @@index([tenantId, entity, entityId])
+  @@map("audit_logs")
+}

@@ -1,0 +1,87 @@
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { audit } from '@/server/audit';
+import { nextNumber } from '@/server/counters';
+import { withTenant } from '@/server/tenant';
+
+export interface TestShop {
+  tenantId: string;
+  branchId: string;
+  staffId: string;
+  garmentId: string;
+  addOnId: string;
+  templateId: string;
+}
+
+/** Creates a shop with one row in every shop table, through the app's own scoped layer. */
+export async function createShop(label: string): Promise<TestShop> {
+  const tenantId = randomUUID();
+  return withTenant(tenantId, async (tx) => {
+    await tx.tenant.create({ data: { nameAr: `محل ${label}`, nameEn: `Shop ${label}` } });
+    const branch = await tx.branch.create({ data: { nameAr: `فرع ${label}`, kind: 'showroom' } });
+    const staff = await tx.staff.create({ data: { branchId: branch.id, nameAr: `خياط ${label}`, role: 'tailor', dailyCapacity: 4 } });
+    const garment = await tx.garmentType.create({
+      data: { code: 'thobe', kind: 'thobe', nameAr: 'ثوب', basePrice: 28_000, workDays: 5 },
+    });
+    const addOn = await tx.addOn.create({ data: { code: 'monogram', nameAr: 'حروف مطرزة', price: 2_000, needsEmbroidery: true } });
+    const template = await tx.messageTemplate.create({
+      data: { key: 'ready', purpose: 'service', nameAr: 'جاهز', bodyAr: 'طلبك {no} جاهز.', bodyEn: 'Order {no} is ready.' },
+    });
+    await nextNumber(tx, 'order');
+    await audit(tx, { actorId: staff.id, action: 'test.create', entity: 'tenant', entityId: tenantId });
+    return {
+      tenantId,
+      branchId: branch.id,
+      staffId: staff.id,
+      garmentId: garment.id,
+      addOnId: addOn.id,
+      templateId: template.id,
+    };
+  });
+}
+
+/** A connection as the database owner, for catalog checks and clean-up only. */
+export async function asOwner<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: process.env.DATABASE_OWNER_URL });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** A raw connection as the app role, outside the scoped layer. */
+export async function asAppRole<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/** Removes test shops (the app role may not delete shops; the owner can). */
+export async function dropShops(ids: string[]): Promise<void> {
+  await asOwner(async (client) => {
+    for (const id of ids) {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [id]);
+      await client.query('DELETE FROM tenants WHERE id = $1', [id]);
+      await client.query('COMMIT');
+    }
+  });
+}
+
+/** Tables in the public schema that have a tenant_id column. */
+export async function tenantTables(): Promise<string[]> {
+  return asOwner(async (client) => {
+    const res = await client.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.columns
+        WHERE table_schema = 'public' AND column_name = 'tenant_id'
+        ORDER BY table_name`,
+    );
+    return res.rows.map((r) => r.table_name);
+  });
+}
