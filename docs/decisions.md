@@ -62,3 +62,32 @@ The brief wins unless the owner says otherwise.
 42. **Files** go to S3-compatible storage through the AWS SDK. The bucket is created on first use, and the storage settings are checked when a file is first stored, so the app starts without them. Each upload gets a new key and the old file is deleted, so a logo can be cached for a year under its versioned address. Form uploads may be up to 2 MB.
 43. **The scoped data layer's marker is shared between module copies** (Next.js loads route handlers and pages separately); a test loads the module twice to prove it.
 44. **Browser tests** sign in through the real code screens with made-up 0509 numbers and read the codes from the development outbox. Tests that only read the demo shop get a session written straight to the database, so they don't use up the code limits. Each run first removes what the previous run left. They must never run against a database with real shops.
+
+## Product choices (M2)
+
+45. **One name per customer**, typed in any script, as the customer likes to be called (the prototype's Arabic and English pair of every name is demo data). Search by name ignores أ/إ/آ/ٱ, ة/ه, ى/ي, diacritics and tatweel; numbers may be typed with Arabic digits.
+46. **The counter's number.** A whole number (05…, +9665…, 009665…, with or without spaces) opens that customer at once; a number nobody has offers "New customer, take measurements" with the number filled in. Three digits or more list the customers whose number contains them. Lists show the 50 most recently changed; more means typing more.
+47. **Numbers are masked** (+966 5• ••• 4821) in lists and on the customer page, as in the prototype; the full number is in the details form.
+48. **A customer without a phone** collects with the printed receipt: their channel is "Printed receipt only" and marketing consent can't be given.
+49. **People (profiles).** A new customer starts with "Self"; a company account starts empty and adds its people or standard sizes. Up to 20 people per customer. A person added by mistake can be removed while they have no measurements. The age shows beside the relation when the birth year is known ("Son, 11 years", as in the prototype).
+50. **A child** is a person under 18 by birth year (Riyadh calendar year): their measurements are valid for 6 months instead of 12. Without a birth year a person counts as an adult.
+51. **Measurements** are kept in millimetres; each must be between 10 and 250 cm (the database checks it too), with one decimal, typed with a point, a comma or the Arabic decimal mark. Centimetres or inches is a choice per device; a value shown in inches and left untouched keeps its exact millimetres when saved.
+52. **A save always makes a new dated version** with who recorded it ("Recorded by", the person signed in) and how it was taken: on the customer, from his own thobe, or estimated. The same values taken the same way are refused while the current version is still valid; out-of-date or estimated ones can be saved again as they are, which renews them.
+53. **The sanity warnings** are the prototype's (`measWarn`), shown as the values are typed; they never block a save.
+54. **Earlier versions** open on the figure for reference, read-only; changes start from the current version. Beside each value is the change from the version before.
+55. **Out of date** (brief rule 3): after 365 days for an adult, 180 for a child, or when estimated. The measurement passport says so and offers the prototype's quick check: length, chest and sleeve measured again in centimetres (20 to 220 cm) and saved with the other six as a new version dated today; a change of more than 3 cm recommends a full re-measure. Estimated measurements can't be quick-checked: the customer must be measured. The block on making an order from out-of-date measurements is built with the design studio and orders (M3, M4).
+56. **Preferences and notes** (up to 500 characters) are for the shop only; the customer never sees them.
+57. **Marketing consent** is its own yes or no, with the date it was given or withdrawn. The audit log records the change and which fields changed, never the customer's details.
+58. **Access log** (brief section 7): opening a customer (once per person per 10 minutes) and downloading their data are recorded; the owner sees the latest entries on the customer page.
+59. **Download and deletion on request** (PDPL) are the owner's. The download is a JSON file with the details, people and the whole measurement history in centimetres. Deletion removes the customer, their people and measurements for good; the logs keep only ids. Tax invoices (M6) must be kept by law, so from M6 deletion will keep them.
+60. **Who does what.** The owner and the front desk open customers and add people; taking measurements needs the "measure" permission (owner and front desk in the prototype's roles); the workshop roles and the driver don't open customers.
+61. **Hidden until real:** the prototype's "New order" button, order count, lifetime value, balance due and order history on the customer page arrive with orders (M4) and payments (M6).
+62. **Demo customers** are the prototype's eight. "Majed" keeps a 430-day-old version, as in the prototype, to show the out-of-date state. The school's channel is WhatsApp instead of the prototype's email (email is not a channel in release 1).
+63. **Planned for M9** with the rest of section 7: the Arabic privacy notice, the retention rule, the breach-response note and the check of current SDAIA requirements.
+
+## Technical choices (M2)
+
+64. **Search** matches a normalized copy of the name and the number in E.164, within the shop. A trigram index waits until a shop has enough customers to need it. LIKE wildcards in what is typed are escaped.
+65. **Measurement versions can't be changed or deleted by the app** (as the audit log): a correction is a new version. Deleting a customer removes their versions through the database's cascade.
+66. **The figure** is the prototype's photo compositing (`photo.js`) ported into a canvas component, with numbered labels and dimension lines; the images are served from `public/thobe` (decision 10).
+67. **After a quick check** the page reloads with the result in the address, since the check leaves the page once the measurements are valid again.

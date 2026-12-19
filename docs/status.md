@@ -6,14 +6,37 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 |---|---|
 | M0 Foundation | Done |
 | M1 Accounts and shop | Done |
-| M2 Customers and measurements | Next |
-| M3 Design studio and approval | Not started |
+| M2 Customers and measurements | Done |
+| M3 Design studio and approval | Next |
 | M4 Orders | Not started |
 | M5 Production | Not started |
 | M6 Pickup, payments and invoices | Not started |
 | M7 Messages | Not started |
 | M8 Phone flow | Not started |
 | M9 Dashboard and hardening | Not started |
+
+## M2 Customers and measurements
+
+**Works**
+- The counter starts from the customer's number: a whole number opens the customer; a number nobody has offers "New customer, take measurements" with the number filled in. Search by name works whatever the spelling of أ/إ/آ, ة/ه, ى/ي and diacritics, and by part of a number; Arabic digits are accepted.
+- Customer details: name, number (optional: without one the customer collects with the printed receipt), branch, channel (WhatsApp, SMS, printed receipt only), marketing consent with its date, VIP, preferences and notes, and a company account with its VAT and purchase order numbers. A number belongs to one customer of the shop; the form links to the one who has it.
+- The people a customer orders for (self, son, father, a company's standard sizes…), with birth year and age.
+- Measurements as in the prototype: the nine measures beside the thobe figure with numbered labels and dimension lines, in centimetres or inches. The sanity warnings show as the values are typed and never block. Every save is a new dated version with who recorded it and how; the change from the previous version shows beside each value; earlier versions open on the figure.
+- The measurement passport: valid, out of date (12 months, 6 for a child) or not measured; the quick check of length, chest and sleeve brings out-of-date measurements back.
+- For the owner: download of a customer's data (JSON), deletion on request with confirmation, and the access log of who opened or downloaded it.
+- The prototype's eight demo customers in "Al Noor Tailoring", one of them out of date.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 12 files, 135 tests (search and number formats, measurement parsing, units and limits, the warnings, the out-of-date rule, the quick check, contact rules, the figure's proportions). Database tests: 10 files, 75 tests (customers, people and measurement versions; a number in use; consent dates; branch checks; search in Arabic, by number and with wildcards typed; isolation between shops and row-level security on the four new tables; permissions per role; the access log; download and deletion; seed).
+- Browser flows: 34 (17 on desktop 1440 px, 17 on phone 390 px), passed against the development server and the production build. They cover the counter flow from a new number to saved measurements (a mistyped sleeve warned but saved, the corrected version with its change, the same values refused), finding the customer again by name and by number in Arabic digits; inches and back, an earlier version on the figure, a son added; out-of-date measurements brought back by the quick check; a number already in use; the owner's download (its content checked) and deletion; the front desk measuring but refused the download and deletion; no sideways scrolling.
+- Screens looked at in Arabic and English, desktop and 390 px, light and dark, and compared with the prototype's customers screen.
+- The browser tests found one bug, fixed: after a quick check, the measurement form still showed the old values.
+
+**Not checked yet**
+- The figure on real tablets and phones (checked in Chromium only).
+- Search speed with thousands of customers (decision 64).
+- With a screen reader.
+- From section 7, still to come in M9: the privacy notice, the retention rule, the breach-response note and the check of current SDAIA requirements.
 
 ## M1 Accounts and shop
 
