@@ -16,6 +16,7 @@ import {
   createDesign,
   customerDesigns,
   getDesign,
+  LINKS_PER_DAY,
   saveDesign,
   sendDesign,
   stopLink,
@@ -317,6 +318,23 @@ describe('sending for approval', () => {
     expect(JSON.stringify(rows)).not.toContain(second);
     expect(await openLink(first)).toMatchObject({ state: 'stopped', design: null });
     expect(await openLink(second)).toMatchObject({ state: 'open' });
+  });
+
+  it("sends at most the shop's daily number of links", async () => {
+    const { id } = await newDesign();
+    const other = await newDesign();
+    // The shop has sent its day's links (made here as events on another design).
+    await asOwner((client) =>
+      client.query(
+        `INSERT INTO design_events (id, tenant_id, design_id, version, kind, channel, at)
+         SELECT gen_random_uuid(), $1, $2, 1, 'sent', 'sms', now() - interval '1 hour' FROM generate_series(1, $3::int)`,
+        [shop.tenantId, other.id, LINKS_PER_DAY],
+      ),
+    );
+    expect(await sendDesign(reception, id, 1)).toEqual({ ok: false, reason: 'dailyLimit' });
+    // A day later they no longer count.
+    await asOwner((client) => client.query("UPDATE design_events SET at = at - interval '1 day' WHERE design_id = $1", [other.id]));
+    expect(await sendDesign(reception, id, 1)).toMatchObject({ ok: true });
   });
 
   it('cannot send a design without a price, or with a choice the shop no longer offers', async () => {
