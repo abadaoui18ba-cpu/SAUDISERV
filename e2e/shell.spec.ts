@@ -37,6 +37,13 @@ test.describe('app shell', () => {
     expect(res?.status()).toBe(404);
     await expect(page.getByRole('heading', { name: 'الصفحة غير موجودة' })).toBeVisible();
   });
+
+  test('reports its health with the database reachable', async ({ request }) => {
+    const res = await request.get('/api/health');
+    expect(res.status()).toBe(200);
+    expect(res.headers()['cache-control']).toBe('no-store');
+    expect(await res.json()).toEqual({ ok: true });
+  });
 });
 
 test.describe('desktop', () => {

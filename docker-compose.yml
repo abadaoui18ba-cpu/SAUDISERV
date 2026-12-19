@@ -1,10 +1,8 @@
 # Local runs. Copy .env.example to .env first.
-#   docker compose up -d db storage          database and file storage only (for `pnpm dev`)
-#   docker compose --profile app up -d       everything, including the app and the worker
-# One-off jobs (role setup, migrations, seed) run in the `tools` container:
-#   docker compose --profile app run tools pnpm db:setup
-#   docker compose --profile app run tools pnpm db:migrate
-#   docker compose --profile app run tools pnpm db:seed
+#   docker compose up -d db storage                  database and file storage only (for `pnpm dev`)
+#   docker compose run --rm tools pnpm db:migrate    app database role and migrations (again after upgrades)
+#   docker compose run --rm tools pnpm db:seed       demo shop "Al Noor Tailoring" (optional)
+#   docker compose --profile app up -d               the app on http://localhost:3000 and the job worker
 name: khayt
 
 x-app-env: &app-env
@@ -47,8 +45,10 @@ services:
     volumes:
       - storage-data:/data
 
+  # One-off jobs only: `docker compose run` starts it, `up` never does.
   tools:
-    profiles: ["app"]
+    profiles: ["tools"]
+    init: true
     build:
       context: .
       target: tools
@@ -64,6 +64,8 @@ services:
     build:
       context: .
       target: app
+    init: true
+    restart: unless-stopped
     environment:
       <<: *app-env
     ports:
@@ -80,6 +82,8 @@ services:
       context: .
       target: tools
     command: ["pnpm", "worker"]
+    init: true
+    restart: unless-stopped
     environment:
       <<: *app-env
     depends_on:
