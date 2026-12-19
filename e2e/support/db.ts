@@ -1,0 +1,100 @@
+/**
+ * The browser tests' own access to the database, as its owner: the texts the development
+ * SMS driver keeps (to read the codes), a session for the demo shop's owner, and clearing
+ * what earlier runs left behind. The browser tests write to the database they are given:
+ * never point them at a database with real shops in it.
+ */
+import 'dotenv/config';
+import { createHash, randomBytes } from 'node:crypto';
+import pg from 'pg';
+import { normalizeSaudiMobile } from '../../src/domain/phone';
+
+/** The demo shop "Al Noor Tailoring" (prisma/seed/demo-shop.ts). */
+export const DEMO_TENANT_ID = 'a1000000-0000-4000-8000-000000000001';
+
+/** Every number the browser tests make up starts with this (050 9…), so a later run can remove it. */
+export const TEST_MOBILE_PREFIX = '+966509';
+
+/** Marks the sessions the tests start directly, so a later run can remove them. */
+export const TEST_USER_AGENT = 'khayt-e2e';
+
+export async function asOwner<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
+  const url = process.env.DATABASE_OWNER_URL;
+  if (!url) throw new Error('DATABASE_OWNER_URL is not set. The browser tests read the database: see CLAUDE.md.');
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+export function demoOwnerMobile(): string {
+  const typed = process.env.DEMO_OWNER_MOBILE?.trim() || '+966500000001';
+  const mobile = normalizeSaudiMobile(typed);
+  if (!mobile) throw new Error(`DEMO_OWNER_MOBILE is not a Saudi mobile number: ${typed}`);
+  return mobile;
+}
+
+export interface TestMobile {
+  /** as typed at the counter: 0509XXXXXX */
+  local: string;
+  /** as stored: +966509XXXXXX */
+  e164: string;
+}
+
+let made = 0;
+
+/** A made-up number for one test, unique within the run: the worker's index, then a count. */
+export function testMobile(workerIndex: number): TestMobile {
+  const digits = `${String(workerIndex % 100).padStart(2, '0')}${String(made++ % 10_000).padStart(4, '0')}`;
+  return { local: `0509${digits}`, e164: `${TEST_MOBILE_PREFIX}${digits}` };
+}
+
+/** The last text message kept for a number by the development SMS driver. */
+export async function lastText(e164: string): Promise<string> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    const { rows } = await asOwner((c) =>
+      c.query<{ body: string }>('SELECT body FROM dev_outbox WHERE to_number = $1 ORDER BY created_at DESC LIMIT 1', [e164]),
+    );
+    if (rows[0]) return rows[0].body;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`No text message to ${e164}`);
+}
+
+/** The sign-in code in a text message. */
+export function codeIn(text: string): string {
+  const code = /\b(\d{6})\b/.exec(text)?.[1];
+  if (!code) throw new Error(`No code in: ${text}`);
+  return code;
+}
+
+/** The language and theme kept on an account. */
+export async function savedPreferences(e164: string): Promise<{ locale: string | null; theme: string | null }> {
+  const { rows } = await asOwner((c) => c.query<{ locale: string | null; theme: string | null }>('SELECT locale, theme FROM users WHERE mobile = $1', [e164]));
+  if (!rows[0]) throw new Error(`No account for ${e164}`);
+  return rows[0];
+}
+
+/**
+ * A session for the demo shop's owner, written straight into the database: the tests that
+ * aren't about signing in skip the code screens (and the limit on codes per network address).
+ * Returns the cookie's value.
+ */
+export async function demoOwnerSession(): Promise<string> {
+  const token = randomBytes(32).toString('base64url');
+  const tokenHash = createHash('sha256').update(token).digest('base64url');
+  await asOwner(async (c) => {
+    const { rows } = await c.query<{ id: string }>('SELECT id FROM users WHERE mobile = $1', [demoOwnerMobile()]);
+    const userId = rows[0]?.id;
+    if (!userId) throw new Error('The demo owner has no account: run `pnpm db:seed` with DEMO_OWNER_MOBILE set.');
+    await c.query(
+      `INSERT INTO sessions (id, user_id, token_hash, active_tenant_id, expires_at, user_agent)
+       VALUES (gen_random_uuid(), $1, $2, $3, now() + interval '1 day', $4)`,
+      [userId, tokenHash, DEMO_TENANT_ID, TEST_USER_AGENT],
+    );
+  });
+  return token;
+}

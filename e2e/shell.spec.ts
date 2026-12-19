@@ -1,37 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { signInAsDemoOwner } from './support/flows';
 
-test.describe('app shell', () => {
-  test('opens in Arabic, right to left, and switches to English', async ({ page }) => {
-    await page.goto('/');
-    await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
-    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('لوحة المتابعة');
-
-    await page.getByRole('button', { name: 'English' }).click();
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard');
-
-    await page.getByRole('button', { name: 'العربية' }).click();
-    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-  });
-
-  test('switches between light and dark and keeps the choice', async ({ page }) => {
-    await page.emulateMedia({ colorScheme: 'light' });
-    await page.goto('/dashboard');
-    await page.getByRole('button', { name: 'تبديل الوضع الفاتح أو الداكن' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    await page.reload();
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  });
-
-  test('says plainly that unbuilt screens are being built', async ({ page }) => {
-    await page.goto('/customers');
-    await expect(page.getByText('قيد البناء')).toBeVisible();
-    await expect(page.getByText('تصل هذه الشاشة في المرحلة M2: العملاء والمقاسات.')).toBeVisible();
-  });
-
+test.describe('signed out', () => {
   test('answers unknown pages with a 404 page', async ({ page }) => {
     const res = await page.goto('/no-such-page');
     expect(res?.status()).toBe(404);
@@ -46,63 +16,101 @@ test.describe('app shell', () => {
   });
 });
 
-test.describe('desktop', () => {
-  test.skip(({ isMobile }) => isMobile, 'desktop layout only');
+test.describe('signed in as the demo owner', () => {
+  // These tests only read the demo shop, so they can share it.
+  test.beforeEach(async ({ context, baseURL }) => signInAsDemoOwner(context, baseURL));
 
-  test('shows the side menu with the sections and marks the open page', async ({ page }) => {
-    await page.goto('/dashboard');
-    const menu = page.getByRole('navigation', { name: 'الأقسام' });
-    await expect(menu).toBeVisible();
-    await expect(menu.getByRole('link')).toHaveCount(9);
-    await expect(menu.getByRole('link', { name: 'لوحة المتابعة' })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('navigation', { name: 'أقسام التطبيق' })).toBeHidden();
+  test.describe('app shell', () => {
+    test('opens in Arabic, right to left, and switches to English', async ({ page }) => {
+      await page.goto('/');
+      await expect(page).toHaveURL(/\/dashboard$/);
+      await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
+      await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('لوحة المتابعة');
 
-    await menu.getByRole('link', { name: 'الطلبات' }).click();
-    await expect(page).toHaveURL(/\/orders$/);
-    await expect(menu.getByRole('link', { name: 'الطلبات' })).toHaveAttribute('aria-current', 'page');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('الطلبات');
+      await page.getByRole('button', { name: 'English' }).click();
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+      await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard');
+
+      await page.getByRole('button', { name: 'العربية' }).click();
+      await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    });
+
+    test('switches between light and dark and keeps the choice', async ({ page }) => {
+      await page.emulateMedia({ colorScheme: 'light' });
+      await page.goto('/dashboard');
+      await page.getByRole('button', { name: 'تبديل الوضع الفاتح أو الداكن' }).click();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+      await page.reload();
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    });
+
+    test('says plainly that unbuilt screens are being built', async ({ page }) => {
+      await page.goto('/customers');
+      await expect(page.getByText('قيد البناء')).toBeVisible();
+      await expect(page.getByText('تصل هذه الشاشة في المرحلة M2: العملاء والمقاسات.')).toBeVisible();
+    });
   });
 
-  test('puts the side menu on the right in Arabic and on the left in English', async ({ page }) => {
-    await page.goto('/dashboard');
-    const menu = page.getByRole('navigation', { name: 'الأقسام' });
-    const ar = await menu.boundingBox();
-    expect(ar && ar.x).toBeGreaterThan(700);
-    await page.getByRole('button', { name: 'English' }).click();
-    const en = await page.getByRole('navigation', { name: 'Sections' }).boundingBox();
-    expect(en && en.x).toBeLessThan(100);
-  });
-});
+  test.describe('desktop', () => {
+    test.skip(({ isMobile }) => isMobile, 'desktop layout only');
 
-test.describe('phone', () => {
-  test.skip(({ isMobile }) => !isMobile, 'phone layout only');
+    test('shows the side menu with the sections and marks the open page', async ({ page }) => {
+      await page.goto('/dashboard');
+      const menu = page.getByRole('navigation', { name: 'الأقسام' });
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole('link')).toHaveCount(9);
+      await expect(menu.getByRole('link', { name: 'لوحة المتابعة' })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('navigation', { name: 'أقسام التطبيق' })).toBeHidden();
 
-  test('shows bottom tabs instead of the side menu', async ({ page }) => {
-    await page.goto('/dashboard');
-    const tabs = page.getByRole('navigation', { name: 'أقسام التطبيق' });
-    await expect(tabs).toBeVisible();
-    await expect(tabs.getByRole('link')).toHaveText(['الرئيسية', 'الطلبات', 'جديد', 'العملاء', 'المزيد']);
-    await expect(page.getByRole('navigation', { name: 'الأقسام' })).toBeHidden();
+      await menu.getByRole('link', { name: 'الطلبات' }).click();
+      await expect(page).toHaveURL(/\/orders$/);
+      await expect(menu.getByRole('link', { name: 'الطلبات' })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('الطلبات');
+    });
 
-    await tabs.getByRole('link', { name: 'جديد' }).click();
-    await expect(page).toHaveURL(/\/orders\/new$/);
-    await expect(tabs.getByRole('link', { name: 'جديد' })).toHaveAttribute('aria-current', 'page');
-    await expect(tabs.getByRole('link', { name: 'الطلبات' })).not.toHaveAttribute('aria-current', 'page');
-
-    await tabs.getByRole('link', { name: 'المزيد' }).click();
-    await expect(page.getByRole('link', { name: 'الإعدادات' })).toBeVisible();
+    test('puts the side menu on the right in Arabic and on the left in English', async ({ page }) => {
+      await page.goto('/dashboard');
+      const menu = page.getByRole('navigation', { name: 'الأقسام' });
+      const ar = await menu.boundingBox();
+      expect(ar && ar.x).toBeGreaterThan(700);
+      await page.getByRole('button', { name: 'English' }).click();
+      const en = await page.getByRole('navigation', { name: 'Sections' }).boundingBox();
+      expect(en && en.x).toBeLessThan(100);
+    });
   });
 
-  test('keeps touch targets at least 44 px tall', async ({ page }) => {
-    await page.goto('/dashboard');
-    const targets = [
-      ...(await page.getByRole('navigation', { name: 'أقسام التطبيق' }).getByRole('link').all()),
-      page.getByRole('button', { name: 'English' }),
-      page.getByRole('button', { name: 'تبديل الوضع الفاتح أو الداكن' }),
-    ];
-    for (const target of targets) {
-      const box = await target.boundingBox();
-      expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
-    }
+  test.describe('phone', () => {
+    test.skip(({ isMobile }) => !isMobile, 'phone layout only');
+
+    test('shows bottom tabs instead of the side menu', async ({ page }) => {
+      await page.goto('/dashboard');
+      const tabs = page.getByRole('navigation', { name: 'أقسام التطبيق' });
+      await expect(tabs).toBeVisible();
+      await expect(tabs.getByRole('link')).toHaveText(['الرئيسية', 'الطلبات', 'جديد', 'العملاء', 'المزيد']);
+      await expect(page.getByRole('navigation', { name: 'الأقسام' })).toBeHidden();
+
+      await tabs.getByRole('link', { name: 'جديد' }).click();
+      await expect(page).toHaveURL(/\/orders\/new$/);
+      await expect(tabs.getByRole('link', { name: 'جديد' })).toHaveAttribute('aria-current', 'page');
+      await expect(tabs.getByRole('link', { name: 'الطلبات' })).not.toHaveAttribute('aria-current', 'page');
+
+      await tabs.getByRole('link', { name: 'المزيد' }).click();
+      await expect(page.getByRole('link', { name: 'الإعدادات' })).toBeVisible();
+    });
+
+    test('keeps touch targets at least 44 px tall', async ({ page }) => {
+      await page.goto('/dashboard');
+      const targets = [
+        ...(await page.getByRole('navigation', { name: 'أقسام التطبيق' }).getByRole('link').all()),
+        page.getByRole('button', { name: 'English' }),
+        page.getByRole('button', { name: 'تبديل الوضع الفاتح أو الداكن' }),
+      ];
+      for (const target of targets) {
+        const box = await target.boundingBox();
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+    });
   });
 });
