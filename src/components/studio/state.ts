@@ -4,3 +4,8 @@ import type { FormState } from '@/components/forms/state';
 export interface SendState extends FormState {
   url?: string;
 }
+
+/** What approving on the customer screen answers: the design, created or saved on the way. */
+export interface CounterState extends FormState {
+  design?: { id: string; number: string; version: number };
+}

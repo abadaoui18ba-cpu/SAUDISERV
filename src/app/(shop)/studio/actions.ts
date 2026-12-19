@@ -4,11 +4,13 @@ import { getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
-import type { SendState } from '@/components/studio/state';
+import type { CounterState, SendState } from '@/components/studio/state';
 import { SPEC_FIELDS, type SpecField, type SpecProblem } from '@/domain/catalog';
 import { maskedMobile, mobileTail } from '@/domain/customer';
+import { designNumber } from '@/domain/design';
+import { DESIGN_IMAGE, SIGNATURE } from '@/domain/image';
 import { canDesign } from '@/domain/roles';
-import { copyDesign, createDesign, LINKS_PER_DAY, saveDesign, sendDesign, stopLink, type SaveDesignResult, type SpecInput } from '@/server/designs';
+import { approveAtCounter, copyDesign, createDesign, LINKS_PER_DAY, saveDesign, sendDesign, stopLink, type SaveDesignResult, type SpecInput } from '@/server/designs';
 import { FormReader } from '@/server/form';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
@@ -131,4 +133,64 @@ export async function stopLinkAction(id: string, _: FormState): Promise<FormStat
   if (!result.ok) return { status: 'error', message: result.reason === 'noLink' ? t('link.noLink') : t('save.notFound') };
   revalidatePath('/studio', 'layout');
   return { status: 'success', message: t('link.stoppedDone') };
+}
+
+/** A drawn picture posted with the form, read only when it is small enough to be one. */
+async function drawnFile(value: FormDataEntryValue | null, maxBytes: number): Promise<Uint8Array | null> {
+  if (!(value instanceof File) || value.size === 0 || value.size > maxBytes) return null;
+  return new Uint8Array(await value.arrayBuffer());
+}
+
+/**
+ * The customer approves on the shop's screen, with a signature: the choices as the screen
+ * showed them are saved (starting the next version if the customer had seen this one, or
+ * creating the design) and approved in one go.
+ */
+export async function approveAtCounterAction(
+  target: { id: string } | { customerId: string; profileId: string },
+  _: CounterState,
+  formData: FormData,
+): Promise<CounterState> {
+  const viewer = await studioViewer();
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations('studio.screen.errors');
+  const form = await FormReader.from(formData);
+  const [signature, image] = await Promise.all([drawnFile(formData.get('signature'), SIGNATURE.maxBytes), drawnFile(formData.get('image'), DESIGN_IMAGE.maxBytes)]);
+  if (!signature) return { status: 'error', message: t('signature') };
+  if (!image) return { status: 'error', message: t('image') };
+  const shownTotal = Number(form.raw('shownTotal'));
+  const revision = Number(form.raw('revision'));
+  const input = specInput(form);
+
+  const result = await approveAtCounter(
+    viewer,
+    'id' in target ? { id: target.id, revision: Number.isInteger(revision) ? revision : -1, input } : { ...target, input },
+    Number.isSafeInteger(shownTotal) ? shownTotal : -1,
+    { signature, image },
+  );
+  if (!result.ok) {
+    // The page gets today's prices, so the screen shows the price the customer would approve.
+    if (result.reason === 'priceChanged') revalidatePath('/studio', 'layout');
+    switch (result.reason) {
+      case 'stale':
+      case 'priceChanged':
+      case 'approved':
+      case 'noPrice':
+      case 'notOffered':
+      case 'invalid':
+      case 'signature':
+      case 'image':
+      case 'notFound':
+        return { status: 'error', message: t(result.reason) };
+      default:
+        return { status: 'error', message: t('failed') };
+    }
+  }
+  revalidatePath('/studio', 'layout');
+  revalidatePath('/customers', 'layout');
+  return {
+    status: 'success',
+    message: (await getTranslations('studio.screen'))('approved'),
+    design: { id: result.id, number: designNumber(result.number), version: result.version },
+  };
 }

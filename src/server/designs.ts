@@ -425,8 +425,8 @@ export async function getDesign(viewer: Viewer, id: string): Promise<DesignView 
 export type SpecInput = Partial<Record<SpecField, string>>;
 
 export type SaveDesignResult =
-  /** newVersion: the change started the next version */
-  | { ok: true; id: string; version: number; newVersion: boolean }
+  /** newVersion: the change started the next version; revision: the design's, after the change */
+  | { ok: true; id: string; version: number; revision: number; newVersion: boolean }
   /** stale: someone changed the design since it was opened; unchanged: nothing to save */
   | { ok: false; reason: 'notFound' | 'stale' | 'unchanged' }
   | { ok: false; reason: 'invalid'; problems: Partial<Record<SpecField, SpecProblem>> };
@@ -435,19 +435,21 @@ export type SaveDesignResult =
 export async function createDesign(viewer: Viewer, customerId: string, profileId: string, input: SpecInput): Promise<SaveDesignResult> {
   assertStudio(viewer);
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveDesignResult> => {
-    const profile = await tx.customerProfile.findFirst({ where: { id: profileId, customerId }, select: { id: true } });
-    if (!profile) return { ok: false, reason: 'notFound' };
-    const check = checkSpec(input, await loadCatalog(tx));
-    if (!check.ok) return { ok: false, reason: 'invalid', problems: check.problems };
-    const design = await tx.design.create({
-      data: { number: await nextNumber(tx, 'design'), customerId, profileId, spec: { ...check.spec }, createdById: viewer.staffId },
-      select: { id: true },
-    });
-    await tx.designEvent.create({ data: { designId: design.id, version: 1, kind: 'created', staffId: viewer.staffId } });
-    await tx.customer.update({ where: { id: customerId }, data: { updatedAt: new Date() } });
-    return { ok: true, id: design.id, version: 1, newVersion: false };
+  return withTenant(viewer.tenantId, (tx) => createIn(tx, viewer, customerId, profileId, input));
+}
+
+async function createIn(tx: TenantDb, viewer: Viewer, customerId: string, profileId: string, input: SpecInput): Promise<SaveDesignResult> {
+  const profile = await tx.customerProfile.findFirst({ where: { id: profileId, customerId }, select: { id: true } });
+  if (!profile) return { ok: false, reason: 'notFound' };
+  const check = checkSpec(input, await loadCatalog(tx));
+  if (!check.ok) return { ok: false, reason: 'invalid', problems: check.problems };
+  const design = await tx.design.create({
+    data: { number: await nextNumber(tx, 'design'), customerId, profileId, spec: { ...check.spec }, createdById: viewer.staffId },
+    select: { id: true, revision: true },
   });
+  await tx.designEvent.create({ data: { designId: design.id, version: 1, kind: 'created', staffId: viewer.staffId } });
+  await tx.customer.update({ where: { id: customerId }, data: { updatedAt: new Date() } });
+  return { ok: true, id: design.id, version: 1, revision: design.revision, newVersion: false };
 }
 
 /**
@@ -458,26 +460,28 @@ export async function createDesign(viewer: Viewer, customerId: string, profileId
 export async function saveDesign(viewer: Viewer, id: string, revision: number, input: SpecInput): Promise<SaveDesignResult> {
   assertStudio(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveDesignResult> => {
-    await lockDesign(tx, id);
-    const d = await tx.design.findUnique({ where: { id }, select: { status: true, version: true, revision: true, spec: true, customerId: true } });
-    if (!d) return { ok: false, reason: 'notFound' };
-    if (d.revision !== revision) return { ok: false, reason: 'stale' };
-    const check = checkSpec(input, await loadCatalog(tx));
-    if (!check.ok) return { ok: false, reason: 'invalid', problems: check.problems };
-    const before = parseSpec(d.spec);
-    if (before && sameSpec(before, check.spec)) return { ok: false, reason: 'unchanged' };
+  return withTenant(viewer.tenantId, (tx) => saveIn(tx, viewer, id, revision, input));
+}
 
-    const newVersion = editStartsNewVersion(d.status);
-    const version = newVersion ? d.version + 1 : d.version;
-    await tx.design.update({
-      where: { id },
-      data: { spec: { ...check.spec }, revision: d.revision + 1, ...(newVersion ? { version, status: 'draft', changeNote: null } : {}) },
-    });
-    if (newVersion) await tx.designEvent.create({ data: { designId: id, version, kind: 'new_version', staffId: viewer.staffId } });
-    await tx.customer.update({ where: { id: d.customerId }, data: { updatedAt: new Date() } });
-    return { ok: true, id, version, newVersion };
+async function saveIn(tx: TenantDb, viewer: Viewer, id: string, revision: number, input: SpecInput): Promise<SaveDesignResult> {
+  await lockDesign(tx, id);
+  const d = await tx.design.findUnique({ where: { id }, select: { status: true, version: true, revision: true, spec: true, customerId: true } });
+  if (!d) return { ok: false, reason: 'notFound' };
+  if (d.revision !== revision) return { ok: false, reason: 'stale' };
+  const check = checkSpec(input, await loadCatalog(tx));
+  if (!check.ok) return { ok: false, reason: 'invalid', problems: check.problems };
+  const before = parseSpec(d.spec);
+  if (before && sameSpec(before, check.spec)) return { ok: false, reason: 'unchanged' };
+
+  const newVersion = editStartsNewVersion(d.status);
+  const version = newVersion ? d.version + 1 : d.version;
+  await tx.design.update({
+    where: { id },
+    data: { spec: { ...check.spec }, revision: d.revision + 1, ...(newVersion ? { version, status: 'draft', changeNote: null } : {}) },
   });
+  if (newVersion) await tx.designEvent.create({ data: { designId: id, version, kind: 'new_version', staffId: viewer.staffId } });
+  await tx.customer.update({ where: { id: d.customerId }, data: { updatedAt: new Date() } });
+  return { ok: true, id, version, revision: d.revision + 1, newVersion };
 }
 
 export type CopyDesignResult = { ok: true; id: string } | { ok: false; reason: 'notFound' };
@@ -662,6 +666,21 @@ export async function deleteFiles(keys: (string | null | undefined)[]): Promise<
  * between, the customer sees the new one first.
  */
 export async function approveDesign(tenantId: string, designId: string, via: ApprovalVia, shownTotal: number, files: ApprovalFiles): Promise<ApproveResult> {
+  return withApprovalFiles(tenantId, files, async (tx, keys): Promise<ApproveResult> => {
+    await freezeApproval(tx, designId, via, shownTotal, keys, new Date());
+    return { ok: true };
+  });
+}
+
+/**
+ * Stores the signature and the picture, then runs the approval in one transaction of the
+ * shop. A refusal (thrown as Refusal) undoes the transaction, and the files are removed.
+ */
+async function withApprovalFiles<R extends { ok: boolean }>(
+  tenantId: string,
+  files: ApprovalFiles,
+  approve: (tx: TenantDb, keys: { signatureKey: string; imageKey: string }) => Promise<R>,
+): Promise<R | { ok: false; reason: 'signature' | 'image' }> {
   const checked = checkApprovalFiles(files);
   if (!checked.ok) return checked;
 
@@ -675,14 +694,9 @@ export async function approveDesign(tenantId: string, designId: string, via: App
     throw err;
   }
 
-  let result: ApproveResult;
+  let result: R;
   try {
-    result = await refusable(() =>
-      withTenant(tenantId, async (tx): Promise<ApproveResult> => {
-        await freezeApproval(tx, designId, via, shownTotal, { signatureKey, imageKey }, new Date());
-        return { ok: true };
-      }),
-    );
+    result = await refusable(() => withTenant(tenantId, (tx) => approve(tx, { signatureKey, imageKey })));
   } catch (err) {
     await deleteFiles([signatureKey, imageKey]);
     throw err;
@@ -763,11 +777,50 @@ export async function freezeApproval(
   await tx.customer.update({ where: { id: d.customerId }, data: { updatedAt: now } });
 }
 
-/** Approval on the shop's customer screen: the customer signs at the counter. */
-export async function approveAtCounter(viewer: Viewer, id: string, revision: number, shownTotal: number, files: ApprovalFiles): Promise<ApproveResult> {
+/**
+ * What the customer approves on the shop's screen: a saved design, with the choices as the
+ * screen showed them (saved first if they changed, which may start the next version), or a
+ * design not saved yet, created and approved together.
+ */
+export type CounterApproval = { id: string; revision: number; input?: SpecInput } | { customerId: string; profileId: string; input: SpecInput };
+
+export type CounterApproveResult =
+  | { ok: true; id: string; number: number; version: number }
+  | { ok: false; reason: ApproveProblem }
+  | { ok: false; reason: 'invalid'; problems: Partial<Record<SpecField, SpecProblem>> };
+
+/**
+ * Approval on the shop's customer screen: the customer signs at the counter. Saving the
+ * choices and approving them happen in one transaction: either both or neither.
+ */
+export async function approveAtCounter(viewer: Viewer, target: CounterApproval, shownTotal: number, files: ApprovalFiles): Promise<CounterApproveResult> {
   assertStudio(viewer);
-  if (!isUuid(id)) return { ok: false, reason: 'notFound' };
-  return approveDesign(viewer.tenantId, id, { channel: 'counter', staffId: viewer.staffId, revision }, shownTotal, files);
+  if ('id' in target ? !isUuid(target.id) : !isUuid(target.customerId) || !isUuid(target.profileId)) return { ok: false, reason: 'notFound' };
+  return withApprovalFiles(viewer.tenantId, files, async (tx, keys): Promise<CounterApproveResult> => {
+    const refuse = (result: Exclude<SaveDesignResult, { ok: true }>): never => {
+      // "unchanged" is not a refusal here (the choices are approved as saved); it can't reach this.
+      throw new Refusal<CounterApproveResult>(result.reason === 'invalid' ? result : { ok: false, reason: result.reason === 'unchanged' ? 'stale' : result.reason });
+    };
+    let id: string;
+    let revision: number;
+    if ('id' in target) {
+      id = target.id;
+      revision = target.revision;
+      if (target.input) {
+        const saved = await saveIn(tx, viewer, id, revision, target.input);
+        if (saved.ok) revision = saved.revision;
+        else if (saved.reason !== 'unchanged') refuse(saved);
+      }
+    } else {
+      const created = await createIn(tx, viewer, target.customerId, target.profileId, target.input);
+      if (!created.ok) return refuse(created);
+      id = created.id;
+      revision = created.revision;
+    }
+    await freezeApproval(tx, id, { channel: 'counter', staffId: viewer.staffId, revision }, shownTotal, keys, new Date());
+    const d = await tx.design.findUniqueOrThrow({ where: { id }, select: { number: true, version: true } });
+    return { ok: true, id, number: d.number, version: d.version };
+  });
 }
 
 /* ---------- files ---------- */

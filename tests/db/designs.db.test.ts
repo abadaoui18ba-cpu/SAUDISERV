@@ -230,7 +230,7 @@ describe('designs and versions', () => {
   it('keeps the version of a draft, refuses an unchanged or out-of-date save', async () => {
     const { id } = await newDesign();
     const changed = await saveDesign(reception, id, 1, specFields(spec({ colour: '#3f5b4a' })));
-    expect(changed).toEqual({ ok: true, id, version: 1, newVersion: false });
+    expect(changed).toEqual({ ok: true, id, version: 1, revision: 2, newVersion: false });
     expect(await designOf(id)).toMatchObject({ version: 1, revision: 2, spec: { colour: '#3F5B4A' } });
     expect(await saveDesign(reception, id, 2, specFields(spec({ colour: '#3F5B4A' })))).toEqual({ ok: false, reason: 'unchanged' });
     expect(await saveDesign(owner, id, 1, specFields(spec({ colour: 'W-01' })))).toEqual({ ok: false, reason: 'stale' });
@@ -243,7 +243,7 @@ describe('designs and versions', () => {
     expect(sent).toMatchObject({ status: 'sent', version: 1, link: { version: 1, state: 'open', openedAt: null } });
 
     const edited = await saveDesign(reception, id, sent.revision, specFields(spec({}, { placket: 'hidden' })));
-    expect(edited).toEqual({ ok: true, id, version: 2, newVersion: true });
+    expect(edited).toEqual({ ok: true, id, version: 2, revision: sent.revision + 1, newVersion: true });
     expect(await designOf(id)).toMatchObject({ status: 'draft', version: 2, link: null });
     expect(await openLink(token)).toMatchObject({ state: 'outdated', design: null, version: 1 });
     expect(await eventsOf(id)).toEqual([
@@ -451,10 +451,10 @@ describe('approval at the counter', () => {
   it('approves the version on the screen, signed, by the staff member', async () => {
     const { id } = await newDesign();
     const d = await designOf(id);
-    expect(await approveAtCounter(reception, id, d.revision + 1, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'stale' });
-    expect(await approveAtCounter(reception, id, d.revision, d.price?.total ?? 0, files())).toEqual({ ok: true });
+    expect(await approveAtCounter(reception, { id, revision: d.revision + 1 }, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'stale' });
+    expect(await approveAtCounter(reception, { id, revision: d.revision }, d.price?.total ?? 0, files())).toMatchObject({ ok: true, id });
     expect(await designOf(id)).toMatchObject({ status: 'approved', approval: { channel: 'counter', staffNameAr: reception.nameAr } });
-    expect(await approveAtCounter(reception, id, d.revision + 1, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'approved' });
+    expect(await approveAtCounter(reception, { id, revision: d.revision + 1 }, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'approved' });
   });
 
   it('prices a boy by the boy’s thobe, or the thobe when the shop has none', async () => {
@@ -467,9 +467,53 @@ describe('approval at the counter', () => {
     await saveGarments(owner, { thobe: { price: '280', workDays: '5' }, kid_thobe: { price: '170', workDays: '4' } });
     const d = await designOf(id);
     expect(d.price?.lines[0]).toEqual({ kind: 'garment', garment: 'kid_thobe', amount: 17_000 });
-    expect(await approveAtCounter(reception, id, d.revision, d.price?.total ?? 0, files())).toEqual({ ok: true });
+    expect(await approveAtCounter(reception, { id, revision: d.revision }, d.price?.total ?? 0, files())).toMatchObject({ ok: true, id });
     const approval = await withTenant(shop.tenantId, (tx) => tx.designApproval.findFirstOrThrow({ where: { designId: id } }));
     expect(approval.snapshot).toMatchObject({ garment: 'kid_thobe', person: { child: true, birthYear } });
+  });
+
+  it('saves the choices on the screen and approves them together, or neither', async () => {
+    const { id } = await newDesign();
+    await send(id);
+    const sent = await designOf(id);
+    const loose = specFields(spec({}, { fit: 'loose' }));
+
+    // The price the customer saw is no longer the price: nothing is saved.
+    expect(await approveAtCounter(reception, { id, revision: sent.revision, input: loose }, 1, files())).toEqual({ ok: false, reason: 'priceChanged' });
+    const unchanged = await designOf(id);
+    expect(unchanged).toMatchObject({ status: 'sent', version: 1, revision: sent.revision, spec: { options: { fit: 'regular' } }, approval: null });
+    expect(unchanged.events.map((e) => e.kind)).not.toContain('new_version');
+
+    // The change starts version 2, approved at once; the link sent for version 1 is done.
+    const approved = await approveAtCounter(reception, { id, revision: sent.revision, input: loose }, sent.price?.total ?? 0, files());
+    expect(approved).toMatchObject({ ok: true, id, number: sent.number, version: 2 });
+    const d = await designOf(id);
+    expect(d).toMatchObject({ status: 'approved', version: 2, spec: { options: { fit: 'loose' } }, approval: { version: 2, channel: 'counter' } });
+    expect(d.events.slice(0, 2).map((e) => e.kind)).toEqual(['approved_counter', 'new_version']);
+    const snapshot = await withTenant(shop.tenantId, (tx) => tx.designApproval.findFirstOrThrow({ where: { designId: id }, select: { snapshot: true } }));
+    expect(snapshot.snapshot).toMatchObject({ version: 2, spec: { options: { fit: 'loose' } } });
+  });
+
+  it('approves the saved version when the screen changed nothing', async () => {
+    const { id } = await newDesign();
+    const d = await designOf(id);
+    const result = await approveAtCounter(reception, { id, revision: d.revision, input: specFields(d.spec) }, d.price?.total ?? 0, files());
+    expect(result).toMatchObject({ ok: true, id, version: 1 });
+  });
+
+  it('creates and approves a design not saved yet, or keeps nothing', async () => {
+    const person = await newCustomer();
+    const before = await customerDesigns(reception, person.customerId);
+    const bad = await approveAtCounter(reception, { ...person, input: specFields(spec({ colour: 'nope' })) }, 28_000, files());
+    expect(bad).toMatchObject({ ok: false, reason: 'invalid', problems: { colour: 'colour' } });
+    expect(await approveAtCounter(reception, { ...person, input: specFields(spec()) }, 1, files())).toEqual({ ok: false, reason: 'priceChanged' });
+    expect(await customerDesigns(reception, person.customerId)).toEqual(before);
+
+    const made = await approveAtCounter(reception, { ...person, input: specFields(spec()) }, 28_000, files());
+    expect(made).toMatchObject({ ok: true, version: 1 });
+    const d = await designOf(made.ok ? made.id : '');
+    expect(d).toMatchObject({ status: 'approved', version: 1, person: { customerId: person.customerId, profileId: person.profileId } });
+    expect(d.events.map((e) => e.kind)).toEqual(['approved_counter', 'created']);
   });
 
   it('needs the thobe price', async () => {
@@ -478,7 +522,7 @@ describe('approval at the counter', () => {
     try {
       const d = await designOf(id);
       expect(d.price).toBeNull();
-      expect(await approveAtCounter(reception, id, d.revision, 28_000, files())).toEqual({ ok: false, reason: 'noPrice' });
+      expect(await approveAtCounter(reception, { id, revision: d.revision }, 28_000, files())).toEqual({ ok: false, reason: 'noPrice' });
       expect(await sendDesign(reception, id, d.revision)).toEqual({ ok: false, reason: 'noPrice' });
     } finally {
       await withTenant(shop.tenantId, (tx) => tx.garmentType.updateMany({ where: { code: 'thobe' }, data: { active: true } }));
@@ -520,7 +564,7 @@ describe("the customer's data", () => {
   it('exports the designs with their signatures, and deletes the files with the customer', async () => {
     const { id, customerId } = await newDesign();
     const d = await designOf(id);
-    await approveAtCounter(reception, id, d.revision, d.price?.total ?? 0, files());
+    await approveAtCounter(reception, { id, revision: d.revision }, d.price?.total ?? 0, files());
 
     // A person without measurements but with a design stays too.
     const son = await withTenant(shop.tenantId, (tx) => tx.customerProfile.create({ data: { customerId, name: 'سعود', relation: 'son' } }));

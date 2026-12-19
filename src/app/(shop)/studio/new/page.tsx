@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
+import { CounterApproveButton } from '@/components/studio/DesignForms';
 import { CustomerDesigns, editorPerson } from '@/components/studio/DesignPage';
 import { StudioEditor } from '@/components/studio/StudioEditor';
 import { MeasureStrip, StudioPassport } from '@/components/studio/StudioPassport';
@@ -9,9 +10,10 @@ import { SegLinks } from '@/components/ui/SegLinks';
 import { defaultSpec } from '@/domain/catalog';
 import { can, canManageShop } from '@/domain/roles';
 import { newDesignContext } from '@/server/designs';
+import { screenMessages } from '@/server/i18n';
 import { measurementUnit } from '@/server/preferences';
 import { requireSection } from '@/server/viewer';
-import { createDesignAction } from '../actions';
+import { approveAtCounterAction, createDesignAction } from '../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('studio'))('newDesign') };
@@ -63,6 +65,11 @@ export default async function NewDesignPage({ searchParams }: { searchParams: Pr
         canSetPrices={canManageShop(viewer.role) && can(viewer.role, 'editPrices')}
         passport={<StudioPassport person={person} unit={unit} />}
         sheetMeasurements={person.measurements ? <MeasureStrip values={person.measurements.values} unit="cm" /> : null}
+        actions={<CounterApproveButton />}
+        approve={approveAtCounterAction.bind(null, { customerId: person.customerId, profileId: person.profileId })}
+        signatureUrl={null}
+        shop={{ nameAr: viewer.shopNameAr, nameEn: viewer.shopNameEn }}
+        screenMessages={screenMessages()}
       />
     </>
   );

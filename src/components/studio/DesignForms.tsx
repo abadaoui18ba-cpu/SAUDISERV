@@ -8,7 +8,7 @@ import { SubmitButton } from '@/components/forms/fields';
 import { IDLE, type FormAction } from '@/components/forms/state';
 import { buttonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import { useStudioEditor } from './StudioEditor';
+import { useStudioEditor } from './context';
 import type { SendState } from './state';
 
 /**
@@ -112,5 +112,17 @@ export function DesignButtonForm({ action, label, icon, variant = 'secondary' }:
       </SubmitButton>
       <FormMessage />
     </ActionForm>
+  );
+}
+
+/** Approve at the counter: the customer screen, straight at the signature. */
+export function CounterApproveButton() {
+  const t = useTranslations('studio');
+  const { openScreen } = useStudioEditor();
+  return (
+    <button type="button" onClick={() => openScreen('sign')} className={buttonClass('secondary', 'md')}>
+      <Icon name="edit" />
+      {t('actions.counter')}
+    </button>
   );
 }

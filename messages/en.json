@@ -783,7 +783,8 @@
       "sendAgain": "Send again",
       "saveFirst": "Save first: the customer sees the saved design.",
       "copy": "Copy in another colour",
-      "copied": "Copy created. Pick the new colour."
+      "copied": "Copy created. Pick the new colour.",
+      "counter": "Approve at the counter"
     },
     "send": {
       "sent": "Approval link sent. The customer sees the design on their phone.",
@@ -819,6 +820,40 @@
       "link": "Approved by the customer on the link, {date}.",
       "signature": "Customer signature",
       "image": "The design as approved"
+    },
+    "screen": {
+      "title": "Customer screen",
+      "close": "Close customer screen",
+      "yourThobe": "Your thobe · {name}",
+      "style": "Style",
+      "colour": "Colour",
+      "price": "Price, VAT included",
+      "like": "I like it. Approve",
+      "approval": "Approval",
+      "check": "Please check, then sign",
+      "signHint": "Sign with your finger in the box",
+      "signatureBox": "Signature box",
+      "back": "Back",
+      "clear": "Clear",
+      "confirm": "Confirm approval",
+      "approving": "Approving…",
+      "signFirst": "Please sign in the box first.",
+      "approved": "Thank you. Your design is approved.",
+      "approvedHint": "The shop keeps this signed version, and your thobe is made from it.",
+      "signature": "Customer signature",
+      "staffBack": "Staff: back to the studio",
+      "errors": {
+        "stale": "This design was changed elsewhere. Close this screen and reload the page.",
+        "priceChanged": "The price changed, and the screen now shows the new one. Check it with the customer, then sign again.",
+        "approved": "This version is already approved.",
+        "noPrice": "No thobe price yet. The owner sets it in Settings.",
+        "notOffered": "A choice is no longer offered. Close this screen and change it.",
+        "invalid": "A choice isn’t valid. Close this screen and correct it.",
+        "signature": "The signature didn’t come through. Please sign again.",
+        "image": "The picture of the design didn’t come through. Try again.",
+        "notFound": "This design or person no longer exists.",
+        "failed": "Not approved. Try again."
+      }
     },
     "timeline": {
       "title": "History",

@@ -2,7 +2,8 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { createContext, use, useActionState, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
+import { useActionState, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { IDLE, type FormAction } from '@/components/forms/state';
 import type { FigureLabel } from '@/components/thobe/compose';
 import { lookOf } from '@/components/thobe/spec';
@@ -14,7 +15,6 @@ import { Note } from '@/components/ui/Note';
 import {
   applyPreset,
   BUTTONS,
-  buttonHex,
   CLOTHS,
   colourHex,
   COLOURS,
@@ -33,9 +33,7 @@ import {
   PRESETS,
   presetOffered,
   sameSpec,
-  threadCode,
   TRIM_COLOURS,
-  trimHex,
   usesTrimColour,
   type DesignPrice,
   type DesignSpec,
@@ -46,7 +44,11 @@ import type { DesignStatus } from '@/domain/design';
 import { fromMm, MEASURES, type Measurements, type Unit } from '@/domain/measurements';
 import { formatMoney } from '@/i18n/format';
 import { ChoiceGroup, Pill, PresetButton, Swatch } from './Choices';
-import { colourName, designName, extraText, priceLineName, STATUS_TONE } from './text';
+import { EditorContext, type ScreenStep } from './context';
+import { CustomerScreen, type ScreenMessages } from './CustomerScreen';
+import { PriceList, SpecRows } from './SpecRows';
+import type { CounterState } from './state';
+import { colourName, designName, extraText, STATUS_TONE } from './text';
 
 export interface EditorDesign {
   id: string;
@@ -89,13 +91,13 @@ interface Props {
   panelTop?: ReactNode;
   /** Under the price: sending, the link, copying, the history. */
   actions?: ReactNode;
-}
-
-const EditorContext = createContext<{ dirty: boolean }>({ dirty: false });
-
-/** Whether the studio has changes that aren't saved: the customer only ever sees a saved version. */
-export function useStudioEditor(): { dirty: boolean } {
-  return use(EditorContext);
+  /** Approval on the customer screen, with the customer's signature */
+  approve: (state: CounterState, data: FormData) => Promise<CounterState>;
+  /** The approved version's signature, to show again on the customer screen */
+  signatureUrl: string | null;
+  shop: { nameAr: string; nameEn: string | null };
+  /** The customer screen's texts in both languages */
+  screenMessages: ScreenMessages;
 }
 
 const SEG = 'inline-flex gap-0.5 rounded-[22px] bg-idle-bg p-[3px]';
@@ -110,6 +112,7 @@ const SEG_BUTTON =
  */
 export function StudioEditor(props: Props) {
   const { design, initialSpec, person, catalog, approvedPrice, unit, save, canSetPrices, passport, sheetMeasurements, panelTop, actions } = props;
+  const router = useRouter();
   const t = useTranslations('studio');
   const tc = useTranslations('catalog');
   const tm = useTranslations('customers');
@@ -125,6 +128,8 @@ export function StudioEditor(props: Props) {
   const [view, setView] = useState<'front' | 'back'>('front');
   const [dims, setDims] = useState(true);
   const [panel, setPanel] = useState<'spec' | 'sheet'>('spec');
+  // The customer screen, while it is open; `opened` starts it afresh each time.
+  const [screen, setScreen] = useState<{ step: ScreenStep; opened: number } | null>(null);
 
   const hexPending = hexText.trim() !== '' && normalizeHex(hexText) === null;
   const monogramPending = normalizeMonogram(monogramText) === null;
@@ -151,6 +156,23 @@ export function StudioEditor(props: Props) {
     setHexText('');
     setCardColour(code);
     change({ colour: code });
+  };
+  const choosePreset = (p: (typeof PRESETS)[number]) => {
+    setSpec((s) => applyPreset(s, p));
+    if (p.colour) {
+      setHexText('');
+      setCardColour(p.colour);
+    }
+  };
+  /**
+   * Opens the customer screen on the design as it stands. A colour code or monogram still
+   * being typed is left as it was; an approved design that hasn't changed opens on its approval.
+   */
+  const openScreen = (step: Exclude<ScreenStep, 'done'>) => {
+    setHexText(isCustomColour(spec.colour) ? spec.colour : '');
+    setMonogramText(spec.monogram);
+    const approvedAsIs = design?.status === 'approved' && sameSpec(spec, design.spec);
+    setScreen((s) => ({ step: approvedAsIs ? 'done' : step, opened: (s?.opened ?? 0) + 1 }));
   };
   const undo = () => {
     if (!design) return;
@@ -186,7 +208,7 @@ export function StudioEditor(props: Props) {
   const showBar = dirty || (!!state.message && state !== dismissed);
 
   return (
-    <EditorContext value={{ dirty }}>
+    <EditorContext value={{ dirty, openScreen }}>
       <div className="grid grid-cols-1 items-start gap-4 min-[721px]:grid-cols-[minmax(260px,320px)_minmax(0,1fr)] min-[1200px]:grid-cols-[minmax(270px,330px)_minmax(0,1fr)_minmax(300px,390px)]">
         {/* The choices */}
         <form
@@ -205,17 +227,7 @@ export function StudioEditor(props: Props) {
                 </h3>
                 <div className="flex flex-wrap gap-2">
                   {presets(region).map((p) => (
-                    <PresetButton
-                      key={p.code}
-                      pressed={matching === p.code}
-                      onClick={() => {
-                        setSpec((s) => applyPreset(s, p));
-                        if (p.colour) {
-                          setHexText('');
-                          setCardColour(p.colour);
-                        }
-                      }}
-                    >
+                    <PresetButton key={p.code} pressed={matching === p.code} onClick={() => choosePreset(p)}>
                       {tc(`presets.${p.code}` as Parameters<typeof tc>[0])}
                     </PresetButton>
                   ))}
@@ -412,6 +424,10 @@ export function StudioEditor(props: Props) {
                   {dims ? t('stage.hideMeasurements') : t('stage.showMeasurements')}
                 </button>
               ) : null}
+              <button type="button" onClick={() => openScreen('design')} className={buttonClass('secondary', 'sm')}>
+                <Icon name="screen" size={16} />
+                {t('screen.title')}
+              </button>
               <span className="text-[12.5px] text-muted">{t('stage.realView')}</span>
             </div>
             <div className="k-stage grid place-items-center rounded-[24px] p-2">
@@ -542,110 +558,30 @@ export function StudioEditor(props: Props) {
           ) : null}
         </div>
       ) : null}
+      {screen ? (
+        <CustomerScreen
+          key={screen.opened}
+          step={screen.step}
+          onClose={(approved) => {
+            setScreen(null);
+            // A design made on the screen opens in the studio.
+            if (approved && !design) router.push(`/studio/${approved.id}`);
+          }}
+          spec={spec}
+          onPreset={choosePreset}
+          onColour={chooseCard}
+          onOption={(group, value) => setSpec((s) => ({ ...s, options: { ...s.options, [group]: value } }))}
+          personName={person.name}
+          child={person.child}
+          measurements={person.measurements}
+          catalog={catalog}
+          price={livePrice}
+          design={design ? { id: design.id, number: design.number, version: design.version, revision: design.revision, signatureUrl: props.signatureUrl } : null}
+          shop={props.shop}
+          messages={props.screenMessages}
+          approve={props.approve}
+        />
+      ) : null}
     </EditorContext>
-  );
-}
-
-/** The design as codes (dzSpecRows): what the customer approves and the workshop reads. */
-function SpecRows({ spec, child, catalog }: { spec: DesignSpec; child: boolean; catalog: ShopCatalog }) {
-  const t = useTranslations('studio');
-  const tc = useTranslations('catalog');
-  const swatch = (hex: string) => <span aria-hidden="true" className="inline-block size-3 flex-none rounded-full border border-line align-[-1px]" style={{ background: hex }} />;
-  const rows: { term: string; value: ReactNode }[] = [
-    { term: t('spec.garment'), value: tc(child && catalog.kidThobe !== null ? 'garments.kid_thobe' : 'garments.thobe') },
-    { term: t('spec.cloth'), value: tc(`cloths.${spec.cloth}`) },
-    {
-      term: t('spec.colourCode'),
-      value: (
-        <>
-          {swatch(colourHex(spec.colour))} <bdi dir="ltr">{isCustomColour(spec.colour) ? `${t('spec.custom')} ${spec.colour}` : spec.colour}</bdi>
-          {isCustomColour(spec.colour) ? null : (
-            <>
-              {' · '}
-              <bdi dir="ltr">{colourHex(spec.colour)}</bdi> · {colourName(tc, spec.colour)}
-            </>
-          )}
-        </>
-      ),
-    },
-    { term: t('spec.weave'), value: tc(`patterns.${spec.pattern}`) },
-    ...OPTION_GROUPS.map((g) => ({ term: tc(`groups.${g}`), value: tc(`options.${g}.${spec.options[g]}` as Parameters<typeof tc>[0]) })),
-    {
-      term: t('spec.buttons'),
-      value: (
-        <>
-          {swatch(buttonHex(spec.button))} <bdi dir="ltr">{spec.button}</bdi> · {tc(`buttons.${spec.button}`)}
-        </>
-      ),
-    },
-  ];
-  if (usesTrimColour(spec)) {
-    rows.push({
-      term: t('spec.trimColour'),
-      value: (
-        <>
-          {swatch(trimHex(spec.trimColour))} <bdi dir="ltr">{spec.trimColour}</bdi> · {tc(`trimColours.${spec.trimColour}`)}
-        </>
-      ),
-    });
-  }
-  rows.push({
-    term: t('spec.thread'),
-    value: (
-      <>
-        <bdi dir="ltr">{threadCode(spec.colour)}</bdi> · {t('spec.threadMatched')}
-      </>
-    ),
-  });
-  if (spec.monogram) rows.push({ term: t('spec.monogram'), value: <bdi>{spec.monogram}</bdi> });
-
-  return (
-    <dl className="m-0 flex flex-col">
-      {rows.map((r) => (
-        <div key={r.term} className="flex justify-between gap-4 border-b border-line py-2 last:border-b-0">
-          <dt className="text-muted">{r.term}</dt>
-          <dd className="m-0 text-end font-semibold">{r.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** The price lines and the total, VAT included (dzLines). */
-function PriceList({ price, approved, canSetPrices }: { price: DesignPrice | null; approved: boolean; canSetPrices: boolean }) {
-  const t = useTranslations('studio');
-  const tc = useTranslations('catalog');
-  const locale = useLocale();
-  if (!price) {
-    return (
-      <Note tone="late" icon="alert">
-        {t('price.none')}
-        {canSetPrices ? (
-          <>
-            {' '}
-            <Link href="/settings/catalog" className="text-inherit underline underline-offset-4">
-              {t('price.setPrices')}
-            </Link>
-          </>
-        ) : null}
-      </Note>
-    );
-  }
-  return (
-    <div className="flex flex-col gap-1">
-      <dl className="m-0 flex flex-col">
-        {price.lines.map((line, i) => (
-          <div key={i} className="flex justify-between gap-4 border-b border-line py-2">
-            <dt className="text-muted">{priceLineName(tc, line, (text) => t('price.monogram', { text }))}</dt>
-            <dd className="m-0 text-end font-semibold [font-variant-numeric:tabular-nums]">{formatMoney(line.amount, locale)}</dd>
-          </div>
-        ))}
-        <div className="flex justify-between gap-4 py-2 text-base font-bold">
-          <dt>{t('price.total')}</dt>
-          <dd className="m-0 text-end [font-variant-numeric:tabular-nums]">{formatMoney(price.total, locale)}</dd>
-        </div>
-      </dl>
-      {approved ? <p className="m-0 text-[12.5px] text-muted">{t('price.approvedAt')}</p> : null}
-    </div>
   );
 }

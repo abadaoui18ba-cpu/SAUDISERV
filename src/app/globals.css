@@ -10,6 +10,14 @@
  */
 :root {
   color-scheme: light dark;
+}
+
+/*
+ * A browser works out light-dark() where the token is set, in that element's colour scheme:
+ * so the tokens are set on the page, and again on the customer screen, which is always dark.
+ */
+:root,
+.k-screen {
   --bg: light-dark(#fbf9f4, #16130f);
   --surface: light-dark(#ffffff, #1c1813);
   --surface2: light-dark(#f1ede4, #25201a);
@@ -193,6 +201,29 @@
   /* behind the studio's thobe: a soft light on the stage (studio.css `.stage`) */
   .k-stage {
     background: radial-gradient(ellipse at 50% 38%, color-mix(in srgb, var(--stage) 55%, #fff) 0, var(--stage) 70%);
+  }
+
+  /* the customer screen (prototype .show): always the dark face, whatever the theme; the thobe on a light stage */
+  .k-screen {
+    color-scheme: dark;
+    background: radial-gradient(ellipse at 30% 40%, #2a241c 0, #16130f 70%);
+    color: var(--ink);
+  }
+  .k-screen::backdrop {
+    background: #16130f;
+  }
+  .k-screen[lang='ar'] {
+    --display: 'Inter', 'Alexandria', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  }
+  .k-screen-stage {
+    background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, #edebe6 55%, #fff) 0, color-mix(in srgb, #edebe6 78%, #16130f) 75%);
+  }
+  /* the signature box: white paper with a dashed zari line, in either theme */
+  .k-sign {
+    background: #fff;
+    border: 2px dashed #a87412;
+    border-radius: 14px;
+    overflow: hidden;
   }
 
   /* running stitch and needle under the page title */

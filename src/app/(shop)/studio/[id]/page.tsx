@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
-import { DesignButtonForm, SendForm } from '@/components/studio/DesignForms';
+import { CounterApproveButton, DesignButtonForm, SendForm } from '@/components/studio/DesignForms';
 import { CustomerDesigns, editorPerson } from '@/components/studio/DesignPage';
 import { StudioEditor } from '@/components/studio/StudioEditor';
 import { MeasureStrip, StudioPassport } from '@/components/studio/StudioPassport';
@@ -12,9 +12,10 @@ import { can, canManageShop } from '@/domain/roles';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { getDesign, type DesignView } from '@/server/designs';
+import { screenMessages } from '@/server/i18n';
 import { measurementUnit } from '@/server/preferences';
 import { requireSection } from '@/server/viewer';
-import { copyDesignAction, saveDesignAction, sendDesignAction, stopLinkAction } from '../actions';
+import { approveAtCounterAction, copyDesignAction, saveDesignAction, sendDesignAction, stopLinkAction } from '../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('studio'))('title') };
@@ -57,6 +58,10 @@ export default async function DesignPage({ params, searchParams }: { params: Pro
         sheetMeasurements={design.person.measurements ? <MeasureStrip values={design.person.measurements.values} unit="cm" /> : null}
         panelTop={<PanelTop design={design} locale={locale} t={t} />}
         actions={<Actions design={design} locale={locale} t={t} />}
+        approve={approveAtCounterAction.bind(null, { id: design.id })}
+        signatureUrl={design.approval?.hasSignature ? `/studio/${design.id}/approval/${design.approval.version}/signature` : null}
+        shop={{ nameAr: viewer.shopNameAr, nameEn: viewer.shopNameEn }}
+        screenMessages={screenMessages()}
       />
     </>
   );
@@ -118,6 +123,7 @@ function Actions({ design, locale, t }: { design: DesignView; locale: string; t:
           linkOpen={link?.state === 'open'}
         />
       )}
+      {design.status === 'approved' ? null : <CounterApproveButton />}
       {link && design.status !== 'approved' ? (
         <section aria-labelledby="link-title" className="flex flex-col gap-1.5 rounded-lg border border-line p-2.5">
           <h3 id="link-title" className="m-0 text-[13px] font-bold">
