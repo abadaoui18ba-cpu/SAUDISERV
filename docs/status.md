@@ -34,7 +34,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 
 **Not checked yet**
 - The figure on real tablets and phones (checked in Chromium only).
-- Search speed with thousands of customers (decision 64).
+- Search speed with thousands of customers (decision 65).
 - With a screen reader.
 - From section 7, still to come in M9: the privacy notice, the retention rule, the breach-response note and the check of current SDAIA requirements.
 

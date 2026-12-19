@@ -83,11 +83,12 @@ The brief wins unless the owner says otherwise.
 60. **Who does what.** The owner and the front desk open customers and add people; taking measurements needs the "measure" permission (owner and front desk in the prototype's roles); the workshop roles and the driver don't open customers.
 61. **Hidden until real:** the prototype's "New order" button, order count, lifetime value, balance due and order history on the customer page arrive with orders (M4) and payments (M6).
 62. **Demo customers** are the prototype's eight. "Majed" keeps a 430-day-old version, as in the prototype, to show the out-of-date state. The school's channel is WhatsApp instead of the prototype's email (email is not a channel in release 1).
-63. **Planned for M9** with the rest of section 7: the Arabic privacy notice, the retention rule, the breach-response note and the check of current SDAIA requirements.
+63. **Garment extras.** A measurement version holds the thobe's nine measures. The brief's "garment extras" (measures other garments need) are added with the first garment that needs them; until then other garments use the same nine.
+64. **Planned for M9** with the rest of section 7: the Arabic privacy notice, the retention rule, the breach-response note and the check of current SDAIA requirements.
 
 ## Technical choices (M2)
 
-64. **Search** matches a normalized copy of the name and the number in E.164, within the shop. A trigram index waits until a shop has enough customers to need it. LIKE wildcards in what is typed are escaped.
-65. **Measurement versions can't be changed or deleted by the app** (as the audit log): a correction is a new version. Deleting a customer removes their versions through the database's cascade.
-66. **The figure** is the prototype's photo compositing (`photo.js`) ported into a canvas component, with numbered labels and dimension lines; the images are served from `public/thobe` (decision 10).
-67. **After a quick check** the page reloads with the result in the address, since the check leaves the page once the measurements are valid again.
+65. **Search** matches a normalized copy of the name and the number in E.164, within the shop. A trigram index waits until a shop has enough customers to need it. LIKE wildcards in what is typed are escaped.
+66. **Measurement versions can't be changed or deleted by the app** (as the audit log): a correction is a new version. Deleting a customer removes their versions through the database's cascade.
+67. **The figure** is the prototype's photo compositing (`photo.js`) ported into a canvas component, with numbered labels and dimension lines; the images are served from `public/thobe` (decision 10).
+68. **After a quick check** the page reloads with the result in the address, since the check leaves the page once the measurements are valid again.
