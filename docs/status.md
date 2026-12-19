@@ -31,6 +31,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 - Browser flows: 34 (17 on desktop 1440 px, 17 on phone 390 px), passed against the development server and the production build. They cover the counter flow from a new number to saved measurements (a mistyped sleeve warned but saved, the corrected version with its change, the same values refused), finding the customer again by name and by number in Arabic digits; inches and back, an earlier version on the figure, a son added; out-of-date measurements brought back by the quick check; a number already in use; the owner's download (its content checked) and deletion; the front desk measuring but refused the download and deletion; no sideways scrolling.
 - Screens looked at in Arabic and English, desktop and 390 px, light and dark, and compared with the prototype's customers screen.
 - The browser tests found one bug, fixed: after a quick check, the measurement form still showed the old values.
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests and browser flows against the production build; both Docker images built and started.
 
 **Not checked yet**
 - The figure on real tablets and phones (checked in Chromium only).
