@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Khayt post</title>
+<link rel="stylesheet" href="brand.css">
+<style>
+html, body { width: 1080px; height: 1350px; overflow: hidden; }
+.slide { position: relative; width: 1080px; height: 1350px; background: var(--bg); color: var(--fg); padding: 90px 96px 110px; display: flex; flex-direction: column; }
+.top { display: flex; justify-content: space-between; align-items: center; height: 64px; flex: none; }
+.top svg { height: 58px; }
+.top .pg { font: 600 28px Inter; color: var(--mut); direction: ltr; }
+.body { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 36px; min-height: 0; }
+.foot { flex: none; font-size: 32px; color: var(--mut); display: flex; align-items: center; gap: 16px; }
+.foot .dot { width: 16px; height: 16px; flex: none; }
+.kicker { font-size: 38px; font-weight: 500; color: var(--mut); display: flex; align-items: center; gap: 16px; }
+.kicker .dot { width: 16px; height: 16px; }
+.head { line-height: 1.4; }
+.head .ln { display: block; white-space: nowrap; }
+.stitch { width: 240px; height: 10px; }
+.n { width: 120px; height: 120px; border-radius: 50%; background: var(--fg); color: var(--onfg); display: flex; align-items: center; justify-content: center; font: 600 64px Inter; }
+h2 { font-family: Alexandria; font-weight: 600; font-size: 92px; line-height: 1.35; }
+p.b { font-size: 48px; line-height: 1.7; color: var(--mut); }
+.center { align-items: center; text-align: center; }
+.logo svg { width: 600px; }
+.tagline { font-family: Alexandria; font-weight: 600; font-size: 60px; }
+.list { display: flex; flex-direction: column; gap: 18px; }
+.list div { display: flex; align-items: center; gap: 22px; padding: 24px 30px; font-size: 40px; font-weight: 500; }
+.list .dot { width: 18px; height: 18px; flex: none; }
+.stage { width: 420px; height: 600px; border-radius: 44px; background: var(--calico); border: 2px solid var(--line); position: relative; align-self: center; flex: none; }
+.stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 16px 26px rgba(22,19,15,.14)); }
+.meas { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.meas div { padding: 26px 34px; font-size: 36px; color: var(--mut); display: flex; justify-content: space-between; align-items: center; }
+.meas .num { font-size: 96px; color: var(--fg); }
+.q { font-family: Alexandria; font-weight: 600; font-size: 80px; line-height: 1.4; }
+.cta { font-size: 42px; padding: 24px 56px; background: #E0B04A; color: #16130F; align-self: center; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="content.js"></script>
+<script>
+const BRAND = __BRAND__;
+const { CONFIG, POSTS } = window.KHAYT;
+const q = new URLSearchParams(location.search);
+const post = POSTS.find(p => p.id === q.get('id')) || POSTS[0];
+const i = +(q.get('n') || 0), s = post.slides[i];
+const marks = { paper: ['#16130F', '#A87412'], ink: ['#FBF9F4', '#E0B04A'] };
+const wm = bg => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="20 20 518 294"><g transform="translate(40 40)"><path fill="${marks[bg][0]}" d="${BRAND.wordmark}"/><circle cx="383" cy="38" r="17" fill="${marks[bg][1]}"/><circle cx="233" cy="238" r="15.5" fill="${marks[bg][0]}"/><circle cx="279" cy="238" r="15.5" fill="${marks[bg][0]}"/></g></svg>`;
+const gold = t => t.replace(/\[\[(.+?)\]\]/g, '<span class="gold">$1</span>');
+const stitch = `<svg class="stitch" viewBox="0 0 240 10"><line x1="5" y1="5" x2="235" y2="5" stroke="var(--gold)" stroke-width="7" stroke-linecap="round" stroke-dasharray="26 20"/></svg>`;
+const kick = k => k ? `<div class="kicker"><i class="dot"></i>${k}</div>` : '';
+const foot = f => f ? `<div class="foot"><i class="dot"></i>${f}</div>` : '';
+function head(lines, small) {
+  const n = Math.max(...lines.map(l => l.replace(/\[\[|\]\]/g, '').length));
+  const size = small ? 76 : n <= 7 ? 190 : n <= 10 ? 150 : n <= 14 ? 118 : n <= 18 ? 96 : 80;
+  return `<div class="head disp" style="font-size:${size}px">${lines.map(l => `<span class="ln">${gold(l)}</span>`).join('')}</div>`;
+}
+const T = {
+  cover: s => `<div class="body">${kick(s.kicker)}${head(s.lines, s.small)}${stitch}</div>${foot(s.foot)}`,
+  logo: s => `<div class="body center"><div class="logo">${wm(s.bg)}</div><div class="tagline">${s.tagline}</div>${s.sub ? `<p class="b">${s.sub}</p>` : ''}</div>`,
+  point: s => `<div class="body"><span class="n">${s.n}</span><h2>${s.head}</h2>${stitch}<p class="b">${s.body}</p></div>`,
+  qa: s => `<div class="body">${kick('سؤال')}<div class="q">${s.q}</div>${stitch}<p class="b" style="color:var(--fg)">${s.a}</p></div>`,
+  list: s => `<div class="body"><h2>${s.head}</h2><div class="list">${s.items.map(x => `<div class="card"><i class="dot"></i>${x}</div>`).join('')}</div></div>${foot(s.foot)}`,
+  thobe: s => `<div class="body"><div class="stage"><img src="assets/thobe-front.webp"></div><h2 style="font-size:76px">${s.head}</h2><p class="b" style="font-size:42px">${s.body}</p></div>`,
+  measure: s => `<div class="body">${kick('بطاقة المقاسات')}<h2>${s.head}</h2><div class="meas">${s.rows.map(r => `<div class="card"><span>${r[0]}</span><span class="num">${r[1]}</span></div>`).join('')}</div></div>${foot(s.foot)}`,
+  end: s => `<div class="body center"><div class="logo">${wm(s.bg)}</div><div class="tagline">${CONFIG.cta}</div><div class="btn cta">${CONFIG.ctaHint}</div><p class="b" style="font-size:38px">${s.sub || CONFIG.ctaSub}</p></div>`,
+};
+const bare = s.type === 'logo' || s.type === 'end';
+document.getElementById('root').innerHTML = `<div class="slide ${s.bg}">
+  <div class="top">${bare ? '<span></span>' : wm(s.bg)}<span class="pg">${post.slides.length > 1 ? (i + 1) + ' / ' + post.slides.length : ''}</span></div>
+  ${T[s.type](s)}</div>`;
+window.READY = document.fonts.ready.then(() => Promise.all(['600 40px Alexandria', '500 40px "IBM Plex Sans Arabic"', '600 40px Inter'].map(f => document.fonts.load(f, 'خيط Aa 1'))));
+</script>
+</body>
+</html>

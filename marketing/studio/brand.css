@@ -1,0 +1,31 @@
+@import "node_modules/@fontsource/alexandria/400.css";
+@import "node_modules/@fontsource/alexandria/500.css";
+@import "node_modules/@fontsource/alexandria/600.css";
+@import "node_modules/@fontsource/alexandria/700.css";
+@import "node_modules/@fontsource/ibm-plex-sans-arabic/400.css";
+@import "node_modules/@fontsource/ibm-plex-sans-arabic/500.css";
+@import "node_modules/@fontsource/ibm-plex-sans-arabic/600.css";
+@import "node_modules/@fontsource/inter/500.css";
+@import "node_modules/@fontsource/inter/600.css";
+@import "node_modules/@fontsource/inter/700.css";
+
+/* Khayt final palette: thobe white, bisht ink, one zari thread. */
+.paper { --bg:#FBF9F4; --fg:#16130F; --mut:#6B6359; --gold:#A87412; --goldtx:#8F6208; --line:#E7E1D6; --panel:#FFFFFF; --calico:#F1EDE4; --onfg:#FBF9F4; }
+.ink   { --bg:#16130F; --fg:#FBF9F4; --mut:#A8A196; --gold:#E0B04A; --goldtx:#E0B04A; --line:#3A352D; --panel:#211D17; --calico:#2A251E; --onfg:#16130F; }
+:root { --good:#1F7A4D; --good-bg:#E6F2EB; --info:#2F5D8A; --info-bg:#E8EEF5; --late:#A8430B; --late-bg:#FBEAE0; --bad:#B3261E; --bad-bg:#F8E7E5; }
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { background: #16130F; }
+body { direction: rtl; font-family: "IBM Plex Sans Arabic", "Inter", sans-serif; -webkit-font-smoothing: antialiased; }
+.disp { font-family: "Alexandria", "Inter", sans-serif; font-weight: 600; }
+.num { font-family: "Inter", sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; display: inline-block; letter-spacing: -0.02em; }
+.gold { color: var(--goldtx); }
+.chip { display: inline-flex; align-items: center; gap: 10px; border-radius: 999px; padding: 10px 24px; font-weight: 600; white-space: nowrap; }
+.chip.good { background: var(--good-bg); color: var(--good); }
+.chip.info { background: var(--info-bg); color: var(--info); }
+.chip.late { background: var(--late-bg); color: var(--late); }
+.chip.bad  { background: var(--bad-bg);  color: var(--bad); }
+.chip.thread { background: #FBF1DC; color: #855608; }
+.card { background: var(--panel); border: 2px solid var(--line); border-radius: 28px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; background: var(--fg); color: var(--onfg); border-radius: 999px; font-weight: 600; white-space: nowrap; }
+.dot { display: inline-block; border-radius: 50%; background: var(--gold); }

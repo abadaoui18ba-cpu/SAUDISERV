@@ -1,0 +1,14 @@
+{
+  "name": "khayt-marketing-studio",
+  "private": true,
+  "scripts": {
+    "reels": "node render-reels.cjs",
+    "posts": "node render-posts.cjs",
+    "vo": "node generate-vo.cjs"
+  },
+  "dependencies": {
+    "@fontsource/alexandria": "^5.0.0",
+    "@fontsource/ibm-plex-sans-arabic": "^5.0.0",
+    "@fontsource/inter": "^5.0.0"
+  }
+}
