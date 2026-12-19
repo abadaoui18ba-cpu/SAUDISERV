@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { asOwner, DEMO_TENANT_ID, testMobile, type TestMobile } from './support/db';
-import { arabicDigits, expectNoSidewaysScroll, signInAsDemoOwner } from './support/flows';
+import { asOwner, DEMO_TENANT_ID, testMobile } from './support/db';
+import { arabicDigits, createCustomer, expectNoSidewaysScroll, signInAsDemoOwner, uniqueName } from './support/flows';
 
 /**
  * M2 at the counter, in the demo shop: every customer made here has a test number, so the next
@@ -21,25 +21,6 @@ const MEASURES = {
   الكبك: '24',
   'وسع الأسفل': '62',
 };
-
-/** A name nobody else in the run has: the test number's last six digits. */
-const uniqueName = (first: string, mobile: TestMobile) => `${first} التجربة ${mobile.local.slice(-6)}`;
-
-/** From the counter: the number, the offer of a new customer, the form, then their page. Returns the id. */
-async function createCustomer(page: Page, mobile: TestMobile, name: string): Promise<string> {
-  await page.goto('/customers');
-  const search = page.getByRole('searchbox', { name: 'ابحث بالاسم أو رقم الجوال' });
-  await search.fill(mobile.local);
-  await search.press('Enter');
-  await expect(page.getByText('لا يوجد ملف بهذا الرقم')).toBeVisible();
-  await page.getByRole('link', { name: 'عميل جديد، خذ المقاسات' }).click();
-  await expect(page).toHaveURL(/\/customers\/new\?mobile=/);
-  await expect(page.getByLabel('رقم الجوال')).toHaveValue(`${mobile.local.slice(0, 3)} ${mobile.local.slice(3, 6)} ${mobile.local.slice(6)}`);
-  await page.getByLabel('الاسم', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'حفظ العميل' }).click();
-  await expect(page).toHaveURL(/\/customers\/[0-9a-f-]{36}\?created=person$/);
-  return new URL(page.url()).pathname.split('/')[2]!;
-}
 
 const sheet = (page: Page) => page.locator('form#measure');
 

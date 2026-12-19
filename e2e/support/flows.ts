@@ -2,7 +2,7 @@
  * Steps the browser tests share: signing in through the real screens, starting a new shop,
  * and the checks every screen gets.
  */
-import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { codeIn, demoOwnerSession, lastText, type TestMobile } from './db';
 
 /** Opens the demo shop as its owner, without the code screens (see demoOwnerSession). */
@@ -38,6 +38,37 @@ export async function signUpNewShop(page: Page, mobile: TestMobile, shop: NewSho
   await page.getByLabel('اسمك').fill(shop.owner);
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+/** A name nobody else in the run has: the test number's last six digits. */
+export const uniqueName = (first: string, mobile: TestMobile) => `${first} التجربة ${mobile.local.slice(-6)}`;
+
+/** From the counter: the number, the offer of a new customer, the form, then their page. Returns the id. */
+export async function createCustomer(page: Page, mobile: TestMobile, name: string): Promise<string> {
+  await page.goto('/customers');
+  const search = page.getByRole('searchbox', { name: 'ابحث بالاسم أو رقم الجوال' });
+  await search.fill(mobile.local);
+  await search.press('Enter');
+  await expect(page.getByText('لا يوجد ملف بهذا الرقم')).toBeVisible();
+  await page.getByRole('link', { name: 'عميل جديد، خذ المقاسات' }).click();
+  await expect(page).toHaveURL(/\/customers\/new\?mobile=/);
+  await expect(page.getByLabel('رقم الجوال')).toHaveValue(`${mobile.local.slice(0, 3)} ${mobile.local.slice(3, 6)} ${mobile.local.slice(6)}`);
+  await page.getByLabel('الاسم', { exact: true }).fill(name);
+  await page.getByRole('button', { name: 'حفظ العميل' }).click();
+  await expect(page).toHaveURL(/\/customers\/[0-9a-f-]{36}\?created=person$/);
+  return new URL(page.url()).pathname.split('/')[2]!;
+}
+
+/** A signature across the box, as a finger draws it. */
+export async function drawSignature(box: Locator): Promise<void> {
+  await box.scrollIntoViewIfNeeded();
+  const b = await box.boundingBox();
+  if (!b) throw new Error('The signature box is not on the screen');
+  const mouse = box.page().mouse;
+  await mouse.move(b.x + b.width * 0.15, b.y + b.height * 0.6);
+  await mouse.down();
+  for (let i = 1; i <= 40; i++) await mouse.move(b.x + b.width * (0.15 + (0.7 * i) / 40), b.y + b.height * (0.5 + 0.3 * Math.sin(i / 4)));
+  await mouse.up();
 }
 
 /** No screen may scroll sideways, on a 390 px phone above all. */
