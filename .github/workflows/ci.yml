@@ -49,12 +49,29 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
+      # S3-compatible storage, as in docker-compose (settings by environment: services take no command).
+      storage:
+        image: versity/versitygw:v1.12.0
+        env:
+          ROOT_ACCESS_KEY_ID: ci-storage-key
+          ROOT_SECRET_ACCESS_KEY: ci-storage-secret
+          VGW_BACKEND: posix
+          VGW_BACKEND_ARG: /tmp
+          VGW_ARGS: --port :9000
+        ports:
+          - 9000:9000
     env:
-      # Throwaway passwords for the CI database container only.
+      # Throwaway passwords for the CI database and storage containers only.
       DATABASE_OWNER_URL: postgresql://khayt:ci-owner-password@localhost:5432/khayt
       DATABASE_URL: postgresql://khayt_app:ci-app-password@localhost:5432/khayt
       AUTH_SECRET: ci-only-auth-secret-0123456789-abcdefghij
       DEMO_OWNER_MOBILE: "+966500000001"
+      S3_ENDPOINT: http://localhost:9000
+      S3_REGION: us-east-1
+      S3_BUCKET: khayt
+      S3_ACCESS_KEY_ID: ci-storage-key
+      S3_SECRET_ACCESS_KEY: ci-storage-secret
+      S3_FORCE_PATH_STYLE: "true"
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
@@ -65,7 +82,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Database role and migrations
         run: pnpm db:migrate
-      - name: Database tests (tenant isolation, row-level security, queue)
+      - name: Database tests (tenant isolation, row-level security, accounts, files, queue)
         run: pnpm test:db
       - name: Demo shop
         run: pnpm db:seed

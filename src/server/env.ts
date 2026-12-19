@@ -27,6 +27,32 @@ export function env(): Env {
   return cached;
 }
 
+const storageSchema = z.object({
+  /** Only S3-compatible storage exists: AWS S3, or any service that speaks its API. */
+  STORAGE_DRIVER: z.enum(['s3']).default('s3'),
+  /** Unset for AWS itself; the service's address otherwise (locally the Versity S3 Gateway). */
+  S3_ENDPOINT: optional(z.url()),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_BUCKET: z.string().min(3, 'S3_BUCKET is not set. See .env.example.'),
+  S3_ACCESS_KEY_ID: z.string().min(1, 'S3_ACCESS_KEY_ID is not set. See .env.example.'),
+  S3_SECRET_ACCESS_KEY: z.string().min(1, 'S3_SECRET_ACCESS_KEY is not set. See .env.example.'),
+  /** bucket in the path (http://host/bucket/key) rather than in the host name */
+  S3_FORCE_PATH_STYLE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((v) => v === 'true'),
+});
+
+export type StorageEnv = z.infer<typeof storageSchema>;
+
+let storageCached: StorageEnv | undefined;
+
+/** File storage settings, checked when a file is first stored or read: nothing else needs them. */
+export function storageEnv(): StorageEnv {
+  storageCached ??= storageSchema.parse(process.env);
+  return storageCached;
+}
+
 /** Cookies are marked Secure when the app is served over HTTPS. */
 export function secureCookies(): boolean {
   return env().APP_URL.startsWith('https://');
