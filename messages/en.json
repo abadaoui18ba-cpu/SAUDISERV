@@ -535,5 +535,306 @@
       "submit": "Delete for good",
       "done": "The customer and their data were deleted."
     }
+  },
+  "catalog": {
+    "garments": {
+      "thobe": "Thobe",
+      "kid_thobe": "Boy’s thobe"
+    },
+    "groups": {
+      "collar": "Collar",
+      "placket": "Front placket",
+      "ptip": "Placket end",
+      "cuff": "Cuffs",
+      "pocket": "Chest pocket",
+      "side": "Side pockets",
+      "hem": "Hem",
+      "fit": "Fit",
+      "trim": "Embroidery and piping"
+    },
+    "options": {
+      "collar": {
+        "saudi": "Qallab, fold-over with two buttons",
+        "stand": "Round stand collar, plain",
+        "kuwaiti": "Kuwaiti, one button",
+        "qatari": "Qatari, tall and stiff",
+        "emirati": "Emirati, no collar, long tassel",
+        "omani": "Omani, round with side tassel"
+      },
+      "placket": {
+        "open": "Visible buttons",
+        "hidden": "Hidden placket",
+        "zip": "Hidden zipper"
+      },
+      "ptip": {
+        "point": "Pointed",
+        "square": "Square"
+      },
+      "cuff": {
+        "plain": "Plain open",
+        "kabak": "Cufflink cuff",
+        "button": "One button",
+        "wide": "Wide, Gulf style"
+      },
+      "pocket": {
+        "point": "Pointed",
+        "square": "Square",
+        "none": "None"
+      },
+      "side": {
+        "two": "Two side pockets",
+        "phone": "Two, plus inner phone pocket",
+        "none": "None"
+      },
+      "hem": {
+        "straight": "Straight, closed",
+        "slit": "Side slits, 15 cm"
+      },
+      "fit": {
+        "slim": "Slim",
+        "regular": "Regular",
+        "loose": "Loose"
+      },
+      "trim": {
+        "none": "None",
+        "tone": "Tone-on-tone embroidery",
+        "contrast": "Contrast piping"
+      }
+    },
+    "cloths": {
+      "jp": "Japanese blend",
+      "sw": "Swiss cotton",
+      "sat": "Satin finish, glossy",
+      "wl": "Winter wool blend",
+      "ln": "Linen blend"
+    },
+    "colours": {
+      "W-01": "Pure white",
+      "W-02": "Soft white",
+      "C-11": "Sugar off-white",
+      "C-12": "Cream",
+      "C-14": "Beige",
+      "G-21": "Pearl grey",
+      "G-23": "Steel grey",
+      "G-26": "Charcoal",
+      "B-31": "Ice blue",
+      "B-34": "Slate blue",
+      "B-36": "Navy",
+      "N-41": "Camel",
+      "N-43": "Coffee",
+      "N-45": "Olive",
+      "R-61": "Burgundy",
+      "K-51": "Black"
+    },
+    "buttons": {
+      "BT-01": "White",
+      "BT-02": "Pearl",
+      "BT-05": "Black",
+      "BT-07": "Gold",
+      "BT-08": "Silver"
+    },
+    "trimColours": {
+      "Z-01": "Gold",
+      "Z-02": "Silver",
+      "K-51": "Black",
+      "B-36": "Navy",
+      "R-61": "Burgundy",
+      "W-01": "White"
+    },
+    "patterns": {
+      "plain": "Plain",
+      "stripe": "Fine stripe",
+      "twill": "Twill"
+    },
+    "presets": {
+      "formal": "Formal: qallab and cufflinks",
+      "plain": "Plain: round collar, open sleeve",
+      "hidden": "Hidden placket",
+      "zip": "Zipper front",
+      "winter": "Winter, dark wool",
+      "kuwaiti": "Kuwaiti",
+      "qatari": "Qatari",
+      "emirati": "Emirati",
+      "omani": "Omani"
+    },
+    "statuses": {
+      "draft": "Draft",
+      "sent": "Waiting for customer",
+      "approved": "Approved",
+      "changes": "Change requested"
+    }
+  },
+  "studio": {
+    "title": "Design studio",
+    "lead": "Build the piece with the customer, show it, get the approval, then send exact codes to the workshop.",
+    "newDesign": "New design",
+    "back": "Design studio",
+    "start": {
+      "title": "Start a design",
+      "lead": "Find the customer, then choose the person the thobe is for.",
+      "noPeople": "Add the person first on the customer’s page.",
+      "designFor": "Design for {name}",
+      "addCustomer": "New customer, take measurements"
+    },
+    "lists": {
+      "open": "In progress",
+      "openEmpty": "No designs in progress.",
+      "approved": "Recently approved",
+      "approvedEmpty": "No approved designs yet.",
+      "more": "Showing the latest {count}."
+    },
+    "numberVersion": "{number} · v{version}",
+    "people": "People",
+    "newFor": "New design for {name}",
+    "customerDesigns": "This customer’s designs",
+    "controls": {
+      "label": "Choices",
+      "sa": "Saudi thobe styles",
+      "gulf": "Other Gulf styles",
+      "cloth": "Cloth",
+      "colour": "Colour",
+      "customColour": "Customer brought a colour? Enter its hex code",
+      "pattern": "Weave",
+      "button": "Button colour",
+      "trimColour": "Trim colour",
+      "monogram": "Monogram, up to 4 letters",
+      "extraLong": "{amount} extra",
+      "notOffered": "No longer offered"
+    },
+    "stage": {
+      "label": "The design",
+      "views": "View",
+      "front": "Front",
+      "back": "Back",
+      "showMeasurements": "Show measurements",
+      "hideMeasurements": "Hide measurements",
+      "realView": "Real view. Changes with every choice.",
+      "sized": "The real view follows every choice and is sized from the length and chest of this profile.",
+      "average": "This person has no measurements yet: the figure has average proportions.",
+      "figureFront": "{name}, front view",
+      "figureBack": "{name}, back view",
+      "neck": "Neck",
+      "cuff": "Cuff",
+      "closeUp": "{part}, close-up"
+    },
+    "panel": {
+      "label": "Design",
+      "spec": "Design and price",
+      "sheet": "Workshop sheet"
+    },
+    "spec": {
+      "garment": "Garment",
+      "cloth": "Cloth",
+      "colourCode": "Colour code",
+      "weave": "Weave",
+      "buttons": "Buttons",
+      "trimColour": "Trim colour",
+      "thread": "Thread",
+      "threadMatched": "matched to the cloth",
+      "monogram": "Monogram",
+      "custom": "Custom"
+    },
+    "price": {
+      "title": "Price",
+      "total": "Total, VAT included",
+      "monogram": "Monogram {text}",
+      "none": "No price yet: the owner sets the thobe price in Settings.",
+      "setPrices": "Set prices",
+      "approvedAt": "The price it was approved at.",
+      "boyPrice": "Boy’s thobe price: this person is a child."
+    },
+    "sheet": {
+      "hint": "The sheet the cutter and tailor work from. Every choice is a code, so nothing depends on memory.",
+      "notApproved": "Not approved yet. The workshop does not cut from an unapproved design.",
+      "unsaved": "Shows your unsaved changes.",
+      "measurements": "Measurements, cm",
+      "noMeasurements": "Not measured yet."
+    },
+    "lock": {
+      "approved": "Approved and locked. Any edit starts a new version that needs approval again.",
+      "sent": "The link is with the customer. Any edit starts a new version.",
+      "changes": "The customer asked for a change. Edit and save, then send again.",
+      "note": "Customer’s note"
+    },
+    "save": {
+      "create": "Save design",
+      "save": "Save",
+      "saveVersion": "Save as version {version}",
+      "unsaved": "Unsaved changes",
+      "undo": "Undo changes",
+      "notSaved": "Not saved yet. Nothing is kept until you save.",
+      "created": "Design saved.",
+      "saved": "Saved.",
+      "newVersion": "Version {version} started. It needs approval again.",
+      "unchanged": "Nothing changed.",
+      "stale": "Someone else changed this design. Reload to see the latest, then make your change again.",
+      "reload": "Reload",
+      "invalid": "Check the marked choices.",
+      "notFound": "This design or person no longer exists.",
+      "problems": {
+        "unknown": "Choose one.",
+        "notOffered": "No longer offered. Choose another.",
+        "colour": "Enter a colour code like #3F5B4A.",
+        "monogram": "Up to 4 letters or digits."
+      }
+    },
+    "actions": {
+      "send": "Send for approval",
+      "sendAgain": "Send again",
+      "saveFirst": "Save first: the customer sees the saved design.",
+      "copy": "Copy in another colour",
+      "copied": "Copy created. Pick the new colour."
+    },
+    "send": {
+      "sent": "Approval link sent. The customer sees the design on their phone.",
+      "sentTo": "Text message to {mobile}.",
+      "notDelivered": "The text message could not be sent. Copy the link and send it another way.",
+      "link": "Approval link",
+      "copyLink": "Copy link",
+      "linkCopied": "Link copied.",
+      "shownOnce": "Shown once: the shop keeps only a fingerprint of the link, so nobody can open it from here later.",
+      "noMobile": "This customer has no mobile number. Add one on the customer’s page, or approve at the counter.",
+      "noMessages": "This customer asked for no messages (receipt only). Approve at the counter.",
+      "dailyLimit": "The shop has sent {max} approval links today. Try again tomorrow.",
+      "noPrice": "No thobe price yet. The owner sets it in Settings.",
+      "notOffered": "A choice in this design is no longer offered. Change it and save first.",
+      "tooSoon": "Sent a moment ago. You can send again in {seconds} seconds.",
+      "approved": "Already approved. Any edit starts a new version."
+    },
+    "link": {
+      "title": "Approval link",
+      "sentAt": "Sent {date}.",
+      "expires": "Works until {date}.",
+      "opened": "Opened {date}.",
+      "notOpened": "Not opened yet.",
+      "expired": "Expired {date}. Send again for a new link.",
+      "stopped": "Stopped. The customer sees that it no longer works.",
+      "stop": "Stop link",
+      "stopHint": "For a link sent to the wrong number.",
+      "stoppedDone": "Link stopped.",
+      "noLink": "There is no open link to stop."
+    },
+    "approval": {
+      "counter": "Approved at the counter, {date}, with {name}.",
+      "link": "Approved by the customer on the link, {date}.",
+      "signature": "Customer signature",
+      "image": "The design as approved"
+    },
+    "timeline": {
+      "title": "History",
+      "created": "Design started",
+      "copied": "Copied from {number}",
+      "new_version": "Version {version} started",
+      "sent": "Approval link sent by text message",
+      "approved_counter": "Version {version} approved at the counter",
+      "approved_link": "Version {version} approved by the customer on the link",
+      "change_requested": "The customer asked for a change",
+      "link_stopped": "Approval link stopped",
+      "byCustomer": "The customer"
+    },
+    "customer": {
+      "title": "Designs",
+      "none": "No designs yet."
+    }
   }
 }

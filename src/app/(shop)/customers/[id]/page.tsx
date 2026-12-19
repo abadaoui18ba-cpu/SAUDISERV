@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { CustomerList } from '@/components/customers/CustomerList';
+import { DesignCard } from '@/components/studio/DesignCard';
 import { SearchBox } from '@/components/customers/SearchBox';
 import { Avatar } from '@/components/ui/Avatar';
 import { BackLink } from '@/components/ui/BackLink';
@@ -15,10 +16,11 @@ import { Note } from '@/components/ui/Note';
 import { SegLinks } from '@/components/ui/SegLinks';
 import { maskedMobile, mobileTail } from '@/domain/customer';
 import { fromMm, QUICK_CHECK, UNITS, type Unit } from '@/domain/measurements';
-import { can, canManageShop } from '@/domain/roles';
+import { can, canDesign, canManageShop } from '@/domain/roles';
 import { formatDate, formatDateTime, formatMonthYear, riyadhYear } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { customerAccessLog, getCustomer, searchCustomers, type AccessEntry, type CustomerView, type ProfileView } from '@/server/customers';
+import { customerDesigns, type DesignListItem } from '@/server/designs';
 import { measurementUnit } from '@/server/preferences';
 import { requireSection } from '@/server/viewer';
 import { quickCheckAction, saveMeasurementsAction, setUnitAction } from '../actions';
@@ -65,7 +67,10 @@ export default async function CustomerPage({ params, searchParams }: Props) {
   ]);
   if (!customer) notFound();
   // After the view above is logged, so the owner sees their own visit too.
-  const access = canManageShop(viewer.role) ? await customerAccessLog(viewer, customer.id, 10) : null;
+  const [access, designs] = await Promise.all([
+    canManageShop(viewer.role) ? customerAccessLog(viewer, customer.id, 10) : null,
+    canDesign(viewer.role) ? customerDesigns(viewer, customer.id) : null,
+  ]);
 
   const profile = customer.profiles.find((p) => p.id === one(search.p)) ?? customer.profiles[0] ?? null;
   const flash = flashOf(search, profile, t);
@@ -102,6 +107,7 @@ export default async function CustomerPage({ params, searchParams }: Props) {
               </>
             )}
           </Card>
+          {designs ? <Designs customer={customer} profile={profile} designs={designs} /> : null}
           {access ? <Privacy customer={customer} access={access} locale={locale} t={t} /> : null}
         </div>
       </div>
@@ -401,6 +407,37 @@ function Passport({
         </>
       )}
     </section>
+  );
+}
+
+/** The customer's designs, and a new one for the person shown above. */
+async function Designs({ customer, profile, designs }: { customer: CustomerView; profile: ProfileView | null; designs: DesignListItem[] }) {
+  const t = await getTranslations('studio');
+  return (
+    <Card
+      title={t('customer.title')}
+      titleId="designs"
+      actions={
+        profile ? (
+          <ButtonLink href={`/studio/new?customer=${customer.id}&profile=${profile.id}`} variant="primary" size="sm">
+            <Icon name="plus" size={16} />
+            {t('newFor', { name: isolate(profile.name) })}
+          </ButtonLink>
+        ) : null
+      }
+    >
+      {designs.length ? (
+        <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-2.5 p-0">
+          {designs.map((d) => (
+            <li key={d.id} className="min-w-0">
+              <DesignCard design={d} showCustomer={false} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="m-0 text-muted">{t('customer.none')}</p>
+      )}
+    </Card>
   );
 }
 

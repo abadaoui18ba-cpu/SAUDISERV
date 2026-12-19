@@ -118,3 +118,8 @@ export function keepsAnOwner(team: readonly TeamSeat[], change: TeamSeat): boole
   const after = team.some((s) => s.id === change.id) ? team.map((s) => (s.id === change.id ? change : s)) : [...team, change];
   return after.some((s) => s.role === 'owner' && s.active && s.joined);
 }
+
+/** Designs thobes and sends them for approval: the studio section and taking orders. */
+export function canDesign(role: Role): boolean {
+  return canOpen(role, 'studio') && can(role, 'takeOrders');
+}

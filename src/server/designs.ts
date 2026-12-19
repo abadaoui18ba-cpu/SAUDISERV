@@ -18,8 +18,9 @@ import type { Channel, Relation } from '@/domain/customer';
 import { approvalLinkState, canApprove, canSend, designNumber, editStartsNewVersion, linkExpiry, type ApprovalLinkState, type DesignStatus } from '@/domain/design';
 import { checkDrawn, DESIGN_IMAGE, IMAGE_EXTENSION, IMAGE_MIME, SIGNATURE, SIGNATURE_MIN_INK, type ImageType } from '@/domain/image';
 import { freshness, isChild, MEASURES, type Freshness, type Measure, type Measurements, type Source } from '@/domain/measurements';
-import { can, canOpen } from '@/domain/roles';
+import { canDesign } from '@/domain/roles';
 import { riyadhYear } from '@/i18n/format';
+import { logAccess } from './access-log';
 import { loadCatalog } from './catalog';
 import { nextNumber } from './counters';
 import { env } from './env';
@@ -42,12 +43,12 @@ import { PermissionError, type Viewer } from './viewer';
  */
 
 export function assertStudio(viewer: Viewer): void {
-  if (!canOpen(viewer.role, 'studio') || !can(viewer.role, 'takeOrders')) throw new PermissionError('This role does not design');
+  if (!canDesign(viewer.role)) throw new PermissionError('This role does not design');
 }
 
 /** Approval links a shop may send per day (each is a text message). */
 export const LINKS_PER_DAY = 100;
-/** Wait before the same design can be sent again, so a double tap sends one message. */
+/** Wait before the same version of a design can be sent again: the customer gets one message at a time. */
 export const RESEND_AFTER_SECONDS = 60;
 
 const MEASURE_SELECT = Object.fromEntries(MEASURES.map((m) => [m, true])) as Record<Measure, true>;
@@ -244,6 +245,8 @@ export async function newDesignContext(viewer: Viewer, customerId: string, profi
     const profile = await tx.customerProfile.findFirst({ where: { id: chosen, customerId }, select: PROFILE_SELECT });
     if (!profile) return null;
     const designs = await tx.design.findMany({ where: { customerId }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 100, select: LIST_SELECT });
+    // The studio shows the person's measurements: opening it is logged like the customer's page.
+    await logAccess(tx, viewer, customerId, 'customer.view', now);
     return { person: personOf(customer, profile, now), catalog: await loadCatalog(tx), profiles: customer.profiles, designs: designs.map(listItem) };
   });
 }
@@ -374,6 +377,7 @@ export async function getDesign(viewer: Viewer, id: string): Promise<DesignView 
     const approvalRow = d.status === 'approved' && d.approvals[0]?.version === d.version ? d.approvals[0] : null;
     const link = d.links[0]?.version === d.version ? d.links[0] : null;
     const designs = await tx.design.findMany({ where: { customerId: d.customer.id }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: 100, select: LIST_SELECT });
+    await logAccess(tx, viewer, d.customer.id, 'customer.view', now);
 
     return {
       id: d.id,
@@ -563,7 +567,9 @@ export async function sendDesign(viewer: Viewer, id: string, revision: number): 
     const priced = priceNow(spec, await loadCatalog(tx), childNow(d.profile.birthYear, now));
     if (!priced.ok) return priced;
 
-    const last = await tx.designEvent.findFirst({ where: { designId: id, kind: 'sent' }, orderBy: { at: 'desc' }, select: { at: true } });
+    // A double tap is already stale (sending moves the revision on). This wait is for sending the
+    // same version again; a new version, after a change, can go at once.
+    const last = await tx.designEvent.findFirst({ where: { designId: id, version: d.version, kind: 'sent' }, orderBy: { at: 'desc' }, select: { at: true } });
     const waitMs = last ? last.at.getTime() + RESEND_AFTER_SECONDS * 1000 - now.getTime() : 0;
     if (waitMs > 0) return { ok: false as const, reason: 'tooSoon' as const, seconds: Math.ceil(waitMs / 1000) };
     const sentToday = await tx.designEvent.count({ where: { kind: 'sent', at: { gt: new Date(now.getTime() - 86_400_000) } } });

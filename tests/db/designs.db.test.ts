@@ -294,6 +294,16 @@ describe('sending for approval', () => {
     expect(again).toMatchObject({ ok: false, reason: 'tooSoon' });
   });
 
+  it('sends a new version at once, without the wait for sending the same version again', async () => {
+    const { id } = await newDesign();
+    await send(id);
+    const sent = await designOf(id);
+    const saved = await saveDesign(reception, id, sent.revision, specFields(spec({}, { fit: 'loose' })));
+    expect(saved).toMatchObject({ ok: true, version: 2 });
+    const v2 = await designOf(id);
+    expect(await sendDesign(reception, id, v2.revision)).toMatchObject({ ok: true });
+  });
+
   it('stores only the hash of the token, and a newer link replaces the older one', async () => {
     const { id } = await newDesign();
     const first = await send(id);

@@ -190,6 +190,11 @@
     margin-bottom: -5px;
   }
 
+  /* behind the studio's thobe: a soft light on the stage (studio.css `.stage`) */
+  .k-stage {
+    background: radial-gradient(ellipse at 50% 38%, color-mix(in srgb, var(--stage) 55%, #fff) 0, var(--stage) 70%);
+  }
+
   /* running stitch and needle under the page title */
   .k-title {
     position: relative;

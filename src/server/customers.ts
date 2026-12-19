@@ -22,6 +22,7 @@ import { toLatinDigits } from '@/domain/phone';
 import { can, canOpen } from '@/domain/roles';
 import { parseCustomerQuery, searchKey, type CustomerQuery } from '@/domain/search';
 import { riyadhYear } from '@/i18n/format';
+import { logAccess, type AccessAction } from './access-log';
 import { audit } from './audit';
 import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
@@ -50,8 +51,6 @@ export const LIST_LIMIT = 50;
 const SETS_SHOWN = 30;
 /** Profiles one customer may have: a family, or a company's standard sizes. */
 export const PROFILES_MAX = 20;
-/** Opening the same customer again within this time is not logged again. */
-const VIEW_LOG_EVERY_MINUTES = 10;
 
 const MEASURE_SELECT = Object.fromEntries(MEASURES.map((m) => [m, true])) as Record<Measure, true>;
 
@@ -158,21 +157,6 @@ export interface CustomerView {
   poNumber: string | null;
   createdAt: Date;
   profiles: ProfileView[];
-}
-
-type AccessAction = 'customer.view' | 'customer.export';
-
-/** The access log (brief section 7): who opened or exported a customer's data, and when. */
-async function logAccess(tx: TenantDb, viewer: Viewer, customerId: string, action: AccessAction, now: Date): Promise<void> {
-  if (action === 'customer.view') {
-    const since = new Date(now.getTime() - VIEW_LOG_EVERY_MINUTES * 60_000);
-    const recent = await tx.accessLog.findFirst({
-      where: { staffId: viewer.staffId, customerId, action, at: { gte: since } },
-      select: { id: true },
-    });
-    if (recent) return;
-  }
-  await tx.accessLog.create({ data: { staffId: viewer.staffId, customerId, action, at: now } });
 }
 
 /** A customer with their profiles and measurement history. Opening it is logged. */
