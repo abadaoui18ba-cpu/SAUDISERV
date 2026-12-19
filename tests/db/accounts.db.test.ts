@@ -16,65 +16,11 @@ import { db } from '@/server/db';
 import { createShop, getShopProfile, hideChecklist, setupProgress, updateShopProfile } from '@/server/shops';
 import { inviteStaff, listTeam, removeAccess, saveStaff, type StaffInput } from '@/server/team';
 import { withTenant } from '@/server/tenant';
-import { PermissionError, type Viewer } from '@/server/viewer';
-import { asOwner, dropShops } from './helpers';
+import { PermissionError } from '@/server/viewer';
+import { asOwner } from './helpers';
+import { codeIn, testPeople } from './people';
 
-const mobiles: string[] = [];
-const tenants: string[] = [];
-
-function newMobile(): string {
-  const mobile = `+9665${String(randomInt(10_000_000, 99_999_999))}`;
-  mobiles.push(mobile);
-  return mobile;
-}
-
-async function lastText(to: string): Promise<string> {
-  const row = await db().devOutboxMessage.findFirst({ where: { to }, orderBy: { createdAt: 'desc' } });
-  if (!row) throw new Error(`No text message to ${to}`);
-  return row.body;
-}
-
-const codeIn = (text: string) => /\b(\d{6})\b/.exec(text)?.[1] ?? '';
-
-/** Signs a number in through the real code flow and returns the account. */
-async function signIn(mobile: string) {
-  const sent = await requestSignInCode({ mobile, address: null, locale: 'ar' });
-  if (!sent.ok) throw new Error('code not sent');
-  const verified = await verifySignInCode(sent.codeId, codeIn(await lastText(mobile)));
-  if (!verified.ok) throw new Error(`sign-in failed: ${verified.reason}`);
-  return { userId: verified.userId, mobile };
-}
-
-/** The viewer the app would build for this person in this shop (normally from the session). */
-async function viewerOf(account: { userId: string; mobile: string }, tenantId: string): Promise<Viewer> {
-  const seat = await withTenant(tenantId, (tx) =>
-    tx.staff.findFirstOrThrow({
-      where: { userId: account.userId, active: true },
-      include: { tenant: { select: { nameAr: true, nameEn: true, isDemo: true } } },
-    }),
-  );
-  return {
-    userId: account.userId,
-    sessionId: 'test',
-    mobile: account.mobile,
-    tenantId,
-    staffId: seat.id,
-    role: seat.role,
-    branchId: seat.branchId,
-    nameAr: seat.nameAr,
-    nameEn: seat.nameEn,
-    shopNameAr: seat.tenant.nameAr,
-    shopNameEn: seat.tenant.nameEn,
-    isDemo: seat.tenant.isDemo,
-  };
-}
-
-async function newShop(account: { userId: string; mobile: string }, name = 'محل الاختبار') {
-  const created = await createShop(account, { shopNameAr: name, shopNameEn: 'Test shop', ownerNameAr: 'المالك' });
-  if (!created.ok) throw new Error(created.reason);
-  tenants.push(created.tenantId);
-  return created.tenantId;
-}
+const { newMobile, lastText, signIn, viewerOf, newShop, cleanup } = testPeople();
 
 /** Moves a code's creation time back, as if it had been sent earlier. */
 async function age(codeId: string, seconds: number) {
@@ -83,14 +29,7 @@ async function age(codeId: string, seconds: number) {
   );
 }
 
-afterAll(async () => {
-  await dropShops(tenants);
-  await asOwner(async (c) => {
-    await c.query('DELETE FROM users WHERE mobile = ANY($1)', [mobiles]);
-    await c.query('DELETE FROM sign_in_codes WHERE mobile = ANY($1)', [mobiles]);
-    await c.query('DELETE FROM dev_outbox WHERE to_number = ANY($1)', [mobiles]);
-  });
-});
+afterAll(cleanup);
 
 describe('sign-in codes', () => {
   it('sends a code by text message and signs in with it once', async () => {

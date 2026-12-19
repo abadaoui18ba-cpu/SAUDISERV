@@ -1,8 +1,9 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useId, type ComponentProps, type ReactNode } from 'react';
+import { useId, useState, type ComponentProps, type ReactNode } from 'react';
 import { buttonClass, type ButtonVariant } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
 import { useActionForm } from './ActionForm';
 
 const INPUT =
@@ -177,6 +178,75 @@ export function CheckboxField({ name, label, hint, defaultChecked }: { name: str
         {label}
       </label>
       <Help hint={hint} hintId={f.hintId} error={f.error} errorId={f.errorId} />
+    </div>
+  );
+}
+
+/**
+ * A file to upload, with the page's own button and wording (the browser's file picker speaks
+ * the browser's language, not the page's). A file over `maxBytes` is turned away as soon as it
+ * is picked, so the page never sends it; the server checks the file again whatever happened here.
+ */
+export function FileField({
+  name,
+  label,
+  hint,
+  accept,
+  maxBytes,
+  tooBig,
+}: {
+  name: string;
+  label: ReactNode;
+  hint?: ReactNode;
+  accept: string;
+  maxBytes: number;
+  /** What to say when the picked file is over the limit */
+  tooBig: string;
+}) {
+  const t = useTranslations('forms');
+  const f = useField(name);
+  const { state } = useActionForm();
+  // What was picked since the server last answered (its answer resets the form, file included).
+  const [picked, setPicked] = useState<{ fileName: string | null; error: string | null; answer: typeof state } | null>(null);
+  const current = picked && picked.answer === state ? picked : null;
+  const error = current ? (current.error ?? undefined) : f.error;
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={f.id} label={label} />
+      <div className="flex min-w-0 flex-wrap items-center gap-3">
+        <label
+          className={buttonClass(
+            'secondary',
+            'md',
+            'cursor-pointer has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-tape has-[:focus-visible]:outline-dashed',
+          )}
+        >
+          <Icon name="image" size={16} />
+          {t('chooseFile')}
+          <input
+            id={f.id}
+            type="file"
+            name={name}
+            accept={accept}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy({ ...f, error }, hint)}
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              if (file && file.size > maxBytes) {
+                e.currentTarget.value = '';
+                setPicked({ fileName: null, error: tooBig, answer: state });
+              } else {
+                setPicked({ fileName: file?.name ?? null, error: null, answer: state });
+              }
+            }}
+            className="sr-only"
+          />
+        </label>
+        <span dir="auto" className="min-w-0 truncate text-muted">
+          {current?.fileName ?? t('noFile')}
+        </span>
+      </div>
+      <Help hint={hint} hintId={f.hintId} error={error} errorId={f.errorId} />
     </div>
   );
 }

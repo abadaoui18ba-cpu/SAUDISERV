@@ -1,8 +1,10 @@
 import 'server-only';
+import { checkLogo, IMAGE_EXTENSION, IMAGE_MIME, type LogoCheck } from '@/domain/image';
 import { FIRST_BRANCH, MAX_SHOPS_PER_PERSON } from '@/domain/shop';
 import { audit } from './audit';
 import { listMemberships } from './auth/memberships';
 import { uuidv7 } from './ids';
+import { deleteFile, getFile, newShopFileKey, putFile, type StoredFile } from './storage';
 import { withTenant } from './tenant';
 import { assertCanManageShop, type Viewer } from './viewer';
 
@@ -77,6 +79,71 @@ export async function updateShopProfile(viewer: Viewer, input: ShopProfileInput)
     await tx.tenant.update({ where: { id: viewer.tenantId }, data: input });
     await audit(tx, { actorId: viewer.staffId, action: 'shop.updated', entity: 'tenant', entityId: viewer.tenantId, before, after: { ...input } });
   });
+}
+
+export type LogoResult = { ok: true } | { ok: false; reason: Extract<LogoCheck, { ok: false }>['reason'] | 'storage' };
+
+/** Points the shop at a new logo (or none) and returns the key it pointed at before. */
+async function swapLogoKey(viewer: Viewer, key: string | null): Promise<string | null> {
+  return withTenant(viewer.tenantId, async (tx) => {
+    const { logoKey } = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { logoKey: true } });
+    await tx.tenant.update({ where: { id: viewer.tenantId }, data: { logoKey: key } });
+    await audit(tx, {
+      actorId: viewer.staffId,
+      action: key ? 'shop.logo.changed' : 'shop.logo.removed',
+      entity: 'tenant',
+      entityId: viewer.tenantId,
+    });
+    return logoKey;
+  });
+}
+
+/** An old file nobody points at any more; if deleting it fails, it only takes up space. */
+async function discard(key: string | null): Promise<void> {
+  if (!key) return;
+  await deleteFile(key).catch((err: unknown) => console.error(`[storage] could not delete ${key}`, err));
+}
+
+/** Stores the shop's logo, replacing the one before. Owner only; the bytes are checked here. */
+export async function setShopLogo(viewer: Viewer, bytes: Uint8Array): Promise<LogoResult> {
+  assertCanManageShop(viewer);
+  const check = checkLogo(bytes);
+  if (!check.ok) return check;
+
+  const key = newShopFileKey(viewer.tenantId, 'logo', IMAGE_EXTENSION[check.image.type]);
+  try {
+    await putFile(key, bytes, IMAGE_MIME[check.image.type]);
+  } catch (err) {
+    console.error('[storage] logo upload failed', err);
+    return { ok: false, reason: 'storage' };
+  }
+
+  let before: string | null;
+  try {
+    before = await swapLogoKey(viewer, key);
+  } catch (err) {
+    await discard(key);
+    throw err;
+  }
+  await discard(before);
+  return { ok: true };
+}
+
+/** Takes the logo off the shop. Owner only. */
+export async function removeShopLogo(viewer: Viewer): Promise<void> {
+  assertCanManageShop(viewer);
+  await discard(await swapLogoKey(viewer, null));
+}
+
+/** The shop's logo for anyone who works there, with its key (which changes with every new logo). */
+export async function shopLogoFile(viewer: Viewer): Promise<{ key: string; file: StoredFile } | null> {
+  const key = await withTenant(viewer.tenantId, async (tx) => {
+    const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { logoKey: true } });
+    return shop.logoKey;
+  });
+  if (!key) return null;
+  const file = await getFile(key);
+  return file ? { key, file } : null;
 }
 
 /** What the first-run checklist needs to know (the "Start here" of the prototype, made real). */

@@ -4,13 +4,14 @@ import { getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
+import { LOGO } from '@/domain/image';
 import { formatSaudiMobile } from '@/domain/phone';
 import { canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
 import { normalizeCrNumber, normalizeVatNumber } from '@/domain/shop';
 import { ltr } from '@/i18n/text';
 import { saveBranch, type BranchKind } from '@/server/branches';
 import { FormReader } from '@/server/form';
-import { hideChecklist, updateShopProfile } from '@/server/shops';
+import { hideChecklist, removeShopLogo, setShopLogo, updateShopProfile } from '@/server/shops';
 import { inviteStaff, removeAccess, saveStaff } from '@/server/team';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
@@ -135,6 +136,43 @@ export async function saveShopAction(_: FormState, formData: FormData): Promise<
 
   await updateShopProfile(viewer, { nameAr, nameEn, crNumber, vatNumber });
   return saved();
+}
+
+/** Uploads the shop's logo, or (intent "remove") takes it off. */
+export async function logoAction(_: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations('shop');
+
+  if (formData.get('intent') === 'remove') {
+    await removeShopLogo(viewer);
+    revalidatePath('/', 'layout');
+    return { status: 'success', message: t('logoRemoved') };
+  }
+
+  const file = formData.get('logo');
+  const mb = String(LOGO.maxBytes / (1024 * 1024));
+  const refuse = (error: string): FormState => ({ status: 'error', errors: { logo: error } });
+  if (!(file instanceof File) || file.size === 0) return refuse(t('errors.logoMissing'));
+  if (file.size > LOGO.maxBytes) return refuse(t('errors.logoTooBig', { mb }));
+
+  const result = await setShopLogo(viewer, new Uint8Array(await file.arrayBuffer()));
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'storage':
+        return { status: 'error', message: t('errors.storage') };
+      case 'tooBig':
+        return refuse(t('errors.logoTooBig', { mb }));
+      case 'dimensions':
+        return refuse(t('errors.logoDimensions', { min: String(LOGO.minPixels), max: String(LOGO.maxPixels) }));
+      case 'empty':
+        return refuse(t('errors.logoMissing'));
+      case 'notImage':
+        return refuse(t('errors.logoNotImage'));
+    }
+  }
+  revalidatePath('/', 'layout');
+  return { status: 'success', message: t('logoSaved') };
 }
 
 export async function hideChecklistAction(): Promise<void> {

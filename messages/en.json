@@ -165,7 +165,9 @@
     "phoneInvalid": "A Saudi number: mobile, landline with area code, or unified number.",
     "crInvalid": "The commercial registration number has 10 digits.",
     "vatInvalid": "The VAT number has 15 digits and starts and ends with 3.",
-    "wholeNumber": "A whole number from {min} to {max}."
+    "wholeNumber": "A whole number from {min} to {max}.",
+    "chooseFile": "Choose a file",
+    "noFile": "No file chosen."
   },
   "setup": {
     "title": "Setup",
@@ -274,7 +276,23 @@
     "crHint": "10 digits.",
     "vat": "VAT number",
     "vatHint": "15 digits, shown on tax invoices.",
-    "demo": "This is a demo shop; all its data is invented."
+    "demo": "This is a demo shop; all its data is invented.",
+    "logo": "Logo",
+    "logoAlt": "{name} logo",
+    "logoNone": "No logo yet.",
+    "logoFile": "Logo image",
+    "logoHint": "PNG, JPEG or WebP, up to {mb} MB.",
+    "logoUpload": "Upload the logo",
+    "logoRemove": "Remove the logo",
+    "logoSaved": "Logo saved.",
+    "logoRemoved": "Logo removed.",
+    "errors": {
+      "logoMissing": "Choose the logo image.",
+      "logoTooBig": "The image is larger than {mb} MB.",
+      "logoNotImage": "The logo must be a PNG, JPEG or WebP image.",
+      "logoDimensions": "Each side of the image must be between {min} and {max} pixels.",
+      "storage": "The image couldn’t be saved just now. Try again in a moment."
+    }
   },
   "account": {
     "title": "My account",

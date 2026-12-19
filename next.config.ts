@@ -19,7 +19,11 @@ const nextConfig: NextConfig = {
   // CLAUDE.md is the project's guide for coding agents; Next.js should not write its own.
   agentRules: false,
   devIndicators: false,
-  experimental: { agentUpgrade: false },
+  experimental: {
+    agentUpgrade: false,
+    // A logo may be up to 1 MB (src/domain/image.ts); leave room for the rest of the form.
+    serverActions: { bodySizeLimit: '2mb' },
+  },
   async headers() {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
