@@ -1,6 +1,6 @@
 # Khayt launch plan: marketing and social media, 3 weeks
 
-Khayt (خيط) is the system a tailoring shop runs on. This plan covers the first 21 days on TikTok and Instagram: 13 reels, 10 feed posts and a caption for every post. Every asset is already rendered in `marketing/out/`. Every reel has a Saudi Arabic voiceover, a music bed and UI sounds.
+Khayt (خيط) is the system a tailoring shop runs on. This plan covers the first 21 days on TikTok, Instagram and X: 13 reels, 10 feed posts and a caption for every post. Every asset is already rendered in `marketing/out/`. Every reel has a Saudi Arabic voiceover, a music bed and UI sounds.
 
 ## Two rules for every post
 
@@ -14,7 +14,7 @@ Khayt (خيط) is the system a tailoring shop runs on. This plan covers the firs
 | Launch day | No date appears in any content | Pick launch day and count back 7 days for Day 1. In this plan Day 1 is a Sunday, so the Fridays stay quiet |
 | Call to action | «احجز عرضاً تجريبياً» with «أو اطلب عرض سعر لمحلّك» underneath, and the link in the bio | Point the bio link to WhatsApp Business or a short form. To change the wording, edit `CONFIG` in `studio/content.js` and re-render |
 | Example shop numbers in r03 | The cost-of-remakes reel uses example figures: 300 thobes, an average of 320 ر.س, and 2,400 ر.س a month. That is the shop's own money, not Khayt's price | Drop r03 (Day 5) if you want no riyal amounts at all |
-| Handle | Not chosen yet. No handle is printed on any asset | Register the same name on TikTok, Instagram and Snapchat |
+| Handle | Not chosen yet. No handle is printed on any asset | Register the same name on Instagram, TikTok, X and Snapchat. X allows only letters, numbers and underscores, up to 15 characters, so avoid dots: for example `khayt`, `khayt_sa` or `khaytapp` |
 | What is live | The reels show features as the prototype shows them: the customer's file, the measurements on the thobe and the warning on a wrong number, customer approval by link, the workshop stages and the pickup message. Some of these are simulated in the prototype | Before Day 1, check that every feature a reel shows will be live. Pull any reel whose feature will not be |
 | Voiceover | Every scene has a line read by Mansour, a Saudi voice from the ElevenLabs library | Listen to r05 and r13 first. To change a line, edit `vo` in `studio/content.js` and re-run the sound steps in [How the assets are made](#how-the-assets-are-made) |
 | Music licence | The music under the voice was generated with ElevenLabs Music | Check that your ElevenLabs plan allows commercial use. If it does not, delete `out/music/bed.mp3` and re-render, and the reels keep the voice and UI sounds |
@@ -60,11 +60,50 @@ These rules come from the design system, applied to social:
 | TikTok | Reach. Shop owners and their staff scroll it after closing | 4 to 5 reels a week, 9:00 pm |
 | Instagram | Credibility. It is where a shop owner checks before replying. Reels, carousels and stories | The same reels, plus 3 carousels a week at 1:30 pm and daily stories |
 | WhatsApp Business | Conversion. Every call to action ends here: book a demo or ask for a quote. Quotes are sent here, privately | Reply within the hour during shop hours |
+| X | Conversation. Saudi business owners follow the trade and the news here. Post the reels and carousels natively and answer questions; make no separate content | Same days as TikTok |
 | Snapchat | Optional. Repost the reels to Spotlight; make no separate content | Same days as TikTok |
 
 The posting times are a starting guess: the midday break and after 9 pm. Check each platform's audience-activity chart after week 1 and adjust.
 
 **When someone asks for the price** in comments or DMs, reply: «يختلف حسب محلّك. أرسل لنا رسالة ونرسل لك عرض سعر.» Then continue the conversation on WhatsApp.
+
+## Profiles
+
+Use the same picture and name on Instagram, TikTok and X. The files are in `marketing/out/profile/`.
+
+**Picture.** The brand icon: the letter خ drawn as a thread, with the zari dot, on bisht ink. Each platform crops it to a circle, and it stays readable down to the 32 px avatar next to a comment. `preview.png` shows it at the sizes the apps use, in light and dark mode. `avatar-wordmark.png` is a spare with the full wordmark, but it cannot be read below about 56 px, so use the icon.
+
+**X header.** «يُقصّ مرة واحدة.» above the six steps of an order, with the last step, التسليم, in gold. Everything sits in the middle, clear of the avatar in both the Arabic and the English interface.
+
+| | Instagram | TikTok | X |
+| --- | --- | --- | --- |
+| Picture | `instagram-avatar.png`, 1080 × 1080 | `tiktok-avatar.png`, 1080 × 1080 | `x-avatar.png`, 400 × 400, and `x-header.png`, 1500 × 500 |
+| Name | خيط \| نظام محلات الخياطة | خيط \| نظام محلات الخياطة | خيط \| نظام محلات الخياطة |
+| Link | The booking link: WhatsApp Business or the short form | The same link. It needs a Business account | The same link, in the Website field |
+| Settings | Business account, category Software, and a WhatsApp contact button | Business account | Location: الرياض. Pin the launch film |
+
+The name puts «الخياطة» in the searchable name field. None of the bios has a price, a date or «قريباً».
+
+**Instagram bio** (146 of 150 characters):
+
+> نظام محل الخياطة، بالعربية أولاً.
+> من رقم جوال العميل إلى ثوب اعتمده بنفسه، يُقصّ مرة واحدة ويُسلَّم في موعده.
+> احجز عرضاً تجريبياً أو اطلب عرض سعر:
+
+EN: The system for a tailoring shop, Arabic first. From the customer's phone number to a thobe he approved himself, cut once and delivered on time. Book a demo or request a quote: (the link follows).
+
+**TikTok bio** (72 of 80 characters):
+
+> نظام محل الخياطة: من أول مقاس لين يستلم العميل ثوبه.
+> احجز عرضاً تجريبياً
+
+EN: The system for a tailoring shop, from the first measurement until the customer picks up his thobe. Book a demo.
+
+**X bio** (157 of 160 characters):
+
+> نظام محل الخياطة، بالعربية أولاً: المقاسات، التصميم، اعتماد العميل، الورشة، والتسليم. يُقصّ مرة واحدة ويُسلَّم في موعده. احجز عرضاً تجريبياً أو اطلب عرض سعر.
+
+EN: The system for a tailoring shop, Arabic first: measurements, design, customer approval, the workshop and handover. Cut once and delivered on time. Book a demo or request a quote.
 
 ## The three weeks
 
@@ -341,6 +380,7 @@ Everything is generated from one file, `marketing/studio/content.js`. Change a l
 cd marketing/studio
 npm install
 node render-posts.cjs           # 40 slides → out/posts
+node render-profile.cjs         # profile pictures and the X header → out/profile
 export ELEVENLABS_API_KEY=...   # needs Text to Speech, Speech to Text and Music
 node generate-vo.cjs --check    # voiceover → out/vo, each line checked against the script
 node generate-music.cjs         # music bed → out/music/bed.mp3 (once)
