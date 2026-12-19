@@ -35,7 +35,13 @@ export class TenantScopeError extends Error {
   override name = 'TenantScopeError';
 }
 
-const scope = new AsyncLocalStorage<{ tenantId: string }>();
+/**
+ * Which shop the current withTenant() call is for. Shared through globalThis, like the client
+ * below: Next.js loads route handlers and pages as separate copies of this module, and every
+ * copy must see the marker that any copy sets.
+ */
+const globalForStore = globalThis as typeof globalThis & { __khaytTenantScope?: AsyncLocalStorage<{ tenantId: string }> };
+const scope = (globalForStore.__khaytTenantScope ??= new AsyncLocalStorage<{ tenantId: string }>());
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

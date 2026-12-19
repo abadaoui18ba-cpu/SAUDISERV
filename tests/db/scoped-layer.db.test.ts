@@ -5,7 +5,7 @@
  * superuser, row-level security still applies and the expectations hold all the same.
  */
 import { PrismaPg } from '@prisma/adapter-pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@/generated/prisma/client';
 import { runScoped, scopeClient, TenantScopeError } from '@/server/tenant';
 import { createShop, dropShops, type TestShop } from './helpers';
@@ -54,5 +54,20 @@ describe('scoped layer without row-level security', () => {
 
   it('refuses model queries outside a shop context', async () => {
     await expect(scoped.branch.findMany()).rejects.toThrow(TenantScopeError);
+  });
+});
+
+describe('withTenant() in separately loaded copies of the module', () => {
+  // Next.js loads route handlers and pages as separate copies of src/server, while the
+  // database client is shared through globalThis: the "inside a shop" marker must be shared too.
+  it('works from a second copy once the first made the shared client', async () => {
+    vi.resetModules();
+    const first = await import('@/server/tenant');
+    await first.withTenant(a.tenantId, (tx) => tx.branch.count());
+    vi.resetModules();
+    const second = await import('@/server/tenant');
+    expect(second.withTenant).not.toBe(first.withTenant);
+    expect(await second.withTenant(a.tenantId, (tx) => tx.branch.count({ where: { id: a.branchId } }))).toBe(1);
+    expect(await second.withTenant(b.tenantId, (tx) => tx.branch.count({ where: { id: a.branchId } }))).toBe(0);
   });
 });
