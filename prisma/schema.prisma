@@ -45,6 +45,10 @@ model Tenant {
   counters         Counter[]
   auditLogs        AuditLog[]
   sessions         Session[]
+  customers        Customer[]
+  profiles         CustomerProfile[]
+  measurementSets  MeasurementSet[]
+  accessLogs       AccessLog[]
 
   @@map("tenants")
 }
@@ -70,8 +74,9 @@ model Branch {
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  staff  Staff[]
+  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff     Staff[]
+  customers Customer[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -114,9 +119,11 @@ model Staff {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
-  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch          Branch           @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  measurementSets MeasurementSet[]
+  accessLogs      AccessLog[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -189,6 +196,151 @@ model AddOn {
   @@unique([tenantId, id])
   @@unique([tenantId, code])
   @@map("add_ons")
+}
+
+// ---------------------------------------------------------------------------
+// Customers and measurements
+
+enum CustomerChannel {
+  whatsapp
+  sms
+  /// No messages: the customer collects with the printed receipt
+  receipt
+
+  @@map("customer_channel")
+}
+
+/// A customer of the shop. Personal data (PDPL): name, number, notes; the measurements of
+/// their profiles. The number is unique within the shop; a customer may have none.
+model Customer {
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  tenantId           String          @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// As the customer gives it, in any script
+  name               String
+  /// The name reduced for search (src/domain/search.ts searchKey)
+  nameKey            String          @map("name_key")
+  /// E.164; none for a customer without a phone
+  mobile             String?
+  homeBranchId       String          @map("home_branch_id") @db.Uuid
+  vip                Boolean         @default(false)
+  channel            CustomerChannel @default(whatsapp)
+  /// Agreed to marketing messages
+  marketingConsent   Boolean         @default(false) @map("marketing_consent")
+  /// When consent was last given or withdrawn
+  marketingConsentAt DateTime?       @map("marketing_consent_at") @db.Timestamptz(3)
+  /// Preferences and notes for the shop; never shown on customer link pages
+  notes              String?
+  /// A company account: tax invoices carry its name and VAT number
+  isCompany          Boolean         @default(false) @map("is_company")
+  vatNumber          String?         @map("vat_number")
+  /// The company's purchase-order number for its invoices
+  poNumber           String?         @map("po_number")
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  homeBranch Branch            @relation(fields: [tenantId, homeBranchId], references: [tenantId, id], onDelete: NoAction)
+  profiles   CustomerProfile[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, mobile])
+  @@index([tenantId, updatedAt])
+  @@map("customers")
+}
+
+enum ProfileRelation {
+  self
+  son
+  father
+  brother
+  relative
+  /// A standard size, for company accounts that order uniforms by size
+  size
+
+  @@map("profile_relation")
+}
+
+/// The person who wears it: the customer, a family member, or a standard size.
+model CustomerProfile {
+  id         String          @id @default(uuid(7)) @db.Uuid
+  tenantId   String          @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  customerId String          @map("customer_id") @db.Uuid
+  name       String
+  relation   ProfileRelation
+  /// For children: their measurements go out of date after 180 days instead of 365
+  birthYear  Int?            @map("birth_year")
+  sortOrder  Int             @default(0) @map("sort_order")
+  createdAt  DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer        Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  measurementSets MeasurementSet[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, customerId, sortOrder])
+  @@map("customer_profiles")
+}
+
+enum MeasurementSource {
+  /// Measured on the person
+  body
+  /// Taken from a thobe of theirs
+  sample
+  /// A quick check of length, chest and sleeve; the other values carried over
+  quick
+  /// Estimated, not measured: no order can be made from it
+  estimate
+
+  @@map("measurement_source")
+}
+
+/// One dated set of the nine thobe measures, in millimetres. Append-only: the app role may
+/// insert and read, never update or delete; a change is a new set.
+model MeasurementSet {
+  id        String            @id @default(uuid(7)) @db.Uuid
+  tenantId  String            @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  profileId String            @map("profile_id") @db.Uuid
+  takenById String            @map("taken_by_id") @db.Uuid
+  takenAt   DateTime          @default(now()) @map("taken_at") @db.Timestamptz(3)
+  source    MeasurementSource
+  length    Int
+  shoulder  Int
+  sleeve    Int
+  chest     Int
+  waist     Int
+  hip       Int
+  neck      Int
+  cuff      Int
+  hem       Int
+
+  tenant  Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  profile CustomerProfile @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: Cascade)
+  takenBy Staff           @relation(fields: [tenantId, takenById], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, profileId, takenAt])
+  @@map("measurement_sets")
+}
+
+/// Who opened or exported a customer's personal data, and when (PDPL access log).
+/// Append-only; kept after the customer is deleted, with no personal data in it.
+model AccessLog {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  at         DateTime @default(now()) @db.Timestamptz(3)
+  staffId    String   @map("staff_id") @db.Uuid
+  /// "customer.view" | "customer.export"
+  action     String
+  /// Not a foreign key: the entry outlives the customer
+  customerId String   @map("customer_id") @db.Uuid
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff  Staff  @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@index([tenantId, customerId, at])
+  @@index([tenantId, at])
+  @@map("access_logs")
 }
 
 // ---------------------------------------------------------------------------

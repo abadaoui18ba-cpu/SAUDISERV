@@ -8,8 +8,11 @@
 import 'dotenv/config';
 import pg from 'pg';
 
-/** Tables the app may read and insert into, but never change or delete from. */
-const APPEND_ONLY_TABLES = ['audit_logs'];
+/**
+ * Tables the app may read and insert into, but never change or delete from. Measurement sets
+ * go when their customer is deleted, by the foreign key's cascade, which runs as the owner.
+ */
+const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets'];
 /** Tables the app may never delete from (an operator removes a shop, not the app). */
 const NO_DELETE_TABLES = ['tenants'];
 /** Tables the app has no business reading. */

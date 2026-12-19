@@ -31,6 +31,10 @@ describe('scoped layer: shop A cannot read shop B', () => {
         tx.messageTemplate.findMany(),
         tx.counter.findMany(),
         tx.auditLog.findMany(),
+        tx.customer.findMany(),
+        tx.customerProfile.findMany(),
+        tx.measurementSet.findMany(),
+        tx.accessLog.findMany(),
       ]);
       expect(lists[0].map((t) => t.id)).toEqual([a.tenantId]);
       for (const rows of lists.slice(1)) {
@@ -48,6 +52,10 @@ describe('scoped layer: shop A cannot read shop B', () => {
       expect(await tx.garmentType.count({ where: { id: b.garmentId } })).toBe(0);
       expect(await tx.addOn.findUnique({ where: { id: b.addOnId } })).toBeNull();
       expect(await tx.messageTemplate.findUnique({ where: { id: b.templateId } })).toBeNull();
+      expect(await tx.customer.findUnique({ where: { id: b.customerId } })).toBeNull();
+      expect(await tx.customer.findFirst({ where: { mobile: '+966551234821', id: { not: a.customerId } } })).toBeNull();
+      expect(await tx.customerProfile.findUnique({ where: { id: b.profileId } })).toBeNull();
+      expect(await tx.measurementSet.findUnique({ where: { id: b.measurementSetId } })).toBeNull();
       // An explicit filter on the other shop does not widen the scope.
       expect(await tx.staff.findMany({ where: { tenantId: b.tenantId } })).toEqual([]);
     });
@@ -105,6 +113,22 @@ describe('scoped layer: shop A cannot change shop B', () => {
     ).rejects.toThrow();
     await expect(
       withTenant(a.tenantId, (tx) => tx.staff.update({ where: { id: a.staffId }, data: { branchId: b.branchId } })),
+    ).rejects.toThrow();
+    // Measurements of shop A for a profile of shop B, or a customer of A homed in a branch of B.
+    await expect(
+      withTenant(a.tenantId, (tx) =>
+        tx.measurementSet.create({
+          data: {
+            profileId: b.profileId,
+            takenById: a.staffId,
+            source: 'body',
+            ...{ length: 1480, shoulder: 470, sleeve: 620, chest: 1120, waist: 1040, hip: 1100, neck: 410, cuff: 240, hem: 620 },
+          },
+        }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      withTenant(a.tenantId, (tx) => tx.customer.update({ where: { id: a.customerId }, data: { homeBranchId: b.branchId } })),
     ).rejects.toThrow();
   });
 

@@ -11,6 +11,9 @@ export interface TestShop {
   garmentId: string;
   addOnId: string;
   templateId: string;
+  customerId: string;
+  profileId: string;
+  measurementSetId: string;
 }
 
 /** Creates a shop with one row in every shop table, through the app's own scoped layer. */
@@ -29,6 +32,19 @@ export async function createShop(label: string): Promise<TestShop> {
     });
     await nextNumber(tx, 'order');
     await audit(tx, { actorId: staff.id, action: 'test.create', entity: 'tenant', entityId: tenantId });
+    const customer = await tx.customer.create({
+      data: { name: `عميل ${label}`, nameKey: `عميل ${label.toLowerCase()}`, mobile: '+966551234821', homeBranchId: branch.id },
+    });
+    const profile = await tx.customerProfile.create({ data: { customerId: customer.id, name: `عميل ${label}`, relation: 'self' } });
+    const measurementSet = await tx.measurementSet.create({
+      data: {
+        profileId: profile.id,
+        takenById: staff.id,
+        source: 'body',
+        ...{ length: 1480, shoulder: 470, sleeve: 620, chest: 1120, waist: 1040, hip: 1100, neck: 410, cuff: 240, hem: 620 },
+      },
+    });
+    await tx.accessLog.create({ data: { staffId: staff.id, action: 'customer.view', customerId: customer.id } });
     return {
       tenantId,
       branchId: branch.id,
@@ -36,6 +52,9 @@ export async function createShop(label: string): Promise<TestShop> {
       garmentId: garment.id,
       addOnId: addOn.id,
       templateId: template.id,
+      customerId: customer.id,
+      profileId: profile.id,
+      measurementSetId: measurementSet.id,
     };
   });
 }
