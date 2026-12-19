@@ -14,18 +14,27 @@ import {
   usesTrimColour,
   type DesignPrice,
   type DesignSpec,
-  type ShopCatalog,
 } from '@/domain/catalog';
 import { formatMoney } from '@/i18n/format';
 import { colourName, priceLineName } from './text';
 
 /** The design as codes (dzSpecRows): what the customer approves and the workshop reads. */
-export function SpecRows({ spec, child, catalog, compact = false }: { spec: DesignSpec; child: boolean; catalog: ShopCatalog; /** Two columns where there is room, tighter rows */ compact?: boolean }) {
+export function SpecRows({
+  spec,
+  kid,
+  compact = false,
+}: {
+  spec: DesignSpec;
+  /** Named as a boy's thobe (asKidThobe) */
+  kid: boolean;
+  /** Two columns where there is room, tighter rows */
+  compact?: boolean;
+}) {
   const t = useTranslations('studio');
   const tc = useTranslations('catalog');
   const swatch = (hex: string) => <span aria-hidden="true" className="inline-block size-3 flex-none rounded-full border border-line align-[-1px]" style={{ background: hex }} />;
   const rows: { term: string; value: ReactNode }[] = [
-    { term: t('spec.garment'), value: tc(child && catalog.kidThobe !== null ? 'garments.kid_thobe' : 'garments.thobe') },
+    { term: t('spec.garment'), value: tc(kid ? 'garments.kid_thobe' : 'garments.thobe') },
     { term: t('spec.cloth'), value: tc(`cloths.${spec.cloth}`) },
     {
       term: t('spec.colourCode'),

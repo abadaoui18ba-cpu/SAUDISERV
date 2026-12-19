@@ -1,5 +1,5 @@
 import 'server-only';
-import { designPrice, parseSpec, type DesignPrice, type DesignSpec } from '@/domain/catalog';
+import { asKidThobe, designPrice, parseSpec, type DesignPrice, type DesignSpec } from '@/domain/catalog';
 import { approvalLinkState, CHANGE_NOTE_MAX, CHANGE_REQUESTS_PER_LINK, designNumber, type ApprovalLinkState } from '@/domain/design';
 import { isChild } from '@/domain/measurements';
 import { riyadhYear } from '@/i18n/format';
@@ -42,17 +42,22 @@ async function findLink(token: string): Promise<FoundLink | null> {
 
 export interface LinkPageView {
   state: ApprovalLinkState;
-  shopNameAr: string;
-  shopNameEn: string | null;
-  hasLogo: boolean;
-  /** D-201 */
-  number: string;
-  version: number;
-  /** Who the thobe is for */
-  personName: string;
-  /** Shown while open, and once approved */
+  shop: { nameAr: string; nameEn: string | null; hasLogo: boolean };
+  /** A phone number of the shop (E.164): the customer's branch first */
+  phone: string | null;
+  /**
+   * Only while the link is open, and once it is approved. A stopped link may have gone to
+   * the wrong number, so it shows no name and no design.
+   */
   design: {
+    /** D-201 */
+    number: string;
+    version: number;
+    /** Who the thobe is for */
+    personName: string;
     spec: DesignSpec;
+    /** Named as a boy's thobe */
+    kid: boolean;
     /** Null when the shop has no price yet, or no longer offers a choice: it can't be approved now */
     price: DesignPrice | null;
   } | null;
@@ -79,8 +84,8 @@ export async function openLink(token: string): Promise<LinkPageView | null> {
         status: true,
         version: true,
         spec: true,
-        changeNote: true,
         tenant: { select: { nameAr: true, nameEn: true, logoKey: true } },
+        customer: { select: { homeBranchId: true } },
         profile: { select: { name: true, birthYear: true } },
         approvals: { where: { version: link.version }, select: { approvedAt: true, snapshot: true } },
       },
@@ -95,24 +100,36 @@ export async function openLink(token: string): Promise<LinkPageView | null> {
       orderBy: { at: 'desc' },
       select: { at: true, note: true },
     });
+    const branches = await tx.branch.findMany({
+      where: { active: true, phone: { not: null } },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, phone: true },
+    });
+    const phone = (branches.find((b) => b.id === d.customer.homeBranchId) ?? branches[0])?.phone ?? null;
+
     const approval = d.approvals[0] ?? null;
+    const shown = (price: DesignPrice | null, kid: boolean): LinkPageView['design'] => ({
+      number: designNumber(d.number),
+      version: link.version,
+      personName: d.profile.name,
+      spec,
+      kid,
+      price,
+    });
     let design: LinkPageView['design'] = null;
     if (state === 'open') {
       const catalog = await loadCatalog(tx);
-      design = { spec, price: designPrice(spec, catalog, isChild(d.profile.birthYear, now, riyadhYear)) };
+      const child = isChild(d.profile.birthYear, now, riyadhYear);
+      design = shown(designPrice(spec, catalog, child), asKidThobe(catalog, child));
     } else if (state === 'approved' && approval) {
-      const price = (approval.snapshot as { price?: DesignPrice } | null)?.price ?? null;
-      design = { spec, price };
+      const frozen = approval.snapshot as { price?: DesignPrice; garment?: string } | null;
+      design = shown(frozen?.price ?? null, frozen?.garment === 'kid_thobe');
     }
     const latest = requests[0];
     return {
       state,
-      shopNameAr: d.tenant.nameAr,
-      shopNameEn: d.tenant.nameEn,
-      hasLogo: !!d.tenant.logoKey,
-      number: designNumber(d.number),
-      version: link.version,
-      personName: d.profile.name,
+      shop: { nameAr: d.tenant.nameAr, nameEn: d.tenant.nameEn, hasLogo: !!d.tenant.logoKey },
+      phone,
       design,
       expiresAt: link.expiresAt,
       approvedAt: state === 'approved' ? (approval?.approvedAt ?? null) : null,

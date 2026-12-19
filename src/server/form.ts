@@ -120,3 +120,12 @@ export class FormReader {
     return values;
   }
 }
+
+/**
+ * A file drawn in the browser and sent with the form (a signature, a picture of the design),
+ * as bytes; null when it is missing or too big. The service checks what it contains.
+ */
+export async function drawnFile(value: FormDataEntryValue | null, maxBytes: number): Promise<Uint8Array | null> {
+  if (!(value instanceof File) || value.size === 0 || value.size > maxBytes) return null;
+  return new Uint8Array(await value.arrayBuffer());
+}

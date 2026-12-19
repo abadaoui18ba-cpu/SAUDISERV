@@ -245,7 +245,7 @@ describe('designs and versions', () => {
     const edited = await saveDesign(reception, id, sent.revision, specFields(spec({}, { placket: 'hidden' })));
     expect(edited).toEqual({ ok: true, id, version: 2, revision: sent.revision + 1, newVersion: true });
     expect(await designOf(id)).toMatchObject({ status: 'draft', version: 2, link: null });
-    expect(await openLink(token)).toMatchObject({ state: 'outdated', design: null, version: 1 });
+    expect(await openLink(token)).toMatchObject({ state: 'outdated', design: null });
     expect(await eventsOf(id)).toEqual([
       { kind: 'created', version: 1 },
       { kind: 'sent', version: 1 },
@@ -334,16 +334,48 @@ describe('sending for approval', () => {
 
 describe('the approval link (rule 11)', () => {
   it('shows the design and its price, and nothing internal', async () => {
-    const { id } = await newDesign(spec(), { notes: 'ملاحظة داخلية: يدفع متأخراً' });
+    const { id } = await newDesign(spec(), { notes: 'ملاحظة داخلية: يدفع متأخراً', mobile: '+966551112233' });
     const token = await send(id);
     const page = await openLink(token);
-    expect(page).toMatchObject({ state: 'open', personName: 'خالد', version: 1, changeRequestsLeft: CHANGE_REQUESTS_PER_LINK, changeRequest: null });
+    expect(page).toMatchObject({
+      state: 'open',
+      design: { number: expect.stringMatching(/^D-\d+$/), version: 1, personName: 'خالد', kid: false },
+      changeRequestsLeft: CHANGE_REQUESTS_PER_LINK,
+      changeRequest: null,
+    });
     expect(page?.design?.price?.total).toBe(await totalOf(id));
     const shown = JSON.stringify(page);
     expect(shown).not.toContain('ملاحظة داخلية');
     expect(shown).not.toContain(reception.nameAr);
-    expect(shown).not.toContain('+9665');
+    expect(shown).not.toContain('551112233');
+    // The person's measurements shape nothing on the link: none are sent.
+    expect(shown).not.toContain('1480');
     expect((await designOf(id)).link?.openedAt).toBeInstanceOf(Date);
+  });
+
+  it("gives the shop's phone, the customer's branch first", async () => {
+    const { id } = await newDesign();
+    const token = await send(id);
+    expect(await openLink(token)).toMatchObject({ phone: null });
+    await withTenant(shop.tenantId, async (tx) => {
+      await tx.branch.create({ data: { nameAr: 'فرع آخر', kind: 'showroom', phone: '+966112000000', sortOrder: -1 } });
+    });
+    expect(await openLink(token)).toMatchObject({ phone: '+966112000000' });
+    await withTenant(shop.tenantId, (tx) => tx.branch.update({ where: { id: shop.branchId }, data: { phone: '+966114000000' } }));
+    expect(await openLink(token)).toMatchObject({ phone: '+966114000000' });
+    await withTenant(shop.tenantId, async (tx) => {
+      await tx.branch.update({ where: { id: shop.branchId }, data: { phone: null } });
+      await tx.branch.deleteMany({ where: { nameAr: 'فرع آخر' } });
+    });
+  });
+
+  it('shows no name and no design once the link is stopped: it may have gone to the wrong number', async () => {
+    const { id } = await newDesign();
+    const token = await send(id);
+    expect(await stopLink(reception, id)).toEqual({ ok: true });
+    const page = await openLink(token);
+    expect(page).toMatchObject({ state: 'stopped', design: null, changeRequest: null });
+    expect(JSON.stringify(page)).not.toContain('خالد');
   });
 
   it('opens nothing for a wrong, made-up or other token', async () => {

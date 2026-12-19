@@ -871,5 +871,50 @@
       "title": "Designs",
       "none": "No designs yet."
     }
+  },
+  "customerLink": {
+    "title": "Your thobe design",
+    "callShop": "Questions? Call the shop:",
+    "notFound": {
+      "title": "This link does not work",
+      "body": "Check that you opened the whole link from the message. If it still does not work, ask the shop to send it again."
+    },
+    "approval": {
+      "kicker": "{number} · Version {version}",
+      "for": "Thobe for {name}",
+      "ready": "Your design is ready to review",
+      "readyHint": "Check every detail, then approve it with your signature or ask for a change.",
+      "approve": "Approve design",
+      "change": "Ask for a change",
+      "changeLabel": "What would you like changed?",
+      "changeHint": "Up to {max} characters. The shop reads it with your design.",
+      "send": "Send request",
+      "sending": "Sending…",
+      "cancel": "Cancel",
+      "changeSent": "Your request was sent. The shop will send you a new version to review.",
+      "asked": "You asked for a change, {date}:",
+      "askedHint": "The shop will send you a new version. You can still approve this one.",
+      "noMoreRequests": "To ask for more changes, please contact the shop.",
+      "cantApprove": "This design can’t be approved yet: the shop needs to update it. Please contact the shop.",
+      "worksUntil": "This link works until {date}.",
+      "approvedTitle": "Design approved",
+      "approvedOn": "Approved {date}.",
+      "outdatedTitle": "This design has changed",
+      "outdatedBody": "The shop has changed your design since sending this link. It will send you a new link to review the new version.",
+      "stoppedTitle": "This link no longer works",
+      "stoppedBody": "The shop stopped this link. If you are waiting for a design, please contact the shop.",
+      "expiredTitle": "This link has expired",
+      "expiredBody": "Approval links work for {days} days. Ask the shop to send your design again.",
+      "errors": {
+        "closed": "This link no longer works. The page now shows why.",
+        "approved": "This design is already approved.",
+        "priceChanged": "The price changed, and the page now shows the new one. Check it, then sign again.",
+        "signature": "The signature didn’t come through. Please sign again.",
+        "image": "The picture of your design didn’t come through. Please try again.",
+        "note": "Write what you would like changed, in up to {max} characters.",
+        "limit": "You have sent {max} requests on this link. Please contact the shop.",
+        "failed": "That did not go through. Please try again in a moment."
+      }
+    }
   }
 }

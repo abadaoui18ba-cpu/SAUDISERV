@@ -190,6 +190,11 @@ export interface ShopCatalog {
 
 export const EMPTY_CATALOG: ShopCatalog = { thobe: null, kidThobe: null, prices: {}, off: [] };
 
+/** A child's thobe is named and priced as a boy's thobe only where the shop has that price. */
+export function asKidThobe(catalog: ShopCatalog, child: boolean): boolean {
+  return child && catalog.kidThobe !== null;
+}
+
 export function offered(catalog: ShopCatalog, k: string): boolean {
   return !catalog.off.includes(k);
 }
@@ -483,7 +488,7 @@ export interface DesignPrice {
  */
 export function designPrice(spec: DesignSpec, catalog: ShopCatalog, child: boolean): DesignPrice | null {
   if (catalog.thobe === null) return null;
-  const kid = child && catalog.kidThobe !== null;
+  const kid = asKidThobe(catalog, child);
   const lines: PriceLine[] = [{ kind: 'garment', garment: kid ? 'kid_thobe' : 'thobe', amount: kid ? (catalog.kidThobe ?? 0) : catalog.thobe }];
   const cloth = extraOf(catalog, key.cloth(spec.cloth));
   if (cloth) lines.push({ kind: 'cloth', cloth: spec.cloth, amount: cloth });

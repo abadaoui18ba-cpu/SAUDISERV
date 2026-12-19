@@ -14,6 +14,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
 import {
   applyPreset,
+  asKidThobe,
   BUTTONS,
   CLOTHS,
   colourHex,
@@ -479,7 +480,7 @@ export function StudioEditor(props: Props) {
           </div>
 
           <div hidden={panel !== 'spec'} className="flex flex-col gap-3">
-            <SpecRows spec={spec} child={person.child} catalog={catalog} />
+            <SpecRows spec={spec} kid={asKidThobe(catalog, person.child)} />
             <PriceList price={price} approved={design?.status === 'approved' && !dirty} canSetPrices={canSetPrices} />
             {actions}
           </div>
@@ -504,7 +505,7 @@ export function StudioEditor(props: Props) {
                   <ThobeFigure look={backLook} measurements={person.measurements} label={t('stage.figureBack', { name: person.name })} />
                 </div>
               ) : null}
-              <SpecRows spec={spec} child={person.child} catalog={catalog} />
+              <SpecRows spec={spec} kid={asKidThobe(catalog, person.child)} />
               {sheetMeasurements}
             </div>
             {dirty ? (

@@ -4,12 +4,12 @@ import { NextIntlClientProvider, useLocale, useTranslations, type AbstractIntlMe
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { IDLE } from '@/components/forms/state';
-import { drawFigure, loadLook } from '@/components/thobe/compose';
 import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
 import {
+  asKidThobe,
   COLOURS,
   isCustomColour,
   key,
@@ -25,13 +25,13 @@ import {
   type Preset,
   type ShopCatalog,
 } from '@/domain/catalog';
-import { DESIGN_IMAGE } from '@/domain/image';
 import type { Measurements } from '@/domain/measurements';
 import { directionOf, type Locale } from '@/i18n/config';
 import { formatMoney } from '@/i18n/format';
 import { isolate } from '@/i18n/text';
 import { COVER, FOCUS } from './Choices';
 import type { ScreenStep } from './context';
+import { designPicture } from './picture';
 import { SignaturePad, type SignaturePadHandle } from './SignaturePad';
 import { SpecRows } from './SpecRows';
 import type { CounterState } from './state';
@@ -276,7 +276,7 @@ function ScreenBody({
       <>
         <p className="m-0 text-[13px] font-bold text-tape">{t('approval')}</p>
         <Heading ref={heading}>{t('check')}</Heading>
-        <SpecRows spec={spec} child={child} catalog={catalog} compact />
+        <SpecRows spec={spec} kid={asKidThobe(catalog, child)} compact />
         <PriceRow label={t('price')} total={total} />
         <p id="customer-screen-sign-hint" className="m-0 text-muted">
           {t('signHint')}
@@ -414,17 +414,4 @@ function ScreenNote({ alert = false, children }: { alert?: boolean; children: Re
       </Note>
     </div>
   );
-}
-
-/** The front view as the customer saw it, half size, kept with the approval. */
-async function designPicture(spec: DesignSpec, measurements: Measurements | null): Promise<Blob | null> {
-  const look = lookOf(spec, 'front');
-  const canvas = document.createElement('canvas');
-  canvas.width = DESIGN_IMAGE.width;
-  canvas.height = DESIGN_IMAGE.height;
-  const images = await loadLook(look);
-  drawFigure(canvas, look, images, { measurements, font: getComputedStyle(document.body).fontFamily });
-  const webp = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.9));
-  // A browser that can't write WebP gives PNG instead; the server takes either.
-  return webp ?? new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }

@@ -25,7 +25,17 @@ const nextConfig: NextConfig = {
     serverActions: { bodySizeLimit: '2mb' },
   },
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      // A customer's private link: its address never goes to another site, and search engines leave it out.
+      {
+        source: '/l/:path*',
+        headers: [
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+    ];
   },
 };
 

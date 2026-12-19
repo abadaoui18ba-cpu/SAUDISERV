@@ -14,10 +14,12 @@
 
 /*
  * A browser works out light-dark() where the token is set, in that element's colour scheme:
- * so the tokens are set on the page, and again on the customer screen, which is always dark.
+ * so the tokens are set on the page, and again on what is always dark (the customer screen,
+ * the band at the top of a customer's link page).
  */
 :root,
-.k-screen {
+.k-screen,
+.k-dark {
   --bg: light-dark(#fbf9f4, #16130f);
   --surface: light-dark(#ffffff, #1c1813);
   --surface2: light-dark(#f1ede4, #25201a);
@@ -66,7 +68,11 @@
   color-scheme: dark;
 }
 
-:root[lang='ar'] {
+/* Arabic headings in Alexandria, wherever the tokens are set (outside any layer, like them). */
+:root[lang='ar'],
+.k-screen[lang='ar'],
+[lang='ar'] .k-dark,
+.k-dark[lang='ar'] {
   --display: 'Inter', 'Alexandria', 'IBM Plex Sans Arabic', system-ui, sans-serif;
 }
 
@@ -212,8 +218,8 @@
   .k-screen::backdrop {
     background: #16130f;
   }
-  .k-screen[lang='ar'] {
-    --display: 'Inter', 'Alexandria', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  .k-dark {
+    color-scheme: dark;
   }
   .k-screen-stage {
     background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, #edebe6 55%, #fff) 0, color-mix(in srgb, #edebe6 78%, #16130f) 75%);
