@@ -47,13 +47,24 @@ export function MeasurementForm(props: Props) {
 
 const round1 = (x: number) => Math.round(x * 10) / 10;
 
+const valuesOf = (set: ShownSet | null, unit: Unit) =>
+  Object.fromEntries(MEASURES.map((m) => [m, set ? String(fromMm(set.values[m], unit)) : ''])) as Record<Measure, string>;
+
 function Sheet({ unit, shown, previous, personName, mode }: Props) {
   const t = useTranslations('customers');
   const { state } = useActionForm();
   const id = useId();
-  const [typed, setTyped] = useState<Record<Measure, string>>(
-    () => Object.fromEntries(MEASURES.map((m) => [m, state.values?.[m] ?? (shown ? String(fromMm(shown.values[m], unit)) : '')])) as Record<Measure, string>,
-  );
+  const [typed, setTyped] = useState<Record<Measure, string>>(() => {
+    const saved = valuesOf(shown, unit);
+    return Object.fromEntries(MEASURES.map((m) => [m, state.values?.[m] ?? saved[m]])) as Record<Measure, string>;
+  });
+  // A new version on file (this form's save, or a quick check) replaces what the fields show:
+  // saving stale fields again would undo it.
+  const [basis, setBasis] = useState(shown?.id ?? null);
+  if ((shown?.id ?? null) !== basis) {
+    setBasis(shown?.id ?? null);
+    setTyped(valuesOf(shown, unit));
+  }
 
   // What the figure and the warnings show: typed values that read as measures, else the saved ones.
   const live = useMemo(() => {

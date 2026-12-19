@@ -1,6 +1,6 @@
 /**
  * Before the browser tests: remove what earlier runs left (their shops, accounts, codes and
- * texts, all under the test numbers), so a run starts clean and the per-address limit on
+ * texts, and the customers they added to the demo shop, all under the test numbers), so a run starts clean and the per-address limit on
  * sign-in codes isn't used up by earlier runs. Then check that the demo owner can sign in.
  */
 import { asOwner, DEMO_TENANT_ID, demoOwnerMobile, TEST_MOBILE_PREFIX, TEST_USER_AGENT } from './support/db';
@@ -23,6 +23,12 @@ export default async function globalSetup(): Promise<void> {
       await c.query('DELETE FROM tenants WHERE id = $1', [tenantId]);
       await c.query('COMMIT');
     }
+    // Customers the tests added to the demo shop; their people and measurements go with them.
+    await c.query('DELETE FROM access_logs WHERE tenant_id = $1 AND customer_id IN (SELECT id FROM customers WHERE tenant_id = $1 AND mobile LIKE $2)', [
+      DEMO_TENANT_ID,
+      prefix,
+    ]);
+    await c.query('DELETE FROM customers WHERE tenant_id = $1 AND mobile LIKE $2', [DEMO_TENANT_ID, prefix]);
     await c.query('DELETE FROM users WHERE mobile LIKE $1', [prefix]);
     await c.query('DELETE FROM sign_in_codes WHERE mobile LIKE $1', [prefix]);
     await c.query('DELETE FROM dev_outbox WHERE to_number LIKE $1', [prefix]);

@@ -110,6 +110,16 @@ test('the owner invites a person, who joins with their own number and sees only 
   // The front desk has no setup: no start-here steps, and the server answers 404.
   await expect(theirs.getByRole('heading', { name: 'ابدأ من هنا' })).toHaveCount(0);
   expect((await theirs.goto('/settings/team'))?.status()).toBe(404);
+  // It opens and measures customers, but a customer's data and its deletion stay with the owner.
+  await theirs.goto('/customers/new');
+  await theirs.getByLabel('الاسم', { exact: true }).fill('عميل بلا جوال');
+  await theirs.getByRole('button', { name: 'حفظ العميل' }).click();
+  await expect(theirs).toHaveURL(/\/customers\/[0-9a-f-]{36}\?created=person$/);
+  await expect(theirs.getByRole('button', { name: 'حفظ المقاسات' })).toBeVisible();
+  await expect(theirs.getByRole('region', { name: 'البيانات والخصوصية' })).toHaveCount(0);
+  const customer = new URL(theirs.url()).pathname;
+  expect((await theirs.request.get(`${customer}/export`)).status()).toBe(404);
+  expect((await theirs.goto(`${customer}/delete`))?.status()).toBe(404);
   await theirs.close();
 
   await page.reload();
