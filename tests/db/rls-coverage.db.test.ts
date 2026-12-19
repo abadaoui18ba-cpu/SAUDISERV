@@ -48,6 +48,31 @@ describe('row-level security coverage', () => {
     expect(defaults).toHaveLength(tables.length);
     for (const d of defaults) expect(d.column_default, d.table_name).toBe('app_current_tenant()');
   });
+
+  it('makes every link between shop tables carry the shop, so a row cannot point at another shop', async () => {
+    const tables = await tenantTables();
+    const links = await asOwner(async (client) => {
+      const res = await client.query<{ name: string; from_table: string; to_table: string; from_cols: string[]; to_cols: string[] }>(
+        `SELECT c.conname AS name, src.relname AS from_table, dst.relname AS to_table,
+                ARRAY(SELECT a.attname::text FROM unnest(c.conkey) WITH ORDINALITY k(n, i)
+                        JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.n ORDER BY k.i) AS from_cols,
+                ARRAY(SELECT a.attname::text FROM unnest(c.confkey) WITH ORDINALITY k(n, i)
+                        JOIN pg_attribute a ON a.attrelid = c.confrelid AND a.attnum = k.n ORDER BY k.i) AS to_cols
+           FROM pg_constraint c
+           JOIN pg_class src ON src.oid = c.conrelid
+           JOIN pg_class dst ON dst.oid = c.confrelid
+          WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace`,
+      );
+      return res.rows;
+    });
+    const betweenShopTables = links.filter((l) => tables.includes(l.from_table) && tables.includes(l.to_table));
+    expect(betweenShopTables.length).toBeGreaterThan(0);
+    for (const link of betweenShopTables) {
+      const at = link.from_cols.indexOf('tenant_id');
+      expect(at, `${link.name}: ${link.from_cols.join(', ')}`).toBeGreaterThanOrEqual(0);
+      expect(link.to_cols[at], link.name).toBe('tenant_id');
+    }
+  });
 });
 
 describe('app database role', () => {
