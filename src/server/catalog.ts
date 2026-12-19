@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomBytes } from 'node:crypto';
 import {
   emptyLists,
   parsePrice,
@@ -11,6 +12,7 @@ import {
 import { toLatinDigits } from '@/domain/phone';
 import { can, canOpen } from '@/domain/roles';
 import { audit } from './audit';
+import { isUuid } from './ids';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, PermissionError, type Viewer } from './viewer';
 
@@ -252,5 +254,175 @@ export async function saveChoices(viewer: Viewer, section: CatalogSection, input
     const changed = Object.keys(after).length;
     if (changed) await audit(tx, { actorId: viewer.staffId, action: 'price.catalog_changed', entity: 'catalog', entityId: section, before, after });
     return { ok: true, changed };
+  });
+}
+
+/* ---------- garments ordered directly, and add-ons ---------- */
+
+/**
+ * Garments other than the thobe (an abaya, a bisht, a uniform) and alterations, which are
+ * ordered directly with a price and working days; and the add-ons such orders can have
+ * (brief section 5; decision 70: a design's own extras are in its price, so add-ons are for
+ * these orders only). Neither is deleted: orders keep pointing at them. They are switched off.
+ */
+export type DirectKind = 'other' | 'alteration';
+export const DIRECT_KINDS = ['other', 'alteration'] as const satisfies readonly DirectKind[];
+
+/** Longest name of a garment or an add-on. */
+export const ITEM_NAME_MAX = 60;
+
+export interface DirectGarmentRow {
+  id: string;
+  kind: DirectKind;
+  nameAr: string;
+  nameEn: string | null;
+  /** Halalas */
+  price: number;
+  workDays: number;
+  active: boolean;
+}
+
+export interface AddOnRow {
+  id: string;
+  nameAr: string;
+  nameEn: string | null;
+  /** Halalas */
+  price: number;
+  needsEmbroidery: boolean;
+  active: boolean;
+}
+
+export interface OrderCatalog {
+  garments: DirectGarmentRow[];
+  addOns: AddOnRow[];
+}
+
+export async function getOrderCatalog(viewer: Viewer): Promise<OrderCatalog> {
+  assertEditPrices(viewer);
+  return withTenant(viewer.tenantId, async (tx) => {
+    const garments = await tx.garmentType.findMany({
+      where: { kind: { in: [...DIRECT_KINDS] } },
+      orderBy: [{ active: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, kind: true, nameAr: true, nameEn: true, basePrice: true, workDays: true, active: true },
+    });
+    const addOns = await tx.addOn.findMany({
+      orderBy: [{ active: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, nameAr: true, nameEn: true, price: true, needsEmbroidery: true, active: true },
+    });
+    return {
+      garments: garments.map(({ basePrice, kind, ...g }) => ({ ...g, kind: kind as DirectKind, price: basePrice })),
+      addOns,
+    };
+  });
+}
+
+export type ItemProblem = 'required' | 'tooLong' | 'price' | 'workDays';
+
+export interface DirectGarmentInput {
+  kind: DirectKind;
+  nameAr: string;
+  nameEn: string | null;
+  /** As typed, in riyals */
+  price: string;
+  /** As typed */
+  workDays: string;
+  active: boolean;
+}
+
+export type SaveItemResult<F extends string> =
+  | { ok: true; id: string; changed: boolean }
+  | { ok: false; reason: 'notFound' }
+  | { ok: false; reason: 'invalid'; problems: Partial<Record<F, ItemProblem>> };
+
+function checkNames(nameAr: string, nameEn: string | null, problems: Partial<Record<'nameAr' | 'nameEn', ItemProblem>>) {
+  const ar = nameAr.trim();
+  const en = nameEn?.trim() || null;
+  if (!ar) problems.nameAr = 'required';
+  else if (ar.length > ITEM_NAME_MAX) problems.nameAr = 'tooLong';
+  if (en && en.length > ITEM_NAME_MAX) problems.nameEn = 'tooLong';
+  return { nameAr: ar, nameEn: en };
+}
+
+/** Whether a row already holds every value wanted. */
+const holds = <T extends object>(row: T, want: T) => (Object.keys(want) as (keyof T)[]).every((k) => row[k] === want[k]);
+
+/** A new row's code: stable and unique in the shop, never shown. */
+const newCode = (prefix: string) => `${prefix}-${randomBytes(4).toString('hex')}`;
+
+/** Adds a garment ordered directly (id null) or changes one. */
+export async function saveDirectGarment(
+  viewer: Viewer,
+  id: string | null,
+  input: DirectGarmentInput,
+): Promise<SaveItemResult<'nameAr' | 'nameEn' | 'price' | 'workDays'>> {
+  assertEditPrices(viewer);
+  if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
+  const problems: Partial<Record<'nameAr' | 'nameEn' | 'price' | 'workDays', ItemProblem>> = {};
+  const names = checkNames(input.nameAr, input.nameEn, problems);
+  const price = input.price.trim() ? parsePrice(input.price) : null;
+  if (!input.price.trim()) problems.price = 'required';
+  else if (price === null || price <= 0 || price > PRICE_MAX) problems.price = 'price';
+  const workDays = input.workDays.trim() ? readWorkDays(input.workDays) : null;
+  if (!input.workDays.trim()) problems.workDays = 'required';
+  else if (workDays === null) problems.workDays = 'workDays';
+  if (Object.keys(problems).length || price === null || workDays === null) return { ok: false, reason: 'invalid', problems };
+
+  const want = { kind: input.kind, ...names, basePrice: price, workDays, active: input.active };
+  return withTenant(viewer.tenantId, async (tx) => {
+    if (id === null) {
+      const last = await tx.garmentType.aggregate({ _max: { sortOrder: true } });
+      const created = await tx.garmentType.create({
+        data: { ...want, code: newCode(input.kind === 'alteration' ? 'alt' : 'g'), sortOrder: (last._max.sortOrder ?? 0) + 1 },
+        select: { id: true },
+      });
+      await audit(tx, { actorId: viewer.staffId, action: 'price.garment_changed', entity: 'garment_type', entityId: created.id, after: want });
+      return { ok: true, id: created.id, changed: true };
+    }
+    const row = await tx.garmentType.findFirst({
+      where: { id, kind: { in: [...DIRECT_KINDS] } },
+      select: { kind: true, nameAr: true, nameEn: true, basePrice: true, workDays: true, active: true },
+    });
+    if (!row) return { ok: false, reason: 'notFound' };
+    if (holds(row, want)) return { ok: true, id, changed: false };
+    await tx.garmentType.update({ where: { id }, data: want });
+    await audit(tx, { actorId: viewer.staffId, action: 'price.garment_changed', entity: 'garment_type', entityId: id, before: row, after: want });
+    return { ok: true, id, changed: true };
+  });
+}
+
+export interface AddOnInput {
+  nameAr: string;
+  nameEn: string | null;
+  /** As typed, in riyals */
+  price: string;
+  needsEmbroidery: boolean;
+  active: boolean;
+}
+
+/** Adds an add-on (id null) or changes one. */
+export async function saveAddOn(viewer: Viewer, id: string | null, input: AddOnInput): Promise<SaveItemResult<'nameAr' | 'nameEn' | 'price'>> {
+  assertEditPrices(viewer);
+  if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
+  const problems: Partial<Record<'nameAr' | 'nameEn' | 'price', ItemProblem>> = {};
+  const names = checkNames(input.nameAr, input.nameEn, problems);
+  const price = input.price.trim() ? parsePrice(input.price) : null;
+  if (!input.price.trim()) problems.price = 'required';
+  else if (price === null || price <= 0 || price > PRICE_MAX) problems.price = 'price';
+  if (Object.keys(problems).length || price === null) return { ok: false, reason: 'invalid', problems };
+
+  const want = { nameAr: names.nameAr, nameEn: names.nameEn, price, needsEmbroidery: input.needsEmbroidery, active: input.active };
+  return withTenant(viewer.tenantId, async (tx) => {
+    if (id === null) {
+      const last = await tx.addOn.aggregate({ _max: { sortOrder: true } });
+      const created = await tx.addOn.create({ data: { ...want, code: newCode('a'), sortOrder: (last._max.sortOrder ?? 0) + 1 }, select: { id: true } });
+      await audit(tx, { actorId: viewer.staffId, action: 'price.addon_changed', entity: 'add_on', entityId: created.id, after: want });
+      return { ok: true, id: created.id, changed: true };
+    }
+    const row = await tx.addOn.findUnique({ where: { id }, select: { nameAr: true, nameEn: true, price: true, needsEmbroidery: true, active: true } });
+    if (!row) return { ok: false, reason: 'notFound' };
+    if (holds(row, want)) return { ok: true, id, changed: false };
+    await tx.addOn.update({ where: { id }, data: want });
+    await audit(tx, { actorId: viewer.staffId, action: 'price.addon_changed', entity: 'add_on', entityId: id, before: row, after: want });
+    return { ok: true, id, changed: true };
   });
 }

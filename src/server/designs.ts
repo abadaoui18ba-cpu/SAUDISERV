@@ -184,7 +184,8 @@ export interface DesignPerson {
   freshness: Freshness;
 }
 
-const PROFILE_SELECT = {
+/** The person and their latest measurements, as the studio and orders load them. */
+export const PROFILE_SELECT = {
   id: true,
   name: true,
   relation: true,
@@ -196,12 +197,12 @@ const PROFILE_SELECT = {
   },
 } as const satisfies Prisma.CustomerProfileSelect;
 
-const CUSTOMER_SELECT = { id: true, name: true, mobile: true, channel: true } as const satisfies Prisma.CustomerSelect;
+export const CUSTOMER_SELECT = { id: true, name: true, mobile: true, channel: true } as const satisfies Prisma.CustomerSelect;
 
-type ProfileRow = Prisma.CustomerProfileGetPayload<{ select: typeof PROFILE_SELECT }>;
-type CustomerRow = Prisma.CustomerGetPayload<{ select: typeof CUSTOMER_SELECT }>;
+export type ProfileRow = Prisma.CustomerProfileGetPayload<{ select: typeof PROFILE_SELECT }>;
+export type CustomerRow = Prisma.CustomerGetPayload<{ select: typeof CUSTOMER_SELECT }>;
 
-function personOf(customer: CustomerRow, profile: ProfileRow, now: Date): DesignPerson {
+export function personOf(customer: CustomerRow, profile: ProfileRow, now: Date): DesignPerson {
   const child = childNow(profile.birthYear, now);
   const set = profile.measurementSets[0] ?? null;
   return {

@@ -509,7 +509,9 @@
       "removed": "The person was removed.",
       "tooMany": "That is the limit: {max} people per customer.",
       "hasMeasurements": "This person has saved measurements, so they stay in the profile.",
-      "relationAge": "{relation}, {age, plural, one {# year} other {# years}}"
+      "relationAge": "{relation}, {age, plural, one {# year} other {# years}}",
+      "hasDesigns": "This person has designs, so they stay in the profile.",
+      "hasOrders": "This person has orders, so they stay in the profile."
     },
     "relations": {
       "self": "Self",
@@ -539,7 +541,8 @@
       "confirm": "I understand this is permanent",
       "mustConfirm": "Confirm that you understand this is permanent.",
       "submit": "Delete for good",
-      "done": "The customer and their data were deleted."
+      "done": "The customer and their data were deleted.",
+      "hasOrders": "This customer has orders, so they can't be deleted yet. Deleting a customer with orders comes with payments and invoices (M6), which keep the shop's tax records."
     }
   },
   "catalog": {

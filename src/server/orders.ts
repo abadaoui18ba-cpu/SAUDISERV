@@ -1,0 +1,1496 @@
+import 'server-only';
+import { randomInt } from 'node:crypto';
+import { Prisma } from '@/generated/prisma/client';
+import { addDays, addWorkDays, isDay, riyadhDay, riyadhMoment, riyadhTime, weekdayOf, type Day } from '@/domain/calendar';
+import { parseSpec, type DesignPrice, type DesignSpec, type Garment } from '@/domain/catalog';
+import { mobileTail, type Channel, type Relation } from '@/domain/customer';
+import { MEASURES, type Freshness, type Measurements, type Source } from '@/domain/measurements';
+import {
+  canCancel,
+  CANCEL_REASON_MAX,
+  checkDeposit,
+  checkFitting,
+  checkPromisedDay,
+  DEFAULT_FITTING_TIME,
+  DELIVERY_NOTE_MAX,
+  designNeedsEmbroidery,
+  isPaymentMethod,
+  itemPrice,
+  needsNote,
+  NOTE_MAX,
+  orderedDirectly,
+  orderNumber,
+  orderState,
+  orderType,
+  pickupCode,
+  parseOrderNumber,
+  QUANTITY_MAX,
+  stagesFor,
+  type GarmentKind,
+  type OrderFilter,
+  type OrderSort,
+  type OrderSource,
+  type OrderState,
+  type OrderType,
+  type PaymentMethod,
+  type Stage,
+  type Workload,
+} from '@/domain/order';
+import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot } from '@/domain/order-item';
+import { can, canOpen } from '@/domain/roles';
+import { parseCustomerQuery } from '@/domain/search';
+import type { OrderSettings } from '@/domain/settings';
+import { logAccess } from './access-log';
+import { audit } from './audit';
+import { nextNumber } from './counters';
+import { CUSTOMER_SELECT, personOf, PROFILE_SELECT, type ApprovalSnapshot, type DesignPerson, type ProfileRow } from './designs';
+import { isUuid } from './ids';
+import { loadSettings } from './settings';
+import { withTenant, type TenantDb } from './tenant';
+import { PermissionError, type Viewer } from './viewer';
+
+/**
+ * Orders (brief section 5, rules 3 to 7 and 9): taken at the counter from an approved design,
+ * or directly for other garments, alterations and rework; their price, deposit, promised date,
+ * fitting and pickup code; the list with its filters; the order page with its timeline.
+ *
+ * The owner and the front desk take and change orders ("take orders"); the driver opens them
+ * to deliver. Production (M5), payments after the deposit and the handover (M6), and the
+ * customer's messages (M7) come later.
+ */
+
+function assertOrders(viewer: Viewer): void {
+  if (!canOpen(viewer.role, 'orders')) throw new PermissionError('This role does not open orders');
+}
+
+function assertTakeOrders(viewer: Viewer): void {
+  assertOrders(viewer);
+  if (!can(viewer.role, 'takeOrders')) throw new PermissionError('This role does not take orders');
+}
+
+function assertFittings(viewer: Viewer): void {
+  if (!canOpen(viewer.role, 'fittings')) throw new PermissionError('This role does not open fittings');
+}
+
+/** Measurements are shown to those who open customers; the driver does not need them. */
+const seesMeasurements = (viewer: Viewer) => canOpen(viewer.role, 'customers');
+
+/** A day as stored in a date column, and back. */
+const dateOf = (day: Day) => new Date(`${day}T00:00:00.000Z`);
+const dayOf = (date: Date): Day => date.toISOString().slice(0, 10);
+
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const measuresOf = (row: Measurements): Measurements => Object.fromEntries(MEASURES.map((m) => [m, row[m]])) as Measurements;
+
+type LatestSet = ProfileRow['measurementSets'][number];
+const frozenSet = (set: LatestSet): FrozenMeasurements => ({ setId: set.id, takenAt: set.takenAt.toISOString(), source: set.source, mm: measuresOf(set) });
+
+/** Holds the order's row until the transaction ends, so two people can't change it at once. */
+async function lockOrder(tx: TenantDb, id: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id}::uuid FOR UPDATE`;
+}
+
+/**
+ * The workshop's load for the suggested date (rule 6): pieces of open orders waiting for or
+ * in cutting and sewing, and the daily pieces of the active tailors.
+ */
+export async function loadWorkload(tx: TenantDb): Promise<Workload> {
+  const queued = await tx.orderItem.aggregate({ where: { stage: { in: ['new', 'cut', 'sew'] }, order: { cancelledAt: null } }, _sum: { quantity: true } });
+  const tailors = await tx.staff.aggregate({ where: { role: 'tailor', active: true }, _sum: { dailyCapacity: true } });
+  return { queuedPieces: queued._sum.quantity ?? 0, tailorPiecesPerDay: tailors._sum.dailyCapacity ?? 0 };
+}
+
+interface BranchOption {
+  id: string;
+  nameAr: string;
+  nameEn: string | null;
+}
+
+/** Orders are taken and collected at the shop's active showrooms. */
+async function showrooms(tx: TenantDb): Promise<BranchOption[]> {
+  return tx.branch.findMany({ where: { kind: 'showroom', active: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true } });
+}
+
+/** The garment's names as frozen in an item, read without checking the whole snapshot. */
+function frozenNames(snapshot: unknown, fallback: { nameAr: string; nameEn: string | null }): { nameAr: string; nameEn: string | null } {
+  const g = (snapshot as { garment?: { nameAr?: unknown; nameEn?: unknown } } | null)?.garment;
+  return typeof g?.nameAr === 'string' ? { nameAr: g.nameAr, nameEn: typeof g.nameEn === 'string' ? g.nameEn : null } : fallback;
+}
+
+/* ---------- a new order ---------- */
+
+export interface OrderableDesign {
+  id: string;
+  number: number;
+  version: number;
+  approvedAt: Date;
+  /** One piece at the approved price, halalas */
+  price: number;
+  garment: Garment;
+  workDays: number;
+  needsEmbroidery: boolean;
+  spec: DesignSpec;
+  /** Orders already taken from this version, not cancelled */
+  orderNumbers: number[];
+}
+
+export interface OrderableGarment {
+  id: string;
+  kind: 'other' | 'alteration';
+  nameAr: string;
+  nameEn: string | null;
+  /** Halalas */
+  price: number;
+  workDays: number;
+}
+
+export interface OrderableAddOn {
+  id: string;
+  nameAr: string;
+  nameEn: string | null;
+  price: number;
+  needsEmbroidery: boolean;
+}
+
+/** A delivered piece that can be made again at no charge. */
+export interface ReworkablePiece {
+  itemId: string;
+  orderNumber: number;
+  orderedAt: Date;
+  garment: FrozenGarment;
+  design: { number: number; version: number } | null;
+  quantity: number;
+  workDays: number;
+}
+
+export interface NewOrderContext {
+  today: Day;
+  settings: OrderSettings;
+  workload: Workload;
+  person: DesignPerson;
+  /** The customer's people, to order for another of them */
+  profiles: { id: string; name: string }[];
+  /** The person's approved designs, the latest first */
+  designs: OrderableDesign[];
+  /** Other garments and alterations, ordered directly */
+  garments: OrderableGarment[];
+  addOns: OrderableAddOn[];
+  rework: ReworkablePiece[];
+  branches: BranchOption[];
+  /** Where the order is taken unless changed: the viewer's showroom, else the first */
+  branchId: string | null;
+}
+
+/** What the counter needs to take an order for one of a customer's people; nothing is saved. */
+export async function newOrderContext(viewer: Viewer, customerId: string, profileId: string | null): Promise<NewOrderContext | null> {
+  assertTakeOrders(viewer);
+  if (!isUuid(customerId) || (profileId !== null && !isUuid(profileId))) return null;
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx) => {
+    const customer = await tx.customer.findUnique({
+      where: { id: customerId },
+      select: { ...CUSTOMER_SELECT, profiles: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } } },
+    });
+    if (!customer) return null;
+    const chosen = profileId ?? customer.profiles[0]?.id;
+    if (!chosen) return null;
+    const profile = await tx.customerProfile.findFirst({ where: { id: chosen, customerId }, select: PROFILE_SELECT });
+    if (!profile) return null;
+
+    const garmentRows = await tx.garmentType.findMany({
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, code: true, kind: true, nameAr: true, nameEn: true, basePrice: true, workDays: true, active: true },
+    });
+    const studioDays = (code: Garment) => garmentRows.find((g) => g.code === code)?.workDays ?? null;
+
+    const designRows = await tx.design.findMany({
+      where: { customerId, profileId: profile.id, status: 'approved' },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+      select: { id: true, number: true, version: true, approvals: { orderBy: { version: 'desc' }, take: 1, select: { version: true, approvedAt: true, total: true, snapshot: true } } },
+    });
+    const ordered = designRows.length
+      ? await tx.orderItem.findMany({
+          where: { designId: { in: designRows.map((d) => d.id) }, order: { cancelledAt: null } },
+          select: { designId: true, designVersion: true, order: { select: { number: true } } },
+        })
+      : [];
+    const designs: OrderableDesign[] = [];
+    for (const d of designRows) {
+      const a = d.approvals[0];
+      const snap = a?.version === d.version ? (a.snapshot as Partial<ApprovalSnapshot> | null) : null;
+      const spec = parseSpec(snap?.spec);
+      const garment: Garment = snap?.garment === 'kid_thobe' ? 'kid_thobe' : 'thobe';
+      const workDays = studioDays(garment);
+      if (!a || !spec || workDays === null) continue;
+      designs.push({
+        id: d.id,
+        number: d.number,
+        version: d.version,
+        approvedAt: a.approvedAt,
+        price: a.total,
+        garment,
+        workDays,
+        needsEmbroidery: designNeedsEmbroidery(spec),
+        spec,
+        orderNumbers: ordered.filter((o) => o.designId === d.id && o.designVersion === d.version).map((o) => o.order.number),
+      });
+    }
+
+    const garments: OrderableGarment[] = garmentRows
+      .filter((g): g is typeof g & { kind: 'other' | 'alteration' } => g.active && orderedDirectly(g.kind))
+      .map((g) => ({ id: g.id, kind: g.kind, nameAr: g.nameAr, nameEn: g.nameEn, price: g.basePrice, workDays: g.workDays }));
+    const addOns = await tx.addOn.findMany({
+      where: { active: true },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+      select: { id: true, nameAr: true, nameEn: true, price: true, needsEmbroidery: true },
+    });
+
+    const delivered = await tx.orderItem.findMany({
+      where: { stage: 'done', order: { customerId, profileId: profile.id, cancelledAt: null } },
+      orderBy: [{ order: { createdAt: 'desc' } }, { position: 'asc' }],
+      take: 20,
+      select: {
+        id: true,
+        quantity: true,
+        snapshot: true,
+        designVersion: true,
+        garmentType: { select: { workDays: true } },
+        design: { select: { number: true } },
+        order: { select: { number: true, createdAt: true } },
+      },
+    });
+    const rework: ReworkablePiece[] = [];
+    for (const i of delivered) {
+      const snap = parseItemSnapshot(i.snapshot);
+      if (!snap) continue;
+      rework.push({
+        itemId: i.id,
+        orderNumber: i.order.number,
+        orderedAt: i.order.createdAt,
+        garment: snap.garment,
+        design: i.design && i.designVersion !== null ? { number: i.design.number, version: i.designVersion } : null,
+        quantity: i.quantity,
+        workDays: i.garmentType.workDays,
+      });
+    }
+
+    const branches = await showrooms(tx);
+    const settings = (await loadSettings(tx)).orders;
+    const workload = await loadWorkload(tx);
+    // The form shows the person's measurements: opening it is logged like the customer's page.
+    await logAccess(tx, viewer, customerId, 'customer.view', now);
+    return {
+      today: riyadhDay(now),
+      settings,
+      workload,
+      person: personOf(customer, profile, now),
+      profiles: customer.profiles,
+      designs,
+      garments,
+      addOns,
+      rework,
+      branches,
+      branchId: branches.find((b) => b.id === viewer.branchId)?.id ?? branches[0]?.id ?? null,
+    };
+  });
+}
+
+export type OrderSourceInput =
+  | { kind: 'design'; designId: string; version: number }
+  | { kind: 'garment'; garmentTypeId: string; addOnIds: string[] }
+  | { kind: 'rework'; itemId: string };
+
+export interface NewOrderInput {
+  customerId: string;
+  profileId: string;
+  branchId: string;
+  source: OrderSourceInput;
+  quantity: number;
+  rush: boolean;
+  /** What to make or change, for the workshop */
+  note: string | null;
+  promisedOn: string;
+  /** The total the counter showed, halalas */
+  shownTotal: number;
+  deposit: { amount: number; method: string } | null;
+  fitting: { day: string; time: string } | null;
+  delivery: { note: string | null } | null;
+}
+
+export type NewOrderField = 'quantity' | 'note' | 'promisedOn' | 'deposit' | 'method' | 'fitting' | 'deliveryNote' | 'branch';
+export type NewOrderProblem = 'invalid' | 'required' | 'tooLong' | 'tooMany' | 'past' | 'far' | 'tooMuch' | 'afterPromised';
+
+export type CreateOrderResult =
+  | { ok: true; id: string; number: number }
+  | { ok: false; reason: 'invalid'; problems: Partial<Record<NewOrderField, NewOrderProblem>> }
+  /** The prices changed since the form was opened: the total is now this */
+  | { ok: false; reason: 'priceChanged'; total: number }
+  /** Made to measure, and the person's measurements are missing, estimated or out of date (rule 3) */
+  | { ok: false; reason: 'measurements'; state: Freshness['state'] }
+  /**
+   * notApproved: the design is not approved as it was shown (a new version, or not yet);
+   * notOffered: the garment or an add-on was switched off; notDelivered: only a delivered
+   * piece is made again as rework
+   */
+  | { ok: false; reason: 'notFound' | 'notApproved' | 'notOffered' | 'notDelivered' };
+
+/** What is being ordered, resolved from the source and frozen into the item. */
+interface Piece {
+  source: OrderSource;
+  garmentTypeId: string;
+  garmentKind: GarmentKind;
+  workDays: number;
+  design: { id: string; number: number; version: number } | null;
+  base: number;
+  addOns: number[];
+  needsEmbroidery: boolean;
+  free: boolean;
+  /** Made to measure: needs measurements that are still valid */
+  measured: boolean;
+  maxQuantity: number;
+  reworkOfId: string | null;
+  snapshot: ItemSnapshot;
+}
+
+type Resolved = { ok: true; piece: Piece } | Extract<CreateOrderResult, { reason: 'notFound' | 'notApproved' | 'notOffered' | 'notDelivered' }>;
+
+const GARMENT_SELECT = { id: true, code: true, kind: true, nameAr: true, nameEn: true, workDays: true } as const satisfies Prisma.GarmentTypeSelect;
+const frozenGarment = (g: { code: string; kind: GarmentKind; nameAr: string; nameEn: string | null }): FrozenGarment => ({
+  code: g.code,
+  kind: g.kind,
+  nameAr: g.nameAr,
+  nameEn: g.nameEn,
+});
+
+async function resolvePiece(tx: TenantDb, input: NewOrderInput, profile: ProfileRow): Promise<Resolved> {
+  const s = input.source;
+  const latest = profile.measurementSets[0] ?? null;
+
+  if (s.kind === 'design') {
+    if (!isUuid(s.designId)) return { ok: false, reason: 'notFound' };
+    const d = await tx.design.findUnique({
+      where: { id: s.designId },
+      select: {
+        id: true,
+        number: true,
+        status: true,
+        version: true,
+        customerId: true,
+        profileId: true,
+        approvals: { orderBy: { version: 'desc' }, take: 1, select: { version: true, approvedAt: true, total: true, snapshot: true } },
+      },
+    });
+    if (!d || d.customerId !== input.customerId || d.profileId !== input.profileId) return { ok: false, reason: 'notFound' };
+    const a = d.approvals[0];
+    if (d.status !== 'approved' || d.version !== s.version || a?.version !== d.version) return { ok: false, reason: 'notApproved' };
+    const snap = a.snapshot as Partial<ApprovalSnapshot> | null;
+    const spec = parseSpec(snap?.spec);
+    const price = snap?.price;
+    if (!spec || !price || !Array.isArray(price.lines) || typeof price.total !== 'number') return { ok: false, reason: 'notFound' };
+    // The garment it was priced as; kept even when switched off since, for the work days.
+    const g = await tx.garmentType.findFirst({ where: { code: snap?.garment === 'kid_thobe' ? 'kid_thobe' : 'thobe' }, select: GARMENT_SELECT });
+    if (!g) return { ok: false, reason: 'notFound' };
+    return {
+      ok: true,
+      piece: {
+        source: 'design',
+        garmentTypeId: g.id,
+        garmentKind: g.kind,
+        workDays: g.workDays,
+        design: { id: d.id, number: d.number, version: d.version },
+        base: a.total,
+        addOns: [],
+        needsEmbroidery: designNeedsEmbroidery(spec),
+        free: false,
+        measured: true,
+        maxQuantity: QUANTITY_MAX,
+        reworkOfId: null,
+        snapshot: {
+          kind: 'design',
+          garment: frozenGarment(g),
+          design: { id: d.id, number: d.number, version: d.version, approvedAt: a.approvedAt.toISOString() },
+          spec,
+          price: price as DesignPrice,
+          measurements: latest ? frozenSet(latest) : null,
+        },
+      },
+    };
+  }
+
+  if (s.kind === 'garment') {
+    if (!isUuid(s.garmentTypeId) || !Array.isArray(s.addOnIds) || !s.addOnIds.every(isUuid)) return { ok: false, reason: 'notFound' };
+    const g = await tx.garmentType.findUnique({ where: { id: s.garmentTypeId }, select: { ...GARMENT_SELECT, basePrice: true, active: true } });
+    if (!g) return { ok: false, reason: 'notFound' };
+    if (!g.active || !orderedDirectly(g.kind)) return { ok: false, reason: 'notOffered' };
+    const ids = [...new Set(s.addOnIds)];
+    const addOns = ids.length
+      ? await tx.addOn.findMany({
+          where: { id: { in: ids } },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: { code: true, nameAr: true, nameEn: true, price: true, needsEmbroidery: true, active: true },
+        })
+      : [];
+    if (addOns.length !== ids.length) return { ok: false, reason: 'notFound' };
+    if (addOns.some((a) => !a.active)) return { ok: false, reason: 'notOffered' };
+    const frozenAddOns: FrozenAddOn[] = addOns.map(({ active: _active, ...a }) => a);
+    const measured = g.kind === 'other';
+    return {
+      ok: true,
+      piece: {
+        source: 'garment',
+        garmentTypeId: g.id,
+        garmentKind: g.kind,
+        workDays: g.workDays,
+        design: null,
+        base: g.basePrice,
+        addOns: addOns.map((a) => a.price),
+        needsEmbroidery: addOns.some((a) => a.needsEmbroidery),
+        free: false,
+        measured,
+        maxQuantity: QUANTITY_MAX,
+        reworkOfId: null,
+        snapshot: {
+          kind: 'garment',
+          garment: frozenGarment(g),
+          basePrice: g.basePrice,
+          addOns: frozenAddOns,
+          // An alteration changes a garment the customer brings: it is not cut from measurements.
+          measurements: measured && latest ? frozenSet(latest) : null,
+        },
+      },
+    };
+  }
+
+  if (!isUuid(s.itemId)) return { ok: false, reason: 'notFound' };
+  const it = await tx.orderItem.findUnique({
+    where: { id: s.itemId },
+    select: {
+      quantity: true,
+      stage: true,
+      needsEmbroidery: true,
+      garmentTypeId: true,
+      designId: true,
+      designVersion: true,
+      snapshot: true,
+      garmentType: { select: { kind: true, workDays: true } },
+      design: { select: { number: true } },
+      order: { select: { id: true, customerId: true, profileId: true, cancelledAt: true } },
+    },
+  });
+  if (!it || it.order.customerId !== input.customerId || it.order.profileId !== input.profileId) return { ok: false, reason: 'notFound' };
+  if (it.stage !== 'done' || it.order.cancelledAt) return { ok: false, reason: 'notDelivered' };
+  const snap = parseItemSnapshot(it.snapshot);
+  if (!snap) return { ok: false, reason: 'notFound' };
+  // Made again from the person's latest real measurements: they may have been taken again to fix it.
+  const measurements = snap.measurements && latest && latest.source !== 'estimate' ? frozenSet(latest) : snap.measurements;
+  return {
+    ok: true,
+    piece: {
+      source: 'rework',
+      garmentTypeId: it.garmentTypeId,
+      garmentKind: it.garmentType.kind,
+      workDays: it.garmentType.workDays,
+      design: it.designId && it.design && it.designVersion !== null ? { id: it.designId, number: it.design.number, version: it.designVersion } : null,
+      base: 0,
+      addOns: [],
+      needsEmbroidery: it.needsEmbroidery,
+      free: true,
+      measured: false,
+      maxQuantity: it.quantity,
+      reworkOfId: it.order.id,
+      snapshot: { ...snap, measurements },
+    },
+  };
+}
+
+/**
+ * Takes an order (rule 5): checks what is ordered, the price the counter showed, the deposit,
+ * the promised date and the fitting, then creates the order with its pickup code, the deposit
+ * as a payment, the fitting, and the first entries of its timeline.
+ */
+export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise<CreateOrderResult> {
+  assertTakeOrders(viewer);
+  if (!isUuid(input.customerId) || !isUuid(input.profileId)) return { ok: false, reason: 'notFound' };
+  const now = new Date();
+  const today = riyadhDay(now);
+
+  const problems: Partial<Record<NewOrderField, NewOrderProblem>> = {};
+  const quantityOk = Number.isInteger(input.quantity) && input.quantity >= 1 && input.quantity <= QUANTITY_MAX;
+  if (!quantityOk) problems.quantity = 'invalid';
+  const note = input.note?.trim() || null;
+  if (note && note.length > NOTE_MAX) problems.note = 'tooLong';
+  const promisedOk = isDay(input.promisedOn);
+  if (!promisedOk) problems.promisedOn = 'invalid';
+  else {
+    const check = checkPromisedDay(input.promisedOn, today);
+    if (check !== 'ok') problems.promisedOn = check;
+  }
+  if (input.deposit && !isPaymentMethod(input.deposit.method)) problems.method = 'invalid';
+  if (input.fitting) {
+    const { day, time } = input.fitting;
+    if (!isDay(day) || !TIME.test(time)) problems.fitting = 'invalid';
+    else if (promisedOk) {
+      const check = checkFitting(day, time, input.promisedOn, now);
+      if (check !== 'ok') problems.fitting = check;
+    }
+  }
+  const deliveryNote = input.delivery?.note?.trim() || null;
+  if (deliveryNote && deliveryNote.length > DELIVERY_NOTE_MAX) problems.deliveryNote = 'tooLong';
+  if (!isUuid(input.branchId)) problems.branch = 'invalid';
+
+  return withTenant(viewer.tenantId, async (tx): Promise<CreateOrderResult> => {
+    const customer = await tx.customer.findUnique({ where: { id: input.customerId }, select: CUSTOMER_SELECT });
+    const profile = customer ? await tx.customerProfile.findFirst({ where: { id: input.profileId, customerId: customer.id }, select: PROFILE_SELECT }) : null;
+    if (!customer || !profile) return { ok: false, reason: 'notFound' };
+    if (!problems.branch && !(await tx.branch.findFirst({ where: { id: input.branchId, kind: 'showroom', active: true }, select: { id: true } }))) {
+      problems.branch = 'invalid';
+    }
+
+    const resolved = await resolvePiece(tx, input, profile);
+    if (!resolved.ok) return resolved;
+    const piece = resolved.piece;
+    if (piece.measured) {
+      // Rule 3: nothing is cut from missing, estimated or out-of-date measurements.
+      const state = personOf(customer, profile, now).freshness.state;
+      if (state !== 'valid') return { ok: false, reason: 'measurements', state };
+    }
+    if (quantityOk && input.quantity > piece.maxQuantity) problems.quantity = 'tooMany';
+    if (!note && needsNote(piece.source, piece.garmentKind)) problems.note = 'required';
+
+    const settings = (await loadSettings(tx)).orders;
+    const price = itemPrice({ base: piece.base, addOns: piece.addOns, quantity: input.quantity, rush: input.rush, rushPercent: settings.rushPercent, free: piece.free });
+    if (!problems.quantity && price.total !== input.shownTotal) return { ok: false, reason: 'priceChanged', total: price.total };
+    if (input.deposit && !problems.quantity) {
+      const check = checkDeposit(input.deposit.amount, price.total);
+      if (check !== 'ok') problems.deposit = check === 'amount' ? 'invalid' : 'tooMuch';
+    }
+    if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
+
+    const number = await nextNumber(tx, 'order');
+    const type: OrderType = orderType(piece.source, piece.garmentKind, input.quantity);
+    const order = await tx.order.create({
+      data: {
+        number,
+        customerId: customer.id,
+        profileId: profile.id,
+        branchId: input.branchId,
+        type,
+        rush: input.rush,
+        promisedOn: dateOf(input.promisedOn),
+        total: price.total,
+        pickupCode: pickupCode(randomInt),
+        delivery: !!input.delivery,
+        deliveryNote: input.delivery ? deliveryNote : null,
+        reworkOfId: piece.reworkOfId,
+        createdById: viewer.staffId,
+        createdAt: now,
+      },
+      select: { id: true },
+    });
+    const item = await tx.orderItem.create({
+      data: {
+        orderId: order.id,
+        position: 1,
+        garmentTypeId: piece.garmentTypeId,
+        designId: piece.design?.id ?? null,
+        designVersion: piece.design?.version ?? null,
+        quantity: input.quantity,
+        unitPrice: price.unit,
+        total: price.total,
+        needsEmbroidery: piece.needsEmbroidery,
+        note,
+        snapshot: piece.snapshot as unknown as Prisma.InputJsonValue,
+      },
+      select: { id: true },
+    });
+    await tx.orderEvent.create({
+      data: {
+        orderId: order.id,
+        itemId: item.id,
+        at: now,
+        kind: piece.source === 'design' ? 'created_from_design' : 'created',
+        staffId: viewer.staffId,
+        data: piece.source === 'design' && piece.design ? { design: piece.design.number, version: piece.design.version } : Prisma.DbNull,
+      },
+    });
+    if (input.deposit) {
+      const method = input.deposit.method as PaymentMethod;
+      await tx.payment.create({ data: { orderId: order.id, branchId: input.branchId, at: now, kind: 'deposit', method, amount: input.deposit.amount, staffId: viewer.staffId } });
+      await tx.orderEvent.create({ data: { orderId: order.id, at: now, kind: 'deposit', staffId: viewer.staffId, data: { amount: input.deposit.amount, method } } });
+      await audit(tx, { actorId: viewer.staffId, action: 'payment.created', entity: 'order', entityId: order.id, after: { number, kind: 'deposit', method, amount: input.deposit.amount } });
+    }
+    if (input.fitting) {
+      const at = riyadhMoment(input.fitting.day, input.fitting.time);
+      await tx.fitting.create({ data: { orderId: order.id, at } });
+      await tx.orderEvent.create({ data: { orderId: order.id, at: now, kind: 'fitting_booked', staffId: viewer.staffId, data: { at: at.toISOString() } } });
+    }
+    await audit(tx, { actorId: viewer.staffId, action: 'order.created', entity: 'order', entityId: order.id, after: { number, type, total: price.total, quantity: input.quantity } });
+    await tx.customer.update({ where: { id: customer.id }, data: { updatedAt: now } });
+    return { ok: true, id: order.id, number };
+  });
+}
+
+/* ---------- the list ---------- */
+
+export interface OrderListItem {
+  id: string;
+  number: number;
+  type: OrderType;
+  rush: boolean;
+  promisedOn: Day;
+  state: OrderState;
+  stage: Stage;
+  /** 0 to 1, for the progress bar */
+  progress: number;
+  total: number;
+  paid: number;
+  /** Still to pay; nothing for a cancelled order */
+  balance: number;
+  createdAt: Date;
+  delivery: boolean;
+  customerId: string;
+  customerName: string;
+  /** The person it is for, when not the customer */
+  profileName: string | null;
+  mobileTail: string | null;
+  branchAr: string;
+  branchEn: string | null;
+  items: { quantity: number; nameAr: string; nameEn: string | null }[];
+}
+
+interface ListRow {
+  id: string;
+  number: number;
+  type: OrderType;
+  rush: boolean;
+  promisedOn: string;
+  stage: Stage;
+  total: number;
+  createdAt: Date;
+  cancelledAt: Date | null;
+  delivery: boolean;
+  customerId: string;
+  customerName: string;
+  mobile: string | null;
+  profileName: string;
+  relation: Relation;
+  branchAr: string;
+  branchEn: string | null;
+  paid: number;
+  balance: number;
+  items: unknown;
+}
+
+interface ListItemJson {
+  stage: Stage;
+  needsEmbroidery: boolean;
+  quantity: number;
+  nameAr: string | null;
+  nameEn: string | null;
+}
+
+const LIST_SQL = Prisma.sql`
+  SELECT o.id, o.number, o.type::text AS type, o.rush, to_char(o.promised_on, 'YYYY-MM-DD') AS "promisedOn", o.stage::text AS stage, o.total,
+         o.created_at AS "createdAt", o.cancelled_at AS "cancelledAt", o.delivery,
+         c.id AS "customerId", c.name AS "customerName", c.mobile, p.name AS "profileName", p.relation::text AS relation,
+         b.name_ar AS "branchAr", b.name_en AS "branchEn",
+         pay.paid, (CASE WHEN o.cancelled_at IS NULL THEN o.total ELSE 0 END - pay.paid) AS balance,
+         (SELECT json_agg(json_build_object('stage', i.stage, 'needsEmbroidery', i.needs_embroidery, 'quantity', i.quantity,
+                                            'nameAr', COALESCE(i.snapshot->'garment'->>'nameAr', g.name_ar), 'nameEn', COALESCE(i.snapshot->'garment'->>'nameEn', g.name_en))
+                          ORDER BY i.position)
+            FROM order_items i JOIN garment_types g ON g.tenant_id = i.tenant_id AND g.id = i.garment_type_id
+           WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id) AS items
+    FROM orders o
+    JOIN customers c ON c.tenant_id = o.tenant_id AND c.id = o.customer_id
+    JOIN customer_profiles p ON p.tenant_id = o.tenant_id AND p.id = o.profile_id
+    JOIN branches b ON b.tenant_id = o.tenant_id AND b.id = o.branch_id
+    CROSS JOIN LATERAL (SELECT COALESCE(sum(y.amount), 0)::int AS paid FROM payments y WHERE y.tenant_id = o.tenant_id AND y.order_id = o.id) pay`;
+
+function listItem(row: ListRow, today: Day): OrderListItem {
+  const raw = typeof row.items === 'string' ? (JSON.parse(row.items) as unknown) : row.items;
+  const items = (Array.isArray(raw) ? raw : []) as ListItemJson[];
+  const pieces = items.length ? items.map((i) => ({ stage: i.stage, needsEmbroidery: i.needsEmbroidery })) : [{ stage: row.stage, needsEmbroidery: false }];
+  const seq = stagesFor(pieces.some((p) => p.needsEmbroidery));
+  return {
+    id: row.id,
+    number: row.number,
+    type: row.type,
+    rush: row.rush,
+    promisedOn: row.promisedOn,
+    state: orderState({ cancelled: row.cancelledAt !== null, promised: row.promisedOn, items: pieces }, today),
+    stage: row.stage,
+    progress: Math.max(0, seq.indexOf(row.stage)) / (seq.length - 1),
+    total: row.total,
+    paid: row.paid,
+    balance: row.balance,
+    createdAt: row.createdAt,
+    delivery: row.delivery,
+    customerId: row.customerId,
+    customerName: row.customerName,
+    profileName: row.relation === 'self' ? null : row.profileName,
+    mobileTail: mobileTail(row.mobile),
+    branchAr: row.branchAr,
+    branchEn: row.branchEn,
+    items: items.map((i) => ({ quantity: i.quantity, nameAr: i.nameAr ?? '', nameEn: i.nameEn })),
+  };
+}
+
+/** Which orders a filter of the list shows (rule 7 for late); cancelled ones only under All. */
+function filterSql(filter: OrderFilter, today: Day): Prisma.Sql {
+  switch (filter) {
+    case 'open':
+      return Prisma.sql`o.cancelled_at IS NULL AND o.stage <> 'done'`;
+    case 'late':
+      return Prisma.sql`o.cancelled_at IS NULL AND o.stage NOT IN ('ready', 'done') AND o.promised_on < ${today}::date`;
+    case 'ready':
+      return Prisma.sql`o.cancelled_at IS NULL AND o.stage = 'ready'`;
+    case 'delivered':
+      return Prisma.sql`o.cancelled_at IS NULL AND o.stage = 'done'`;
+    case 'all':
+      return Prisma.sql`TRUE`;
+  }
+}
+
+/** LIKE takes % and _ as patterns: typed ones are letters. */
+const literal = (text: string) => text.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+
+/** The list's search: an order number (A-1049 or 1049), the customer's name, or their mobile number. */
+function searchSql(typed: string): Prisma.Sql {
+  const query = parseCustomerQuery(typed);
+  const number = parseOrderNumber(typed);
+  switch (query.kind) {
+    case 'all':
+      return Prisma.sql`TRUE`;
+    case 'mobile':
+      return Prisma.sql`c.mobile = ${query.mobile}`;
+    case 'digits':
+      return number !== null ? Prisma.sql`(o.number = ${number} OR c.mobile LIKE ${`%${query.digits}%`})` : Prisma.sql`c.mobile LIKE ${`%${query.digits}%`}`;
+    case 'name':
+      if (number !== null) return Prisma.sql`o.number = ${number}`;
+      return Prisma.join(
+        query.words.map((w) => Prisma.sql`c.name_key LIKE ${`%${literal(w)}%`}`),
+        ' AND ',
+      );
+  }
+}
+
+const SORT_SQL: Record<OrderSort, Prisma.Sql> = {
+  promised: Prisma.sql`o.promised_on ASC, o.number ASC`,
+  newest: Prisma.sql`o.created_at DESC, o.number DESC`,
+  balance: Prisma.sql`balance DESC, o.promised_on ASC, o.number ASC`,
+};
+
+async function selectOrders(tx: TenantDb, where: Prisma.Sql[], sort: OrderSort, limit: number, today: Day): Promise<OrderListItem[]> {
+  const rows = await tx.$queryRaw<ListRow[]>`${LIST_SQL} WHERE o.tenant_id = app_current_tenant() AND ${Prisma.join(where, ' AND ')} ORDER BY ${SORT_SQL[sort]} LIMIT ${limit}`;
+  return rows.map((r) => listItem(r, today));
+}
+
+/** Orders a list shows at most; more means searching or filtering. */
+export const ORDER_LIST_LIMIT = 100;
+
+export interface OrderListQuery {
+  filter: OrderFilter;
+  sort: OrderSort;
+  /** The search as typed */
+  q: string;
+  /** One showroom's orders, or all */
+  branchId: string | null;
+}
+
+export interface OrderList {
+  today: Day;
+  items: OrderListItem[];
+  /** More orders match than the list shows */
+  more: boolean;
+  /** Orders per filter, for the branch chosen and without the search */
+  counts: Record<OrderFilter, number>;
+  branches: BranchOption[];
+}
+
+export async function listOrders(viewer: Viewer, query: OrderListQuery): Promise<OrderList> {
+  assertOrders(viewer);
+  const today = riyadhDay(new Date());
+  return withTenant(viewer.tenantId, async (tx) => {
+    const branches = await showrooms(tx);
+    const branchId = query.branchId && isUuid(query.branchId) ? query.branchId : null;
+    const branch = branchId ? Prisma.sql`o.branch_id = ${branchId}::uuid` : Prisma.sql`TRUE`;
+    const items = await selectOrders(tx, [branch, filterSql(query.filter, today), searchSql(query.q)], query.sort, ORDER_LIST_LIMIT + 1, today);
+    const [c] = await tx.$queryRaw<Record<OrderFilter, number>[]>`
+      SELECT count(*) FILTER (WHERE ${filterSql('open', today)})::int AS open,
+             count(*) FILTER (WHERE ${filterSql('late', today)})::int AS late,
+             count(*) FILTER (WHERE ${filterSql('ready', today)})::int AS ready,
+             count(*) FILTER (WHERE ${filterSql('delivered', today)})::int AS delivered,
+             count(*)::int AS "all"
+        FROM orders o WHERE o.tenant_id = app_current_tenant() AND ${branch}`;
+    return {
+      today,
+      items: items.slice(0, ORDER_LIST_LIMIT),
+      more: items.length > ORDER_LIST_LIMIT,
+      counts: c ?? { open: 0, late: 0, ready: 0, delivered: 0, all: 0 },
+      branches,
+    };
+  });
+}
+
+/** A customer's orders, the latest first, for their page. */
+export async function customerOrders(viewer: Viewer, customerId: string): Promise<OrderListItem[]> {
+  assertOrders(viewer);
+  if (!isUuid(customerId)) return [];
+  const today = riyadhDay(new Date());
+  return withTenant(viewer.tenantId, (tx) => selectOrders(tx, [Prisma.sql`o.customer_id = ${customerId}::uuid`], 'newest', 50, today));
+}
+
+export interface DesignOrder {
+  id: string;
+  number: number;
+  version: number;
+  state: OrderState;
+  promisedOn: Day;
+}
+
+/** Orders taken from a design, the latest first, for the studio. */
+export async function designOrders(viewer: Viewer, designId: string): Promise<DesignOrder[]> {
+  assertOrders(viewer);
+  if (!isUuid(designId)) return [];
+  const today = riyadhDay(new Date());
+  const rows = await withTenant(viewer.tenantId, (tx) =>
+    tx.orderItem.findMany({
+      where: { designId },
+      orderBy: { order: { number: 'desc' } },
+      take: 20,
+      select: {
+        designVersion: true,
+        order: { select: { id: true, number: true, promisedOn: true, cancelledAt: true, items: { select: { stage: true, needsEmbroidery: true } } } },
+      },
+    }),
+  );
+  return rows.map((r) => ({
+    id: r.order.id,
+    number: r.order.number,
+    version: r.designVersion ?? 0,
+    promisedOn: dayOf(r.order.promisedOn),
+    state: orderState({ cancelled: r.order.cancelledAt !== null, promised: dayOf(r.order.promisedOn), items: r.order.items }, today),
+  }));
+}
+
+/* ---------- one order ---------- */
+
+export type OrderEventKind =
+  | 'created'
+  | 'created_from_design'
+  | 'deposit'
+  | 'promised_changed'
+  | 'fitting_booked'
+  | 'fitting_moved'
+  | 'fitting_cancelled'
+  | 'fitting_done'
+  | 'delivery_changed'
+  | 'cancelled'
+  | 'refunded';
+
+/** What an entry of the timeline says, read from what was stored with it. */
+export type OrderEventDetail =
+  | { kind: 'created' }
+  | { kind: 'created_from_design'; design: number | null; version: number | null }
+  | { kind: 'deposit' | 'refunded'; amount: number | null; method: PaymentMethod | null }
+  | { kind: 'promised_changed'; from: Day | null; to: Day | null }
+  | { kind: 'fitting_booked' | 'fitting_cancelled' | 'fitting_done'; at: string | null }
+  | { kind: 'fitting_moved'; from: string | null; to: string | null }
+  | { kind: 'delivery_changed'; delivery: boolean; note: string | null }
+  | { kind: 'cancelled'; reason: string | null };
+
+export interface OrderEventView {
+  id: string;
+  at: Date;
+  staffNameAr: string | null;
+  staffNameEn: string | null;
+  detail: OrderEventDetail;
+}
+
+function eventDetail(kind: OrderEventKind, data: unknown, note: string | null): OrderEventDetail {
+  const d = (data && typeof data === 'object' && !Array.isArray(data) ? data : {}) as Record<string, unknown>;
+  const num = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
+  const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  switch (kind) {
+    case 'created':
+      return { kind };
+    case 'created_from_design':
+      return { kind, design: num(d.design), version: num(d.version) };
+    case 'deposit':
+    case 'refunded':
+      return { kind, amount: num(d.amount), method: isPaymentMethod(d.method) ? d.method : null };
+    case 'promised_changed':
+      return { kind, from: str(d.from), to: str(d.to) };
+    case 'fitting_booked':
+    case 'fitting_cancelled':
+    case 'fitting_done':
+      return { kind, at: str(d.at) };
+    case 'fitting_moved':
+      return { kind, from: str(d.from), to: str(d.to) };
+    case 'delivery_changed':
+      return { kind, delivery: d.delivery === true, note: str(d.note) };
+    case 'cancelled':
+      return { kind, reason: note };
+  }
+}
+
+export interface ItemMeasurements {
+  setId: string;
+  takenAt: Date;
+  source: Source;
+  takenByAr: string | null;
+  takenByEn: string | null;
+  /** Millimetres */
+  values: Measurements;
+}
+
+export interface OrderItemView {
+  id: string;
+  position: number;
+  quantity: number;
+  unitPrice: number;
+  total: number;
+  needsEmbroidery: boolean;
+  stage: Stage;
+  /** The stages this piece goes through */
+  stages: Stage[];
+  note: string | null;
+  garment: FrozenGarment;
+  /** From an approved design: its choices and the price lines the customer approved */
+  design: { id: string; number: number; version: number; approvedAt: Date; spec: DesignSpec; price: DesignPrice } | null;
+  /** Ordered directly: the garment's price and the add-ons, when ordered */
+  basePrice: number | null;
+  addOns: FrozenAddOn[];
+  /** The measurements it is made from; only for those who open customers */
+  measurements: ItemMeasurements | null;
+}
+
+export interface PaymentView {
+  id: string;
+  at: Date;
+  kind: 'deposit' | 'payment' | 'refund';
+  method: PaymentMethod;
+  amount: number;
+  staffNameAr: string;
+  staffNameEn: string | null;
+}
+
+export interface FittingView {
+  id: string;
+  at: Date;
+  status: 'booked' | 'done' | 'cancelled';
+}
+
+export interface OrderView {
+  id: string;
+  number: number;
+  type: OrderType;
+  rush: boolean;
+  promisedOn: Day;
+  today: Day;
+  state: OrderState;
+  stage: Stage;
+  progress: number;
+  total: number;
+  paid: number;
+  balance: number;
+  pickupCode: string;
+  delivery: boolean;
+  deliveryNote: string | null;
+  createdAt: Date;
+  createdByAr: string;
+  createdByEn: string | null;
+  cancelledAt: Date | null;
+  cancelReason: string | null;
+  branch: BranchOption;
+  customer: { id: string; name: string; mobile: string | null; channel: Channel };
+  profile: { id: string; name: string; relation: Relation };
+  items: OrderItemView[];
+  payments: PaymentView[];
+  /** The fitting booked, else the last one done */
+  fitting: FittingView | null;
+  events: OrderEventView[];
+  reworkOf: { number: number } | null;
+  reworks: { number: number }[];
+  /** Whether the viewer may change it (take orders) */
+  canEdit: boolean;
+  /** Nothing cut yet: it can still be cancelled, if nothing was paid */
+  cancellable: boolean;
+  /** Pieces delivered: one can be made again at no charge */
+  reworkable: boolean;
+}
+
+const ORDER_SELECT = {
+  id: true,
+  number: true,
+  type: true,
+  rush: true,
+  promisedOn: true,
+  stage: true,
+  total: true,
+  pickupCode: true,
+  delivery: true,
+  deliveryNote: true,
+  createdAt: true,
+  cancelledAt: true,
+  cancelReason: true,
+  customer: { select: { id: true, name: true, mobile: true, channel: true } },
+  profile: { select: { id: true, name: true, relation: true } },
+  branch: { select: { id: true, nameAr: true, nameEn: true } },
+  createdBy: { select: { nameAr: true, nameEn: true } },
+  reworkOf: { select: { number: true } },
+  reworks: { orderBy: { number: 'asc' }, select: { number: true } },
+  items: {
+    orderBy: { position: 'asc' },
+    select: {
+      id: true,
+      position: true,
+      quantity: true,
+      unitPrice: true,
+      total: true,
+      needsEmbroidery: true,
+      stage: true,
+      note: true,
+      snapshot: true,
+      garmentType: { select: { code: true, kind: true, nameAr: true, nameEn: true } },
+    },
+  },
+  payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, method: true, amount: true, staff: { select: { nameAr: true, nameEn: true } } } },
+  fittings: { orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { id: true, at: true, status: true } },
+  events: { orderBy: [{ at: 'desc' }, { id: 'desc' }], take: 200, select: { id: true, at: true, kind: true, staffId: true, data: true, note: true } },
+} as const satisfies Prisma.OrderSelect;
+
+/** An order by its number in the shop (A-1049 or 1049), with everything its page shows. */
+export async function getOrder(viewer: Viewer, typedNumber: string): Promise<OrderView | null> {
+  assertOrders(viewer);
+  const number = parseOrderNumber(typedNumber);
+  if (number === null || number > 2_147_483_647) return null;
+  const now = new Date();
+  const today = riyadhDay(now);
+  return withTenant(viewer.tenantId, async (tx) => {
+    const o = await tx.order.findFirst({ where: { number }, select: ORDER_SELECT });
+    if (!o) return null;
+
+    const staffIds = [...new Set(o.events.map((e) => e.staffId).filter((s): s is string => !!s))];
+    const staff = staffIds.length ? await tx.staff.findMany({ where: { id: { in: staffIds } }, select: { id: true, nameAr: true, nameEn: true } }) : [];
+    const nameOf = (id: string | null) => staff.find((s) => s.id === id) ?? null;
+
+    const showMeasurements = seesMeasurements(viewer);
+    const snapshots = o.items.map((i) => parseItemSnapshot(i.snapshot));
+    const setIds = showMeasurements ? [...new Set(snapshots.map((s) => s?.measurements?.setId).filter((s): s is string => !!s && isUuid(s)))] : [];
+    const sets = setIds.length
+      ? await tx.measurementSet.findMany({ where: { id: { in: setIds } }, select: { id: true, takenBy: { select: { nameAr: true, nameEn: true } } } })
+      : [];
+
+    const items: OrderItemView[] = o.items.map((i, n) => {
+      const snap = snapshots[n] ?? null;
+      const m = showMeasurements ? (snap?.measurements ?? null) : null;
+      const by = m ? sets.find((s) => s.id === m.setId)?.takenBy : undefined;
+      return {
+        id: i.id,
+        position: i.position,
+        quantity: i.quantity,
+        unitPrice: i.unitPrice,
+        total: i.total,
+        needsEmbroidery: i.needsEmbroidery,
+        stage: i.stage,
+        stages: stagesFor(i.needsEmbroidery),
+        note: i.note,
+        garment: snap?.garment ?? frozenGarment(i.garmentType),
+        design:
+          snap?.kind === 'design'
+            ? { id: snap.design.id, number: snap.design.number, version: snap.design.version, approvedAt: new Date(snap.design.approvedAt), spec: snap.spec, price: snap.price }
+            : null,
+        basePrice: snap?.kind === 'garment' ? snap.basePrice : null,
+        addOns: snap?.kind === 'garment' ? snap.addOns : [],
+        measurements: m
+          ? { setId: m.setId, takenAt: new Date(m.takenAt), source: m.source, takenByAr: by?.nameAr ?? null, takenByEn: by?.nameEn ?? null, values: m.mm }
+          : null,
+      };
+    });
+
+    const promisedOn = dayOf(o.promisedOn);
+    const pieces = o.items.map((i) => ({ stage: i.stage, needsEmbroidery: i.needsEmbroidery }));
+    const paid = o.payments.reduce((sum, p) => sum + p.amount, 0);
+    const seq = stagesFor(pieces.some((p) => p.needsEmbroidery));
+    const fitting = o.fittings.find((f) => f.status === 'booked') ?? o.fittings.find((f) => f.status === 'done') ?? null;
+    const cancelled = o.cancelledAt !== null;
+    // The page shows the customer's details and measurements: opening it is logged.
+    await logAccess(tx, viewer, o.customer.id, 'customer.view', now);
+
+    return {
+      id: o.id,
+      number: o.number,
+      type: o.type,
+      rush: o.rush,
+      promisedOn,
+      today,
+      state: pieces.length ? orderState({ cancelled, promised: promisedOn, items: pieces }, today) : 'notStarted',
+      stage: o.stage,
+      progress: Math.max(0, seq.indexOf(o.stage)) / (seq.length - 1),
+      total: o.total,
+      paid,
+      balance: (cancelled ? 0 : o.total) - paid,
+      pickupCode: o.pickupCode,
+      delivery: o.delivery,
+      deliveryNote: o.deliveryNote,
+      createdAt: o.createdAt,
+      createdByAr: o.createdBy.nameAr,
+      createdByEn: o.createdBy.nameEn,
+      cancelledAt: o.cancelledAt,
+      cancelReason: o.cancelReason,
+      branch: o.branch,
+      customer: o.customer,
+      profile: o.profile,
+      items,
+      payments: o.payments.map((p) => ({ id: p.id, at: p.at, kind: p.kind, method: p.method, amount: p.amount, staffNameAr: p.staff.nameAr, staffNameEn: p.staff.nameEn })),
+      fitting,
+      events: o.events.map((e) => ({
+        id: e.id,
+        at: e.at,
+        staffNameAr: nameOf(e.staffId)?.nameAr ?? null,
+        staffNameEn: nameOf(e.staffId)?.nameEn ?? null,
+        detail: eventDetail(e.kind, e.data, e.note),
+      })),
+      reworkOf: o.reworkOf,
+      reworks: o.reworks,
+      canEdit: can(viewer.role, 'takeOrders'),
+      cancellable: pieces.length > 0 && canCancel({ cancelled, items: pieces }),
+      reworkable: !cancelled && o.items.some((i) => i.stage === 'done'),
+    };
+  });
+}
+
+/* ---------- changes ---------- */
+
+/** The order as a change needs it, locked; null when it isn't the shop's. */
+async function lockedOrder(tx: TenantDb, id: string) {
+  await lockOrder(tx, id);
+  return tx.order.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      number: true,
+      stage: true,
+      promisedOn: true,
+      cancelledAt: true,
+      delivery: true,
+      deliveryNote: true,
+      items: { select: { stage: true, needsEmbroidery: true } },
+      fittings: { where: { status: 'booked' }, select: { id: true, at: true } },
+    },
+  });
+}
+
+type Locked = NonNullable<Awaited<ReturnType<typeof lockedOrder>>>;
+
+/** Still at the shop and not ready: its date, fitting and delivery can change. */
+const inProgress = (o: Locked) => o.cancelledAt === null && o.stage !== 'ready' && o.stage !== 'done';
+
+export type ChangePromisedResult =
+  | { ok: true }
+  /** closed: cancelled, ready or delivered; fittingAfter: the booked fitting would come after it */
+  | { ok: false; reason: 'notFound' | 'closed' | 'invalid' | 'past' | 'far' | 'unchanged' | 'fittingAfter' };
+
+/** The counter can always change the promised date (rule 6), while the order is in production. */
+export async function changePromisedDate(viewer: Viewer, orderId: string, day: string): Promise<ChangePromisedResult> {
+  assertTakeOrders(viewer);
+  if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
+  if (!isDay(day)) return { ok: false, reason: 'invalid' };
+  const now = new Date();
+  const check = checkPromisedDay(day, riyadhDay(now));
+  if (check !== 'ok') return { ok: false, reason: check };
+  return withTenant(viewer.tenantId, async (tx): Promise<ChangePromisedResult> => {
+    const o = await lockedOrder(tx, orderId);
+    if (!o) return { ok: false, reason: 'notFound' };
+    if (!inProgress(o)) return { ok: false, reason: 'closed' };
+    const from = dayOf(o.promisedOn);
+    if (from === day) return { ok: false, reason: 'unchanged' };
+    const booked = o.fittings[0];
+    if (booked && riyadhDay(booked.at) > day) return { ok: false, reason: 'fittingAfter' };
+    await tx.order.update({ where: { id: o.id }, data: { promisedOn: dateOf(day) } });
+    await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'promised_changed', staffId: viewer.staffId, data: { from, to: day } } });
+    return { ok: true };
+  });
+}
+
+export type BookFittingResult = { ok: true } | { ok: false; reason: 'notFound' | 'closed' | 'invalid' | 'past' | 'afterPromised' | 'unchanged' };
+
+/** Books the order's fitting, or moves the one booked: on or before the promised date. */
+export async function bookFitting(viewer: Viewer, orderId: string, day: string, time: string): Promise<BookFittingResult> {
+  assertTakeOrders(viewer);
+  if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
+  if (!isDay(day) || !TIME.test(time)) return { ok: false, reason: 'invalid' };
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx): Promise<BookFittingResult> => {
+    const o = await lockedOrder(tx, orderId);
+    if (!o) return { ok: false, reason: 'notFound' };
+    if (!inProgress(o)) return { ok: false, reason: 'closed' };
+    const check = checkFitting(day, time, dayOf(o.promisedOn), now);
+    if (check !== 'ok') return { ok: false, reason: check };
+    const at = riyadhMoment(day, time);
+    const booked = o.fittings[0];
+    if (booked) {
+      if (booked.at.getTime() === at.getTime()) return { ok: false, reason: 'unchanged' };
+      await tx.fitting.update({ where: { id: booked.id }, data: { at } });
+      await tx.orderEvent.create({
+        data: { orderId: o.id, at: now, kind: 'fitting_moved', staffId: viewer.staffId, data: { from: booked.at.toISOString(), to: at.toISOString() } },
+      });
+    } else {
+      await tx.fitting.create({ data: { orderId: o.id, at } });
+      await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'fitting_booked', staffId: viewer.staffId, data: { at: at.toISOString() } } });
+    }
+    return { ok: true };
+  });
+}
+
+export type FittingDoneResult = { ok: true } | { ok: false; reason: 'notFound' | 'closed' | 'noFitting' };
+
+/** The fitting took place (done) or won't (cancelled). */
+export async function closeFitting(viewer: Viewer, orderId: string, outcome: 'done' | 'cancelled'): Promise<FittingDoneResult> {
+  assertTakeOrders(viewer);
+  if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx): Promise<FittingDoneResult> => {
+    const o = await lockedOrder(tx, orderId);
+    if (!o) return { ok: false, reason: 'notFound' };
+    if (o.cancelledAt) return { ok: false, reason: 'closed' };
+    const booked = o.fittings[0];
+    if (!booked) return { ok: false, reason: 'noFitting' };
+    await tx.fitting.update({ where: { id: booked.id }, data: { status: outcome } });
+    await tx.orderEvent.create({
+      data: { orderId: o.id, at: now, kind: outcome === 'done' ? 'fitting_done' : 'fitting_cancelled', staffId: viewer.staffId, data: { at: booked.at.toISOString() } },
+    });
+    return { ok: true };
+  });
+}
+
+export type ChangeDeliveryResult = { ok: true } | { ok: false; reason: 'notFound' | 'closed' | 'tooLong' | 'unchanged' };
+
+/** Whether the shop's driver takes the order to the customer, and where. */
+export async function changeDelivery(viewer: Viewer, orderId: string, delivery: boolean, typedNote: string | null): Promise<ChangeDeliveryResult> {
+  assertTakeOrders(viewer);
+  if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
+  const note = delivery ? typedNote?.trim() || null : null;
+  if (note && note.length > DELIVERY_NOTE_MAX) return { ok: false, reason: 'tooLong' };
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx): Promise<ChangeDeliveryResult> => {
+    const o = await lockedOrder(tx, orderId);
+    if (!o) return { ok: false, reason: 'notFound' };
+    if (o.cancelledAt || o.stage === 'done') return { ok: false, reason: 'closed' };
+    if (o.delivery === delivery && o.deliveryNote === note) return { ok: false, reason: 'unchanged' };
+    await tx.order.update({ where: { id: o.id }, data: { delivery, deliveryNote: note } });
+    await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'delivery_changed', staffId: viewer.staffId, data: { delivery, note } } });
+    return { ok: true };
+  });
+}
+
+export type CancelOrderResult =
+  | { ok: true }
+  /**
+   * closed: already cancelled; started: a piece went to cutting; paid: money was paid, which
+   * is given back with a credit note (M6)
+   */
+  | { ok: false; reason: 'notFound' | 'closed' | 'started' | 'paid' | 'reason' };
+
+/**
+ * Cancels an order taken by mistake or that the customer called off, before anything is cut.
+ * The order stays, marked cancelled, with its timeline; its booked fitting is called off.
+ */
+export async function cancelOrder(viewer: Viewer, orderId: string, typedReason: string): Promise<CancelOrderResult> {
+  assertTakeOrders(viewer);
+  if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
+  const reason = typedReason.trim();
+  if (!reason || reason.length > CANCEL_REASON_MAX) return { ok: false, reason: 'reason' };
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx): Promise<CancelOrderResult> => {
+    const o = await lockedOrder(tx, orderId);
+    if (!o) return { ok: false, reason: 'notFound' };
+    if (o.cancelledAt) return { ok: false, reason: 'closed' };
+    if (!canCancel({ cancelled: false, items: o.items })) return { ok: false, reason: 'started' };
+    const paid = await tx.payment.aggregate({ where: { orderId: o.id }, _sum: { amount: true } });
+    if ((paid._sum.amount ?? 0) !== 0) return { ok: false, reason: 'paid' };
+    await tx.order.update({ where: { id: o.id }, data: { cancelledAt: now, cancelReason: reason } });
+    await tx.fitting.updateMany({ where: { orderId: o.id, status: 'booked' }, data: { status: 'cancelled' } });
+    await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'cancelled', staffId: viewer.staffId, note: reason } });
+    await audit(tx, { actorId: viewer.staffId, action: 'order.cancelled', entity: 'order', entityId: o.id, after: { number: o.number, reason } });
+    return { ok: true };
+  });
+}
+
+/* ---------- fittings ---------- */
+
+export interface FittingCard {
+  orderId: string;
+  number: number;
+  at: Date;
+  /** HH:MM in Riyadh */
+  time: string;
+  status: 'booked' | 'done';
+  customerName: string;
+  profileName: string | null;
+  items: { quantity: number; nameAr: string; nameEn: string | null }[];
+  stage: Stage;
+  branchId: string;
+}
+
+export interface WithoutFitting {
+  orderId: string;
+  number: number;
+  customerName: string;
+  profileName: string | null;
+  items: { quantity: number; nameAr: string; nameEn: string | null }[];
+  stage: Stage;
+  promisedOn: Day;
+  /** The next working day at 5 pm, if that is on or before the promised date */
+  bookOn: Day | null;
+  branchId: string;
+}
+
+export interface FittingsWeek {
+  today: Day;
+  /** Today and the six days after it */
+  days: { day: Day; working: boolean; fittings: FittingCard[] }[];
+  /** Orders in cutting, sewing or embroidery that have no fitting (new garments only) */
+  without: WithoutFitting[];
+  branches: BranchOption[];
+}
+
+const CARD_ORDER_SELECT = {
+  id: true,
+  number: true,
+  stage: true,
+  promisedOn: true,
+  branchId: true,
+  customer: { select: { name: true } },
+  profile: { select: { name: true, relation: true } },
+  items: { orderBy: { position: 'asc' }, select: { quantity: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
+} as const satisfies Prisma.OrderSelect;
+
+type CardOrder = Prisma.OrderGetPayload<{ select: typeof CARD_ORDER_SELECT }>;
+const cardItems = (o: CardOrder) => o.items.map((i) => ({ quantity: i.quantity, ...frozenNames(i.snapshot, i.garmentType) }));
+
+/** The next seven days of fittings (the prototype's Fittings view), for one showroom or all. */
+export async function fittingsWeek(viewer: Viewer, branchId: string | null): Promise<FittingsWeek> {
+  assertFittings(viewer);
+  const now = new Date();
+  const today = riyadhDay(now);
+  const branch = branchId && isUuid(branchId) ? { branchId } : {};
+  return withTenant(viewer.tenantId, async (tx) => {
+    const settings = (await loadSettings(tx)).orders;
+    const rows = await tx.fitting.findMany({
+      where: { status: { in: ['booked', 'done'] }, at: { gte: riyadhMoment(today), lt: riyadhMoment(addDays(today, 7)) }, order: { cancelledAt: null, ...branch } },
+      orderBy: [{ at: 'asc' }, { id: 'asc' }],
+      select: { at: true, status: true, order: { select: CARD_ORDER_SELECT } },
+    });
+    const days = Array.from({ length: 7 }, (_, n) => {
+      const day = addDays(today, n);
+      const fittings = rows
+        .filter((f) => riyadhDay(f.at) === day)
+        .map(
+          (f): FittingCard => ({
+            orderId: f.order.id,
+            number: f.order.number,
+            at: f.at,
+            time: riyadhTime(f.at),
+            status: f.status === 'done' ? 'done' : 'booked',
+            customerName: f.order.customer.name,
+            profileName: f.order.profile.relation === 'self' ? null : f.order.profile.name,
+            items: cardItems(f.order),
+            stage: f.order.stage,
+            branchId: f.order.branchId,
+          }),
+        );
+      return { day, working: settings.workDays.includes(weekdayOf(day)), fittings };
+    });
+
+    const open = await tx.order.findMany({
+      where: { cancelledAt: null, type: 'new', stage: { in: ['cut', 'sew', 'emb'] }, fittings: { none: { status: { in: ['booked', 'done'] } } }, ...branch },
+      orderBy: [{ promisedOn: 'asc' }, { number: 'asc' }],
+      take: 50,
+      select: CARD_ORDER_SELECT,
+    });
+    const next = addWorkDays(today, 1, settings.workDays);
+    const without = open.map((o): WithoutFitting => {
+      const promisedOn = dayOf(o.promisedOn);
+      return {
+        orderId: o.id,
+        number: o.number,
+        customerName: o.customer.name,
+        profileName: o.profile.relation === 'self' ? null : o.profile.name,
+        items: cardItems(o),
+        stage: o.stage,
+        promisedOn,
+        bookOn: checkFitting(next, DEFAULT_FITTING_TIME, promisedOn, now) === 'ok' ? next : null,
+        branchId: o.branchId,
+      };
+    });
+    return { today, days, without, branches: await showrooms(tx) };
+  });
+}
+
+/* ---------- the customer's data ---------- */
+
+/** Whether a customer, or one of their people, has orders: those are kept (M6 decides how). */
+export async function hasOrders(tx: TenantDb, where: { customerId: string } | { profileId: string }): Promise<boolean> {
+  return (await tx.order.count({ where })) > 0;
+}
+
+export interface OrderExport {
+  number: string;
+  person: string;
+  type: OrderType;
+  rush: boolean;
+  promisedOn: Day;
+  total: number;
+  createdAt: string;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  delivery: boolean;
+  deliveryNote: string | null;
+  items: { quantity: number; unitPrice: number; total: number; stage: Stage; note: string | null; snapshot: unknown }[];
+  payments: { at: string; kind: string; method: PaymentMethod; amount: number }[];
+  fittings: { at: string; status: string }[];
+}
+
+/** A customer's orders, for the export of their data. */
+export async function customerOrdersForExport(tx: TenantDb, customerId: string): Promise<OrderExport[]> {
+  const rows = await tx.order.findMany({
+    where: { customerId },
+    orderBy: { number: 'asc' },
+    select: {
+      number: true,
+      type: true,
+      rush: true,
+      promisedOn: true,
+      total: true,
+      createdAt: true,
+      cancelledAt: true,
+      cancelReason: true,
+      delivery: true,
+      deliveryNote: true,
+      profile: { select: { name: true } },
+      items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, stage: true, note: true, snapshot: true } },
+      payments: { orderBy: { at: 'asc' }, select: { at: true, kind: true, method: true, amount: true } },
+      fittings: { orderBy: { at: 'asc' }, select: { at: true, status: true } },
+    },
+  });
+  return rows.map((o) => ({
+    number: orderNumber(o.number),
+    person: o.profile.name,
+    type: o.type,
+    rush: o.rush,
+    promisedOn: dayOf(o.promisedOn),
+    total: o.total,
+    createdAt: o.createdAt.toISOString(),
+    cancelledAt: o.cancelledAt?.toISOString() ?? null,
+    cancelReason: o.cancelReason,
+    delivery: o.delivery,
+    deliveryNote: o.deliveryNote,
+    items: o.items,
+    payments: o.payments.map((p) => ({ ...p, at: p.at.toISOString() })),
+    fittings: o.fittings.map((f) => ({ ...f, at: f.at.toISOString() })),
+  }));
+}

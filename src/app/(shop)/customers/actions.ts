@@ -161,7 +161,7 @@ export async function removeProfileAction(customerId: string, profileId: string,
   if (!isViewer(viewer)) return viewer;
   const t = await getTranslations('customers');
   const result = await removeProfile(viewer, customerId, profileId);
-  if (!result.ok) return { status: 'error', message: result.reason === 'hasMeasurements' ? t('profile.hasMeasurements') : t('form.notFound') };
+  if (!result.ok) return { status: 'error', message: result.reason === 'notFound' ? t('form.notFound') : t(`profile.${result.reason}`) };
   revalidatePath('/customers', 'layout');
   redirect(`/customers/${customerId}`);
 }
@@ -177,7 +177,7 @@ export async function deleteCustomerAction(customerId: string, _: FormState, for
     return form.refused();
   }
   const result = await deleteCustomer(viewer, customerId);
-  if (!result.ok) return form.refused(t('form.notFound'));
+  if (!result.ok) return form.refused(result.reason === 'hasOrders' ? t('delete.hasOrders') : t('form.notFound'));
   revalidatePath('/customers', 'layout');
   redirect('/customers?deleted=1');
 }
