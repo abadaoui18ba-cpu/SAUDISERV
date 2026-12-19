@@ -54,6 +54,11 @@ model Tenant {
   designEvents     DesignEvent[]
   designApprovals  DesignApproval[]
   designLinks      DesignLink[]
+  orders           Order[]
+  orderItems       OrderItem[]
+  orderEvents      OrderEvent[]
+  payments         Payment[]
+  fittings         Fitting[]
 
   @@map("tenants")
 }
@@ -82,6 +87,8 @@ model Branch {
   tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   staff     Staff[]
   customers Customer[]
+  orders    Order[]
+  payments  Payment[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -131,6 +138,8 @@ model Staff {
   accessLogs      AccessLog[]
   designs         Design[]
   designLinks     DesignLink[]
+  orders          Order[]
+  payments        Payment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -176,7 +185,8 @@ model GarmentType {
   createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -249,6 +259,7 @@ model Customer {
   homeBranch Branch            @relation(fields: [tenantId, homeBranchId], references: [tenantId, id], onDelete: NoAction)
   profiles   CustomerProfile[]
   designs    Design[]
+  orders     Order[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -285,6 +296,7 @@ model CustomerProfile {
   customer        Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
   measurementSets MeasurementSet[]
   designs         Design[]
+  orders          Order[]
 
   @@unique([tenantId, id])
   @@index([tenantId, customerId, sortOrder])
@@ -413,9 +425,10 @@ model Design {
   customer  Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
   profile   CustomerProfile  @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
   createdBy Staff            @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
-  events    DesignEvent[]
-  approvals DesignApproval[]
-  links     DesignLink[]
+  events     DesignEvent[]
+  approvals  DesignApproval[]
+  links      DesignLink[]
+  orderItems OrderItem[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -536,6 +549,257 @@ model DesignLink {
   @@unique([tenantId, id])
   @@index([tenantId, designId])
   @@map("design_links")
+}
+
+// ---------------------------------------------------------------------------
+// Orders
+
+enum OrderType {
+  new
+  alteration
+  /// Made again at no charge; counts against quality
+  rework
+  /// Twenty pieces or more
+  bulk
+
+  @@map("order_type")
+}
+
+/// The stages of a piece (brief section 5, STG in the prototype).
+enum OrderStage {
+  /// Order taken
+  new
+  /// Cutting
+  cut
+  /// Sewing
+  sew
+  /// Embroidery: only pieces with embroidery or a monogram
+  emb
+  /// Finishing and ironing
+  fin
+  /// Quality check
+  qc
+  ready
+  /// Delivered
+  done
+
+  @@map("order_stage")
+}
+
+/// An order (brief section 5): what one customer ordered for one of their people, numbered per
+/// shop (A-1049). Its pieces are order_items, its timeline order_events, its money payments.
+/// The app never deletes an order: a mistake is cancelled.
+model Order {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  tenantId     String     @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// Per shop, shown as A-1049
+  number       Int
+  customerId   String     @map("customer_id") @db.Uuid
+  /// The person it is for
+  profileId    String     @map("profile_id") @db.Uuid
+  /// Where it was taken and is collected
+  branchId     String     @map("branch_id") @db.Uuid
+  type         OrderType
+  rush         Boolean    @default(false)
+  /// The day promised, in Riyadh (rule 6)
+  promisedOn   DateTime   @map("promised_on") @db.Date
+  /// Where the piece furthest behind is; kept with the items' stages
+  stage        OrderStage @default(new)
+  /// Halalas, VAT included: the items' totals
+  total        Int
+  /// The four digits the customer gives at pickup (rule 9)
+  pickupCode   String     @map("pickup_code")
+  /// The shop's driver takes it to the customer
+  delivery     Boolean    @default(false)
+  /// Where to take it: an address or directions
+  deliveryNote String?    @map("delivery_note")
+  /// The order this one makes again at no charge
+  reworkOfId   String?    @map("rework_of_id") @db.Uuid
+  createdById  String     @map("created_by_id") @db.Uuid
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
+  cancelledAt  DateTime?  @map("cancelled_at") @db.Timestamptz(3)
+  cancelReason String?    @map("cancel_reason")
+
+  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer  Customer        @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction)
+  profile   CustomerProfile @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
+  branch    Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  createdBy Staff           @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  reworkOf  Order?          @relation("Rework", fields: [tenantId, reworkOfId], references: [tenantId, id], onDelete: NoAction)
+  reworks   Order[]         @relation("Rework")
+  items     OrderItem[]
+  events    OrderEvent[]
+  payments  Payment[]
+  fittings  Fitting[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, customerId])
+  @@index([tenantId, stage, promisedOn])
+  @@index([tenantId, createdAt])
+  @@map("orders")
+}
+
+/// One line of an order: a design snapshot or a garment, times a quantity (brief section 5).
+/// What the workshop makes is frozen in it when the order is taken.
+model OrderItem {
+  id              String     @id @default(uuid(7)) @db.Uuid
+  tenantId        String     @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  orderId         String     @map("order_id") @db.Uuid
+  /// 1, 2… within the order
+  position        Int
+  /// The garment it was priced as
+  garmentTypeId   String     @map("garment_type_id") @db.Uuid
+  /// The approved design it is made from, and which version
+  designId        String?    @map("design_id") @db.Uuid
+  designVersion   Int?       @map("design_version")
+  quantity        Int
+  /// One piece in halalas, VAT, add-ons and rush included
+  unitPrice       Int        @map("unit_price")
+  total           Int
+  /// The piece goes through the embroidery stage
+  needsEmbroidery Boolean    @map("needs_embroidery")
+  stage           OrderStage @default(new)
+  /// What to make or change, for the workshop
+  note            String?
+  /// Frozen when ordered: the approved design, or the garment and add-ons, and the
+  /// measurements (src/domain/order-item.ts)
+  snapshot        Json
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order       Order       @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  garmentType GarmentType @relation(fields: [tenantId, garmentTypeId], references: [tenantId, id], onDelete: NoAction)
+  design      Design?     @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId, position])
+  @@index([tenantId, designId])
+  @@index([tenantId, stage])
+  @@map("order_items")
+}
+
+enum OrderEventKind {
+  /// Taken at the counter
+  created
+  /// Taken from an approved design (data: its number and version)
+  created_from_design
+  /// A deposit was paid (data: amount, method)
+  deposit
+  /// The promised date moved (data: from, to)
+  promised_changed
+  /// data: at
+  fitting_booked
+  /// data: from, to
+  fitting_moved
+  fitting_cancelled
+  fitting_done
+  /// data: delivery, and where to
+  delivery_changed
+  /// note: why
+  cancelled
+  /// Money given back (data: amount, method)
+  refunded
+
+  @@map("order_event_kind")
+}
+
+/// An order's timeline (who, what, when). Append-only: the app may add, never change or delete.
+model OrderEvent {
+  id       String         @id @default(uuid(7)) @db.Uuid
+  tenantId String         @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  orderId  String         @map("order_id") @db.Uuid
+  /// The piece it is about, when it is about one
+  itemId   String?        @map("item_id") @db.Uuid
+  at       DateTime       @default(now()) @db.Timestamptz(3)
+  kind     OrderEventKind
+  /// Who did it; none for the system
+  staffId  String?        @map("staff_id") @db.Uuid
+  /// What changed, per kind: amounts, days, a design's number
+  data     Json?
+  /// A reason
+  note     String?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, orderId, at])
+  @@map("order_events")
+}
+
+enum PaymentMethod {
+  cash
+  /// mada card
+  mada
+  bank_transfer
+
+  @@map("payment_method")
+}
+
+enum PaymentKind {
+  /// Paid when the order is taken
+  deposit
+  /// Paid later, such as the balance at handover
+  payment
+  /// Given back: a negative amount
+  refund
+
+  @@map("payment_kind")
+}
+
+/// Money received or given back for an order (brief section 5). Append-only: a mistake is
+/// put right with a refund, never by changing a row.
+model Payment {
+  id       String        @id @default(uuid(7)) @db.Uuid
+  tenantId String        @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  orderId  String        @map("order_id") @db.Uuid
+  /// Where the money changed hands, for the branch's daily cash close
+  branchId String        @map("branch_id") @db.Uuid
+  at       DateTime      @default(now()) @db.Timestamptz(3)
+  kind     PaymentKind
+  method   PaymentMethod
+  /// Halalas; negative for a refund
+  amount   Int
+  staffId  String        @map("staff_id") @db.Uuid
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff  @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, orderId])
+  @@index([tenantId, branchId, at])
+  @@map("payments")
+}
+
+enum FittingStatus {
+  booked
+  done
+  cancelled
+
+  @@map("fitting_status")
+}
+
+/// A fitting appointment for an order: one booked at a time.
+model Fitting {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  tenantId  String        @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  orderId   String        @map("order_id") @db.Uuid
+  /// When, in Riyadh time
+  at        DateTime      @db.Timestamptz(3)
+  status    FittingStatus @default(booked)
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, status, at])
+  @@index([tenantId, orderId])
+  @@map("fittings")
 }
 
 // ---------------------------------------------------------------------------

@@ -21,8 +21,8 @@ describe('per-shop counters', () => {
     const second = await withTenant(a.tenantId, (tx) => nextNumber(tx, 'invoice'));
     const otherShop = await withTenant(b.tenantId, (tx) => nextNumber(tx, 'invoice'));
     expect([first, second, otherShop]).toEqual([1, 2, 1]);
-    // createShop already took order number 1 in each shop.
-    expect(await withTenant(a.tenantId, (tx) => nextNumber(tx, 'order'))).toBe(2);
+    // Orders start at A-1001, which createShop already took in each shop.
+    expect(await withTenant(a.tenantId, (tx) => nextNumber(tx, 'order'))).toBe(1002);
   });
 
   it('give a number back when the transaction rolls back, so none is skipped', async () => {
@@ -42,6 +42,6 @@ describe('per-shop counters', () => {
       Array.from({ length: 8 }, () => withTenant(b.tenantId, (tx) => nextNumber(tx, 'order'))),
     );
     expect(new Set(numbers).size).toBe(8);
-    expect([...numbers].sort((x, y) => x - y)).toEqual([2, 3, 4, 5, 6, 7, 8, 9]);
+    expect([...numbers].sort((x, y) => x - y)).toEqual([1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009]);
   });
 });

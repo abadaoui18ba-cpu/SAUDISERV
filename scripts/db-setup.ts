@@ -11,11 +11,11 @@ import pg from 'pg';
 /**
  * Tables the app may read and insert into, but never change or delete from. Measurement sets,
  * a design's timeline and its approved versions go when their customer is deleted, by the
- * foreign key's cascade, which runs as the owner.
+ * foreign key's cascade, which runs as the owner. An order's timeline and its payments stay.
  */
-const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals'];
-/** Tables the app may never delete from (an operator removes a shop, not the app). */
-const NO_DELETE_TABLES = ['tenants'];
+const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments'];
+/** Tables the app may change but never delete from: an order is cancelled, never removed. */
+const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items'];
 /** Tables the app has no business reading. */
 const HIDDEN_TABLES = ['_prisma_migrations'];
 /** Schema owned by the app role, where pg-boss keeps its job queue. */

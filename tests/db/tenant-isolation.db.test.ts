@@ -40,6 +40,11 @@ describe('scoped layer: shop A cannot read shop B', () => {
         tx.designEvent.findMany(),
         tx.designApproval.findMany(),
         tx.designLink.findMany(),
+        tx.order.findMany(),
+        tx.orderItem.findMany(),
+        tx.orderEvent.findMany(),
+        tx.payment.findMany(),
+        tx.fitting.findMany(),
       ]);
       expect(lists[0].map((t) => t.id)).toEqual([a.tenantId]);
       for (const rows of lists.slice(1)) {
@@ -63,6 +68,10 @@ describe('scoped layer: shop A cannot read shop B', () => {
       expect(await tx.measurementSet.findUnique({ where: { id: b.measurementSetId } })).toBeNull();
       expect(await tx.design.findUnique({ where: { id: b.designId } })).toBeNull();
       expect(await tx.designLink.findUnique({ where: { id: b.linkId } })).toBeNull();
+      expect(await tx.order.findUnique({ where: { id: b.orderId } })).toBeNull();
+      expect(await tx.orderItem.findUnique({ where: { id: b.orderItemId } })).toBeNull();
+      expect(await tx.payment.findUnique({ where: { id: b.paymentId } })).toBeNull();
+      expect(await tx.fitting.findUnique({ where: { id: b.fittingId } })).toBeNull();
       // An explicit filter on the other shop does not widen the scope.
       expect(await tx.staff.findMany({ where: { tenantId: b.tenantId } })).toEqual([]);
     });
@@ -136,6 +145,18 @@ describe('scoped layer: shop A cannot change shop B', () => {
     ).rejects.toThrow();
     await expect(
       withTenant(a.tenantId, (tx) => tx.customer.update({ where: { id: a.customerId }, data: { homeBranchId: b.branchId } })),
+    ).rejects.toThrow();
+    // An order of shop A for a customer of shop B, a payment of A into B's order, a piece of A made from B's design.
+    await expect(
+      withTenant(a.tenantId, (tx) => tx.order.update({ where: { id: a.orderId }, data: { customerId: b.customerId, profileId: b.profileId } })),
+    ).rejects.toThrow();
+    await expect(
+      withTenant(a.tenantId, (tx) =>
+        tx.payment.create({ data: { orderId: b.orderId, branchId: a.branchId, kind: 'payment', method: 'cash', amount: 100, staffId: a.staffId } }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      withTenant(a.tenantId, (tx) => tx.orderItem.update({ where: { id: a.orderItemId }, data: { designId: b.designId } })),
     ).rejects.toThrow();
   });
 

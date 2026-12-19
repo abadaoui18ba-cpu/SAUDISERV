@@ -98,8 +98,8 @@ describe('app database role', () => {
     expect(role).toEqual({ rolsuper: false, rolbypassrls: false, rolcreaterole: false, rolcreatedb: false });
   });
 
-  it('can only add to the logs, measurement sets and design history, never change or delete them', async () => {
-    const tables = ['access_logs', 'measurement_sets', 'design_events', 'design_approvals'];
+  it('can only add to the logs, measurement sets, design history, order timelines and payments, never change or delete them', async () => {
+    const tables = ['access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments'];
     const can = await asOwner(async (client) => {
       const q = async (table: string, privilege: string) =>
         (await client.query('SELECT has_table_privilege($1, $2, $3) AS ok', [appRole, table, privilege])).rows[0].ok as boolean;
@@ -122,7 +122,7 @@ describe('app database role', () => {
     expect(can).toEqual(expected);
   });
 
-  it('cannot change or delete the audit log, delete shops, or read migration history', async () => {
+  it('cannot change or delete the audit log, delete shops or orders, or read migration history', async () => {
     const can = await asOwner(async (client) => {
       const q = async (table: string, privilege: string) =>
         (await client.query('SELECT has_table_privilege($1, $2, $3) AS ok', [appRole, table, privilege])).rows[0].ok as boolean;
@@ -133,6 +133,10 @@ describe('app database role', () => {
         auditDelete: await q('audit_logs', 'DELETE'),
         tenantsUpdate: await q('tenants', 'UPDATE'),
         tenantsDelete: await q('tenants', 'DELETE'),
+        ordersUpdate: await q('orders', 'UPDATE'),
+        ordersDelete: await q('orders', 'DELETE'),
+        itemsUpdate: await q('order_items', 'UPDATE'),
+        itemsDelete: await q('order_items', 'DELETE'),
         migrations: await q('_prisma_migrations', 'SELECT'),
       };
     });
@@ -143,6 +147,10 @@ describe('app database role', () => {
       auditDelete: false,
       tenantsUpdate: true,
       tenantsDelete: false,
+      ordersUpdate: true,
+      ordersDelete: false,
+      itemsUpdate: true,
+      itemsDelete: false,
       migrations: false,
     });
   });

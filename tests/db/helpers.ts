@@ -19,6 +19,10 @@ export interface TestShop {
   /** The approval link's token (only its hash is stored). */
   linkToken: string;
   linkId: string;
+  orderId: string;
+  orderItemId: string;
+  paymentId: string;
+  fittingId: string;
 }
 
 /** A design's choices as the studio saves them (src/domain/catalog.ts DesignSpec). */
@@ -46,7 +50,6 @@ export async function createShop(label: string): Promise<TestShop> {
     const template = await tx.messageTemplate.create({
       data: { key: 'ready', purpose: 'service', nameAr: 'جاهز', bodyAr: 'طلبك {no} جاهز.', bodyEn: 'Order {no} is ready.' },
     });
-    await nextNumber(tx, 'order');
     await audit(tx, { actorId: staff.id, action: 'test.create', entity: 'tenant', entityId: tenantId });
     const customer = await tx.customer.create({
       data: { name: `عميل ${label}`, nameKey: `عميل ${label.toLowerCase()}`, mobile: '+966551234821', homeBranchId: branch.id },
@@ -79,6 +82,38 @@ export async function createShop(label: string): Promise<TestShop> {
     await tx.designApproval.create({
       data: { designId: design.id, version: 1, channel: 'counter', staffId: staff.id, snapshot: { spec: TEST_SPEC }, total: 28_000 },
     });
+    const order = await tx.order.create({
+      data: {
+        number: await nextNumber(tx, 'order'),
+        customerId: customer.id,
+        profileId: profile.id,
+        branchId: branch.id,
+        type: 'new',
+        promisedOn: new Date(Date.now() + 7 * 86_400_000),
+        total: 28_000,
+        pickupCode: '4821',
+        createdById: staff.id,
+      },
+    });
+    const item = await tx.orderItem.create({
+      data: {
+        orderId: order.id,
+        position: 1,
+        garmentTypeId: garment.id,
+        designId: design.id,
+        designVersion: 1,
+        quantity: 1,
+        unitPrice: 28_000,
+        total: 28_000,
+        needsEmbroidery: false,
+        snapshot: { kind: 'design', spec: TEST_SPEC },
+      },
+    });
+    await tx.orderEvent.create({ data: { orderId: order.id, kind: 'created', staffId: staff.id } });
+    const payment = await tx.payment.create({
+      data: { orderId: order.id, branchId: branch.id, kind: 'deposit', method: 'cash', amount: 14_000, staffId: staff.id },
+    });
+    const fitting = await tx.fitting.create({ data: { orderId: order.id, at: new Date(Date.now() + 3 * 86_400_000) } });
     return {
       tenantId,
       branchId: branch.id,
@@ -92,6 +127,10 @@ export async function createShop(label: string): Promise<TestShop> {
       designId: design.id,
       linkToken,
       linkId: link.id,
+      orderId: order.id,
+      orderItemId: item.id,
+      paymentId: payment.id,
+      fittingId: fitting.id,
     };
   });
 }
