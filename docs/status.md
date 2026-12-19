@@ -32,10 +32,10 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 - Browser flows (Playwright) on desktop 1440 px and phone 390 px, against the development server and against the production server in the Docker image: language default and switch, theme, side menu and tabs, current page marking, 404, touch targets of at least 44 px, health check.
 - Screens looked at in Arabic and English, desktop and 390 px, light and dark.
 - Docker, on a fresh database: the `tools` image applied the migrations, seeded the demo shop and ran the worker (it stops cleanly); the `app` image served the pages and its health check (200 with the database up, 503 with a wrong password).
+- CI on GitHub passed all three jobs, including the Docker job, which builds both images from the Dockerfile as committed, migrates and seeds from the `tools` image and checks the `app` image's health.
 
 **Not checked yet**
-- CI has not run on GitHub yet. Its Docker job is the first real test of one line: this sandbox can't reach Debian's package server, so the local image test used the full Node base image instead of installing OpenSSL into the slim one.
-- File storage: the storage container runs, but the app doesn't store files until M3.
+- File storage: the storage container runs, but the app stores no files yet.
 
 ## Running it
 
