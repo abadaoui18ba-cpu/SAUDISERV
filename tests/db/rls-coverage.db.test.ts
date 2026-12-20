@@ -98,6 +98,17 @@ describe('app database role', () => {
     expect(role).toEqual({ rolsuper: false, rolbypassrls: false, rolcreaterole: false, rolcreatedb: false });
   });
 
+  it('cannot make tables, functions or schemas of its own', async () => {
+    const rights = await asOwner(async (client) => {
+      const res = await client.query(
+        "SELECT has_schema_privilege($1, 'public', 'CREATE') AS schema, has_database_privilege($1, current_database(), 'CREATE') AS database",
+        [appRole],
+      );
+      return res.rows[0];
+    });
+    expect(rights).toEqual({ schema: false, database: false });
+  });
+
   it('can call only the functions that run as the owner on purpose: the two of the retention job', async () => {
     const fns = await asOwner(async (client) => {
       const res = await client.query<{ name: string }>(

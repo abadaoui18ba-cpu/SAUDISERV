@@ -62,6 +62,10 @@ async function main() {
     await client.query(exists.rowCount ? `ALTER ROLE ${role} WITH ${attrs}` : `CREATE ROLE ${role} WITH ${attrs}`);
 
     await client.query(`GRANT CONNECT ON DATABASE ${ident(database)} TO ${role}`);
+    // Nobody but the owner makes tables, functions or types: PostgreSQL 15 and later already
+    // leave CREATE out, a server older or set up otherwise may not.
+    await client.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
+    await client.query(`REVOKE CREATE ON DATABASE ${ident(database)} FROM PUBLIC`);
     await client.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
