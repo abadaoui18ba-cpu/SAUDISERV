@@ -1488,6 +1488,37 @@
       "reason": "What to redo",
       "hint": "Counts as rework against the worker of that stage.",
       "submit": "Send back for rework"
+    },
+    "workshop": {
+      "title": "Workshop tablet",
+      "device": "{device} · {shop}",
+      "notTablet": "This device isn’t a workshop tablet",
+      "notTabletBody": "The shop’s owner sets a tablet up once, on the tablet itself: Setup, Team, Workshop tablets.",
+      "signIn": "Sign in",
+      "who": "Who is working?",
+      "whoHint": "Tap your name, then type your 4-digit PIN.",
+      "noWorkers": "No workshop workers yet. The owner adds them in Setup, Team.",
+      "noPin": "No PIN yet",
+      "paused": "Paused for a few minutes",
+      "stopped": "PIN stopped: ask the owner",
+      "pinFor": "PIN for {name}",
+      "pinHint": "4 digits.",
+      "keypad": "Number keys",
+      "clear": "Clear",
+      "delete": "Delete a digit",
+      "open": "Open my screen",
+      "other": "Not you? Back to the names",
+      "lock": "Lock",
+      "lockHint": "Locks by itself after {minutes} minutes without use.",
+      "ended": "The tablet locked itself after {minutes} minutes without use. Tap your name to carry on.",
+      "answers": {
+        "wrong": "Wrong PIN. {count, plural, one {# try left} other {# tries left}}.",
+        "wait": "Too many wrong PINs. Try again at {time}.",
+        "stopped": "Too many wrong PINs: this PIN is stopped. The owner sets a new one in Setup, Team.",
+        "noPin": "No PIN yet. The owner sets it in Setup, Team.",
+        "invalid": "Type the 4 digits of your PIN.",
+        "notFound": "This name can’t open a workshop screen any more."
+      }
     }
   }
 }
