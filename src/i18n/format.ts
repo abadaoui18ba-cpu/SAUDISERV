@@ -38,6 +38,12 @@ export function formatMonthYear(date: Date, locale: string): string {
   return new Intl.DateTimeFormat(tag(locale), { month: 'short', year: 'numeric', timeZone: TIME_ZONE }).format(date);
 }
 
+/** A month given as YYYY-MM, in full: "December 2026" / "ديسمبر 2026". */
+export function formatMonth(month: string, locale: string): string {
+  const [y = 0, m = 1] = month.split('-').map(Number);
+  return new Intl.DateTimeFormat(tag(locale), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, 15, 12)));
+}
+
 /**
  * Money from halalas, as the prototype shows it: "1,240 ر.س" / "SAR 1,240", with halalas only
  * when there are any ("15.50 ر.س"). Latin digits in both languages.
@@ -48,6 +54,11 @@ export function formatMoney(halalas: number, locale: string): string {
   const n = new Intl.NumberFormat('en-US', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(riyals);
   const sign = halalas < 0 ? '−' : '';
   return locale === 'en' ? `${sign}SAR ${n}` : `${sign}${n} ر.س`;
+}
+
+/** An amount that can go either way, such as a cash difference: +SAR 10, −SAR 20. */
+export function signedMoney(halalas: number, locale: string): string {
+  return halalas > 0 ? `+${formatMoney(halalas, locale)}` : formatMoney(halalas, locale);
 }
 
 /** A calendar day ("2026-12-19") at noon UTC, so formatting it in UTC can't move it to another day. */

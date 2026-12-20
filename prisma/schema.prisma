@@ -37,29 +37,35 @@ model Tenant {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branches         Branch[]
-  staff            Staff[]
-  garmentTypes     GarmentType[]
-  addOns           AddOn[]
-  messageTemplates MessageTemplate[]
-  counters         Counter[]
-  auditLogs        AuditLog[]
-  sessions         Session[]
-  customers        Customer[]
-  profiles         CustomerProfile[]
-  measurementSets  MeasurementSet[]
-  accessLogs       AccessLog[]
-  catalogChoices   CatalogChoice[]
-  designs          Design[]
-  designEvents     DesignEvent[]
-  designApprovals  DesignApproval[]
-  designLinks      DesignLink[]
-  orders           Order[]
-  orderItems       OrderItem[]
-  orderEvents      OrderEvent[]
-  payments         Payment[]
-  fittings         Fitting[]
-  workshopDevices  WorkshopDevice[]
+  branches          Branch[]
+  staff             Staff[]
+  garmentTypes      GarmentType[]
+  addOns            AddOn[]
+  messageTemplates  MessageTemplate[]
+  counters          Counter[]
+  auditLogs         AuditLog[]
+  sessions          Session[]
+  customers         Customer[]
+  profiles          CustomerProfile[]
+  measurementSets   MeasurementSet[]
+  accessLogs        AccessLog[]
+  catalogChoices    CatalogChoice[]
+  designs           Design[]
+  designEvents      DesignEvent[]
+  designApprovals   DesignApproval[]
+  designLinks       DesignLink[]
+  orders            Order[]
+  orderItems        OrderItem[]
+  orderEvents       OrderEvent[]
+  payments          Payment[]
+  fittings          Fitting[]
+  workshopDevices   WorkshopDevice[]
+  cashCloses        CashClose[]
+  cashClosePayments CashClosePayment[]
+  invoices          Invoice[]
+  orderLinks        OrderLink[]
+  outboundMessages  OutboundMessage[]
+  pageViews         PageView[]
 
   @@map("tenants")
 }
@@ -85,11 +91,13 @@ model Branch {
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  staff     Staff[]
-  customers Customer[]
-  orders    Order[]
-  payments  Payment[]
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff      Staff[]
+  customers  Customer[]
+  orders     Order[]
+  payments   Payment[]
+  cashCloses CashClose[]
+  invoices   Invoice[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -124,9 +132,11 @@ model Staff {
   dailyCapacity  Int?      @map("daily_capacity")
   /// Keyed hash of the 4-digit PIN for the workshop tablet (src/server/workshop.ts)
   pinHash        String?   @map("pin_hash")
-  /// Wrong PINs in a row; ten stop the PIN until the owner sets a new one
+  /// Wrong PINs within a day of the first of them (a right one doesn't wipe them); ten stop the PIN until the owner sets a new one
   pinFailures    Int       @default(0) @map("pin_failures")
-  /// After five wrong PINs in a row, no PIN is taken until then
+  /// When the first of those wrong PINs was typed
+  pinFailedSince DateTime? @map("pin_failed_since") @db.Timestamptz(3)
+  /// After every fifth wrong PIN, no PIN is taken until then
   pinLockedUntil DateTime? @map("pin_locked_until") @db.Timestamptz(3)
   active         Boolean   @default(true)
   /// The account this person signs in with, once they have joined the shop
@@ -136,23 +146,27 @@ model Staff {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch          Branch           @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
-  user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch          Branch            @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  user            User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
   measurementSets MeasurementSet[]
   accessLogs      AccessLog[]
   designs         Design[]
   designLinks     DesignLink[]
   orders          Order[]
   payments        Payment[]
-  cutting         OrderItem[]      @relation("ItemCutter")
-  sewing          OrderItem[]      @relation("ItemTailor")
-  embroidering    OrderItem[]      @relation("ItemEmbroiderer")
-  finishing       OrderItem[]      @relation("ItemFinisher")
-  inspecting      OrderItem[]      @relation("ItemInspector")
-  orderEvents     OrderEvent[]     @relation("EventWorker")
-  devicesSetUp    WorkshopDevice[] @relation("DeviceSetUpBy")
-  devicesUsed     WorkshopDevice[] @relation("DeviceWorker")
+  cashCloses      CashClose[]
+  invoices        Invoice[]
+  orderLinks      OrderLink[]
+  cutting         OrderItem[]       @relation("ItemCutter")
+  sewing          OrderItem[]       @relation("ItemTailor")
+  embroidering    OrderItem[]       @relation("ItemEmbroiderer")
+  finishing       OrderItem[]       @relation("ItemFinisher")
+  inspecting      OrderItem[]       @relation("ItemInspector")
+  orderEvents     OrderEvent[]      @relation("EventWorker")
+  devicesSetUp    WorkshopDevice[]  @relation("DeviceSetUpBy")
+  devicesUsed     WorkshopDevice[]  @relation("DeviceWorker")
+  messages        OutboundMessage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -254,6 +268,8 @@ model Customer {
   homeBranchId       String          @map("home_branch_id") @db.Uuid
   vip                Boolean         @default(false)
   channel            CustomerChannel @default(whatsapp)
+  /// The language of the messages the customer gets
+  language           Language        @default(ar)
   /// Agreed to marketing messages
   marketingConsent   Boolean         @default(false) @map("marketing_consent")
   /// When consent was last given or withdrawn
@@ -265,14 +281,20 @@ model Customer {
   vatNumber          String?         @map("vat_number")
   /// The company's purchase-order number for its invoices
   poNumber           String?         @map("po_number")
+  /// The company's address, which its tax invoices carry
+  address            String?
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// Deleted at the customer's request while the shop keeps their orders and invoices: the
+  /// personal data is gone and the row only holds those records together (src/server/customers.ts)
+  deletedAt          DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
   tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   homeBranch Branch            @relation(fields: [tenantId, homeBranchId], references: [tenantId, id], onDelete: NoAction)
   profiles   CustomerProfile[]
   designs    Design[]
   orders     Order[]
+  messages   OutboundMessage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -434,14 +456,15 @@ model Design {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customer   Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
-  profile    CustomerProfile  @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
-  createdBy  Staff            @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer   Customer          @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  profile    CustomerProfile   @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
+  createdBy  Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
   events     DesignEvent[]
   approvals  DesignApproval[]
   links      DesignLink[]
   orderItems OrderItem[]
+  messages   OutboundMessage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -555,9 +578,10 @@ model DesignLink {
   /// When the customer last opened it
   openedAt    DateTime? @map("opened_at") @db.Timestamptz(3)
 
-  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  design    Design @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
-  createdBy Staff  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  design    Design            @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
+  createdBy Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  messages  OutboundMessage[]
 
   @@unique([tenantId, id])
   @@index([tenantId, designId])
@@ -633,18 +657,23 @@ model Order {
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   cancelledAt  DateTime?  @map("cancelled_at") @db.Timestamptz(3)
   cancelReason String?    @map("cancel_reason")
+  /// Handed over to the customer (rule 9)
+  deliveredAt  DateTime?  @map("delivered_at") @db.Timestamptz(3)
 
-  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customer  Customer        @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction)
-  profile   CustomerProfile @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
-  branch    Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
-  createdBy Staff           @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
-  reworkOf  Order?          @relation("Rework", fields: [tenantId, reworkOfId], references: [tenantId, id], onDelete: NoAction)
-  reworks   Order[]         @relation("Rework")
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer  Customer          @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction)
+  profile   CustomerProfile   @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
+  branch    Branch            @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  createdBy Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  reworkOf  Order?            @relation("Rework", fields: [tenantId, reworkOfId], references: [tenantId, id], onDelete: NoAction)
+  reworks   Order[]           @relation("Rework")
   items     OrderItem[]
   events    OrderEvent[]
   payments  Payment[]
   fittings  Fitting[]
+  invoices  Invoice[]
+  links     OrderLink[]
+  messages  OutboundMessage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -713,6 +742,10 @@ enum OrderEventKind {
   created_from_design
   /// A deposit was paid (data: amount, method)
   deposit
+  /// A payment after the deposit (data: amount, method)
+  paid
+  /// Handed over to the customer (data: owed: what the customer still owes; delivery: by the shop's driver)
+  handed_over
   /// The promised date moved (data: from, to)
   promised_changed
   /// data: at
@@ -727,6 +760,15 @@ enum OrderEventKind {
   cancelled
   /// Money given back (data: amount, method)
   refunded
+  /// A tax invoice issued (data: number, kind)
+  invoiced
+  /// A credit note issued for the order's invoice (data: number, invoice)
+  credited
+  /// The customer's link sent again from the order page (data: message: confirmed or delivered;
+  /// before customer messages: delivered, whether the text went)
+  receipt_sent
+  /// The customer's link stopped
+  receipt_stopped
   /// A piece's stage finished and passed on (stage: the one finished; worker: whose stage it was)
   stage_done
   /// A stage finished again after rework or a move back: not counted as new work
@@ -810,15 +852,164 @@ model Payment {
   amount   Int
   staffId  String        @map("staff_id") @db.Uuid
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
-  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
-  staff  Staff  @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  tenant Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  Order              @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  branch Branch             @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff              @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  closes CashClosePayment[]
 
   @@unique([tenantId, id])
   @@index([tenantId, orderId])
   @@index([tenantId, branchId, at])
   @@map("payments")
+}
+
+/// A showroom's drawer counted and closed for the day (the prototype's cash close): the payments
+/// it covers (those no earlier close covered), what that left expected in the drawer, what was
+/// counted, the difference with its reason, and what stayed in the drawer for the next day.
+/// Append-only: a close is never changed.
+model CashClose {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  /// The day closed, in Riyadh: one close a day per showroom
+  day          DateTime @db.Date
+  at           DateTime @default(now()) @db.Timestamptz(3)
+  /// Halalas, all of them: the cash left in the drawer at the close before
+  openingFloat Int      @map("opening_float")
+  /// Cash taken, and cash given back (positive)
+  cashIn       Int      @map("cash_in")
+  cashOut      Int      @map("cash_out")
+  /// Paid by mada card and by bank transfer, refunds taken off: not in the drawer
+  mada         Int
+  bank         Int
+  /// openingFloat + cashIn − cashOut
+  expected     Int
+  counted      Int
+  /// counted − expected
+  difference   Int
+  /// Left in the drawer for the next day's change
+  kept         Int
+  /// Why the count differs from what was expected
+  reason       String?
+  staffId      String   @map("staff_id") @db.Uuid
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch   Branch             @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff    Staff              @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  payments CashClosePayment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, branchId, day])
+  @@index([tenantId, branchId, at])
+  @@map("cash_closes")
+}
+
+/// Which payments a close covered: each payment is closed once, by the first close after it.
+model CashClosePayment {
+  tenantId  String @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  closeId   String @map("close_id") @db.Uuid
+  paymentId String @map("payment_id") @db.Uuid
+
+  tenant  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  close   CashClose @relation(fields: [tenantId, closeId], references: [tenantId, id], onDelete: NoAction)
+  payment Payment   @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: NoAction)
+
+  @@id([tenantId, paymentId])
+  @@index([tenantId, closeId])
+  @@map("cash_close_payments")
+}
+
+enum InvoiceType {
+  invoice
+  credit_note
+
+  @@map("invoice_type")
+}
+
+enum InvoiceKind {
+  /// ZATCA's simplified tax invoice: for individuals (rule 10)
+  simplified
+  /// ZATCA's tax invoice: for company accounts, with their name, address and VAT number
+  standard
+
+  @@map("invoice_kind")
+}
+
+/// A tax invoice or a credit note (brief rule 10; ZATCA e-invoicing, generation phase; see
+/// src/domain/invoice.ts). Numbered per shop and type without gaps (INV-12, CN-3), never reused.
+/// What it says is frozen when it is issued: seller, buyer, lines and amounts. Append-only: the
+/// app role may insert and read, never update or delete; a cancelled order's invoice is put right
+/// with a credit note. Its id is the document's UUID (ZATCA KSA-1). The integration phase adds its
+/// counter, hash chain and stamp as new columns.
+model Invoice {
+  id        String      @id @default(uuid(7)) @db.Uuid
+  tenantId  String      @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  type      InvoiceType
+  kind      InvoiceKind
+  /// Per shop and type: INV-12, CN-3
+  number    Int
+  issuedAt  DateTime    @default(now()) @map("issued_at") @db.Timestamptz(3)
+  orderId   String      @map("order_id") @db.Uuid
+  /// The showroom it is issued from: its address is the seller's
+  branchId  String      @map("branch_id") @db.Uuid
+  /// A credit note's invoice
+  invoiceId String?     @map("invoice_id") @db.Uuid
+  /// Why a credit note was issued
+  reason    String?
+  /// Halalas: before VAT, the VAT, and the total with VAT
+  net       Int
+  vat       Int
+  total     Int
+  /// Frozen when issued (src/domain/invoice.ts): the shop and showroom, the company for a tax
+  /// invoice, and the lines
+  seller    Json
+  buyer     Json?
+  lines     Json
+  /// The QR code's text: base64 of tags 1 to 5
+  qr        String
+  staffId   String      @map("staff_id") @db.Uuid
+
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order       Order     @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  branch      Branch    @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  invoice     Invoice?  @relation("CreditNote", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: NoAction)
+  creditNotes Invoice[] @relation("CreditNote")
+  staff       Staff     @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, type, number])
+  @@index([tenantId, issuedAt])
+  @@index([tenantId, orderId])
+  @@index([tenantId, invoiceId])
+  @@map("invoices")
+}
+
+/// A private link to an order for the customer (brief rule 11): the receipt, sent when the order
+/// is handed over. Only the SHA-256 of its token is kept. The link page reads its row by that hash
+/// before it knows the shop (policy order_link_by_token); everything after that runs in the shop's
+/// context. A newer link replaces the one before.
+model OrderLink {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  tokenHash   String    @unique @map("token_hash")
+  orderId     String    @map("order_id") @db.Uuid
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Stopped by the shop, or replaced by a newer link
+  revokedAt   DateTime? @map("revoked_at") @db.Timestamptz(3)
+  /// When the customer last opened it
+  openedAt    DateTime? @map("opened_at") @db.Timestamptz(3)
+
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order     Order             @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  createdBy Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  messages  OutboundMessage[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, orderId])
+  @@map("order_links")
 }
 
 enum FittingStatus {
@@ -840,8 +1031,9 @@ model Fitting {
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order    Order             @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  messages OutboundMessage[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, at])
@@ -912,6 +1104,111 @@ model MessageTemplate {
   @@map("message_templates")
 }
 
+enum Language {
+  ar
+  en
+
+  @@map("language")
+}
+
+/// What a customer message is (src/domain/messages.ts).
+enum MessageKind {
+  confirmed
+  fitting_reminder
+  delayed
+  ready
+  delivered
+  /// The design's approval link (M3)
+  approval
+  marketing
+
+  @@map("message_kind")
+}
+
+enum MessageChannel {
+  whatsapp
+  sms
+
+  @@map("message_channel")
+}
+
+enum MessageStatus {
+  /// Waiting to go, from send_at
+  queued
+  /// With the provider right now
+  sending
+  /// The provider took it
+  sent
+  /// The provider reported it reached the phone
+  delivered
+  failed
+  /// Not sent after all: replaced, no longer true, or the customer said stop
+  cancelled
+
+  @@map("message_status")
+}
+
+/// A message to a customer (brief M7: the outbox, with its delivery status). The text is kept as
+/// it went, but for the customer's link, which is put in only when it goes, so no stored message
+/// holds a link. Job data carries only the shop's and the message's ids (src/server/messages.ts).
+model OutboundMessage {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  tenantId     String         @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  kind         MessageKind
+  customerId   String         @map("customer_id") @db.Uuid
+  orderId      String?        @map("order_id") @db.Uuid
+  fittingId    String?        @map("fitting_id") @db.Uuid
+  designId     String?        @map("design_id") @db.Uuid
+  /// The link the text carries, put in when it goes
+  orderLinkId  String?        @map("order_link_id") @db.Uuid
+  designLinkId String?        @map("design_link_id") @db.Uuid
+  /// The marketing message it was made from (it may since have been deleted)
+  templateId   String?        @map("template_id") @db.Uuid
+  /// Marketing sent together, in one go
+  batchId      String?        @map("batch_id") @db.Uuid
+  /// Marketing: the SHA-256 of the token of its link that stops offers
+  optOutHash   String?        @unique @map("opt_out_hash")
+  channel      MessageChannel
+  /// E.164
+  to           String         @map("to_number")
+  language     Language
+  /// The text, with {link} where the customer's link goes
+  body         String
+  status       MessageStatus  @default(queued)
+  /// Not before then
+  sendAt       DateTime       @map("send_at") @db.Timestamptz(3)
+  attempts     Int            @default(0)
+  /// Why it failed or wasn't sent: a reason code, or the provider's words
+  note         String?
+  provider     String?
+  /// The provider's id for it, which its delivery reports name
+  providerRef  String?        @map("provider_ref")
+  sentAt       DateTime?      @map("sent_at") @db.Timestamptz(3)
+  deliveredAt  DateTime?      @map("delivered_at") @db.Timestamptz(3)
+  /// Who caused it: none for a reminder
+  createdById  String?        @map("created_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer   Customer    @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  order      Order?      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  fitting    Fitting?    @relation(fields: [tenantId, fittingId], references: [tenantId, id], onDelete: Cascade)
+  design     Design?     @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
+  orderLink  OrderLink?  @relation(fields: [tenantId, orderLinkId], references: [tenantId, id], onDelete: Cascade)
+  designLink DesignLink? @relation(fields: [tenantId, designLinkId], references: [tenantId, id], onDelete: Cascade)
+  createdBy  Staff?      @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([provider, providerRef])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status, sendAt])
+  @@index([tenantId, orderId])
+  @@index([tenantId, customerId])
+  @@index([tenantId, batchId])
+  @@map("outbound_messages")
+}
+
 // ---------------------------------------------------------------------------
 // Numbering and audit
 
@@ -968,8 +1265,10 @@ model User {
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   lastSignInAt DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
 
-  sessions Session[]
-  staff    Staff[]
+  sessions  Session[]
+  staff     Staff[]
+  visitors  Visitor[]
+  pageViews PageView[]
 
   @@map("users")
 }
@@ -1018,9 +1317,109 @@ model DevOutboxMessage {
   id        String   @id @default(uuid(7)) @db.Uuid
   /// E.164
   to        String   @map("to_number")
+  /// sms or whatsapp
+  channel   String   @default("sms")
   body      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@index([createdAt])
   @@map("dev_outbox")
+}
+
+// ---------------------------------------------------------------------------
+// Visits: how people find and use Khayt (src/domain/tracking.ts). Khayt's own data, not a shop's:
+// no tenant_id and no row-level security; only src/server/tracking.ts and src/server/leads.ts read
+// and write these tables, and only Khayt's team (admins) sees them. A customer's private link is
+// never recorded, nor a network address, nor anything typed in a page.
+
+/// Khayt's own team, who may open the leads (/admin). The app only reads it: `pnpm admin` adds and
+/// removes people as the database owner.
+model Admin {
+  /// E.164
+  mobile    String   @id
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("admins")
+}
+
+/// A browser that opened Khayt: the random id in its khayt_visitor cookie. Nothing about the person
+/// until they sign in; then the first account signed in on it.
+model Visitor {
+  id          String    @id @db.Uuid
+  firstSeenAt DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt  DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  /// The first account signed in on this browser: the lead, once they have one
+  userId      String?   @map("user_id") @db.Uuid
+  linkedAt    DateTime? @map("linked_at") @db.Timestamptz(3)
+  /// The first visit: the site or app it came from (its host), the campaign's tags and the first page
+  referrer    String?
+  utmSource   String?   @map("utm_source")
+  utmMedium   String?   @map("utm_medium")
+  utmCampaign String?   @map("utm_campaign")
+  utmTerm     String?   @map("utm_term")
+  utmContent  String?   @map("utm_content")
+  landingPage String?   @map("landing_page")
+  /// phone, tablet or computer
+  device      String?
+
+  user  User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  views PageView[]
+
+  @@index([lastSeenAt])
+  @@index([firstSeenAt])
+  @@index([userId])
+  @@map("visitors")
+}
+
+/// A page opened, and how long it was in front of the person.
+model PageView {
+  /// Made by the browser, so that the page's time reaches its row
+  id          String   @id @db.Uuid
+  visitorId   String   @map("visitor_id") @db.Uuid
+  /// Who was signed in, and the shop they were working in (a workshop tablet's shop, with nobody)
+  userId      String?  @map("user_id") @db.Uuid
+  shopId      String?  @map("shop_id") @db.Uuid
+  /// The page, its ids replaced: /customers/[id]
+  page        String
+  /// The page's language: ar or en
+  language    String?
+  /// Where this page was opened from, for the first page of a visit: another site's host and a campaign's tags
+  referrer    String?
+  utmSource   String?  @map("utm_source")
+  utmMedium   String?  @map("utm_medium")
+  utmCampaign String?  @map("utm_campaign")
+  startedAt   DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
+  /// Seconds the page was in front of the person (its tab visible); none until the browser first says
+  seconds     Int?
+  /// How far down the page they went, in percent; none until the browser first says
+  scrolled    Int?
+
+  visitor Visitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  shop    Tenant? @relation(fields: [shopId], references: [id], onDelete: SetNull)
+
+  @@index([visitorId, startedAt])
+  @@index([startedAt])
+  @@index([userId, startedAt])
+  @@index([shopId, startedAt])
+  @@map("page_views")
+}
+
+// ---------------------------------------------------------------------------
+// Reference data, the same for every shop
+
+/// The first day of each Hijri month on the Umm al-Qura calendar, for the seasons the dashboard
+/// counts down to (brief section 8: a table, not a date in the code). Filled for 1447 to 1461 AH by
+/// its migration; the operator corrects a month once the moon is sighted (docs/operations.md). The
+/// app only reads it (src/server/seasons.ts).
+model HijriMonth {
+  /// Hijri year, 1448 for 2027
+  year     Int
+  /// 1 to 12: 9 is Ramadan, 10 Shawwal (Eid al-Fitr is its first day)
+  month    Int
+  startsOn DateTime @map("starts_on") @db.Date
+
+  @@id([year, month])
+  @@unique([startsOn])
+  @@map("hijri_months")
 }

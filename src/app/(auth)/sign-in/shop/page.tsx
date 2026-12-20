@@ -9,6 +9,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Panel } from '@/components/ui/Panel';
 import { formatSaudiMobile } from '@/domain/phone';
 import { localName, ltr } from '@/i18n/text';
+import { currentAdmin } from '@/server/admins';
 import { listMemberships } from '@/server/auth/memberships';
 import { currentSession } from '@/server/auth/session';
 import { acceptInvitationAction, chooseShopAction, declineInvitationAction, signOutAction } from '../../actions';
@@ -22,7 +23,7 @@ export default async function ChooseShopPage() {
   const session = await currentSession();
   if (!session) redirect('/sign-in');
   const [t, locale] = await Promise.all([getTranslations(), getLocale()]);
-  const memberships = await listMemberships({ userId: session.userId, mobile: session.mobile });
+  const [memberships, admin] = await Promise.all([listMemberships({ userId: session.userId, mobile: session.mobile }), currentAdmin()]);
   const shops = memberships.filter((m) => m.status === 'member');
   const invitations = memberships.filter((m) => m.status === 'invited');
 
@@ -99,6 +100,12 @@ export default async function ChooseShopPage() {
           <Icon name="plus" />
           {t('auth.shops.create')}
         </ButtonLink>
+        {admin ? (
+          // Khayt's own team only (pnpm admin).
+          <ButtonLink href="/admin/leads" prefetch={false}>
+            {t('leads.link')}
+          </ButtonLink>
+        ) : null}
         <form action={signOutAction} className="ms-auto flex items-center gap-1">
           <span className="text-[12.5px] text-muted">{t('auth.shops.notYou')}</span>
           <button type="submit" className={buttonClass('quiet', 'sm')}>

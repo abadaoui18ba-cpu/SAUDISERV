@@ -9,7 +9,7 @@ import { cleanCode, SIGN_IN_CODE } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
 import { pendingCodeMobile, requestSignInCode, verifySignInCode, type RequestCodeResult } from '@/server/auth/codes';
 import { acceptInvitation, declineInvitation, listMemberships } from '@/server/auth/memberships';
-import { currentSession, endSession, rememberSentCode, sentCodeId, setActiveShop, startSession } from '@/server/auth/session';
+import { currentSession, endOtherSessions, endSession, rememberSentCode, sentCodeId, setActiveShop, startSession } from '@/server/auth/session';
 import { FormReader } from '@/server/form';
 import { isUuid } from '@/server/ids';
 import { syncPreferencesAtSignIn } from '@/server/preferences';
@@ -23,7 +23,16 @@ async function locale() {
 
 async function refusedCode(result: Exclude<RequestCodeResult, { ok: true }>): Promise<string> {
   const t = await getTranslations('auth.errors');
-  return result.reason === 'wait' ? t('wait', { seconds: result.seconds }) : t('tooMany', { minutes: result.minutes });
+  switch (result.reason) {
+    case 'wait':
+      return t('wait', { seconds: result.seconds });
+    case 'tooMany':
+      return t('tooMany', { minutes: result.minutes });
+    case 'tooManyToday':
+      return t('tooManyToday', { hours: result.hours });
+    case 'busy':
+      return t('busy');
+  }
 }
 
 /** Step 1: the mobile number. Sends a code and moves on to the code page. */
@@ -135,6 +144,10 @@ export async function createShopAction(_: FormState, formData: FormData): Promis
 
   const created = await createShop({ userId: session.userId, mobile: session.mobile }, { shopNameAr, shopNameEn, ownerNameAr });
   if (!created.ok) {
+    if (created.reason === 'webAddress') {
+      form.fail(created.field === 'nameAr' ? 'shopNameAr' : 'shopNameEn', (await getTranslations('forms'))('webAddress'));
+      return form.refused();
+    }
     return form.refused((await getTranslations('auth.errors'))('tooManyShops', { max: MAX_SHOPS_PER_PERSON }));
   }
   await setActiveShop(session.id, created.tenantId);
@@ -145,4 +158,12 @@ export async function createShopAction(_: FormState, formData: FormData): Promis
 export async function signOutAction(): Promise<void> {
   await endSession();
   redirect('/sign-in');
+}
+
+/** Signs the account out on every other browser and device (a lost or shared phone); this one stays signed in. */
+export async function signOutOthersAction(): Promise<void> {
+  const session = await currentSession();
+  if (!session) redirect('/sign-in');
+  await endOtherSessions(session);
+  redirect('/account?others=out');
 }

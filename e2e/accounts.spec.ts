@@ -1,12 +1,13 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { codeIn, lastText, savedPreferences, testMobile } from './support/db';
-import { arabicDigits, expectNoSidewaysScroll, signInWithCode, signUpNewShop } from './support/flows';
+import { arabicDigits, expectNoSidewaysScroll, signInOnAnotherDevice, signInWithCode, signUpNewShop } from './support/flows';
 
 // Each test below starts its own shop with a new number, through the real screens.
 
 test.describe('signed out', () => {
   test('the back office and the shop logo ask for sign-in first', async ({ page, request }) => {
-    for (const path of ['/', '/dashboard', '/settings/team', '/account']) {
+    // The address everyone opens shows the landing page instead (landing.spec.ts).
+    for (const path of ['/dashboard', '/settings/team', '/account']) {
       await page.goto(path);
       await expect(page).toHaveURL(/\/sign-in$/);
     }
@@ -72,7 +73,7 @@ test('a new shop signs up with a code sent by text message', async ({ page }, in
   await expect(page).toHaveURL(/\/sign-in$/);
 });
 
-test('the owner invites a person, who joins with their own number and sees only their sections', async ({ page, browser }, info) => {
+test('the owner invites a person, who joins with their own number and sees only their sections', async ({ page, browser, csp }, info) => {
   const owner = testMobile(info.workerIndex);
   const person = testMobile(info.workerIndex);
   await signUpNewShop(page, owner, { nameAr: 'محل الدعوات', nameEn: 'Invitations Shop', owner: 'المالك' });
@@ -101,12 +102,18 @@ test('the owner invites a person, who joins with their own number and sees only 
 
   // The person, on their own phone.
   const theirs = await browser.newPage();
+  csp.watch(theirs.context());
   await signInWithCode(theirs, person);
   await expect(theirs).toHaveURL(/\/sign-in\/shop$/);
   await expect(theirs.getByText('يدعوك للانضمام بدور: الاستقبال')).toBeVisible();
   await expectNoSidewaysScroll(theirs);
   await theirs.getByRole('button', { name: 'انضمام' }).click();
   await expect(theirs).toHaveURL(/\/dashboard$/);
+  // The front desk's dashboard has the day's orders, but not the sales or the workshop.
+  await expect(theirs.getByRole('heading', { level: 1 })).toHaveText(/ليلى/);
+  await expect(theirs.getByLabel('أرقام اليوم').getByRole('link', { name: 'طلبات مفتوحة' })).toBeVisible();
+  await expect(theirs.getByText('مبيعات هذا الأسبوع')).toHaveCount(0);
+  await expect(theirs.getByRole('region', { name: 'خط الإنتاج، عدد القطع في كل مرحلة' })).toHaveCount(0);
   // The front desk has no setup: no start-here steps, and the server answers 404.
   await expect(theirs.getByRole('heading', { name: 'ابدأ من هنا' })).toHaveCount(0);
   expect((await theirs.goto('/settings/team'))?.status()).toBe(404);
@@ -176,7 +183,7 @@ test('the owner adds a branch and fills in the shop details and logo', async ({ 
 
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'بيانات المحل' })).toBeVisible();
-  await expect(page.getByText('تم')).toBeVisible();
+  await expect(page.getByText('تم', { exact: true })).toBeVisible();
 });
 
 test('My account switches the language and theme and keeps them on the account', async ({ page }, info) => {
@@ -210,4 +217,46 @@ test('My account switches the language and theme and keeps them on the account',
   // Following the device: no theme of its own.
   await expect(page.locator('html')).not.toHaveAttribute('data-theme');
   expect(await savedPreferences(mobile.e164)).toEqual({ locale: 'ar', theme: null });
+});
+
+test('My account signs the other devices out, this one staying signed in', async ({ page, browser, baseURL, csp }, info) => {
+  const mobile = testMobile(info.workerIndex);
+  await signUpNewShop(page, mobile, { nameAr: 'محل الأجهزة', nameEn: 'Devices Shop', owner: 'المالك' });
+  await page.goto('/account');
+  const others = page.getByRole('region', { name: 'الأجهزة الأخرى' });
+  await expect(others.getByTestId('other-devices')).toHaveText('هذا الحساب غير مسجّل الدخول في أي جهاز آخر.');
+  await expect(others.getByRole('button')).toHaveCount(0);
+
+  // The same account on a phone that is then lost.
+  const lost = await browser.newContext();
+  csp.watch(lost);
+  await signInOnAnotherDevice(lost, baseURL, mobile);
+  const phone = await lost.newPage();
+  await phone.goto('/account');
+  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('حسابي');
+
+  await page.reload();
+  await expect(others.getByTestId('other-devices')).toContainText('مسجّل الدخول أيضاً في جهاز آخر واحد.');
+  await expectNoSidewaysScroll(page);
+  await others.getByRole('button', { name: 'تسجيل الخروج من الأجهزة الأخرى' }).click();
+  await expect(others.getByRole('status')).toHaveText('تم تسجيل الخروج من الأجهزة الأخرى. يحتاج كل منها إلى رمز جديد لتسجيل الدخول مرة أخرى.');
+  await expect(others.getByTestId('other-devices')).toHaveText('هذا الحساب غير مسجّل الدخول في أي جهاز آخر.');
+
+  await phone.reload();
+  await expect(phone).toHaveURL(/\/sign-in$/);
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  // In English too.
+  await signInOnAnotherDevice(lost, baseURL, mobile);
+  await page.goto('/account');
+  await page.getByRole('radio', { name: 'English' }).check();
+  await page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('My account');
+  const othersEn = page.getByRole('region', { name: 'Other devices' });
+  await expect(othersEn.getByTestId('other-devices')).toContainText('Also signed in on one other device.');
+  await expectNoSidewaysScroll(page);
+  await othersEn.getByRole('button', { name: 'Sign out the other devices' }).click();
+  await expect(othersEn.getByRole('status')).toHaveText('Signed out of the other devices. Each needs a new code to sign in again.');
+  await lost.close();
 });

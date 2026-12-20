@@ -9,6 +9,7 @@ import { Chip, type ChipTone } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { orderNumber } from '@/domain/order';
+import { canOpen } from '@/domain/roles';
 import { isolate, localName } from '@/i18n/text';
 import { productionBoard, type Board, type BoardCard, type BoardColumn } from '@/server/production';
 import { requireSection } from '@/server/viewer';
@@ -38,6 +39,8 @@ export default async function BoardPage() {
   const viewer = await requireSection('board');
   const [locale, t, to, tr] = await Promise.all([getLocale(), getTranslations('production'), getTranslations('orders'), getTranslations('roles')]);
   const board = await productionBoard(viewer);
+  // Workshop workers don't open orders: their cards name the order without a link.
+  const links = canOpen(viewer.role, 'orders');
 
   return (
     <>
@@ -52,7 +55,7 @@ export default async function BoardPage() {
         >
           <div className="grid auto-cols-[85%] grid-flow-col items-start gap-2.5 wide:min-w-[1500px] wide:auto-cols-auto wide:grid-flow-row wide:grid-cols-[repeat(7,minmax(210px,1fr))]">
             {board.columns.map((column) => (
-              <Column key={column.stage} column={column} board={board} locale={locale} t={t} to={to} />
+              <Column key={column.stage} column={column} board={board} links={links} locale={locale} t={t} to={to} />
             ))}
           </div>
         </div>
@@ -62,7 +65,7 @@ export default async function BoardPage() {
   );
 }
 
-function Column({ column, board, locale, t, to }: { column: BoardColumn; board: Board; locale: string; t: T; to: OrdersT }) {
+function Column({ column, board, links, locale, t, to }: { column: BoardColumn; board: Board; links: boolean; locale: string; t: T; to: OrdersT }) {
   const id = `stage-${column.stage}`;
   return (
     <section aria-labelledby={id} className="flex min-h-40 min-w-0 snap-start flex-col gap-2 rounded-card border border-line bg-surface-2 p-2">
@@ -76,7 +79,7 @@ function Column({ column, board, locale, t, to }: { column: BoardColumn; board: 
         </span>
       </header>
       {column.cards.length ? (
-        column.cards.map((card) => <Card key={card.itemId} card={card} board={board} locale={locale} t={t} to={to} />)
+        column.cards.map((card) => <Card key={card.itemId} card={card} board={board} links={links} locale={locale} t={t} to={to} />)
       ) : (
         <p className="m-0 px-1.5 pb-1 text-[12.5px] text-muted">{t('board.empty')}</p>
       )}
@@ -85,7 +88,7 @@ function Column({ column, board, locale, t, to }: { column: BoardColumn; board: 
 }
 
 /** A piece (the prototype's `.kc`): number, rush, rework, due; who it is for; what and who; the moves. */
-function Card({ card: c, board, locale, t, to }: { card: BoardCard; board: Board; locale: string; t: T; to: OrdersT }) {
+function Card({ card: c, board, links, locale, t, to }: { card: BoardCard; board: Board; links: boolean; locale: string; t: T; to: OrdersT }) {
   const number = orderNumber(c.number);
   const said = isolate(number);
   const assignee = c.assignee ? localName(locale, c.assignee.nameAr, c.assignee.nameEn) : null;
@@ -96,10 +99,17 @@ function Card({ card: c, board, locale, t, to }: { card: BoardCard; board: Board
       className={`flex min-w-0 flex-col gap-1 rounded-lg border border-t-[3px] border-line bg-surface p-2.5 shadow-[0_1px_2px_rgba(0,0,0,.05)] ${EDGE[STATE_TONE[c.state]] ?? ''}`}
     >
       <div className="flex flex-wrap items-center gap-1.5">
-        <Link id={`piece-${c.itemId}`} href={`/orders/${c.number}?tab=production`} className="font-bold text-info underline underline-offset-[3px]">
-          <bdi dir="ltr">{number}</bdi>
-          {c.pieces > 1 ? <span className="font-normal"> · {t('board.piece', { position: c.position })}</span> : null}
-        </Link>
+        {links ? (
+          <Link id={`piece-${c.itemId}`} href={`/orders/${c.number}?tab=production`} className="font-bold text-info underline underline-offset-[3px]">
+            <bdi dir="ltr">{number}</bdi>
+            {c.pieces > 1 ? <span className="font-normal"> · {t('board.piece', { position: c.position })}</span> : null}
+          </Link>
+        ) : (
+          <b id={`piece-${c.itemId}`}>
+            <bdi dir="ltr">{number}</bdi>
+            {c.pieces > 1 ? <span className="font-normal"> · {t('board.piece', { position: c.position })}</span> : null}
+          </b>
+        )}
         {c.rush ? <Chip tone="dark">{to('rush')}</Chip> : null}
         {c.reworks ? <Chip tone="bad">{t('board.reworks', { count: c.reworks })}</Chip> : null}
         <span className={`ms-auto text-xs font-semibold ${c.state === 'late' ? 'text-bad' : ''}`}>{relDay(to, c.promisedOn, board.today, locale)}</span>

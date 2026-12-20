@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
 import { lastText, testMobile } from './support/db';
 import { createCustomer, drawSignature, expectNoSidewaysScroll, signInAsDemoOwner, signUpNewShop, uniqueName } from './support/flows';
 
@@ -16,7 +17,7 @@ const choices = (page: Page, group: string) => page.getByRole('group', { name: g
 test.describe('in the demo shop', () => {
   test.beforeEach(async ({ context, baseURL }) => signInAsDemoOwner(context, baseURL));
 
-  test('a design sent by text message: the customer asks for a change, then approves it with a signature, which locks it', async ({ page, browser }, info) => {
+  test('a design sent by text message: the customer asks for a change, then approves it with a signature, which locks it', async ({ page, browser, csp }, info) => {
     const mobile = testMobile(info.workerIndex);
     const name = uniqueName('بدر', mobile);
     await createCustomer(page, mobile, name);
@@ -33,15 +34,16 @@ test.describe('in the demo shop', () => {
     await expect(page).toHaveURL(/\/studio\/[0-9a-f-]{36}\?saved=new$/);
     await expect(page.getByText('حُفظ التصميم.')).toBeVisible();
 
-    // Sent: the link goes by text message, and the studio shows it once.
+    // Sent: the link goes in a message (the worker sends it), and the studio shows it once.
     await page.getByRole('button', { name: 'إرسال للاعتماد' }).click();
-    await expect(page.getByText('أُرسل رابط الاعتماد. يرى العميل التصميم على جواله.')).toBeVisible();
+    await expect(page.getByText('رابط الاعتماد في طريقه إلى العميل. يرى العميل التصميم على جواله.')).toBeVisible();
     const url = await page.getByRole('textbox', { name: 'رابط الاعتماد' }).inputValue();
     expect(await lastText(mobile.e164)).toContain(url);
     const link = new URL(url).pathname;
 
     // The customer, on his own phone: no sign-in, Arabic first, kept out of search engines.
     const customer = await browser.newPage();
+    csp.watch(customer.context());
     const opened = await customer.goto(link);
     expect(opened?.headers()).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
     await expect(customer.getByRole('heading', { level: 1 })).toHaveText('تصميمك جاهز للمراجعة');

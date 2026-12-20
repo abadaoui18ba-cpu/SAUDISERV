@@ -68,6 +68,8 @@ export interface CustomerScreenProps {
   shop: { nameAr: string; nameEn: string | null };
   messages: ScreenMessages;
   approve: (state: CounterState, data: FormData) => Promise<CounterState>;
+  /** Where the staff member goes once the customer has approved: back to the studio, or on to the order (the phone's steps) */
+  next?: 'studio' | 'order';
 }
 
 /**
@@ -136,6 +138,7 @@ function ScreenBody({
   price,
   design,
   shop,
+  next = 'studio',
   lang,
   setLang,
   state,
@@ -201,7 +204,7 @@ function ScreenBody({
       for (const [field, value] of Object.entries(specFields(spec))) data.set(field, value);
       data.set('shownTotal', String(price.total));
       data.set('signature', signed, 'signature.png');
-      data.set('image', picture, picture.type === 'image/webp' ? 'design.webp' : 'design.png');
+      data.set('image', picture, 'design.png');
       startTransition(() => submit(data));
     } catch {
       setSignError(true);
@@ -324,7 +327,7 @@ function ScreenBody({
           <img src={signatureSrc} alt={t('signature')} className="h-[110px] w-auto self-start rounded-xl bg-white p-1.5" />
         ) : null}
         <button type="button" onClick={() => onClose(approved)} className={`${CTA} mt-auto`}>
-          {t('staffBack')}
+          {t(next === 'order' ? 'staffOrder' : 'staffBack')}
         </button>
       </>
     );

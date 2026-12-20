@@ -2,12 +2,15 @@ import type { ReactNode } from 'react';
 
 /** The prototype's card: surface, hairline border, rounded, 16 px inside. */
 export function Card({
+  id,
   title,
   titleId,
   actions,
   children,
   className,
 }: {
+  /** For a link to the card itself (#id) */
+  id?: string;
   title?: ReactNode;
   /** Lets a table or form inside name itself after the card title. */
   titleId?: string;
@@ -17,6 +20,7 @@ export function Card({
 }) {
   return (
     <section
+      id={id}
       aria-labelledby={title && titleId ? titleId : undefined}
       className={['flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-4', className].filter(Boolean).join(' ')}
     >

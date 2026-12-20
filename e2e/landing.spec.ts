@@ -1,0 +1,187 @@
+import type { Page } from '@playwright/test';
+import { expectNoSidewaysScroll, drawSignature, signInAsDemoOwner } from './support/flows';
+import { expect, test } from './support/test';
+
+// The landing page is what a visitor who isn't signed in gets at the address everyone opens. Motion
+// is reduced, as a visitor can ask: the hero's show of designs and the screens' slideshow then wait
+// for the visitor, so what the tests read stays put.
+test.beforeEach(async ({ page }) => page.emulateMedia({ reducedMotion: 'reduce' }));
+
+/**
+ * Opens the page and waits until its script has taken it over: a click before that does nothing.
+ * With motion reduced, that is when the order's thread is drawn whole, every knot lit.
+ */
+async function openLanding(page: Page): Promise<void> {
+  await page.goto('/');
+  await expect(page.locator('#thread [data-knot][data-on]')).toHaveCount(8);
+}
+
+const SECTIONS_AR = [
+  'الدفتر يضيع. الخيط لا يضيع.',
+  'كل قطعة تمشي على نفس الخيط، وأنت ترى أين وصلت.',
+  'الاستقبال وجيبك والورشة يرون نفس الطلب.',
+  'رابط خاص. يرى ثوبه، يوقّع، وتبدأ الورشة.',
+  'عميلك يعرف قبل أن يسأل.',
+  'ما يحفظه أشطر موظف عندك، يطبّقه النظام في كل مرة.',
+  'قبل أن تبدأ، الإجابات باختصار.',
+  'شغّل محلك على خيط.',
+];
+
+const SECTIONS_EN = [
+  'The notebook gets lost. The thread doesn’t.',
+  'Every piece follows the same thread, and you can see where it is.',
+  'The counter, your pocket and the workshop see the same order.',
+  'A private link. He sees his thobe, signs, and the workshop starts.',
+  'Your customer knows before he asks.',
+  'What your best employee knows by heart, the system applies every time.',
+  'Before you start, the short answers.',
+  'Run your shop on Khayt.',
+];
+
+test('a visitor gets the landing page in Arabic, with the demo shop’s screens, then in English', async ({ page }, info) => {
+  await openLanding(page);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page).toHaveTitle('خيط · نظام محلات الخياطة الرجالية وورشها');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('من أول مقاس إلى آخر غرزة، خيط واحد.');
+  for (const name of SECTIONS_AR) await expect(page.getByRole('heading', { level: 2, name })).toBeAttached();
+  // On a phone the bar keeps the logo, the language and the sign-up; the page is one scroll.
+  if (info.project.name === 'desktop') {
+    const nav = page.getByRole('navigation', { name: 'أقسام الصفحة' });
+    await expect(nav.getByRole('link', { name: 'الشاشات' })).toHaveAttribute('href', '#screens');
+    await expect(nav.getByRole('link', { name: 'الدخول' })).toHaveAttribute('href', '/sign-in');
+  }
+  await expect(page.getByRole('link', { name: 'الدخول' }).first()).toHaveAttribute('href', '/sign-in');
+  // The order's eight stages, each with who has the piece.
+  await expect(page.getByRole('list', { name: 'مسار الطلب' }).getByRole('listitem')).toHaveCount(8);
+  await expectNoSidewaysScroll(page);
+
+  // The screens are pictures of the demo shop, one per tab.
+  const panel = page.getByRole('tabpanel');
+  await panel.scrollIntoViewIfNeeded();
+  const dashboard = panel.getByRole('img', { name: 'لوحة المتابعة' });
+  await expect.poll(() => dashboard.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(1700);
+  await page.getByRole('tab', { name: 'لوحة الإنتاج' }).click();
+  await expect(page.getByRole('tab', { name: 'لوحة الإنتاج' })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByRole('img', { name: 'لوحة الإنتاج' })).toBeVisible();
+  await expect(page.getByText('كل قطعة في مرحلتها، من استلام الطلب إلى الجاهز.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'English' }).click();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  await expect(page).toHaveTitle('Khayt · Runs men’s tailoring shops and their workshops');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('From the first measure to the last stitch, one thread.');
+  for (const name of SECTIONS_EN) await expect(page.getByRole('heading', { level: 2, name })).toBeAttached();
+  // The screen chosen stays chosen, in the other language's pictures.
+  const shot = page.getByRole('tabpanel').getByRole('img', { name: 'Production board' });
+  await shot.scrollIntoViewIfNeeded();
+  await expect.poll(() => shot.evaluate((img) => (img as HTMLImageElement).currentSrc)).toMatch(/\/landing\/shots\/board-en\.webp$/);
+  await expectNoSidewaysScroll(page);
+});
+
+test('the workshop tag dresses the thobe, and the tailor’s words follow it', async ({ page }) => {
+  await openLanding(page);
+  const tag = page.getByRole('complementary', { name: 'بطاقة الورشة' });
+  const thobe = (said: string) => page.getByRole('img', { name: `الثوب كما في البطاقة: ${said}` });
+  await expect(thobe('سكري قلاب كبك جبزور مخفي')).toBeVisible();
+
+  const kuwaiti = tag.getByRole('group', { name: 'الياقة' }).getByRole('button', { name: 'كويتية' });
+  await kuwaiti.click();
+  await expect(kuwaiti).toHaveAttribute('aria-pressed', 'true');
+  await expect(thobe('سكري كويتية كبك جبزور مخفي')).toBeVisible();
+
+  // The Emirati collar has a tassel in place of the placket.
+  await tag.getByRole('group', { name: 'الياقة' }).getByRole('button', { name: 'إماراتية' }).click();
+  await expect(tag.getByRole('group', { name: 'الجبزور' }).getByRole('button', { name: 'أزرار ظاهرة' })).toBeDisabled();
+  await expect(tag.getByText('مع الياقة الإماراتية أو العُمانية لا يوجد جبزور: مكانه الطربوشة أو الفراخة.')).toBeVisible();
+  await expect(thobe('سكري إماراتية كبك')).toBeVisible();
+
+  await tag.getByRole('button', { name: 'كحلي B-36' }).click();
+  await expect(tag.getByRole('button', { name: 'كحلي B-36' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(thobe('كحلي إماراتية كبك')).toBeVisible();
+
+  // Front and back.
+  const views = page.getByRole('group', { name: 'العرض' });
+  await views.getByRole('button', { name: 'الخلف' }).click();
+  await expect(views.getByRole('button', { name: 'الخلف' })).toHaveAttribute('aria-pressed', 'true');
+  await expectNoSidewaysScroll(page);
+});
+
+test('the sample approval link asks for a signature, and a change after approval is a new version', async ({ page }) => {
+  await openLanding(page);
+  const card = page.getByRole('group', { name: 'رابط اعتماد تجريبي' });
+  await card.scrollIntoViewIfNeeded();
+  await expect(card.getByText('بانتظار العميل')).toBeVisible();
+  await expect(card.getByText('النسخة 1')).toBeVisible();
+
+  await card.getByRole('button', { name: 'تأكيد الاعتماد' }).click();
+  await expect(card.getByRole('alert')).toHaveText('الرجاء التوقيع داخل المربع أولاً.');
+
+  await drawSignature(card.getByRole('img', { name: 'مربع التوقيع' }));
+  await card.getByRole('button', { name: 'تأكيد الاعتماد' }).click();
+  await expect(card.getByRole('alert')).toHaveCount(0);
+  await expect(card.getByRole('status')).toContainText('بتوقيت الرياض، وتقدر الورشة تبدأ القص.');
+  await expect(card.getByRole('status')).toContainText('فتصير النسخة 2');
+  await expect(card.getByRole('button', { name: 'تأكيد الاعتماد' })).toBeDisabled();
+
+  // A change on the tag: version 2, waiting for a new signature.
+  await page.getByRole('complementary', { name: 'بطاقة الورشة' }).getByRole('button', { name: 'مربع', exact: true }).click();
+  await expect(card.getByText('النسخة 2')).toBeVisible();
+  await expect(card.getByRole('status')).toHaveText('تغيّر التصميم بعد الاعتماد، فهذه نسخة جديدة وتحتاج توقيعاً جديداً.');
+  await expect(card.getByRole('button', { name: 'تأكيد الاعتماد' })).toBeEnabled();
+  await card.getByRole('button', { name: 'تأكيد الاعتماد' }).click();
+  await expect(card.getByRole('alert')).toHaveText('الرجاء التوقيع داخل المربع أولاً.');
+});
+
+test('the rules can be tried: the VAT in a total, and the Arabic search', async ({ page }) => {
+  await openLanding(page);
+  const total = page.getByLabel('المبلغ شامل الضريبة، ر.س');
+  await total.scrollIntoViewIfNeeded();
+  await expect(total).toHaveValue('460');
+  await total.fill('115');
+  const out = page.locator('#rules dl');
+  await expect(out.locator('dd')).toHaveText(['100 ر.س', '15 ر.س']);
+  await total.fill('مية');
+  await expect(total).toHaveAttribute('aria-invalid', 'true');
+  await expect(out.locator('dd')).toHaveText(['—', '—']);
+
+  // Typed without the hamza, the name is found, and what matched is marked.
+  const search = page.getByLabel('ابحث في الأسماء');
+  await search.fill('ابراهيم');
+  await expect(page.locator('#rules mark')).toHaveText(['إبراهيم']);
+  await expect(page.getByText('يطابق اسم واحد.')).toBeVisible();
+  await search.fill('زيد');
+  await expect(page.getByText('لا يطابق أي اسم.')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+});
+
+test('creating a shop starts on the page, with the mobile number', async ({ page }) => {
+  await openLanding(page);
+  await page.getByRole('link', { name: 'أنشئ محلك' }).first().click();
+  await expect(page).toHaveURL(/#start$/);
+  const start = page.getByRole('region', { name: 'شغّل محلك على خيط.' });
+  await expect(start.getByLabel('رقم الجوال')).toBeInViewport();
+
+  // The form is sign-in's own (requestCodeAction): the server answers it. A right number goes on to
+  // the code, which the sign-in tests follow; this one sends no code, as the browser tests share the
+  // limit of codes per network address (decision 222).
+  await start.getByLabel('رقم الجوال').fill('12345');
+  await start.getByRole('button', { name: 'أرسل الرمز' }).click();
+  await expect(start.getByText('اكتب رقم جوال سعودي من 10 أرقام يبدأ بـ 05.')).toBeVisible();
+  await expect(start.getByLabel('رقم الجوال')).toHaveValue('12345');
+  await expect(page).toHaveURL(/\/#start$/);
+  await expectNoSidewaysScroll(page);
+});
+
+test('someone signed in, and the installed app, skip the landing page', async ({ page, context, baseURL, request }) => {
+  // The installed app opens /?source=pwa: signed out, that is the sign-in.
+  await page.goto('/?source=pwa');
+  await expect(page).toHaveURL(/\/sign-in$/);
+  const manifest = await (await request.get('/manifest.webmanifest')).json();
+  expect(manifest).toMatchObject({ id: '/', start_url: '/?source=pwa' });
+
+  await signInAsDemoOwner(context, baseURL);
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto('/?source=pwa');
+  await expect(page).toHaveURL(/\/dashboard$/);
+});

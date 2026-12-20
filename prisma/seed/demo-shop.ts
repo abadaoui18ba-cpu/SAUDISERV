@@ -6,28 +6,36 @@
  * the shop is marked `isDemo`, and real shops enter their own data.
  * Money is in halalas (SAR × 100).
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
-import { addDays, riyadhDay, riyadhMoment } from '../../src/domain/calendar';
+import { addDays, riyadhDay, riyadhMoment, riyadhTime } from '../../src/domain/calendar';
 import { DEFAULT_OPTIONS, designPrice, parseSpec, type DesignOptions, type DesignPrice, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
-import { linkExpiry } from '../../src/domain/design';
+import { designNumber, linkExpiry } from '../../src/domain/design';
+import { invoiceAmounts, invoiceKind, orderLinkExpiry, receiptLinkExpiry, zatcaQr } from '../../src/domain/invoice';
 import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
-import { designNeedsEmbroidery, itemPrice, orderType, stagesFor, type Stage } from '../../src/domain/order';
+import { fillTemplate, reminderAt, sendTime, type Placeholder } from '../../src/domain/messages';
+import { designNeedsEmbroidery, itemPrice, orderNumber, orderType, stagesFor, type Stage } from '../../src/domain/order';
 import { parseItemSnapshot, type FrozenMeasurements, type ItemSnapshot } from '../../src/domain/order-item';
+import { drawerTotals, expectedCash } from '../../src/domain/payment';
 import { isWorkStage, stageOfRole, type WorkStage } from '../../src/domain/production';
 import { DEFAULT_SETTINGS } from '../../src/domain/settings';
 import { searchKey } from '../../src/domain/search';
-import { riyadhYear } from '../../src/i18n/format';
+import { formatDay, formatMoney, formatTime, riyadhYear } from '../../src/i18n/format';
+import { localName } from '../../src/i18n/text';
 import { pinHash } from '../../src/server/auth/pin-hash';
+import { Prisma } from '../../src/generated/prisma/client';
+import type { InvoiceBuyer, InvoiceSeller } from '../../src/server/invoices';
 import type {
   BranchKind,
   CustomerChannel,
   DesignEventKind,
   DesignStatus,
   GarmentKind,
+  Language,
   MeasurementSource,
+  MessageChannel,
+  MessageKind,
   MessagePurpose,
-  Prisma,
   PrismaClient,
   ProfileRelation,
   StaffRole,
@@ -42,9 +50,18 @@ export const demoShop = {
   nameEn: 'Al Noor Tailoring',
 };
 
-export const demoBranches: { key: string; nameAr: string; nameEn: string; kind: BranchKind }[] = [
-  { key: 'olaya', nameAr: 'معرض العليا', nameEn: 'Olaya showroom', kind: 'showroom' },
-  { key: 'malqa', nameAr: 'معرض الملقا', nameEn: 'Al Malqa showroom', kind: 'showroom' },
+/**
+ * The demo shop's identity numbers, so that its orders have tax invoices to show. The prototype
+ * has none: these are plainly invented (zeros), and every document the demo shop prints says it
+ * is a demo and not a real tax invoice.
+ */
+export const DEMO_VAT_NUMBER = '300000000000003';
+export const DEMO_CR_NUMBER = '1010000000';
+
+/** The showrooms' addresses are only their districts: an invoice prints the address of the showroom that issued it. */
+export const demoBranches: { key: string; nameAr: string; nameEn: string; kind: BranchKind; address?: string }[] = [
+  { key: 'olaya', nameAr: 'معرض العليا', nameEn: 'Olaya showroom', kind: 'showroom', address: 'حي العليا، الرياض' },
+  { key: 'malqa', nameAr: 'معرض الملقا', nameEn: 'Al Malqa showroom', kind: 'showroom', address: 'حي الملقا، الرياض' },
   { key: 'workshop', nameAr: 'الورشة', nameEn: 'Workshop', kind: 'workshop' },
 ];
 
@@ -196,6 +213,8 @@ export const demoCustomers: {
   channel: CustomerChannel;
   notes: string;
   isCompany?: boolean;
+  /** A company's address, which its tax invoices carry */
+  address?: string;
   profiles: { name: string; relation: ProfileRelation; age?: number; sets: DemoSet[] }[];
 }[] = [
   {
@@ -263,6 +282,7 @@ export const demoCustomers: {
     channel: 'whatsapp',
     notes: 'حساب شركة. فاتورة شهرية ويلزم رقم أمر الشراء.',
     isCompany: true,
+    address: 'حي الملقا، الرياض',
     profiles: [
       { name: 'زي مقاس 10', relation: 'size', sets: [{ daysAgo: 60, by: 'ham', cm: [112, 34, 46, 76, 70, 78, 31, 18, 46] }] },
       { name: 'زي مقاس 12', relation: 'size', sets: [{ daysAgo: 60, by: 'ham', cm: [122, 37, 50, 82, 74, 84, 33, 19, 50] }] },
@@ -521,7 +541,7 @@ export interface DemoOrder {
  * real piece; and A-1031, late, has no fitting booked after its promised date: the one of
  * Faisal's A-1043 takes its place in the week. Stages and workers are the prototype's; each
  * stage a piece went through was finished by its worker, one a day at most (its "X started"
- * entries). The handover of the delivered ones comes with M6.
+ * entries). The delivered ones were handed over on their promised day, or once ready if later.
  */
 export const demoOrders: DemoOrder[] = [
   { number: 1027, customer: '4821', profile: 0, branch: 'olaya', design: 207, quantity: 2, stage: 'done', tailor: 'ash', createdDaysAgo: 26, dueInDays: -19, paid: 1 },
@@ -669,12 +689,16 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       // The tenant context makes the run independent of whether the owner bypasses row-level security.
       await tx.$executeRaw`SELECT set_config('app.tenant_id', ${DEMO_TENANT_ID}, true)`;
       await tx.tenant.deleteMany({ where: { id: DEMO_TENANT_ID } });
-      await tx.tenant.create({ data: { id: DEMO_TENANT_ID, ...demoShop, isDemo: true } });
+      // A shop in full swing, as in the prototype: its first-run checklist is put away (its workers
+      // use the tablet's PIN, so the invitations step would stay open for good).
+      await tx.tenant.create({
+        data: { id: DEMO_TENANT_ID, ...demoShop, crNumber: DEMO_CR_NUMBER, vatNumber: DEMO_VAT_NUMBER, isDemo: true, settings: { checklistHidden: true } },
+      });
 
       const branchIds = new Map<string, string>();
       for (const [i, b] of demoBranches.entries()) {
         const row = await tx.branch.create({
-          data: { tenantId: DEMO_TENANT_ID, nameAr: b.nameAr, nameEn: b.nameEn, kind: b.kind, sortOrder: i },
+          data: { tenantId: DEMO_TENANT_ID, nameAr: b.nameAr, nameEn: b.nameEn, kind: b.kind, address: b.address ?? null, sortOrder: i },
         });
         branchIds.set(b.key, row.id);
       }
@@ -740,6 +764,7 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
             marketingConsentAt: c.marketingConsent ? since : null,
             notes: c.notes,
             isCompany: c.isCompany ?? false,
+            address: c.address ?? null,
             createdAt: since,
             updatedAt: new Date(now - lastSeen * DAY_MS),
           },
@@ -906,6 +931,9 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
   const garments = await tx.garmentType.findMany({ where: { tenantId: DEMO_TENANT_ID } });
   const addOns = await tx.addOn.findMany({ where: { tenantId: DEMO_TENANT_ID } });
   const settings = DEFAULT_SETTINGS.orders;
+  const shop = await tx.tenant.findUniqueOrThrow({ where: { id: DEMO_TENANT_ID }, select: { nameAr: true, nameEn: true, vatNumber: true, crNumber: true } });
+  const branches = new Map((await tx.branch.findMany({ where: { tenantId: DEMO_TENANT_ID } })).map((b) => [b.id, b]));
+  let invoices = 0;
   const taken = new Map<number, { orderId: string; snapshot: ItemSnapshot; needsEmbroidery: boolean; garmentTypeId: string; design: { id: string; version: number; number: number } | null }>();
   // Orders taken today were taken half an hour ago; earlier ones twenty minutes after their design was approved.
   const takenAt = (daysAgo: number) => new Date(now - daysAgo * DAY_MS + (daysAgo > 0 ? 20 : -30) * 60_000);
@@ -913,7 +941,18 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
   for (const o of [...demoOrders].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
     const customer = await tx.customer.findFirstOrThrow({
       where: { tenantId: DEMO_TENANT_ID, mobile: o.customer ? demoCustomerMobile(o.customer) : null },
-      select: { id: true, profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true } } },
+      select: {
+        id: true,
+        name: true,
+        isCompany: true,
+        vatNumber: true,
+        address: true,
+        poNumber: true,
+        mobile: true,
+        channel: true,
+        language: true,
+        profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true } },
+      },
     });
     const profile = customer.profiles[o.profile];
     if (!profile) throw new Error(`Demo order ${o.number}: no profile ${o.profile}`);
@@ -1053,20 +1092,69 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
         ...(piece.kind === 'design' && piece.design ? { data: { design: piece.design.number, version: piece.design.version } } : {}),
       },
     });
-    if (o.paid > 0 && price.total > 0) {
-      const amount = o.paid >= 1 ? price.total : Math.round((price.total * o.paid) / 100) * 100;
-      const method = o.paid >= 1 ? 'mada' : 'cash';
-      await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at, kind: 'deposit', method, amount, staffId: by } });
-      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'deposit', staffId: by, data: { amount, method } } });
+    // Its tax invoice, issued as it was taken (rule 10), as the app issues it (src/server/invoices.ts).
+    const branch = branches.get(branchId);
+    if (price.total > 0 && branch?.address && shop.vatNumber) {
+      invoices += 1;
+      const kind = invoiceKind(customer.isCompany);
+      const amounts = invoiceAmounts([
+        {
+          nameAr: piece.snapshot.garment.nameAr,
+          nameEn: piece.snapshot.garment.nameEn,
+          design: piece.design ? designNumber(piece.design.number) : null,
+          rush: !!o.rush,
+          quantity: o.quantity,
+          unitPrice: price.unit,
+          total: price.total,
+        },
+      ]);
+      const seller: InvoiceSeller = {
+        nameAr: shop.nameAr,
+        nameEn: shop.nameEn,
+        vatNumber: shop.vatNumber,
+        crNumber: shop.crNumber,
+        address: branch.address,
+        branchAr: branch.nameAr,
+        branchEn: branch.nameEn,
+      };
+      const buyer: InvoiceBuyer | null =
+        kind === 'standard' ? { name: customer.name, vatNumber: customer.vatNumber, address: customer.address ?? '', poNumber: customer.poNumber } : null;
+      await tx.invoice.create({
+        data: {
+          tenantId: DEMO_TENANT_ID,
+          type: 'invoice',
+          kind,
+          number: invoices,
+          issuedAt: at,
+          orderId: order.id,
+          branchId,
+          net: amounts.net,
+          vat: amounts.vat,
+          total: amounts.total,
+          seller: { ...seller },
+          buyer: buyer ? { ...buyer } : Prisma.DbNull,
+          lines: amounts.lines.map((l) => ({ ...l })),
+          qr: zatcaQr({ sellerName: seller.nameAr, vatNumber: seller.vatNumber, issuedAt: at, total: amounts.total, vat: amounts.vat }),
+          staffId: by,
+        },
+      });
+      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'invoiced', staffId: by, data: { number: invoices, kind } } });
     }
+    const deposit = o.paid > 0 && price.total > 0 ? (o.paid >= 1 ? price.total : Math.round((price.total * o.paid) / 100) * 100) : 0;
+    if (deposit > 0) {
+      const method = o.paid >= 1 ? 'mada' : 'cash';
+      await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at, kind: 'deposit', method, amount: deposit, staffId: by } });
+      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'deposit', staffId: by, data: { amount: deposit, method } } });
+    }
+    let fitting: { id: string; at: Date } | null = null;
     if (o.fitting) {
       const fittingAt = riyadhMoment(addDays(today, o.fitting.inDays), o.fitting.time);
-      await tx.fitting.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: fittingAt, createdAt: at } });
+      fitting = await tx.fitting.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: fittingAt, createdAt: at }, select: { id: true, at: true } });
       await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'fitting_booked', staffId: by, data: { at: fittingAt.toISOString() } } });
     }
 
     // The stages it went through: the supervisor sent it to cutting, then each worker finished theirs,
-    // one stage a day at most and the last before now. A delivered piece stops at Ready (the handover is M6's).
+    // one stage a day at most and the last before now. A delivered piece stops at Ready: the handover follows.
     const seq = stagesFor(piece.needsEmbroidery);
     const reached = seq.indexOf(o.stage === 'done' ? 'ready' : o.stage);
     const step = Math.min(DAY_MS, (now - at.getTime()) / (reached + 1));
@@ -1086,7 +1174,189 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
         },
       });
     }
+
+    // Handed over at the counter (rule 9): what was still due was paid in cash then.
+    const readyAt = new Date(at.getTime() + reached * step);
+    let handedAt: Date | null = null;
+    if (o.stage === 'done') {
+      const promisedAt = riyadhMoment(addDays(today, o.dueInDays), '17:30').getTime();
+      handedAt = new Date(Math.min(now - 60 * 60_000, Math.max(readyAt.getTime() + 2 * 60 * 60_000, promisedAt)));
+      const paid = (await tx.payment.aggregate({ where: { tenantId: DEMO_TENANT_ID, orderId: order.id }, _sum: { amount: true } }))._sum.amount ?? 0;
+      const due = price.total - paid;
+      if (due > 0) {
+        await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at: handedAt, kind: 'payment', method: 'cash', amount: due, staffId: by } });
+        await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: handedAt, kind: 'paid', staffId: by, data: { amount: due, method: 'cash' } } });
+      }
+      await tx.order.update({ where: { id: order.id }, data: { deliveredAt: handedAt, updatedAt: handedAt } });
+      await tx.orderEvent.create({
+        data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: handedAt, kind: 'handed_over', staffId: by, data: { owed: 0, delivery: !!o.delivery } },
+      });
+    }
+
+    // What the shop's messages told the customer (rule 12), in their language: the confirmation with
+    // the order's link, the reminder of a fitting, the ready message with the pickup code and the
+    // balance (rule 9), and the receipt at the handover, on the same link made to last.
+    if (customer.mobile && customer.channel !== 'receipt') {
+      const to: DemoRecipient = { id: customer.id, mobile: customer.mobile, channel: customer.channel, language: customer.language };
+      const lang = customer.language;
+      const promisedDay = addDays(today, o.dueInDays);
+      const values: Partial<Record<Placeholder, string>> = { no: orderNumber(o.number), branch: localName(lang, branch?.nameAr ?? '', branch?.nameEn) };
+      const until = orderLinkExpiry(at, promisedDay);
+      const link = await tx.orderLink.create({
+        data: {
+          tenantId: DEMO_TENANT_ID,
+          orderId: order.id,
+          tokenHash: randomHash(),
+          createdById: by,
+          createdAt: at,
+          expiresAt: handedAt && receiptLinkExpiry(handedAt) > until ? receiptLinkExpiry(handedAt) : until,
+        },
+      });
+      const about = { orderId: order.id };
+      await seedMessage(tx, to, 'confirmed', { ...values, date: formatDay(promisedDay, lang) }, { ...about, orderLinkId: link.id, queuedAt: at, sendAt: at, by });
+      const remindAt = fitting ? reminderAt(fitting.at, DEFAULT_SETTINGS.messages.reminderTime, at) : null;
+      if (fitting && remindAt && remindAt.getTime() < now) {
+        const time = { date: formatDay(riyadhDay(fitting.at), lang), time: formatTime(riyadhTime(fitting.at), lang) };
+        await seedMessage(tx, to, 'fitting_reminder', { ...values, ...time }, { ...about, fittingId: fitting.id, queuedAt: at, sendAt: remindAt, by });
+      }
+      const readySent = sendTime('ready', readyAt);
+      // A ready message still waiting at the handover would have been stopped there.
+      if ((o.stage === 'ready' || o.stage === 'done') && readySent.getTime() < Math.min(now, handedAt?.getTime() ?? now)) {
+        const due = { code: demoPickupCode(o.number), balance: formatMoney(price.total - deposit, lang) };
+        const failed = o.number === DEMO_UNDELIVERED;
+        await seedMessage(tx, to, 'ready', { ...values, ...due }, { ...about, queuedAt: readyAt, sendAt: readySent, by: workers.qc, failed });
+      }
+      if (handedAt) await seedMessage(tx, to, 'delivered', values, { ...about, orderLinkId: link.id, queuedAt: handedAt, sendAt: handedAt, by });
+    }
   }
+  await seedOffer(tx, staffIds.get('yus') ?? '', now);
   // The next order the shop takes follows the last one (A-1049).
   await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'order', value: Math.max(...demoOrders.map((o) => o.number)) } });
+  if (invoices) await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'invoice', value: invoices } });
+  await seedCashCloses(tx, staffIds, branchIds, now);
+}
+
+/** The demo order whose ready message didn't reach the phone, for the outbox to show a failure the counter can try again. */
+const DEMO_UNDELIVERED = 1035;
+
+interface DemoRecipient {
+  id: string;
+  mobile: string;
+  channel: MessageChannel;
+  language: Language;
+}
+
+const randomHash = () => createHash('sha256').update(randomBytes(32)).digest('hex');
+
+/**
+ * One of the demo's messages, as the development provider sent it: it went at its time and reached
+ * the phone seconds later, or, when `failed`, the delivery report said it didn't. The seed adds
+ * no job to the queue, so no message waits: a reminder whose time is still to come isn't there
+ * (a fitting booked in the demo queues one). Its links were made with random tokens, as the
+ * design links above, so they open nothing: sending again from the order page makes a new one.
+ */
+async function seedMessage(
+  tx: SeedTx,
+  to: DemoRecipient,
+  kind: MessageKind,
+  values: Partial<Record<Placeholder, string>>,
+  m: { queuedAt: Date; sendAt: Date; by: string | null; orderId?: string; fittingId?: string; orderLinkId?: string; templateId?: string; batchId?: string; failed?: boolean },
+): Promise<void> {
+  const template = demoTemplates.find((t) => (kind === 'marketing' ? t.purpose === 'marketing' : t.key === kind));
+  if (!template) throw new Error(`Demo message: no template for ${kind}`);
+  const sentAt = new Date(m.sendAt.getTime() + 3_000);
+  const reportAt = new Date(sentAt.getTime() + 6_000);
+  await tx.outboundMessage.create({
+    data: {
+      tenantId: DEMO_TENANT_ID,
+      kind,
+      customerId: to.id,
+      orderId: m.orderId ?? null,
+      fittingId: m.fittingId ?? null,
+      orderLinkId: m.orderLinkId ?? null,
+      templateId: m.templateId ?? null,
+      batchId: m.batchId ?? null,
+      optOutHash: kind === 'marketing' ? randomHash() : null,
+      channel: to.channel,
+      to: to.mobile,
+      language: to.language,
+      body: fillTemplate(to.language === 'en' ? template.bodyEn : template.bodyAr, values),
+      status: m.failed ? 'failed' : 'delivered',
+      sendAt: m.sendAt,
+      attempts: 1,
+      note: m.failed ? 'notDelivered' : null,
+      provider: 'dev',
+      providerRef: randomUUID(),
+      sentAt,
+      deliveredAt: m.failed ? null : reportAt,
+      createdById: m.by,
+      createdAt: m.queuedAt,
+      updatedAt: reportAt,
+    },
+  });
+}
+
+/** The Eid offer went once, twelve days ago in the morning, to the customers who agreed to offers (rule 12). */
+async function seedOffer(tx: SeedTx, ownerId: string, now: number): Promise<void> {
+  const template = await tx.messageTemplate.findFirstOrThrow({ where: { tenantId: DEMO_TENANT_ID, purpose: 'marketing' }, select: { id: true } });
+  const at = riyadhMoment(addDays(riyadhDay(new Date(now)), -12), '10:15');
+  const batchId = randomUUID();
+  const customers = await tx.customer.findMany({
+    where: { tenantId: DEMO_TENANT_ID, marketingConsent: true, marketingConsentAt: { lte: at }, deletedAt: null, mobile: { not: null }, channel: { not: 'receipt' } },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, mobile: true, channel: true, language: true },
+  });
+  for (const c of customers) {
+    if (!c.mobile || c.channel === 'receipt') continue;
+    const to: DemoRecipient = { id: c.id, mobile: c.mobile, channel: c.channel, language: c.language };
+    await seedMessage(tx, to, 'marketing', {}, { queuedAt: at, sendAt: at, by: ownerId, templateId: template.id, batchId });
+  }
+}
+
+/** The change a demo showroom keeps in its drawer (the prototype's opening float). */
+const DEMO_FLOAT = SAR(500);
+
+/**
+ * Each showroom's drawer was closed every evening it took a payment, before today: the count was
+ * what was expected, and the owner left the float in it for the next day. Today's payments wait
+ * for today's close.
+ */
+async function seedCashCloses(tx: SeedTx, staffIds: Map<string | undefined, string>, branchIds: Map<string, string>, now: number): Promise<void> {
+  const today = riyadhDay(new Date(now));
+  const owner = staffIds.get('yus') ?? '';
+  for (const b of demoBranches.filter((x) => x.kind === 'showroom')) {
+    const branchId = branchIds.get(b.key) ?? '';
+    const payments = await tx.payment.findMany({
+      where: { tenantId: DEMO_TENANT_ID, branchId },
+      orderBy: [{ at: 'asc' }, { id: 'asc' }],
+      select: { id: true, at: true, method: true, amount: true },
+    });
+    const days = [...new Set(payments.map((p) => riyadhDay(p.at)))].filter((d) => d < today).sort();
+    let float = DEMO_FLOAT;
+    for (const day of days) {
+      const covered = payments.filter((p) => riyadhDay(p.at) === day);
+      const totals = drawerTotals(covered);
+      const expected = expectedCash(float, totals);
+      const lastAt = Math.max(...covered.map((p) => p.at.getTime()));
+      const at = new Date(Math.min(now - 60_000, Math.max(riyadhMoment(day, '23:30').getTime(), lastAt + 5 * 60_000)));
+      const kept = Math.max(0, Math.min(DEMO_FLOAT, expected));
+      const close = await tx.cashClose.create({
+        data: {
+          tenantId: DEMO_TENANT_ID,
+          branchId,
+          day: new Date(`${day}T00:00:00.000Z`),
+          at,
+          openingFloat: float,
+          ...totals,
+          expected,
+          counted: expected,
+          difference: 0,
+          kept,
+          staffId: owner,
+        },
+      });
+      await tx.cashClosePayment.createMany({ data: covered.map((p) => ({ tenantId: DEMO_TENANT_ID, closeId: close.id, paymentId: p.id })) });
+      float = kept;
+    }
+  }
 }

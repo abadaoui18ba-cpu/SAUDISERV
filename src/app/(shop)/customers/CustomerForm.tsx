@@ -3,9 +3,10 @@ import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { CheckboxField, RadioCards, SelectField, SubmitButton, TextArea, TextField } from '@/components/forms/fields';
 import type { FormAction } from '@/components/forms/state';
 import { ButtonLink } from '@/components/ui/Button';
-import { CHANNELS, NOTES_MAX, PO_MAX } from '@/domain/customer';
+import { ADDRESS_MAX, CHANNELS, NOTES_MAX, PO_MAX } from '@/domain/customer';
 import { formatSaudiMobile } from '@/domain/phone';
 import { NAME_MAX } from '@/domain/shop';
+import { LOCALES } from '@/i18n/config';
 import { formatDate } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import type { BranchRow } from '@/server/branches';
@@ -64,6 +65,15 @@ export async function CustomerForm({
           defaultValue={customer?.channel ?? 'whatsapp'}
         />
       </div>
+      <div className="wide:col-span-2">
+        <RadioCards
+          name="language"
+          legend={t('customers.form.language')}
+          hint={t('customers.form.languageHint')}
+          options={LOCALES.map((l) => ({ value: l, label: t(`customers.languages.${l}`) }))}
+          defaultValue={customer?.language ?? 'ar'}
+        />
+      </div>
       <CheckboxField name="marketingConsent" label={t('customers.form.marketing')} hint={consentHint} defaultChecked={customer?.marketingConsent} />
       <CheckboxField name="vip" label={t('customers.form.vip')} defaultChecked={customer?.vip} />
       <TextArea
@@ -92,6 +102,17 @@ export async function CustomerForm({
           optional
         />
         <TextField name="poNumber" label={t('customers.form.poNumber')} dir="ltr" maxLength={PO_MAX} defaultValue={customer?.poNumber} optional />
+        <TextArea
+          name="address"
+          label={t('customers.form.address')}
+          hint={t('customers.form.addressHint')}
+          dir="auto"
+          rows={2}
+          maxLength={ADDRESS_MAX}
+          defaultValue={customer?.address}
+          optional
+          className="wide:col-span-2"
+        />
       </div>
       <div className="flex flex-col gap-3 wide:col-span-2">
         <FormMessage />

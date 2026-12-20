@@ -8,10 +8,12 @@ import { WEEK } from '@/domain/calendar';
 import type { OptionGroup } from '@/domain/catalog';
 import { LOGO } from '@/domain/image';
 import { formatSaudiMobile } from '@/domain/phone';
+import { DEVICE_NAME_MAX } from '@/domain/production';
 import { can, canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
 import { PERCENT_LIMITS, PERCENT_SETTINGS, type PercentSetting } from '@/domain/settings';
 import { normalizeCrNumber, normalizeVatNumber } from '@/domain/shop';
-import { ltr } from '@/i18n/text';
+import { isolate, localName, ltr } from '@/i18n/text';
+import { endSession } from '@/server/auth/session';
 import { saveBranch, type BranchKind } from '@/server/branches';
 import {
   DIRECT_KINDS,
@@ -30,8 +32,9 @@ import {
 import { FormReader } from '@/server/form';
 import { saveOrderSettings } from '@/server/settings';
 import { hideChecklist, removeShopLogo, setShopLogo, updateShopProfile } from '@/server/shops';
-import { inviteStaff, removeAccess, saveStaff } from '@/server/team';
+import { getTeamMember, inviteStaff, removeAccess, saveStaff } from '@/server/team';
 import { requireViewer, type Viewer } from '@/server/viewer';
+import { setUpDevice, setWorkerPin, signOutDevice } from '@/server/workshop';
 
 const BRANCH_KINDS: readonly BranchKind[] = ['showroom', 'workshop'];
 const MAX_DAILY_CAPACITY = 500;
@@ -152,7 +155,11 @@ export async function saveShopAction(_: FormState, formData: FormData): Promise<
   if (vatInput && !vatNumber) form.fail('vatNumber', t('vatInvalid'));
   if (!form.ok || !nameAr) return form.refused();
 
-  await updateShopProfile(viewer, { nameAr, nameEn, crNumber, vatNumber });
+  const result = await updateShopProfile(viewer, { nameAr, nameEn, crNumber, vatNumber });
+  if (!result.ok) {
+    form.fail(result.field, t('webAddress'));
+    return form.refused();
+  }
   return saved();
 }
 
@@ -256,6 +263,7 @@ export async function saveChoicesAction(section: CatalogSection, _: FormState, f
     if (result.reason === 'invalid') {
       return { status: 'error', errors: Object.fromEntries(Object.keys(result.problems).map((k) => [`price:${k}`, t('errors.extra')])), values };
     }
+    if (result.reason === 'section') return { status: 'error', message: t('errors.section') };
     const tc = await getTranslations('catalog');
     const lists = result.lists.map((list) => (list in CATALOG_LIST_NAMES ? t(`lists.${list as keyof typeof CATALOG_LIST_NAMES}`) : tc(`groups.${list as OptionGroup}`)));
     const named = new Intl.ListFormat(await getLocale(), { type: 'conjunction' }).format(lists);
@@ -356,3 +364,40 @@ export async function saveOrderRulesAction(_: FormState, formData: FormData): Pr
 
 /** The lists that are not option groups, named in the catalog settings. */
 const CATALOG_LIST_NAMES = { cloth: true, pattern: true, colour: true, button: true, trimColour: true } as const;
+
+/* ---------- the workshop tablet: PINs and tablets ---------- */
+
+/** The owner sets a workshop worker's PIN for the tablet, or removes it. */
+export async function pinAction(id: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await requireViewer();
+  const [t, tf, locale, person] = await Promise.all([getTranslations('team.pin'), getTranslations('forms'), getLocale(), getTeamMember(viewer, id)]);
+  const remove = formData.get('intent') === 'remove';
+  const result = await setWorkerPin(viewer, id, remove ? null : String(formData.get('pin') ?? ''));
+  if (!result.ok) {
+    if (result.reason === 'notFound' || !person) return { status: 'error', message: tf('notAllowed') };
+    const message = t(`errors.${result.reason}`);
+    return result.reason === 'notWorkshop' ? { status: 'error', message } : { status: 'error', errors: { pin: message } };
+  }
+  revalidatePath('/settings/team', 'layout');
+  return { status: 'success', message: remove && person ? t('removed', { name: isolate(localName(locale, person.nameAr, person.nameEn)) }) : t('saved') };
+}
+
+/** The owner makes the device they are on a workshop tablet: they are signed out on it, and it opens the workshop screen. */
+export async function setUpTabletAction(_: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await requireViewer();
+  const typed = String(formData.get('name') ?? '');
+  const result = await setUpDevice(viewer, typed);
+  if (!result.ok) {
+    const message = (await getTranslations('team.tablets'))('nameInvalid', { max: DEVICE_NAME_MAX });
+    return { status: 'error', errors: { name: message }, values: { name: typed } };
+  }
+  await endSession();
+  redirect('/workshop');
+}
+
+/** The owner signs a workshop tablet out: it shows the sign-in page from then on. */
+export async function signOutTabletAction(id: string): Promise<void> {
+  const viewer = await requireViewer();
+  await signOutDevice(viewer, id);
+  revalidatePath('/settings/team');
+}

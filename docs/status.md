@@ -9,11 +9,207 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M2 Customers and measurements | Done |
 | M3 Design studio and approval | Done |
 | M4 Orders | Done |
-| M5 Production | Next |
-| M6 Pickup, payments and invoices | Not started |
-| M7 Messages | Not started |
-| M8 Phone flow | Not started |
-| M9 Dashboard and hardening | Not started |
+| M5 Production | Done |
+| M6 Pickup, payments and invoices | Done |
+| M7 Messages | Done |
+| M8 Phone flow | Done |
+| M9 Dashboard and hardening | Done |
+| Landing page (after release 1’s milestones) | Done |
+| Visits and leads (the owner’s request, after the landing page) | Done |
+| The server (Hostinger VPS, usekhayt.com) | Ready; the owner runs one command on the server |
+
+## The server
+
+The owner's request (December 2026): everything on `main`, deployed to the Hostinger VPS, with the domain usekhayt.com. Decisions 245 to 252; how to run it is in docs/operations.md, "The server".
+
+**Works**
+- `main` on GitHub holds all the work (it didn't exist before: GitHub's default branch is still an older one, which only the owner can change in the repository's settings).
+- One command, pasted into the server's terminal, puts Khayt on a new Ubuntu server: Docker if missing, the code of `main` in `/srv/khayt`, new random secrets made on the server, the images built, the database migrated, and the database, the file storage, the app, the job worker and Caddy started. Caddy serves the domain over HTTPS with a certificate it gets and renews by itself, and sends `http://` and `www.` to `https://usekhayt.com`. The same command updates. It prints the DNS records to set and, at the end, whether the site answers.
+- Every container starts again with the server; logs are kept small; a backup is made every night and kept 30 days on the server.
+- Only ports 80 and 443 (Caddy) are open to the internet: the app, the database and the storage listen on the server itself only.
+
+**Checked**
+- The script: shellcheck clean, and its parts tried here: the domain as typed (`https://www.UseKhayt.com/` becomes `usekhayt.com`), the settings file (readable by root only, each secret of the right length, a new domain replacing the old one, an existing file kept), the DNS lines; Compose reads the file it writes and starts the database, the storage, the app, the worker and Caddy.
+- Caddy with the server's Caddyfile, in front of a test server: HTTPS, `http://` sent to `https://` (308), `www.` sent to the domain with the path and query kept (301), and a forged `X-Forwarded-For` replaced by the caller's address.
+- Lint, typecheck and unit tests pass; nothing in the app changed except where its port is published.
+- CI on GitHub passed all three jobs, on `main` and on the working branch. The Docker job now also runs the server's stack as the script does (compose with Caddy, the database migrated by the tools image): the app answered `{"ok":true}` over HTTPS through Caddy, and both redirects held. Browser flows on the production build: 104 passed, 4 skipped, as before.
+
+**Not checked yet**
+- The script on the Hostinger server itself: this session can't reach the owner's Chrome, computer or server, so the owner pastes the command and sets the two DNS records. The whole stack couldn't run here either (Docker Hub refused this environment's downloads); CI runs it on GitHub.
+- A real Let's Encrypt certificate for usekhayt.com: it comes once the domain points at the server.
+- Sign-up by text message for shops that find the site (no SMS provider yet, decision 246); backups kept away from the server (decision 251).
+
+## Visits and leads
+
+The owner's request (December 2026): record each visit to Khayt, every page opened before and after signing in and the time spent on each, to study the leads later. Decisions 232 to 244.
+
+**Works**
+- Every page of Khayt that a person opens is recorded, before and after signing in: the page's name (its ids replaced, so `/customers/[id]`), when it opened, how many seconds it stayed on screen (only while the tab is visible), how far down it was scrolled, the language, and the account and shop at the time. Each browser keeps where it first came from (the other site, or the campaign tags of the link, `utm_source` and the rest), its first page, and whether it is a phone, a tablet or a computer. The first account signed in on a browser makes it that account's lead.
+- Not recorded: the customers' private links, the admin screens, what is on a page or typed into it, network addresses; browsers that ask not to be followed (Global Privacy Control, Do Not Track), robots, and the browser tests' own browsers.
+- The privacy notice has a new last section: what is recorded and why, the cookie, what is never recorded, and whether this browser is recorded, with a button to stop (which deletes at once what was recorded on it) and one to start again. "How long they are kept" says 13 months.
+- Khayt's admins (`pnpm admin add <mobile>`, docs/operations.md) open "Visits and leads" from My account or the page for choosing a shop. For the last 7, 30, 90 or 365 days: visitors, new visitors, how many made an account and a shop, the landing page's median time on screen, where new visitors came from, the pages opened most with their median time, and every browser with where it came from, its pages, visits, time on screen, account and shops. A browser's page shows its visits page by page. The period's pages download as a CSV file. Arabic and English, computer and phone. Anyone else gets "not found".
+- A page whose time never came (the browser closed too soon) shows "—", not 0:00, and is left out of the medians.
+- The nightly retention job deletes pages 13 months after they were opened, and browsers 13 months after their last page.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 37 files, 483 tests (new: the rules for pages, sites, campaigns, robots, devices, the limit per browser, visits and times). Database tests: 21 files, 252 tests (new, 14: recording what the endpoint receives and refusing everything else, linking a browser to its first account and each page to whoever was signed in, the time only growing and never past the time since the page opened, a browser saying no, the 13 months, the admins list the app can't change, the shops' names across shops, and the leads figures).
+- Browser flows: 108 (54 on desktop 1440 px, 54 on phone 390 px), 104 passed and 4 skipped as before, against the development server and the worker. New (10): a person's pages and their time recorded, including the time of a page left by loading another, and linked at sign-in; the admin screens closed to others, then open to an admin, in Arabic and English, with the export; the privacy notice's stop and start again; Global Privacy Control; the other tests' browsers not recorded.
+- The leads, a browser's page, the privacy notice's new section and My account's button looked at in Arabic and English, at 1440 px and on a 390 px phone: no sideways scroll, and the Arabic line with the English names of the settings reads in the right order.
+- Found and fixed while testing: starting again on the privacy notice showed "not recorded" until the next page (decision 243); a campaign's name broke at its hyphen on the phone.
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests (252) and browser flows against the production build, with the worker (104 passed, 4 skipped, none run twice); both Docker images built and started.
+
+**Not checked yet**
+- A real phone, and Safari on an iPhone.
+- The figures with real traffic: so far only test visits. The screens and the export with many thousands of browsers.
+- Whether Saudi law asks for consent before the cookie, and the contact address for requests about this record: for the owner's lawyer (decision 236).
+
+## Landing page
+
+The owner's design (December 2026), as the page a visitor gets at Khayt's own address. Decisions 223 to 231.
+
+**Works**
+- `/` shows the landing page to anyone who isn't signed in, in Arabic (right to left) by default and in English with the language switch, on a computer and on a phone. Someone signed in goes to their home screen as before, a workshop tablet to the workshop screen, and the installed app opens on sign-in.
+- Its sections, in the design's order and look: the hero with the workshop tag and the thobe on its stage, tilting with the pointer and turning to show its back; the gold tape; why Khayt; the order's thread through the eight stages, with who has the piece at each; the screens; the customer's approval; the messages; the rules; the questions; and starting.
+- The workshop tag is live: style, collar, placket, cuffs, pocket and colour are the catalog's codes, and the thobe is the app's own figure, front and back, drawn as the studio draws it. Until the visitor picks something, the hero turns through eight designs made of the tag's choices; with less motion asked for, it stands still.
+- The screens are pictures of the demo shop in each language (the dashboard, orders, the design studio, a customer, the production board, the workshop station, and the phone's home), chosen by tabs, and said to be demo data. `pnpm landing:shots` takes them again from the running app after `pnpm db:seed`.
+- The approval card works as a customer's link does: approving asks for a signature, then locks version 1 with the time in Riyadh; a change after that makes version 2, which needs a new signature. It says it is a sample, and nothing leaves the page.
+- The messages are the shop's default templates with sample values; the rules work: the VAT inside a total, and the Arabic name search however the hamza is typed.
+- "Create your shop" goes to the page's own form, which is sign-in's: the mobile number, then the texted code, then the shop's name. "Sign in" opens the sign-in page.
+- Left out, because Khayt doesn't do them (decision 224): the design's 3-day free trial with its countdown, the shop locked after it and paying by bank transfer, and signing up with Google or an email and password. The owner decided to keep them out for now.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 36 files, 467 tests (new: the tag offers only the catalog's codes and draws what the studio would; every stage names who has the piece; the search finds names however they are typed). Database tests: 20 files, 238 tests, with the demo shop's seed changed.
+- Browser flows: 98 (49 on desktop 1440 px, 49 on phone 390 px), 94 run and 4 skipped as before, against the development server and the worker. In the whole run one of the full day's tests failed once on the phone, its dashboard taking 4.7 s to load under the run's load against a 5 s wait; it passed run again with the landing tests. The landing tests ran three times over without a failure, and once against the production build with the security tests. New: the landing page in Arabic then English, with the demo shop's pictures by tab and the tab kept across the switch; the tag (styles, the placket a tassel collar doesn't take, a colour) and the thobe's name and views; the approval card's signature, lock and new version; the VAT and the search; "Create your shop" reaching the form, and a number the server refuses; someone signed in and the installed app skipping the page. No sideways scroll in either language, and nothing refused by the Content-Security-Policy on any page the tests open.
+- The page looked at in Arabic and English, on a 390 px phone and at 1440 px, with and without reduced motion. Amounts and times in Arabic read in the right order (the digits before "ر.س" and "م").
+- What the built page downloads: about 650 KB when it opens (half of it the app's own fonts) and about 1 MB scrolled to the end, with the photographs.
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests and browser flows against the production build, with the worker (94 passed, 4 skipped, none run twice); both Docker images built and started.
+
+**Not checked yet**
+- A real phone, and the page with a screen reader.
+- How fast the page loads on a slow connection: only its weight was measured. A phone gets the same pictures as a computer.
+- Whether Khayt may use the design's three photographs commercially: the owner's to confirm (decision 226).
+- Search engines: the page has its title and description, but no sitemap or social preview picture yet.
+
+## M9 Dashboard and hardening
+
+**Works**
+- The dashboard, for the owner and the front desk, from the shop's own data: a greeting by the time in Riyadh; the day's figures (open orders with their pieces, due today, late and at risk, ready to collect with what is left to pay, today's fittings and, for the owner, this week's sales against last week's), each opening what it counts; suggestions, each a plain rule over today's data (a worker overloaded at a stage, with the piece to move in one tap; messages that failed; ready orders not collected; designs with no answer; a design whose measurements are out of date; Ramadan and Eid, from a table of Hijri months); what needs attention; the workshop's pieces per stage and each worker's load against their daily capacity; twelve weeks of sales as a chart, with the figures in a table; designs waiting, today's fittings and orders ready.
+- Home screens per role: the owner and the front desk start on the dashboard (on a phone, its "New order" opens the four steps); the workshop's roles on their workshop screen; the driver on the orders that are ready.
+- The activity log, the owner's, in Setup: who did what and when, by day, filtered by money, orders, approvals, customers, prices, team, and shop and messages, each entry opening what it is about. Design approvals and wrong PINs are in it; nobody can change or delete a line.
+- Personal data (PDPL): the privacy notice at /privacy in both languages, open to anyone; the retention rule every night (customers with nothing at the shop for 5 years are deleted, access-log entries after 2 years); what to do on a breach (`docs/breach-response.md`).
+- Backups: `pnpm backup` saves every shop's rows and stored files with their counts and checksums, and removes its own after 30 days; `pnpm restore` loads one into a new, empty database and checks every row and file (`docs/operations.md`).
+- The security review (`docs/security.md`): four reviews of the code, 20 findings, each fixed or left with its reason. Among the fixes: customers' pictures read strictly and written again by the server; sign-in codes limited per day and counted by the address the proxy saw; team changes, sign-ups and offers taken one at a time; rework capped at the pieces delivered; wrong PINs counted for a day and logged; the tablet's lock timed on the server; a limited wait at the printer; the example secrets refused by a built app. Every page has a Content-Security-Policy with a new nonce. My account signs out the account's other devices.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 35 files, 457 tests. Database tests: 20 files, 238 tests (new: the dashboard's figures from a shop's rows; the activity log; the retention rule; a backup restored into a new database, row by row, with its file, job, row-level security and the app role's limits; the sign-in limits; the serialized team changes, sign-ups and offers; the rework cap, also with two orders at once; wrong PINs over a day; the tablet's time; the app role unable to create objects; signing out the other devices).
+- Browser flows: 86 (43 on desktop 1440 px, 43 on phone 390 px), 82 run and 4 skipped as before, against the development server and the worker. New in M9: a full day in a new shop, in Arabic and in English, on both sizes: the owner sets the price, VAT number, showroom address, a cutter and a tailor with PINs; a new customer is measured and approves a design on the customer screen with a signature; the order with half paid and its tax invoice; the cutter and the tailor on the workshop tablet; finishing and the quality check; the handover with the pickup code and the rest paid; the invoice paid in Finance; the cash close; the dashboard's figures after the order, when it is ready and at the end of the day; the customer's three texts; the activity log. Also the dashboard and where its figures lead, the activity log, the privacy notice, signing out the other devices, and a Content-Security-Policy that refuses nothing on any page the tests open and keeps out a script slipped into a page.
+- Screens looked at in Arabic and English, on a 390 px phone and at 1440 px: the dashboard, the activity log, the privacy notice and My account. No screen scrolls sideways.
+- CI on GitHub passed all three jobs for each push of the security fixes and for the full day: lint, types and unit tests; the database tests and browser flows against the production build, with the worker (82 passed, 4 skipped); both Docker images built and started, and a backup restored with the tools image.
+
+**Not checked yet**
+- A real phone, and the screens with a screen reader.
+- A backup copied off a real server and restored there: hosting isn't chosen (`docs/operations.md`, the drill).
+- An outside security test: the review read the code. What hosting, the proxy and a text-message provider will need is in `docs/security.md`.
+- Real text messages: the development driver keeps them in the outbox.
+
+## M8 Phone flow
+
+**Works**
+- The phone's "New" tab opens the prototype's phone app: an order in four steps, each a page with a back button, "Step n / 4", a close button, the tape and the step's main button at the bottom. For the owner and the front desk.
+- Step 1, the customer: the mobile number typed in full, in any usual form, opens the customer's card (name, customer since, the people on the account to choose from, where that person's measurements stand, the shop's notes). A number nobody has offers a new customer (name, and the language for messages), made in the staff member's showroom, on WhatsApp, without consent to offers. A customer without a mobile can be made too and collects with the printed receipt. A number that isn't a Saudi mobile is said to be one.
+- Step 2, measurements: the nine measures with minus and plus for half a unit, the thobe with the values on it, and the sanity warnings, which never block. Valid saved measurements left as they are are only confirmed and nothing is saved; changed, out-of-date or estimated ones are saved as a new version taken on the customer.
+- Step 3, design: the person's open design continued (else a new one) with the prototype's phone choices (Saudi styles, colour, cloth, collar, placket, cuffs, pocket, fit), the thobe front and back staying in view while the choices scroll, and the price with VAT. "Show the customer" opens the customer screen, where the customer approves with a signature, which saves and locks the design; "Staff: continue to the order" goes on.
+- Step 4, order: the approved design and the counter's order form: quantity, rush, notes, the deposit with 50% chosen and its method, the suggested promised day, a fitting, delivery and the showroom. Out-of-date measurements refuse the order and send the staff member to measure again, then back to the same design.
+- The last screen: the order number, customer, design, total, paid, balance, fitting, promised day and the customer's signature; whether the confirmation message is on its way, or why not; the printed receipt; the order's page; "Next customer".
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 26 files, 330 tests (new: minus and plus by half a unit within the limits, and who may take an order on the phone). Database tests: 16 files, 208 tests (5 new: finding a customer by number however it is written, a new or invalid number, only within the shop and only for staff who take orders; the new customer's first person returned; valid measurements only confirmed whatever way they were taken, and out-of-date ones saved again; the person's open design, until it is approved, never another person's or shop's).
+- Browser flows: 68 (34 on desktop 1440 px, 34 on phone 390 px), 64 run and 4 skipped as before, against the development server and the worker. New in M8, on the phone and a wide screen: a new customer from the number to the last screen in Arabic (the name required, plus and minus, a colour chosen, approval signed on the customer screen, 50% deposit, the signature and the confirmation on the last screen, the receipt as a PDF, "Next customer"); a customer found by a number with the country code, in English: valid measurements only confirmed (no new version), the design approved, the measurements then out of date so step 4 refuses and sends to step 2, measured again, back to the same design and an order with no deposit; a number that isn't a Saudi mobile, and a customer without one offered the printed receipt. The shell's test now opens the four steps from the New tab.
+- Screens looked at in Arabic and English, on a 390 px phone and at 1440 px: each step for a new customer, a customer found with valid measurements, one with a son, one with an open design sent for approval, and one with out-of-date measurements; the customer screen; the last screen. No screen scrolls sideways.
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests and browser flows against the production build, with the worker; both Docker images built and started.
+
+**Not checked yet**
+- A real phone: the steps were checked in a desktop browser at phone size with touch, not on an iPhone or an Android phone, nor installed as the app.
+- The steps with a screen reader.
+- The phone's home with today's figures: M9.
+
+## M7 Messages
+
+**Works**
+- Setup, "Customer messages" (owner): the five service messages (order confirmed, fitting reminder, delayed, ready, delivered), each with its wording in Arabic and English, buttons for the values it may use, how many text messages it takes once filled in, a switch, and "Original wording"; and the time the fitting reminder goes, the day before.
+- The messages go by themselves: the confirmation with the order's link when an order is taken; the fitting reminder the day before at the shop's time, moved or stopped with the fitting; a delay message when the promised day moves later; the ready message with the pickup code and the balance when the last piece passes the quality check (rule 9), stopped if a piece goes back; the thank-you with the receipt at the handover, on the same link. Each starts with the shop's name and goes in the customer's language (a new "Messages in" field on the customer), on their channel; a customer without a number, or who takes the printed receipt only, gets none. The ready and delay messages go between 08:00 and 23:00, offers between 09:00 and 20:00, the others at once.
+- Offers (rule 12): the owner writes them in both languages and sends one, after a confirmation with the count, to the customers who agreed to offers, at most once a day each. Every offer ends with a private link that stops the shop's offers: its page asks first, then stops them at once, withdraws the consent with its time, stops the offers still waiting and records it in the audit log. Service messages go on.
+- The outbox (owner): every message, newest first, with its status (waiting, sent, delivered, failed, not sent), the customer, the order or design, the channel, the number's last four digits, the text and why one didn't go; filters for waiting and failed; "Try again" and "Don't send".
+- The order page's "What the customer sees" tab (the prototype's): the order as the customer's link shows it, the link with "Send again" and "Stop", and the order's messages, which the counter (owner, front desk, driver) can try again or stop.
+- The customer's link now shows the order before the handover: its steps, the promised day or an apology when it is late, and once ready the pickup code and the balance; then the receipt.
+- Sending: each message's job joins the queue with the change that causes it. The worker checks again that the message should still go (otherwise it is stopped, with the reason), sends it, tries again after 1, 5 and 30 minutes, and keeps the provider's delivery report. Until a provider is chosen messages go to the development outbox, where a delivery can be reported as delivered or not, as a provider would. The design's approval link and the receipt go the same way.
+- Customer data: the customer's messages are in their export and are deleted with them; changing a customer's number, channel or consent stops the messages that no longer apply.
+- The demo shop: the message history its orders would have, one ready message that didn't arrive (for the outbox to show a failure), and an Eid offer sent to the customers who agreed.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 26 files, 324 tests (now also the default wording, the values each message may and must use, tidying and filling the text, the shop's name first, who gets which message, the sending hours, the reminder's time, what counts as a delay, the order link's expiry, the tries and delivery reports, and the length in text messages for Latin and Arabic). Database tests: 16 files, 203 tests (23 new: the templates, their checks and switches; each message with its exact text, in Arabic and English; delays; reminders moved and stopped; the ready message with the code and the balance, stopped when a piece goes back; the thank-you on the confirmation's link; customers who get no messages and changes to a customer; offers with their checks, audience, daily limit and audit; the link that stops offers; the sender's checks as a message goes; tries, a refusing and a broken provider and a message caught while sending; delivery reports; the outbox and who may use it, isolated from another shop; and the export).
+- Browser flows: 62 (31 on desktop 1440 px, 31 on phone 390 px), 58 run and 4 skipped as before, against the development server and the worker. New in M7, in a new shop: the confirmation's wording edited (a missing {link} refused, a value put in with its button, the count of text messages), the delay message switched off and the reminder's time kept, an order taken and its confirmation read from the development outbox word for word; the order's "What the customer sees" tab; a failed message tried again from the order page and sent; a waiting message stopped from the outbox. In another new shop: an offer with a value refused, then sent to the one customer who agreed, in English, ending with its link; the link's page asking, then stopping offers; the shop then showing nobody to send to and the customer's consent withdrawn. The handover flow now opens the receipt from the thank-you message.
+- Screens looked at in Arabic and English, desktop and 390 px: Setup "Customer messages", the outbox (all and failed), the page that stops offers (asking, stopped, not found), the order's "What the customer sees" tab at several stages, the customer's link for a ready, a late and a delivered order, and the customer form and page with "Messages in".
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests and browser flows against the production build, with the worker; both Docker images built and started. The two pushes before the browser tests were updated had failed on the M6 handover flow, which still expected the receipt link to have gone at once.
+
+**Not checked yet**
+- Real text and WhatsApp messages: no provider is chosen, so every message goes to the development outbox, and delivery reports were made by hand there. The sender names (with "-AD" for offers), WhatsApp's approved templates and the provider's own rules come with the provider (decision 172).
+- The hours for offers follow providers' guides; the regulator's own text couldn't be read from here (decision 157).
+- An offer to thousands of customers, a full day with the worker running, and the screens with a screen reader.
+- How long messages are kept: M9, with the retention rule.
+
+## M6 Pickup, payments and invoices
+
+**Works**
+- The order's payments tab: the total, its VAT, what was paid and what is left; every payment with its kind (deposit, payment, refund), method, who took it and when; "Record payment" up to the balance, in cash, by mada card or by bank transfer, before the handover or after it.
+- Handover (rule 9): once every piece is ready, the order page asks for the pickup code the customer gives or that is printed on their receipt (Arabic digits accepted), takes the balance or, ticked in so many words, records the rest as owed with the name of whoever handed it over, and marks every piece delivered. The driver confirms a delivery the same way. A customer with a mobile number then gets the receipt link by text message.
+- Tax invoices (rule 10, ZATCA's generation phase): each order gets its invoice when it is taken, a simplified tax invoice on the 80 mm roll for a person, a tax invoice on A4 for a company account (its name, address, VAT and purchase order numbers), Arabic and English together, with the QR code. Numbers run INV-1, INV-2… per shop, never skipped or reused, and an invoice never changes. Without the shop's VAT number, the showroom's address or a company's address, the order page says what is missing (with links for the owner) and issues the invoice once all is there. "Start here" has a new step for the showrooms' addresses; companies have an address field.
+- Cancelling before cutting now also works for a paid order: everything paid is given back in one refund by the method chosen, and the invoice is cancelled with a credit note (CN-1, CN-2…) that carries the reason.
+- The receipt (80 mm PDF), printed by everyone who opens orders: the simplified invoice with the order beneath it and the pickup code until the handover; for a company, the number of its A4 tax invoice.
+- The receipt link page on the customer's phone, without signing in: the pieces, the amounts, the payments (no staff names), and the invoice and credit note as PDFs. It works for 90 days; the order page shows when it was sent and opened, sends it again and stops it.
+- Finance, for the owner: "Invoices" (a month at a time, with what was invoiced, credited and the VAT; a CSV list and a ZIP of the PDFs named as ZATCA names exported documents), "Balances" (owed first, then due, by showroom, each linked to its payment form) and "Cash close" (per showroom: the money since the last close by method, the float, the cash expected, the count with its difference and reason, what stays in the drawer, and the closes before).
+- Deleting a customer who has orders: their orders, payments and invoices stay under a stand-in without a name, number or notes; not while an order is open or anything is owed.
+- The demo shop: placeholder VAT and registration numbers and showroom addresses, invoices INV-1 to INV-16 for its orders, its delivered orders handed over and each showroom's evening closes. Every document it prints, and its receipt links, say it is a demo shop with invented data.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 25 files, 303 tests (now also payments up to the balance, the handover's code and the owed rest, the cash close, invoice numbers and kinds, what an invoice needs, VAT shared over the lines to the halala, the QR code's fields read back, the exported file names, the receipt link's expiry, the CSV's quoting and formula guard, and the tax documents and receipt each carrying the QR code of their own fields, escaped, with the demo mark). Database tests: 15 files, 180 tests (now also payments and their limits, the handover and who may do it, balances, cash closes and a close refused once a payment came in, invoices issued with the order and later from the order page, numbers per shop, the frozen copy, the app unable to change or delete an invoice, credit notes with the refund, invoiced once and credited once, Finance's month and its sums, the receipt link sent, opened, sent again, stopped and expired, isolation from another shop, deleting a customer who has orders, and the seed's invoices).
+- Browser flows: 58 (29 on desktop 1440 px, 29 on phone 390 px), 54 run and 4 skipped as before, against the development server. New in M6, in a new shop: an alteration taken with the 50% deposit; a payment over the balance refused, then one by mada; once ready, a wrong pickup code refused, part paid and the rest refused until it is ticked as owed; the receipt link read from the text message and opened in a second browser (no referrer, not indexed, no staff names), shown as sent and opened on the order; the owed amount found in Finance and collected from there; the shop's first cash close, refused without a reason for its difference, then closed; the invoice missing the VAT number and the address, both added from the order's links, then issued as INV-1 with its PDF and shown on the customer's link; Finance listing it paid, its CSV row checked to the halala and its ZIP. In the demo shop: the receipt PDF; an order cancelled with its credit note and its PDF; a paid order's cancel form offering the refund; a customer with a cancelled order deleted, the order staying under the stand-in.
+- PDFs looked at as images: the receipt (before and after the handover), the simplified invoice, a company's A4 tax invoice and a credit note, Arabic and English together, with the QR code and the demo mark; and a new shop's invoice without the mark.
+- Screens looked at in Arabic and English, desktop and 390 px: the order's payments tab with its invoice and receipt link cards, a cancelled order with its credit note, Finance's invoices, a new shop's "Start here" with the addresses step, the showroom and company address fields, the customer deletion page, and the customer's receipt link page.
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests and browser flows against the production build; both Docker images built and started.
+- Fixed on the way: the receipt link now has the approval link's no-referrer and no-index headers; on a phone, amounts in Finance's figures take a whole row instead of being cut off, and the order's payments fit without scrolling sideways; English texts use curly apostrophes.
+
+**Not checked yet**
+- The QR code was checked by reading our own back (its five fields and values), not with ZATCA's VAT app or a validator; printing on a real thermal printer and scanning from paper.
+- ZATCA's integration phase (phase 2: XML, cryptographic stamp, clearance and reporting) is not in release 1 (brief section 11); decision 149 says how it can be added.
+- Real text messages: no provider is chosen, so receipt links go to the development outbox.
+- Partial refunds, discounts after the order and credit notes for part of an order (decision 142).
+- The cash close and Finance with months of real payments; with a screen reader.
+- The ready message with the pickup code and the balance: done in M7.
+
+## M5 Production
+
+**Works**
+- The production board (the prototype's board): a column per stage from "Order taken" to "Ready", each piece most urgent first with its number, rush, rework count, due day, customer, what it is and its worker's first name, and arrows that move it on or back. Below it, each workshop worker's pieces now at their stage against their daily capacity, marked over capacity (with about how many working days of work), nearly full or with room.
+- The order's production tab: each piece's stages, done (by whom, when), in progress or waiting, with each stage's worker, chosen there by the owner or the quality inspector. Send to cutting (never a design that isn't approved, rule 4), finish a stage, move back to put a mistake right, pass the quality check to Ready, or send the piece back for rework to an earlier stage with what to redo (rule 8): free, and counted against that stage's worker (rule 5).
+- The workshop screen (the prototype's station): the worker's figures (pieces in their queue, finished today, late), their pieces most urgent first with the approved front view, every choice and code, the measurements, the note and the customer's preferences; then the pieces of their stage that nobody has yet. They take a piece, finish it ("Finished. Pass to Sewing"), report a problem, and at the quality check pass it or send it back. Pieces finished are counted, not money (decision 5). The owner and the quality inspector open any worker's screen and give them pieces.
+- The workshop tablet: the owner sets a device up from Setup, Team, on the device itself (and is signed out on it). It opens the workers' names by stage, then the chosen worker's 4-digit PIN on large number keys, then their own screen, and locks after 5 minutes without use or with "Lock". A wrong PIN says how many tries are left; after 5 the worker waits 15 minutes, after 10 the owner sets a new PIN. The owner sets and removes PINs on each worker's page (obvious ones refused) and sees and signs out the tablets on the Team page.
+- The timeline records every move: sent to cutting, a stage finished and by whom, finished again after rework, moved back, sent back for rework with the reason, a problem reported, a worker chosen or removed.
+- Every rule on the server: those who assign work (owner, quality inspector) move and assign any piece; a worker takes and finishes only pieces at their own stage; nothing moves on a cancelled order; a move made from a screen that is out of date is refused, and the screen then shows where the piece is. The workshop roles don't open orders, so their screens name orders without linking them.
+- The demo shop: the prototype's workers with their daily capacities, each order's stage history, and the PIN 2468 for every worker (when the seed knows the app's `AUTH_SECRET`).
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 21 files, 254 tests (now also the stages and who may move a piece, rule 4, rework only from the quality check, problem reports, the queue's order, load against capacity, PINs typed in Latin or Arabic digits, obvious PINs and the waits after wrong ones). Database tests: 13 files, 155 tests (now also sending to cutting and finishing stages, rule 4 on the approved version, cancelled orders, taking and giving pieces, the order's stages, the quality check passing and sending back, embroidery only for pieces that have it, moving back as a correction, stage, role and staff checks, problems, the board and the load, workers' screens, isolation from another shop, setting tablets up and finding them by token, PINs, the waits and the stop, the worker on a tablet acting as themselves until they lock it, stop using it or lose their PIN, and tablets signed out).
+- Browser flows: 56 (28 on desktop 1440 px, 28 on phone 390 px), 52 run and 4 skipped as before, against the development server. New in M5: in the demo shop, an alteration sent to cutting from its order and given to Imran, moved to sewing on the board, given to Rafiq on the workshop screen, a problem reported and shown, finished, finishing done, an empty rework reason refused beside the field, then sent back to sewing for rework, every step in the timeline, and the piece back in Rafiq's queue marked as rework. In a new shop: a cutter added, an obvious PIN refused and another set, an alteration ordered and sent to cutting, the device set up as a tablet (the owner's pages then ask for sign-in, and the start page opens the tablet), a wrong PIN on the keys answered with the tries left, the right one opening the cutter's screen, the piece taken and finished with the count shown, the tablet locked, then signed out by the owner from another device. A device that isn't a tablet says so.
+- Screens looked at in Arabic and English, desktop and 390 px: the board, the order's production tab and timeline, the workshop screen (signed in and on the tablet), the tablet's names, PIN, wrong PIN, worker's screen and its answer after finishing, the Team page with its tablets and a worker's page with the PIN card.
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests and browser flows against the production build; both Docker images built and started.
+- Fixed on the way: a transaction's queries run one after another (the database driver warned about queries started together on its one connection); the board's screen-reader counts no longer make the page scroll sideways; refused fields in the production forms say why beside the field only, and take the focus.
+
+**Not checked yet**
+- A real workshop tablet in use for a day (touch, glare, the on-screen keyboard), and the workshop screen with a screen reader.
+- The board and the load with hundreds of pieces.
+- Prisma's own nested reads still make the database driver warn that a query started while another was running on a transaction's connection. It is inside Prisma 7.10 and harmless with pg 8, which the app keeps (`^8`); pg 9 will need Prisma to change first.
+- Messages when a piece is ready or late come with M7; handover with the pickup code comes with M6.
 
 ## M4 Orders
 
@@ -143,6 +339,6 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 
 ## Running it
 
-See `CLAUDE.md` ("Run, test, seed") for local development, and the top of `docker-compose.yml` for running everything in containers.
+See `CLAUDE.md` ("Run, test, seed") for local development, the top of `docker-compose.yml` for running everything in containers, and docs/operations.md ("The server") for the live server.
 
 To try the demo shop: sign in with `DEMO_OWNER_MOBILE` (0500000001 in `.env.example`) and read the code on `/dev/outbox`. A new number goes on to create its own shop.

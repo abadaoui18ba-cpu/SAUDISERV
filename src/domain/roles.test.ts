@@ -3,6 +3,7 @@ import {
   can,
   canManageShop,
   canOpen,
+  canTakeOnPhone,
   hasDailyCapacity,
   homeSection,
   isRole,
@@ -73,6 +74,10 @@ describe('shop management', () => {
     expect(RELEASE_1_PERMISSIONS).not.toContain('stock');
     expect(RELEASE_1_PERMISSIONS).not.toContain('reports');
     expect(RELEASE_1_PERMISSIONS).toHaveLength(8);
+  });
+
+  it('lets the owner and the front desk take an order on the phone, nobody else', () => {
+    expect(ROLES.filter(canTakeOnPhone)).toEqual(['owner', 'reception']);
   });
 
   it('gives a daily capacity to workshop roles only', () => {

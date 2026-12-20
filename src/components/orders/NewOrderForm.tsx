@@ -6,6 +6,7 @@ import { ActionForm, FormMessage, useActionForm } from '@/components/forms/Actio
 import { COVER, FOCUS } from '@/components/forms/cover';
 import { SubmitButton } from '@/components/forms/fields';
 import type { FormAction } from '@/components/forms/state';
+import { TakeFoot } from '@/components/take/TakeFoot';
 import { Icon } from '@/components/ui/Icon';
 import type { Day } from '@/domain/calendar';
 import { parsePrice, priceInput } from '@/domain/catalog';
@@ -51,6 +52,8 @@ export interface NewOrderFormProps {
   forWhom: string[];
   branches: { id: string; name: string }[];
   branchId: string | null;
+  /** On the phone's steps to an order, the total and the button sit at the foot of the screen. */
+  phone?: boolean;
 }
 
 const INPUT =
@@ -63,17 +66,17 @@ const INPUT =
  */
 export function NewOrderForm(props: NewOrderFormProps) {
   return (
-    <ActionForm action={props.action} className="flex flex-col gap-4">
+    <ActionForm action={props.action} className={props.phone ? 'flex flex-1 flex-col gap-4' : 'flex flex-col gap-4'}>
       <Fields {...props} />
     </ActionForm>
   );
 }
 
-function Fields({ today, settings, workload, piece, addOns, forWhom, branches, branchId }: NewOrderFormProps) {
+function Fields({ today, settings, workload, piece, addOns, forWhom, branches, branchId, phone = false }: NewOrderFormProps) {
   const t = useTranslations('orders');
   const tf = useTranslations('forms');
   const locale = useLocale();
-  const { state } = useActionForm();
+  const { state, pending } = useActionForm();
   const sent = state.values;
   const errors = state.errors ?? {};
 
@@ -345,14 +348,27 @@ function Fields({ today, settings, workload, piece, addOns, forWhom, branches, b
 
       <input type="hidden" name="shownTotal" value={price.total} />
       <FormMessage />
-      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
-        <span className="text-lg font-bold [font-variant-numeric:tabular-nums]">{piece.free ? t('free') : money(price.total)}</span>
-        <span className="flex-1" />
-        <SubmitButton>
-          <Icon name="check" />
-          {t('take.form.create')}
-        </SubmitButton>
-      </div>
+      {phone ? (
+        <TakeFoot>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="text-[12.5px] text-muted">{t('take.form.total')}</span>
+            <b className="text-2xl [font-variant-numeric:tabular-nums]">{piece.free ? t('free') : money(price.total)}</b>
+          </div>
+          <button type="submit" disabled={pending} aria-busy={pending || undefined} className="k-next">
+            <Icon name="check" />
+            {t('take.form.create')}
+          </button>
+        </TakeFoot>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3 border-t border-line pt-3">
+          <span className="text-lg font-bold [font-variant-numeric:tabular-nums]">{piece.free ? t('free') : money(price.total)}</span>
+          <span className="flex-1" />
+          <SubmitButton>
+            <Icon name="check" />
+            {t('take.form.create')}
+          </SubmitButton>
+        </div>
+      )}
     </>
   );
 }

@@ -102,7 +102,7 @@ export function ApprovalLink({
       const data = new FormData();
       data.set('shownTotal', String(price.total));
       data.set('signature', signed, 'signature.png');
-      data.set('image', picture, picture.type === 'image/webp' ? 'design.webp' : 'design.png');
+      data.set('image', picture, 'design.png');
       startTransition(() => sendApproval(data));
     } catch {
       setSignError(true);

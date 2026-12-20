@@ -395,6 +395,35 @@ describe('rework', () => {
     expect(o?.items[0]).toMatchObject({ quantity: 1, unitPrice: 0, design: original?.items[0]?.design, note: 'الكم أطول من المطلوب' });
     expect((await getOrder(reception, String(number)))?.reworks).toEqual([{ number: taken.number }]);
   });
+
+  it('takes at most the pieces delivered, counting those already ordered again', async () => {
+    const { person, id, number } = await designOrder({ quantity: 2 });
+    const itemId = (await getOrder(reception, String(number)))?.items[0]?.id ?? '';
+    const rework: OrderSourceInput = { kind: 'rework', itemId };
+    await setStage(id, 'done');
+    const reworkable = async () => (await newOrderContext(reception, person.customerId, person.profileId))?.rework.filter((r) => r.itemId === itemId);
+
+    const first = await take(order(person, rework, { note: 'الكم' }));
+    expect(await reworkable()).toMatchObject([{ quantity: 2, left: 1 }]);
+    expect(await createOrder(reception, order(person, rework, { quantity: 2, note: 'الياقة' }))).toEqual({ ok: false, reason: 'invalid', problems: { quantity: 'tooMany' } });
+    await take(order(person, rework, { note: 'الياقة' }));
+    expect(await reworkable()).toEqual([]);
+    expect(await createOrder(reception, order(person, rework, { note: 'الجيب' }))).toEqual({ ok: false, reason: 'invalid', problems: { quantity: 'tooMany' } });
+
+    // A cancelled rework gives its pieces back.
+    expect(await cancelOrder(reception, first.id, { reason: 'خطأ', refund: null })).toMatchObject({ ok: true });
+    expect(await reworkable()).toMatchObject([{ left: 1 }]);
+    await take(order(person, rework, { note: 'الجيب' }));
+  });
+
+  it('takes one rework at a time of a delivered piece', async () => {
+    const { person, id, number } = await designOrder();
+    const itemId = (await getOrder(reception, String(number)))?.items[0]?.id ?? '';
+    await setStage(id, 'done');
+    const both = await Promise.all([1, 2].map(() => createOrder(reception, order(person, { kind: 'rework', itemId }, { note: 'الكم' }))));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toEqual({ ok: false, reason: 'invalid', problems: { quantity: 'tooMany' } });
+  });
 });
 
 describe('the list and the order page', () => {
@@ -450,7 +479,7 @@ describe('the list and the order page', () => {
     expect((await getOrder(foreign, String(number)))?.id).not.toBe(id);
     expect(await customerOrders(foreign, (await getOrder(reception, String(number)))?.customer.id ?? '')).toEqual([]);
     expect(await changePromisedDate(foreign, id, addDays(today(), 20))).toEqual({ ok: false, reason: 'notFound' });
-    expect(await cancelOrder(foreign, id, 'خطأ')).toEqual({ ok: false, reason: 'notFound' });
+    expect(await cancelOrder(foreign, id, { reason: 'خطأ', refund: null })).toEqual({ ok: false, reason: 'notFound' });
     expect((await listOrders(foreign, { filter: 'all', sort: 'newest', q: '', branchId: null })).items.map((i) => i.id)).not.toContain(id);
   });
 });
@@ -476,6 +505,8 @@ describe('changing an order', () => {
     expect(await bookFitting(reception, id, addDays(today(), 4), '18:30')).toEqual({ ok: true });
     const week = await fittingsWeek(reception, null);
     expect(week.days[4]?.fittings.find((f) => f.number === number)).toMatchObject({ time: '18:30', status: 'booked' });
+    // The outcome comes bound into the page's form: a changed request is refused, not stored.
+    expect(await closeFitting(reception, id, 'booked' as 'done')).toEqual({ ok: false, reason: 'notFound' });
     expect(await closeFitting(reception, id, 'done')).toEqual({ ok: true });
     expect((await getOrder(reception, String(number)))?.fitting).toMatchObject({ status: 'done' });
     expect((await eventsOf(id)).map((e) => e.kind)).toEqual(['created_from_design', 'fitting_booked', 'fitting_moved', 'fitting_done']);
@@ -499,17 +530,20 @@ describe('changing an order', () => {
     expect(await getOrder(reception, String(number))).toMatchObject({ delivery: false, deliveryNote: null });
   });
 
-  it('cancels an order before cutting when nothing was paid, and keeps it', async () => {
+  it('cancels an order before cutting, gives back what was paid, and keeps it', async () => {
     const paid = await designOrder({ deposit: { amount: 5_000, method: 'cash' } });
-    expect(await cancelOrder(reception, paid.id, 'غيّر رأيه')).toEqual({ ok: false, reason: 'paid' });
+    expect(await cancelOrder(reception, paid.id, { reason: 'غيّر رأيه', refund: null })).toEqual({ ok: false, reason: 'changed' });
+    expect(await cancelOrder(reception, paid.id, { reason: 'غيّر رأيه', refund: { amount: 5_000, method: null } })).toEqual({ ok: false, reason: 'method' });
+    expect(await cancelOrder(reception, paid.id, { reason: 'غيّر رأيه', refund: { amount: 5_000, method: 'mada' } })).toEqual({ ok: true, refunded: 5_000, creditNote: null });
+    expect(await getOrder(reception, String(paid.number))).toMatchObject({ state: 'cancelled', paid: 0, balance: 0 });
     const started = await designOrder();
     await setStage(started.id, 'cut');
-    expect(await cancelOrder(reception, started.id, 'غيّر رأيه')).toEqual({ ok: false, reason: 'started' });
+    expect(await cancelOrder(reception, started.id, { reason: 'غيّر رأيه', refund: null })).toEqual({ ok: false, reason: 'started' });
 
     const { id, number } = await designOrder({ fitting: { day: addDays(today(), 2), time: '17:00' } });
-    expect(await cancelOrder(reception, id, '   ')).toEqual({ ok: false, reason: 'reason' });
-    expect(await cancelOrder(reception, id, 'سُجّل لعميل آخر')).toEqual({ ok: true });
-    expect(await cancelOrder(reception, id, 'مرة أخرى')).toEqual({ ok: false, reason: 'closed' });
+    expect(await cancelOrder(reception, id, { reason: '   ', refund: null })).toEqual({ ok: false, reason: 'reason' });
+    expect(await cancelOrder(reception, id, { reason: 'سُجّل لعميل آخر', refund: null })).toEqual({ ok: true, refunded: 0, creditNote: null });
+    expect(await cancelOrder(reception, id, { reason: 'مرة أخرى', refund: null })).toEqual({ ok: false, reason: 'closed' });
     expect(await getOrder(reception, String(number))).toMatchObject({ state: 'cancelled', cancelReason: 'سُجّل لعميل آخر', balance: 0, fitting: null });
     expect(await changePromisedDate(reception, id, addDays(today(), 20))).toEqual({ ok: false, reason: 'closed' });
     const audit = await withTenant(shop.tenantId, (tx) => tx.auditLog.findFirst({ where: { action: 'order.cancelled', entityId: id } }));
@@ -533,12 +567,12 @@ describe('who may do what', () => {
     if (!taken.ok) return;
     expect((await listOrders(driver, { filter: 'open', sort: 'promised', q: '', branchId: null })).items.map((i) => i.id)).toContain(taken.id);
     await expect(changePromisedDate(driver, taken.id, addDays(today(), 20))).rejects.toThrow(PermissionError);
-    await expect(cancelOrder(driver, taken.id, 'x')).rejects.toThrow(PermissionError);
+    await expect(cancelOrder(driver, taken.id, { reason: 'x', refund: null })).rejects.toThrow(PermissionError);
   });
 
-  it("keeps a customer and a person who have orders, and exports the orders with the customer's data", async () => {
+  it("keeps a customer while an order is open, and a person who has orders; exports the orders with the customer's data", async () => {
     const { person, number } = await designOrder();
-    expect(await deleteCustomer(owner, person.customerId)).toEqual({ ok: false, reason: 'hasOrders' });
+    expect(await deleteCustomer(owner, person.customerId)).toEqual({ ok: false, reason: 'openOrders', count: 1 });
     const second = await withTenant(shop.tenantId, (tx) => tx.customerProfile.create({ data: { customerId: person.customerId, name: 'سعود', relation: 'son' } }));
     await take(order({ customerId: person.customerId, profileId: second.id }, { kind: 'garment', garmentTypeId: alteration, addOnIds: [] }, { shownTotal: 4_000, note: 'تضييق' }));
     expect(await removeProfile(reception, person.customerId, second.id)).toEqual({ ok: false, reason: 'hasOrders' });

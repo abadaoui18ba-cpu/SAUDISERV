@@ -67,21 +67,6 @@
     "takePayment": "Take payment",
     "handOver": "Hand over"
   },
-  "placeholder": {
-    "badge": "Being built",
-    "body": "This screen arrives in milestone {milestone}: {name}."
-  },
-  "milestones": {
-    "M1": "Accounts and shop",
-    "M2": "Customers and measurements",
-    "M3": "Design studio and approval",
-    "M4": "Orders",
-    "M5": "Production",
-    "M6": "Pickup, payments and invoices",
-    "M7": "Messages",
-    "M8": "Phone flow",
-    "M9": "Dashboard and hardening"
-  },
   "errors": {
     "notFoundTitle": "Page not found",
     "notFoundBody": "The link may have changed, or the page no longer exists.",
@@ -93,7 +78,8 @@
   "sms": {
     "signInCode": "Your Khayt sign-in code: {code}\nDo not share it with anyone.",
     "invitation": "{shop} added you to their team on Khayt. Sign in with this mobile number at: {url}",
-    "designApproval": "{shop}: your thobe design {no} is ready to review and approve."
+    "approval": "Your thobe design {no} is ready to review and approve: {link}",
+    "optOut": "To stop offers: {link}"
   },
   "auth": {
     "hero": {
@@ -150,7 +136,9 @@
       "missing": "Start with your mobile number.",
       "wait": "Wait {seconds, plural, one {# second} other {# seconds}}, then ask for a new code.",
       "tooMany": "Too many codes were asked for this number or from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "tooManyShops": "You have reached the limit of {max, plural, one {# shop} other {# shops}} per person."
+      "tooManyShops": "You have reached the limit of {max, plural, one {# shop} other {# shops}} per person.",
+      "tooManyToday": "Too many codes or wrong codes for this number today. Try again in {hours, plural, one {# hour} other {# hours}}.",
+      "busy": "We can’t send codes to new numbers right now. Try again in a few minutes."
     }
   },
   "forms": {
@@ -168,7 +156,8 @@
     "vatInvalid": "The VAT number has 15 digits and starts and ends with 3.",
     "wholeNumber": "A whole number from {min} to {max}.",
     "chooseFile": "Choose a file",
-    "noFile": "No file chosen."
+    "noFile": "No file chosen.",
+    "webAddress": "Shop names go into text messages, so they can’t contain a web address."
   },
   "setup": {
     "title": "Setup",
@@ -178,7 +167,9 @@
       "catalog": "Catalog and prices",
       "team": "Team and roles",
       "branches": "Branches and rules",
-      "shop": "Shop details"
+      "shop": "Shop details",
+      "messages": "Customer messages",
+      "activity": "Activity log"
     }
   },
   "team": {
@@ -235,6 +226,44 @@
       "alreadyJoined": "This person has already joined.",
       "tooSoon": "An invitation was just sent. Send it again in {minutes, plural, one {# minute} other {# minutes}}.",
       "dailyLimit": "The shop has reached today’s limit of invitations. Try again tomorrow."
+    },
+    "pin": {
+      "title": "Workshop PIN",
+      "lead": "{name} types it on the workshop tablet to take and finish pieces.",
+      "state": {
+        "none": "No PIN yet.",
+        "set": "A PIN is set.",
+        "wait": "Paused for 15 minutes after 5 wrong PINs.",
+        "stopped": "Stopped after 10 wrong PINs. Set a new one."
+      },
+      "new": "New PIN",
+      "hint": "4 digits, not one digit four times or four in a row (like 1234). Tell it to {name} in person.",
+      "save": "Set PIN",
+      "remove": "Remove PIN",
+      "saved": "PIN set.",
+      "removed": "PIN removed. {name} is signed out of the workshop tablets.",
+      "errors": {
+        "invalid": "Type 4 digits.",
+        "obvious": "Too easy to guess. Choose another.",
+        "notWorkshop": "Only the workshop roles use a PIN."
+      }
+    },
+    "tablets": {
+      "title": "Workshop tablets",
+      "lead": "A tablet in the workshop where each worker opens their screen with their PIN. Set it up once, on the tablet itself. Each worker’s PIN is set on their page.",
+      "none": "No workshop tablets yet.",
+      "name": "Name",
+      "setUpOn": "Set up",
+      "lastUsed": "Last used",
+      "this": "This device",
+      "signOut": "Sign out",
+      "signOutOf": "Sign out {name}",
+      "setUp": "Set up this device",
+      "tabletName": "Tablet name",
+      "tabletHint": "So you can tell it in this list, like “Cutting table”.",
+      "setUpButton": "Use this device as a workshop tablet",
+      "setUpHint": "You are signed out on this device and it opens the workshop screen. It stays set up while it is used, for a year at most.",
+      "nameInvalid": "A name of up to {max} characters."
     }
   },
   "branches": {
@@ -263,7 +292,8 @@
       "phone": "Phone number",
       "address": "Address",
       "active": "The branch is open",
-      "created": "Branch added."
+      "created": "Branch added.",
+      "addressHint": "A showroom’s tax invoices print its address, and need it."
     },
     "errors": {
       "notFound": "This branch was not found.",
@@ -311,7 +341,14 @@
     "shops": "Shops",
     "currentShop": "Current shop",
     "switchShop": "Change shop",
-    "signOutHint": "From this device only."
+    "signOutHint": "From this device only.",
+    "others": {
+      "title": "Other devices",
+      "none": "This account isn’t signed in anywhere else.",
+      "count": "{count, plural, one {Also signed in on one other device.} other {Also signed in on # other devices.}} If a phone was lost or someone else used your account, sign them out.",
+      "signOut": "Sign out the other devices",
+      "done": "Signed out of the other devices. Each needs a new code to sign in again."
+    }
   },
   "checklist": {
     "title": "Start here",
@@ -322,6 +359,11 @@
       "title": "Shop details",
       "body": "Commercial registration and VAT numbers, for tax invoices.",
       "action": "Complete the details"
+    },
+    "addresses": {
+      "title": "Showroom addresses",
+      "body": "Each showroom’s address, which its tax invoices print.",
+      "action": "Add addresses"
     },
     "prices": {
       "title": "Thobe prices",
@@ -341,11 +383,22 @@
   },
   "dev": {
     "outboxTitle": "Development outbox",
-    "outboxLead": "Text messages are not sent until an SMS provider is chosen; they appear here instead.",
+    "outboxLead": "Messages are not sent until a provider is chosen; they appear here instead.",
     "empty": "No messages.",
     "to": "To",
     "sentAt": "Sent at",
-    "message": "Message"
+    "message": "Message",
+    "channel": "Channel",
+    "channels": {
+      "sms": "SMS",
+      "whatsapp": "WhatsApp"
+    },
+    "shopMessage": "Shop’s message",
+    "reportLead": "Report it as a provider would:",
+    "report": {
+      "delivered": "Delivered",
+      "failed": "Not delivered"
+    }
   },
   "customers": {
     "title": "Customers and measurements",
@@ -368,7 +421,7 @@
       "company": "Company",
       "more": "Showing the first {count}. Type more of the name or number to narrow it down.",
       "none": "No customer matches.",
-      "empty": "No customers yet. Start from the customer's mobile number at the counter."
+      "empty": "No customers yet. Start from the customer’s mobile number at the counter."
     },
     "form": {
       "title": "Customer details",
@@ -384,7 +437,7 @@
       "notes": "Preferences and notes",
       "notesHint": "For the shop only; the customer never sees them.",
       "company": "Company account",
-      "companyHint": "The company's invoices carry its name and VAT number.",
+      "companyHint": "The company’s tax invoices carry its name, address and VAT number.",
       "vatNumber": "Company VAT number",
       "poNumber": "Purchase order number",
       "save": "Save customer",
@@ -393,7 +446,11 @@
       "mobileTaken": "Another customer of your shop has this number.",
       "openHolder": "Open their profile",
       "branchInvalid": "Choose an open showroom.",
-      "notFound": "This customer no longer exists."
+      "notFound": "This customer no longer exists.",
+      "address": "Company address",
+      "addressHint": "Printed on the company’s tax invoices, which need it.",
+      "language": "Messages in",
+      "languageHint": "The shop’s messages reach the customer in this language."
     },
     "channels": {
       "whatsapp": "WhatsApp",
@@ -410,7 +467,8 @@
       "consentSince": "since {date}",
       "vat": "VAT number",
       "po": "Purchase order",
-      "notes": "Preferences"
+      "notes": "Preferences",
+      "language": "Messages in"
     },
     "measures": {
       "length": "Length",
@@ -440,7 +498,7 @@
       "title": "Measurements",
       "people": "People",
       "addPerson": "Add a person",
-      "editPerson": "Edit {name}'s details",
+      "editPerson": "Edit {name}’s details",
       "noPeople": "No people in this profile yet. Add a person or a standard size to take measurements.",
       "source": "How they were taken",
       "hint": "Changes are saved as a new version. Earlier versions are kept.",
@@ -452,7 +510,7 @@
       "format": "Enter a number, like 148 or 61.5.",
       "range": "Between {min} and {max} {unit}.",
       "delta": "{delta} from the previous version",
-      "figure": "Thobe figure with {name}'s measurements",
+      "figure": "Thobe figure with {name}’s measurements",
       "history": "Version history",
       "current": "Current version",
       "earlier": "Earlier version",
@@ -495,15 +553,15 @@
       "notMeasured": "There are no real measurements to check. Take all of them."
     },
     "profile": {
-      "addTitle": "Add a person to {name}'s profile",
-      "editTitle": "{name}'s details",
+      "addTitle": "Add a person to {name}’s profile",
+      "editTitle": "{name}’s details",
       "name": "Name",
       "relation": "Relation",
       "birthYear": "Birth year",
       "birthYearHint": "For children: measurements need a re-check after 6 months instead of 12.",
       "save": "Save",
       "created": "{name} was added. Take the measurements now.",
-      "saved": "The person's details were saved.",
+      "saved": "The person’s details were saved.",
       "remove": "Remove this person",
       "removeHint": "A person added by mistake can be removed while they have no measurements.",
       "removed": "The person was removed.",
@@ -536,18 +594,25 @@
     },
     "delete": {
       "title": "Delete {name}",
-      "body": "This deletes the customer, every person in their profile and their measurement history for good. It cannot be undone.",
+      "body": "This deletes the customer, every person in their profile, their measurement history and their designs for good. It cannot be undone.",
       "keeps": "The audit log keeps that a customer was deleted and by whom, without their name or number.",
       "confirm": "I understand this is permanent",
       "mustConfirm": "Confirm that you understand this is permanent.",
       "submit": "Delete for good",
       "done": "The customer and their data were deleted.",
-      "hasOrders": "This customer has orders, so they can't be deleted yet. Deleting a customer with orders comes with payments and invoices (M6), which keep the shop's tax records."
+      "keepsOrders": "The shop keeps their {count, plural, one {order} other {# orders}}, with payments and tax invoices, for its records: without their name, number, measurements or notes.",
+      "open": "This customer has {count, plural, one {an open order} other {# open orders}}. Hand {count, plural, one {it} other {them}} over or cancel {count, plural, one {it} other {them}} first.",
+      "owed": "This customer still owes {amount}. The shop keeps their details until it is paid.",
+      "doneKept": "The customer and their data were deleted. Their orders and invoices stay, without it."
     },
     "orders": {
       "title": "Orders",
       "new": "New order for {name}",
       "none": "No orders yet."
+    },
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
     }
   },
   "catalog": {
@@ -801,9 +866,8 @@
       "counter": "Approve at the counter"
     },
     "send": {
-      "sent": "Approval link sent. The customer sees the design on their phone.",
-      "sentTo": "Text message to {mobile}.",
-      "notDelivered": "The text message could not be sent. Copy the link and send it another way.",
+      "sent": "The approval link is on its way. The customer sees the design on their phone.",
+      "sentTo": "To {mobile}.",
       "link": "Approval link",
       "copyLink": "Copy link",
       "linkCopied": "Link copied.",
@@ -867,7 +931,8 @@
         "image": "The picture of the design didn’t come through. Try again.",
         "notFound": "This design or person no longer exists.",
         "failed": "Not approved. Try again."
-      }
+      },
+      "staffOrder": "Staff: continue to the order"
     },
     "timeline": {
       "title": "History",
@@ -990,7 +1055,8 @@
       "extra": "An amount up to 100,000 SAR, with up to two decimals.",
       "workDays": "A whole number of days, from 1 to {max}.",
       "both": "Give the price and the working days, or leave both empty.",
-      "emptyList": "Keep at least one choice on offer in: {lists}."
+      "emptyList": "Keep at least one choice on offer in: {lists}.",
+      "section": "This part of the settings has changed. Reload the page and try again."
     }
   },
   "orders": {
@@ -1121,7 +1187,7 @@
         "garment": "Garment",
         "quantity": "Quantity",
         "bulkHint": "{count} pieces or more is a bulk order.",
-        "reworkHint": "At most {count}, the pieces delivered.",
+        "reworkHint": "At most {count}: the pieces delivered, less any already ordered as rework.",
         "addOns": "Add-ons",
         "rush": "Rush +{percent}%",
         "rushHint": "Takes about {percent}% of the working days.",
@@ -1167,7 +1233,7 @@
         "fittingAfter": "The fitting must be on or before the promised date.",
         "fittingInvalid": "Give the fitting a day and a time.",
         "branch": "Choose an open showroom.",
-        "tooMany": "No more than the pieces delivered."
+        "tooMany": "No more than the pieces delivered, less any already ordered as rework."
       },
       "created": "{number} created. Its tag is ready to print."
     },
@@ -1178,7 +1244,8 @@
         "production": "Production",
         "measurements": "Measurements",
         "payments": "Payments",
-        "timeline": "Timeline"
+        "timeline": "Timeline",
+        "customer": "Customer view"
       },
       "promised": "Promised: {date}",
       "customer": "Customer",
@@ -1209,6 +1276,7 @@
         "waiting": "Waiting",
         "piece": "Piece {position}: {item}",
         "assignee": "Assigned to",
+        "assignTo": "Who does {stage}",
         "unassigned": "Unassigned",
         "doneBy": "Done by {worker}, {date}",
         "doneAt": "Done {date}",
@@ -1244,7 +1312,43 @@
           "refund": "Refund"
         },
         "none": "No payment yet.",
-        "later": "Taking payments, the handover and tax invoices come with M6."
+        "record": "Record payment",
+        "recordTitle": "Record a payment",
+        "owed": "Owed by the customer",
+        "done": "Payment recorded.",
+        "errors": {
+          "amount": "Enter an amount above zero.",
+          "tooMuch": "That is more than the balance due.",
+          "nothingDue": "Nothing is due on this order.",
+          "cancelled": "This order is cancelled."
+        }
+      },
+      "handoverForm": {
+        "title": "Hand over to the customer",
+        "titleDelivery": "Confirm delivery",
+        "code": "Pickup code",
+        "codeHint": "The 4 digits the customer gives, or the code printed on their receipt.",
+        "paidNow": "Paid now",
+        "owe": "The customer owes the rest",
+        "oweHint": "Only when less than the balance is paid now. It is recorded with your name.",
+        "owedHint": "{amount} stays owed by the customer, recorded with your name.",
+        "paidInFull": "Paid in full.",
+        "submit": "Hand over",
+        "confirmDelivery": "Confirm delivery",
+        "done": "Handed over.",
+        "doneDelivery": "Delivery confirmed.",
+        "doneOwed": "Handed over. The customer owes {amount}, recorded with your name.",
+        "doneDeliveryOwed": "Delivery confirmed. The customer owes {amount}, recorded with your name.",
+        "errors": {
+          "code": "Type the pickup code.",
+          "wrongCode": "That isn’t this order’s pickup code.",
+          "amount": "Enter the amount paid now, or 0.",
+          "tooMuch": "That is more than the balance due.",
+          "owe": "Less than the balance is paid: tick this to record the rest as owed.",
+          "cancelled": "This order is cancelled.",
+          "delivered": "This order was already handed over.",
+          "notReady": "Every piece has to be ready before the handover."
+        }
       },
       "timeline": {
         "created": "Order taken at the counter",
@@ -1271,7 +1375,18 @@
         "problem": "Problem reported at {stage}: {note}",
         "assigned": "{stage} assigned to {worker}",
         "unassigned": "{stage} unassigned",
-        "piece": "Piece {piece}: {text}"
+        "piece": "Piece {piece}: {text}",
+        "paid": "Payment of {amount} · {method}",
+        "handed_over": "Handed over with the pickup code",
+        "handed_over_delivery": "Delivered by the shop’s driver, with the pickup code",
+        "owed": "{text}. {amount} owed by the customer",
+        "invoiced": "Simplified tax invoice {number} issued",
+        "invoiced_standard": "Tax invoice {number} issued",
+        "credited": "Credit note {number} issued for invoice {invoice}",
+        "receipt_sent": "Receipt link sent to the customer",
+        "receipt_failed": "Receipt link made; the message could not be sent",
+        "receipt_stopped": "Customer link stopped",
+        "link_sent": "Sent the customer’s link again"
       },
       "changes": {
         "title": "Changes",
@@ -1301,21 +1416,92 @@
           "promisedPassed": "The promised date has passed. Change it first: a fitting is on or before it."
         },
         "delivery": {
-          "title": "Handover",
-          "submit": "Save handover",
-          "saved": "Handover saved.",
+          "title": "Pickup or delivery",
+          "submit": "Save",
+          "saved": "Saved.",
           "unchanged": "Nothing changed."
         },
         "cancel": {
           "title": "Cancel the order",
-          "lead": "Only before any piece is cut, and when nothing was paid. The order stays in the list, marked cancelled.",
+          "lead": "Only before any piece is cut. The order stays in the list, marked cancelled.",
           "reason": "Reason",
           "submit": "Cancel order",
           "done": "Order cancelled.",
           "started": "A piece has gone to cutting, so the order can’t be cancelled.",
-          "paid": "Money was paid on this order. Cancelling it with a refund and a credit note comes with payments and invoices (M6).",
-          "closed": "This order is already cancelled."
+          "closed": "This order is already cancelled.",
+          "refund": "Given back: {amount}",
+          "refundHint": "Everything paid on this order is given back, recorded with your name.",
+          "refundMethod": "Given back by",
+          "creditNote": "Invoice {number} is cancelled with a credit note.",
+          "doneRefunded": "Order cancelled and {amount} given back.",
+          "doneCredit": "Order cancelled. Credit note {number} issued.",
+          "doneBoth": "Order cancelled, {amount} given back and credit note {number} issued.",
+          "method": "Choose how the money is given back.",
+          "changed": "A payment was recorded since this page opened. Check the amount and cancel again."
         }
+      },
+      "invoice": {
+        "title": "Tax invoice",
+        "kinds": {
+          "simplified": "Simplified tax invoice",
+          "standard": "Tax invoice",
+          "credit": "Credit note"
+        },
+        "cancelledBy": "Cancelled by {number}",
+        "creditFor": "Cancels invoice {number}. Reason:",
+        "missing": "This order has no tax invoice yet. It needs:",
+        "gaps": {
+          "vatNumber": "The shop’s VAT number",
+          "address": "This showroom’s address",
+          "buyerAddress": "The company’s address"
+        },
+        "addInSetup": "Add it in Setup",
+        "addOnCustomer": "Add it to the customer",
+        "ownerAdds": "the owner adds it in Setup",
+        "ready": "This order has no tax invoice yet. Everything it needs is there now: issue it, dated today.",
+        "issue": "Issue the tax invoice",
+        "issuedNow": "Invoice {number} issued.",
+        "errors": {
+          "gaps": "Something the invoice needs is still missing.",
+          "cancelled": "This order is cancelled.",
+          "free": "Nothing is charged on this order, so it has no invoice.",
+          "invoiced": "This order already has its invoice."
+        }
+      },
+      "receipt": {
+        "title": "Customer link",
+        "none": "No link sent yet.",
+        "open": "Sent on {date}. It opens until {until}.",
+        "opened": "The customer opened it on {date}.",
+        "stopped": "The link is stopped: the customer can no longer open it.",
+        "expired": "The link expired on {date}.",
+        "noMobile": "The customer has no mobile number, so gets no messages.",
+        "noMessages": "The customer takes the printed receipt only, so gets no messages.",
+        "send": "Send the link",
+        "sendAgain": "Send a new link",
+        "stop": "Stop the link",
+        "sentNow": "A new link is on its way to the customer. The one before no longer opens.",
+        "stoppedNow": "Link stopped.",
+        "sentAtHandover": "The thank-you with the receipt link is on its way to the customer.",
+        "errors": {
+          "noMobile": "The customer has no mobile number.",
+          "noMessages": "The customer takes the printed receipt only.",
+          "dailyLimit": "The shop has sent as many links as it may today. Try again tomorrow.",
+          "tooSoon": "Wait {seconds, plural, one {# second} other {# seconds}} before sending another link.",
+          "noLink": "There is no open link to stop.",
+          "cancelled": "The order is cancelled."
+        },
+        "shows": "The link shows the customer where the order stands, the pickup code once it’s ready, and the balance.",
+        "showsReceipt": "The link shows the customer the receipt: the pieces, the payments and the tax invoice."
+      },
+      "deletedCustomer": "Deleted customer",
+      "messages": {
+        "title": "Messages to the customer",
+        "none": "No message about this order yet."
+      },
+      "customerView": {
+        "title": "What the customer sees",
+        "hint": "The customer opens this from a private link. No app and no login. Internal notes and worker names are never shown."
       }
     },
     "print": {
@@ -1333,7 +1519,8 @@
       "stage": "Stage",
       "doneBy": "Done by",
       "date": "Date",
-      "printed": "Printed on {date} by {name}"
+      "printed": "Printed on {date} by {name}",
+      "receipt": "Receipt"
     }
   },
   "fittings": {
@@ -1459,7 +1646,6 @@
       "title": "Workshop screen",
       "lead": "One screen per worker on a tablet in the workshop: what to make next, exactly how, and one tap when it is done.",
       "worker": "Worker",
-      "show": "Show",
       "noWorkers": "No workshop workers yet. Add them in Setup, Team.",
       "queue": "In my queue",
       "orders": "{count, plural, one {# order} other {# orders}}",
@@ -1472,8 +1658,6 @@
       "empty": "Queue is empty. Nothing is waiting at this station.",
       "due": "Due {date}",
       "design": "Design {number} v{version}",
-      "colour": "Colour {code}",
-      "measurements": "Measurements, cm",
       "preferences": "Customer preference: {note}",
       "note": "To make: {note}",
       "done": "Finished. Pass to {stage}",
@@ -1490,6 +1674,1414 @@
       "reason": "What to redo",
       "hint": "Counts as rework against the worker of that stage.",
       "submit": "Send back for rework"
+    },
+    "workshop": {
+      "title": "Workshop tablet",
+      "device": "{device} · {shop}",
+      "notTablet": "This device isn’t a workshop tablet",
+      "notTabletBody": "The shop’s owner sets a tablet up once, on the tablet itself: Setup, Team, Workshop tablets.",
+      "signIn": "Sign in",
+      "who": "Who is working?",
+      "whoHint": "Tap your name, then type your 4-digit PIN.",
+      "noWorkers": "No workshop workers yet. The owner adds them in Setup, Team.",
+      "noPin": "No PIN yet",
+      "paused": "Paused for a few minutes",
+      "stopped": "PIN stopped: ask the owner",
+      "pinFor": "PIN for {name}",
+      "pinHint": "4 digits.",
+      "keypad": "Number keys",
+      "clear": "Clear",
+      "delete": "Delete a digit",
+      "open": "Open my screen",
+      "other": "Not you? Back to the names",
+      "lock": "Lock",
+      "lockHint": "Locks by itself after {minutes} minutes without use.",
+      "ended": "The tablet locked itself after {minutes} minutes without use. Tap your name to carry on.",
+      "answers": {
+        "wrong": "Wrong PIN. {count, plural, one {# try left} other {# tries left}}.",
+        "wait": "Too many wrong PINs. Try again at {time}.",
+        "stopped": "Too many wrong PINs: this PIN is stopped. The owner sets a new one in Setup, Team.",
+        "noPin": "No PIN yet. The owner sets it in Setup, Team.",
+        "invalid": "Type the 4 digits of your PIN.",
+        "notFound": "This name can’t open a workshop screen any more."
+      }
     }
+  },
+  "finance": {
+    "lead": "Tax invoices, balances still to collect, and each showroom’s daily cash close.",
+    "tabs": {
+      "label": "Finance",
+      "invoices": "Invoices",
+      "balances": "Balances",
+      "cash": "Cash close"
+    },
+    "branch": "Branch",
+    "branchAll": "All branches",
+    "show": "Show",
+    "balances": {
+      "label": "Balances to collect",
+      "owed": "Owed after handover",
+      "due": "Due at pickup",
+      "orders": "{count, plural, one {# order} other {# orders}}",
+      "title": "Open balances",
+      "none": "Nothing is due. Every order is paid.",
+      "more": "Showing the first {count}.",
+      "owedChip": "Owed",
+      "columns": {
+        "order": "Order",
+        "customer": "Customer",
+        "state": "State",
+        "promised": "Promised",
+        "total": "Total",
+        "paid": "Paid",
+        "balance": "Balance"
+      },
+      "record": "Record payment"
+    },
+    "cash": {
+      "noShowroom": "Add a showroom in Setup to count its drawer.",
+      "byMethod": "Since the last close, by method",
+      "since": "Since the close of {date}",
+      "sinceStart": "Since the first payment",
+      "opening": "Opening float",
+      "openingFirst": "In the drawer at the start",
+      "openingFirstHint": "This showroom’s first close: the change its drawer held before the first payment.",
+      "cashNet": "Cash from payments",
+      "cashIn": "Cash",
+      "cashOut": "Cash given back",
+      "mada": "Card (mada)",
+      "bank": "Bank transfer",
+      "expected": "Cash expected in drawer",
+      "expectedLine": "Cash expected in drawer: {amount}",
+      "count": "Count and close",
+      "counted": "Cash counted",
+      "kept": "Left in the drawer for tomorrow",
+      "keptHint": "Change for tomorrow; the rest is taken out.",
+      "reason": "Reason for a difference",
+      "reasonHint": "A difference is logged with your name and a reason.",
+      "submit": "Close the day",
+      "closedToday": "Today’s drawer was closed at {time} by {name}. Payments taken now go into tomorrow’s close.",
+      "done": "Day closed and logged.",
+      "doneDifference": "Day closed with a difference of {amount}, logged with your name and the reason.",
+      "payments": "Payments since the last close",
+      "paymentsNone": "No payment since the last close.",
+      "history": "Earlier closes",
+      "historyNone": "The drawer hasn’t been closed yet.",
+      "columns": {
+        "at": "Time",
+        "order": "Order",
+        "customer": "Customer",
+        "kind": "Payment",
+        "method": "Method",
+        "by": "By",
+        "amount": "Amount",
+        "day": "Day",
+        "closedBy": "Closed by",
+        "expected": "Expected",
+        "counted": "Counted",
+        "difference": "Difference",
+        "kept": "Left",
+        "reason": "Reason"
+      },
+      "errors": {
+        "opening": "Enter an amount, or leave it empty.",
+        "counted": "Enter the cash counted, or 0.",
+        "kept": "Enter an amount, or leave it empty.",
+        "keptTooMuch": "That is more than the cash counted.",
+        "reason": "The count differs from what was expected: say why.",
+        "changed": "A payment was recorded since this page opened. Check the figures and count again.",
+        "closed": "Today’s drawer is already closed.",
+        "notFound": "This showroom is no longer here."
+      }
+    },
+    "invoices": {
+      "title": "Tax invoices, VAT 15% included",
+      "month": "Month",
+      "label": "The month’s invoices",
+      "invoiced": "Invoiced",
+      "invoicedCount": "{count, plural, one {# invoice} other {# invoices}}",
+      "credited": "Credit notes",
+      "creditedCount": "{count, plural, one {# credit note} other {# credit notes}}",
+      "vat": "VAT after credit notes",
+      "vatSub": "Before VAT: {amount}",
+      "columns": {
+        "document": "Invoice",
+        "date": "Date",
+        "order": "Order",
+        "customer": "Customer",
+        "net": "Before VAT",
+        "vat": "VAT",
+        "total": "Total",
+        "paid": "Paid",
+        "state": "State"
+      },
+      "states": {
+        "paid": "Paid",
+        "partPaid": "Part paid",
+        "unpaid": "Unpaid",
+        "cancelled": "Cancelled by {number}",
+        "credit": "Credit note for {number}"
+      },
+      "deleted": "Deleted customer",
+      "none": "No invoice this month.",
+      "noVat": "Tax invoices need the shop’s VAT number.",
+      "addVat": "Add it in Setup",
+      "csv": "Download the list (CSV)",
+      "zip": "Download the PDFs (ZIP)",
+      "exportHint": "Every invoice and credit note of the month, for your accountant and your records. The PDFs take a moment for a busy month.",
+      "csvColumns": {
+        "type": "Document",
+        "number": "Number",
+        "date": "Issue date",
+        "time": "Issue time",
+        "order": "Order",
+        "customer": "Buyer",
+        "buyerVat": "Buyer VAT No.",
+        "net": "Before VAT (SAR)",
+        "vat": "VAT (SAR)",
+        "total": "Total (SAR)",
+        "original": "Original invoice",
+        "reason": "Reason",
+        "file": "PDF file"
+      },
+      "types": {
+        "simplified": "Simplified tax invoice",
+        "standard": "Tax invoice",
+        "creditSimplified": "Simplified credit note",
+        "creditStandard": "Credit note"
+      }
+    }
+  },
+  "invoiceDocument": {
+    "simplified": "Simplified Tax Invoice",
+    "standard": "Tax Invoice",
+    "creditSimplified": "Simplified Credit Note",
+    "creditStandard": "Credit Note",
+    "receipt": "Receipt",
+    "notInvoice": "Not a tax invoice",
+    "number": "Invoice No.",
+    "noteNumber": "Credit note No.",
+    "issued": "Issue date",
+    "time": "Time",
+    "order": "Order",
+    "vatNumber": "VAT No.",
+    "crNumber": "CR No.",
+    "address": "Address",
+    "phone": "Phone",
+    "seller": "Seller",
+    "buyer": "Buyer",
+    "po": "PO No.",
+    "item": "Item",
+    "qty": "Qty",
+    "unitPrice": "Unit price",
+    "unitPriceNet": "Unit price excl. VAT",
+    "net": "Taxable amount",
+    "vatRate": "VAT rate",
+    "vat": "VAT",
+    "lineTotal": "Total incl. VAT",
+    "totalNet": "Total excl. VAT",
+    "totalVat": "VAT {rate}%",
+    "totalGross": "Total incl. VAT",
+    "total": "Total",
+    "includesVat": "Amount includes VAT",
+    "currency": "Amounts in SAR",
+    "original": "Original invoice",
+    "reason": "Reason",
+    "rush": "Rush",
+    "free": "Free",
+    "customer": "Customer",
+    "paid": "Paid",
+    "balance": "Balance due",
+    "promised": "Ready by",
+    "pickupCode": "Pickup code",
+    "keep": "Keep this receipt: it collects your order.",
+    "invoiceRef": "Tax invoice {number}",
+    "thanks": "Thank you",
+    "demo": "Demo shop: invented data, not a real tax invoice"
+  },
+  "receiptLink": {
+    "title": "Your receipt",
+    "order": "Order {number}",
+    "taken": "Ordered on {date}",
+    "handedOver": "Handed over on {date}",
+    "cancelled": "This order was cancelled on {date}.",
+    "items": "Your order",
+    "total": "Total",
+    "vatIncluded": "Prices include 15% VAT.",
+    "paid": "Paid",
+    "balance": "Still to pay",
+    "settled": "Paid in full.",
+    "payments": "Payments",
+    "documents": "Tax invoice",
+    "kinds": {
+      "simplified": "Simplified tax invoice",
+      "standard": "Tax invoice",
+      "credit": "Credit note"
+    },
+    "pdf": "PDF",
+    "worksUntil": "This link works until {date}.",
+    "stoppedTitle": "This link no longer works",
+    "stoppedBody": "The shop stopped this link. Ask the shop if you need your order’s details or receipt.",
+    "expiredTitle": "This link has expired",
+    "expiredBody": "This link worked for {days} days. Ask the shop if you need your order’s details or receipt.",
+    "printFailed": "The document couldn’t be made. Try again in a minute.",
+    "demo": "This is a demo shop: its data and invoices are invented.",
+    "pageTitle": "Your order",
+    "cancelledTitle": "Order cancelled",
+    "status": {
+      "titles": {
+        "received": "We have your order",
+        "making": "Your order is being made",
+        "ready": "Your order is ready",
+        "delivered": "Collected. Thank you.",
+        "deliveredHome": "Delivered. Thank you."
+      },
+      "promised": "Promised for {date}",
+      "late": "We’re sorry, it is taking longer than promised.",
+      "stepsLabel": "Your order’s progress",
+      "steps": {
+        "received": "Received",
+        "making": "In progress",
+        "ready": "Ready",
+        "delivered": "Delivered"
+      },
+      "pickupCode": "Pickup code",
+      "balance": "Balance due"
+    }
+  },
+  "customerMessages": {
+    "status": {
+      "queued": "Waiting",
+      "sending": "Sending",
+      "sent": "Sent",
+      "delivered": "Delivered",
+      "failed": "Failed",
+      "cancelled": "Not sent"
+    },
+    "notFound": "This message no longer exists.",
+    "nav": {
+      "label": "Customer messages",
+      "templates": "Messages and offers",
+      "outbox": "Outbox",
+      "failed": "{count} failed"
+    },
+    "service": {
+      "title": "Service messages",
+      "lead": "They go to customers who get messages, each in the customer’s language, and start with your shop’s name. A message switched off no longer goes on its own."
+    },
+    "when": {
+      "confirmed": "Goes when the order is taken, with the customer’s link to follow it.",
+      "fitting_reminder": "Goes the day before a booked fitting, at the time below.",
+      "delayed": "Goes when the promised date moves later, between {from} and {until}.",
+      "ready": "Goes when every piece has passed the final check, between {from} and {until}, with the pickup code and the balance.",
+      "delivered": "Goes at the handover, with the customer’s link to the receipt."
+    },
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
+    },
+    "placeholders": {
+      "no": "order no.",
+      "date": "date",
+      "time": "time",
+      "branch": "branch",
+      "code": "pickup code",
+      "balance": "balance",
+      "link": "customer’s link"
+    },
+    "stopLink": "link to stop offers",
+    "hints": {
+      "service": "Transactional",
+      "marketing": "Marketing: sent only to customers who opted in."
+    },
+    "on": "On",
+    "off": "Off",
+    "switchLabel": "Send “{name}” automatically",
+    "switched": {
+      "on": "On: it goes on its own again.",
+      "off": "Off: it no longer goes on its own.",
+      "offStopped": "Off. {count, plural, one {One waiting message} other {# waiting messages}} of this kind won’t go."
+    },
+    "edit": "Edit wording",
+    "saved": "Saved. New messages use these words.",
+    "reminder": {
+      "label": "The day before, at",
+      "save": "Save time",
+      "saved": "Saved. Reminders for fittings booked from now go at this time."
+    },
+    "editor": {
+      "bodyAr": "In Arabic",
+      "bodyEn": "In English",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "values": "Values it can carry",
+      "valuesHint": "Tap one to put it where you are typing. Your shop’s name comes first on its own.",
+      "noValues": "An offer carries no values. Your shop’s name comes first and the link to stop offers last, on their own.",
+      "required": "needed",
+      "count": "{length, plural, one {# character} other {# characters}} with its values: {parts, plural, =0 {nothing to send} one {one text message} other {# text messages}}.",
+      "save": "Save",
+      "reset": "Original wording",
+      "cancel": "Cancel"
+    },
+    "problems": {
+      "empty": "Write the message.",
+      "tooLong": "{max, plural, one {# character} other {# characters}} at most.",
+      "unknown": "{name} isn’t a value this message can carry.",
+      "brace": "Braces go only around a value, as in {example}.",
+      "missing": "Keep {name}: this message needs it.",
+      "nameEmpty": "Give the offer a name."
+    },
+    "offers": {
+      "title": "Offers",
+      "lead": "Only to customers who agreed to receive offers ({count, plural, =0 {none yet} one {one customer} other {# customers}}). Each ends with a link to stop them, goes between {from} and {until}, and at most once a day.",
+      "new": "New offer",
+      "none": "No offers yet. Write one for a season or an occasion, then send it.",
+      "lastSent": "Last sent on {date} to {count, plural, one {one customer} other {# customers}}.",
+      "notSent": "Not sent yet.",
+      "send": "Send to {count, plural, one {one customer} other {# customers}}",
+      "delete": "Delete",
+      "confirmSend": "Send “{name}” now to {count, plural, one {the one customer} other {the # customers}} who agreed to receive offers?",
+      "confirmSendHint": "Outside {from} to {until} it waits until {from}. The same offer can go again after a day.",
+      "sendNow": "Send now",
+      "confirmDelete": "Delete “{name}”? Offers already sent stay in the outbox.",
+      "deleteNow": "Delete offer",
+      "sentNow": "On its way to {count, plural, one {one customer} other {# customers}}.",
+      "sentLater": "It goes to {count, plural, one {one customer} other {# customers}} at {time}: offers go only in the day.",
+      "deleted": "Offer deleted.",
+      "errors": {
+        "notFound": "This offer no longer exists.",
+        "nobody": "No customer has agreed to receive offers yet.",
+        "tooMany": "An offer can go to at most {max} customers at once.",
+        "tooSoon": "An offer went out less than a day ago, and one a day is the most. The next can go in {hours, plural, one {one hour} other {# hours}}."
+      }
+    },
+    "kinds": {
+      "confirmed": "Order confirmed",
+      "fitting_reminder": "Fitting reminder",
+      "delayed": "Delayed",
+      "ready": "Ready",
+      "delivered": "Delivered",
+      "approval": "Design approval",
+      "marketing": "Offer"
+    },
+    "channels": {
+      "whatsapp": "WhatsApp",
+      "sms": "SMS"
+    },
+    "notes": {
+      "noMobile": "The customer has no mobile number.",
+      "printedReceipt": "The customer takes the printed receipt only.",
+      "noConsent": "The customer hasn’t agreed to receive offers.",
+      "off": "The message was switched off in Setup.",
+      "linkClosed": "The customer’s link was stopped or replaced before it went.",
+      "outdated": "The order changed, so it no longer said what’s true.",
+      "optedOut": "The customer stopped offers.",
+      "stopped": "Stopped from the outbox.",
+      "interrupted": "Sending stopped halfway: it may or may not have arrived.",
+      "notDelivered": "The provider reports it didn’t arrive.",
+      "provider": "The provider didn’t take it: {error}"
+    },
+    "item": {
+      "goesAt": "Goes on {at}",
+      "goesNow": "Going now",
+      "sending": "Sending now",
+      "sentAt": "Sent on {at}",
+      "deliveredAt": "Delivered on {at}",
+      "failedAt": "Failed on {at}, after {tries, plural, one {one try} other {# tries}}",
+      "stoppedAt": "Stopped on {at}",
+      "text": "The message"
+    },
+    "outbox": {
+      "title": "Outbox",
+      "lead": "Every message to a customer, newest first. Numbers show only their last four digits.",
+      "filterLabel": "Which messages",
+      "filters": {
+        "all": "All ({count})",
+        "waiting": "Waiting ({count})",
+        "failed": "Failed ({count})"
+      },
+      "empty": {
+        "all": "No messages yet. They appear here as orders are taken.",
+        "waiting": "Nothing is waiting to go.",
+        "failed": "No message failed."
+      },
+      "deletedCustomer": "Deleted customer",
+      "tryAgain": "Try again",
+      "dontSend": "Don’t send",
+      "retried": "It goes again now.",
+      "stopped": "It won’t go.",
+      "changed": "It changed meanwhile: look again.",
+      "more": "Showing the latest {count}.",
+      "retriedAt": "It goes again at {time}, when offers may go."
+    }
+  },
+  "optOutLink": {
+    "title": "Offers",
+    "ask": "Stop offers from {shop}?",
+    "askBody": "You’ll no longer get offers from {shop}. Messages about your orders still come: the confirmation, fitting reminders and when your order is ready.",
+    "stop": "Stop offers",
+    "stoppedTitle": "Offers stopped",
+    "stoppedBody": "{shop} won’t send you offers. Messages about your orders still come. To get offers again, tell the shop.",
+    "demo": "This is a demo shop; all its data is invented."
+  },
+  "phoneOrder": {
+    "title": "New order",
+    "steps": {
+      "customer": "Customer",
+      "measure": "Measurements",
+      "design": "Design",
+      "order": "Order"
+    },
+    "step": "Step {step} / {count}",
+    "progress": "Step {step} of {count}: {name}",
+    "back": "Back",
+    "close": "Close",
+    "customer": {
+      "mobile": "Customer mobile number",
+      "hint": "Type the full number. If the customer has a profile, their measurements open by themselves.",
+      "searching": "Looking up the number…",
+      "invalid": "That isn’t a Saudi mobile number. Check the digits.",
+      "found": "Found",
+      "since": "Customer since {date}",
+      "forWhom": "Who is this order for?",
+      "state": {
+        "valid": "Saved measurements are valid. You only confirm them.",
+        "stale": "Saved measurements are old. You will re-check them.",
+        "estimated": "Saved measurements are estimated. You will take them now.",
+        "none": "No measurements yet. You will take them now."
+      },
+      "noPeople": "This company has no people yet. Add them on its page first.",
+      "openPage": "Open the customer page",
+      "continue": "Continue to measurements",
+      "new": "New customer",
+      "withoutMobile": "Customer without a mobile number",
+      "withMobile": "Type a mobile number instead",
+      "name": "Name",
+      "namePlaceholder": "Customer name",
+      "nameRequired": "Enter the customer name.",
+      "create": "Create profile and measure"
+    },
+    "measure": {
+      "valid": "{name} · Saved on {date}. Change only what differs today.",
+      "stale": "{name} · Last taken {date}. Measure again and correct the numbers.",
+      "estimated": "{name} · Estimated on {date}. Measure the customer and correct each number.",
+      "none": "{name} · Measure the customer and type each number.",
+      "less": "{measure} minus {step} {unit}",
+      "more": "{measure} plus {step} {unit}",
+      "confirm": "Measurements are right. Continue",
+      "save": "Save measurements and continue",
+      "saved": "Measurements saved as a new version."
+    },
+    "design": {
+      "style": "Style",
+      "colour": "Colour",
+      "cloth": "Cloth",
+      "vat": "VAT included",
+      "show": "Show the customer",
+      "toOrder": "Continue to the order",
+      "unsaved": "Nothing is kept until the customer approves on the screen.",
+      "approved": "Approved by the customer. Any change needs their approval again."
+    },
+    "order": {
+      "change": "Change design",
+      "stale": "These measurements are out of date. Measure again before the order."
+    },
+    "done": {
+      "created": "Order created from the approved design.",
+      "customer": "Customer",
+      "design": "Design",
+      "total": "Total",
+      "paid": "Deposit paid",
+      "balance": "Balance",
+      "fitting": "Fitting",
+      "noFitting": "Not booked",
+      "promised": "Promised",
+      "signature": "Customer signature",
+      "message": "The confirmation with the order’s link goes to the customer by {channel}.",
+      "noMessage": "No confirmation message. {reason}",
+      "print": "Print the receipt",
+      "open": "Open order",
+      "next": "Next customer",
+      "failed": "The confirmation couldn’t go. The order page shows why, and can send it again."
+    }
+  },
+  "dashboard": {
+    "greeting": {
+      "morning": "Good morning, {name}",
+      "evening": "Good evening, {name}",
+      "afternoon": "Good afternoon, {name}"
+    },
+    "phoneNew": {
+      "title": "New order",
+      "body": "Phone number, measurements, design, approval"
+    },
+    "figures": {
+      "label": "Today’s figures",
+      "open": "Open orders",
+      "openSub": "{count, plural, =0 {nothing in work} one {# piece in work} other {# pieces in work}}",
+      "dueToday": "Due today",
+      "dueTodaySub": "not yet ready",
+      "late": "Late",
+      "lateSub": "past the promised date",
+      "ready": "Ready to collect",
+      "readySub": "{amount} to collect",
+      "readyPaid": "nothing left to pay",
+      "fittings": "Fittings today",
+      "fittingsNone": "none booked",
+      "sales": "Sales this week",
+      "salesSub": "last week {amount}",
+      "fittingsDone": "all done"
+    },
+    "suggestions": {
+      "title": "Suggestions",
+      "count": "{count, plural, one {# suggestion from today’s data} other {# suggestions from today’s data}}",
+      "none": "Nothing needs you right now.",
+      "overloaded": {
+        "title": "{name} is overloaded",
+        "body": "{pieces, plural, one {# piece} other {# pieces}} at {stage}, about {days, plural, one {# working day} other {# working days}}. {other} has {otherPieces, plural, =0 {none} one {# piece} other {# pieces}}. Moving {number} ({quantity, plural, one {# piece} other {# pieces}}) evens the load.",
+        "action": "Move to {name}"
+      },
+      "ready": {
+        "title": "{count, plural, one {# finished order is waiting on the rack} other {# finished orders are waiting on the rack}}",
+        "body": "{amount} is still to collect on them.",
+        "bodyPaid": "They are paid in full: the customers only need to come.",
+        "action": "See ready orders"
+      },
+      "waiting": {
+        "title": "{count, plural, one {# design is waiting for the customer} other {# designs are waiting for the customer}}",
+        "body": "{name} has not answered the approval link for a day. Nothing is cut before approval.",
+        "action": "Open the design"
+      },
+      "measure": {
+        "stale": "{name}: measurements out of date",
+        "staleBody": "There is a design in progress. Do the quick check of length, chest and sleeve before the order.",
+        "missing": "{name}: no measurements taken",
+        "missingBody": "There is a design in progress. Take the measurements before the order.",
+        "action": "Open the design"
+      },
+      "failed": {
+        "title": "{count, plural, one {# message didn’t go} other {# messages didn’t go}}",
+        "body": "In the last {days} days. The outbox says why, and sends them again.",
+        "action": "Open the outbox"
+      },
+      "ramadan": {
+        "title": "{days, plural, one {Ramadan starts tomorrow} other {Ramadan is about # days away}}",
+        "body": "Thobe orders rise before Eid al-Fitr. Decide the last day you take orders for Eid, and tell customers early."
+      },
+      "eid": {
+        "title": "{days, plural, one {Eid al-Fitr is tomorrow} other {Eid al-Fitr is in # days}}",
+        "body": "Promise only what the workshop can finish before Eid, and keep customers told of their dates."
+      },
+      "offer": "Write an offer"
+    },
+    "pipeline": {
+      "title": "Workshop pipeline, pieces per stage",
+      "open": "Open the production board"
+    },
+    "attention": {
+      "title": "Needs attention",
+      "late": "Promised {date}, still in {stage}",
+      "atRisk": "Due {date}, {stage} not finished",
+      "uncollected": "Ready and not collected, {amount} due",
+      "uncollectedPaid": "Ready and not collected, paid in full",
+      "none": "Nothing needs you right now.",
+      "more": "{count, plural, one {# more in the orders} other {# more in the orders}}"
+    },
+    "fittings": {
+      "title": "Today’s fittings",
+      "none": "No fittings today.",
+      "done": "Done",
+      "all": "All fittings"
+    },
+    "designs": {
+      "title": "Designs waiting",
+      "none": "No design is waiting for a customer.",
+      "all": "Open the studio"
+    },
+    "ready": {
+      "title": "Ready for pickup",
+      "none": "Nothing on the rack.",
+      "balance": "{amount} to pay",
+      "paid": "Paid"
+    },
+    "sales": {
+      "title": "Sales, last 12 weeks (SAR)",
+      "lead": "Tax invoices less credit notes, VAT included, in weeks from Saturday.",
+      "chart": "Sales per week for the last 12 weeks, this week last",
+      "week": "Week of {date}",
+      "thisWeek": "This week",
+      "bar": "{week}: {amount}",
+      "table": "Show the figures",
+      "columns": {
+        "week": "Week",
+        "amount": "Sales"
+      },
+      "none": "No sales in the last 12 weeks."
+    },
+    "days": {
+      "today": "today",
+      "tomorrow": "tomorrow",
+      "yesterday": "yesterday"
+    }
+  },
+  "activity": {
+    "title": "Activity log",
+    "lead": "Who did what, and when: money, orders, approvals, measurements, customers, prices and the team. Nobody can change or delete an entry.",
+    "filterLabel": "Show",
+    "listLabel": "Activity, newest first",
+    "groups": {
+      "all": "All",
+      "money": "Money",
+      "orders": "Orders",
+      "designs": "Approvals",
+      "customers": "Customers",
+      "prices": "Prices",
+      "team": "Team",
+      "shop": "Shop and messages"
+    },
+    "empty": "Nothing recorded yet.",
+    "emptyGroup": "Nothing recorded here yet.",
+    "lost": "That page of the log isn’t there.",
+    "older": "Older entries",
+    "newest": "Back to the newest",
+    "open": "Open",
+    "by": {
+      "unknown": "Unknown",
+      "customerLink": "The customer, through their link",
+      "tablet": "Workshop tablet",
+      "system": "Khayt"
+    },
+    "deletedCustomer": "a deleted customer",
+    "removedPerson": "a removed person",
+    "deletedOffer": "(deleted)",
+    "unknownStaff": "someone not on the team",
+    "change": "{from} → {to}",
+    "quoted": "“{name}”",
+    "methods": {
+      "cash": "in cash",
+      "mada": "by card (mada)",
+      "bank_transfer": "by bank transfer"
+    },
+    "entries": {
+      "payment": {
+        "deposit": "Deposit of {amount} {method} on order {order}",
+        "payment": "Payment of {amount} {method} on order {order}",
+        "refund": "Refund of {amount} {method} on order {order}"
+      },
+      "invoice": {
+        "issued": "Invoice {invoice} issued: {total}",
+        "credited": "Credit note {note} cancels invoice {invoice}: {total}"
+      },
+      "cash": {
+        "closed": "Cash closed at {branch} for {day}"
+      },
+      "order": {
+        "created": "Order {order} taken: {total}",
+        "cancelled": "Order {order} cancelled",
+        "handedOver": "Order {order} handed over",
+        "delivered": "Order {order} delivered"
+      },
+      "design": {
+        "approvedCounter": "Design {design} approved in the shop: {total}",
+        "approvedLink": "Design {design} approved through the link: {total}"
+      },
+      "customer": {
+        "created": "Customer {customer} added",
+        "createdCompany": "Company {customer} added",
+        "updated": "{customer}’s details changed",
+        "consentGiven": "{customer} agreed to receive offers",
+        "consentWithdrawn": "{customer} no longer agrees to receive offers",
+        "marketingStopped": "{customer} stopped offers with the link in a message",
+        "exported": "{customer}’s data exported",
+        "deleted": "A customer’s data deleted at their request",
+        "deletedQuiet": "A customer’s data deleted after {years, plural, one {# year} other {# years}} without activity"
+      },
+      "profile": {
+        "created": "{person} added to {customer}’s profile",
+        "updated": "{person}’s details changed, in {customer}’s profile",
+        "updatedOwn": "{person}’s personal details changed",
+        "removed": "A person removed from {customer}’s profile"
+      },
+      "measurement": {
+        "created": "New measurements for {person}, in {customer}’s profile",
+        "createdOwn": "New measurements for {person}"
+      },
+      "price": {
+        "added": "{item} added to the price list at {price}",
+        "changed": "{item} changed in the price list",
+        "ownPriceRemoved": "{item} no longer has its own price",
+        "section": "{section} changed in the price list"
+      },
+      "staff": {
+        "created": "{name} added to the team as {role}",
+        "updated": "{name}’s details changed",
+        "roleChanged": "{name}’s role changed: {change}",
+        "deactivated": "{name} no longer works at the shop",
+        "invited": "Invitation sent to {name}",
+        "joined": "{name} accepted the invitation",
+        "declined": "{name} turned down the invitation",
+        "accessRemoved": "{name}’s sign-in removed",
+        "pinSet": "Workshop PIN set for {name}",
+        "pinRemoved": "Workshop PIN removed for {name}",
+        "pinLocked": "{name}’s PIN paused after wrong tries",
+        "pinStopped": "{name}’s PIN stopped after too many wrong tries",
+        "pinWrong": "A wrong PIN for {name}"
+      },
+      "device": {
+        "setUp": "Workshop tablet {device} set up",
+        "signedOut": "Workshop tablet {device} signed out"
+      },
+      "shop": {
+        "created": "Shop opened on Khayt",
+        "updated": "Shop details changed",
+        "logoChanged": "Logo changed",
+        "logoRemoved": "Logo removed"
+      },
+      "branch": {
+        "created": "Branch {branch} added",
+        "updated": "Branch {branch} changed"
+      },
+      "settings": {
+        "orderRules": "Order rules changed",
+        "reminderTime": "Fitting reminder time changed: {change}"
+      },
+      "message": {
+        "changed": "Message {message} changed",
+        "on": "Message {message} turned on",
+        "off": "Message {message} turned off",
+        "offerCreated": "Offer {offer} written",
+        "offerChanged": "Offer {offer} changed",
+        "offerDeleted": "Offer {offer} deleted"
+      },
+      "marketing": {
+        "sent": "Offer {offer} sent to {count, plural, one {# customer} other {# customers}}"
+      },
+      "other": "{action}"
+    },
+    "details": {
+      "changed": "Changed: {fields}",
+      "more": "{count, plural, one {and # more change} other {and # more changes}}",
+      "reason": "Reason: {reason}",
+      "order": "Order {order}",
+      "customer": "Customer: {customer}",
+      "version": "Version {version}",
+      "pieces": "{count, plural, one {# piece} other {# pieces}}",
+      "owed": "{amount} still to pay",
+      "cashCount": "Expected {expected}, counted {counted}",
+      "cashDifference": "Difference {difference}",
+      "ordersKept": "{count, plural, one {# order kept without their details} other {# orders kept without their details}}",
+      "allMeasures": "All the measurements",
+      "sameMeasures": "The same measurements, confirmed",
+      "name": "Name: {change}",
+      "price": "Price: {change}",
+      "workDays": "Working days: {change}",
+      "workDaysAre": "{count, plural, one {# working day} other {# working days}}",
+      "embroideryOn": "Now goes through embroidery",
+      "embroideryOff": "No longer goes through embroidery",
+      "notOffered": "No longer offered",
+      "offeredAgain": "Offered again",
+      "choiceOn": "{choice}: offered again",
+      "choiceOff": "{choice}: no longer offered",
+      "choiceExtra": "{choice}: extra {change}",
+      "rule": "{rule}: {change}",
+      "staffBack": "Works at the shop again",
+      "staffLeft": "No longer works at the shop",
+      "branchOpen": "Open again",
+      "branchClosed": "No longer open",
+      "stopped": "{count, plural, one {# waiting message stopped} other {# waiting messages stopped}}"
+    },
+    "fields": {
+      "customer": {
+        "name": "name",
+        "mobile": "mobile number",
+        "homeBranchId": "branch",
+        "vip": "VIP",
+        "channel": "channel",
+        "language": "language",
+        "marketingConsent": "consent to offers",
+        "notes": "notes",
+        "isCompany": "company account",
+        "vatNumber": "VAT number",
+        "poNumber": "purchase order number",
+        "address": "address"
+      },
+      "profile": {
+        "name": "name",
+        "relation": "relation",
+        "birthYear": "birth year"
+      },
+      "staff": {
+        "name": "name",
+        "mobile": "mobile number",
+        "branch": "place of work",
+        "capacity": "daily capacity"
+      },
+      "shop": {
+        "name": "name",
+        "crNumber": "commercial registration",
+        "vatNumber": "VAT number"
+      },
+      "branch": {
+        "name": "name",
+        "kind": "type",
+        "phone": "phone number",
+        "address": "address"
+      }
+    },
+    "sections": {
+      "cloth": "Cloth and weave",
+      "options": "Style options",
+      "colours": "Colours, buttons and trim",
+      "monogram": "Monogram",
+      "presets": "Ready-made styles",
+      "other": "The catalog"
+    },
+    "rules": {
+      "depositPercent": "Default deposit",
+      "rushPercent": "Rush extra",
+      "rushDaysPercent": "Rush working days",
+      "queuePercent": "Workload weight",
+      "workDays": "Working days"
+    },
+    "sources": {
+      "body": "Measured on the customer",
+      "sample": "Taken from his own thobe",
+      "quick": "Confirmed by a quick check",
+      "estimate": "Estimated, not taken on the customer"
+    }
+  },
+  "privacy": {
+    "title": "Privacy notice",
+    "lead": "How tailoring shops that use Khayt keep and use their customers’ details, and what you can ask of them. Khayt is the system a shop uses for its customers, orders and workshop. The last section is about what Khayt itself records of visits to its pages.",
+    "updated": "Last changed {date}",
+    "contents": "On this page",
+    "who": {
+      "title": "Who keeps your details",
+      "body": "The shop where you are a customer. It decides what is kept and why, and it answers your requests. Its name is on your receipt and on every link it sends you.",
+      "khayt": "Khayt keeps the details for the shop, and uses them for nothing else."
+    },
+    "kept": {
+      "title": "What the shop keeps",
+      "items": {
+        "contact": "Your name and mobile number, and how you want to hear from the shop: WhatsApp, a text message, or a printed receipt only.",
+        "company": "For a company: its name, VAT number, address and purchase order number.",
+        "people": "The people you have clothes made for, such as your son, with their year of birth.",
+        "measurements": "Body measurements, every version with its date and who took it.",
+        "designs": "Your designs, and each version you approved, with your signature and a picture of the design.",
+        "orders": "Orders, fittings, payments, tax invoices and credit notes.",
+        "messages": "The messages the shop sent you, and whether they arrived.",
+        "offers": "Whether you agreed to receive offers, and when you said so.",
+        "notes": "Notes and preferences the staff write down, which only the shop sees."
+      }
+    },
+    "why": {
+      "title": "Why, and on what basis",
+      "items": {
+        "work": "To measure you, design your clothes with you, make them and hand them over: the work you ask the shop for.",
+        "messages": "To tell you about your order on the channel you chose: its confirmation, fitting reminders, a delay, when it is ready, and a thank-you. You can ask for a printed receipt only.",
+        "invoices": "To issue tax invoices and keep them, as tax law requires.",
+        "offers": "To send you offers, only if you agreed. You can stop them whenever you like, at no cost: with the link at the end of every offer, or by asking the shop."
+      }
+    },
+    "seen": {
+      "title": "Who sees them",
+      "items": {
+        "staff": "The shop’s staff, each only what their work needs: the workshop, for example, sees the pieces to make with their measurements and design.",
+        "logged": "Each time someone at the shop opens your details or downloads them, it is recorded.",
+        "delivery": "When the shop sends you a message, the company that delivers it gets your number and the message.",
+        "nobody": "Your details are not sold or given to anyone else, unless a law or a court requires it."
+      }
+    },
+    "keep": {
+      "title": "How long they are kept",
+      "items": {
+        "customer": "For as long as you are a customer. After {years, plural, one {# year} other {# years}} with nothing at the shop (no order, payment, design or measurement), your details, your people, their measurements and your designs are deleted.",
+        "invoices": "Tax invoices and their orders are kept for as long as tax law requires, without your number or measurements. A company’s invoice keeps its name, VAT number and address.",
+        "messages": "Messages are deleted {months, plural, one {# month} other {# months}} after they were sent.",
+        "accessLog": "The record of who opened your details is deleted after {years, plural, one {# year} other {# years}}.",
+        "backups": "Backup copies of the system, kept to recover from a failure, are deleted after {days, plural, one {# day} other {# days}}, so whatever is deleted is gone from them too by then.",
+        "visits": "Each page in Khayt’s record of visits is deleted {months, plural, one {# month} other {# months}} after it was opened."
+      }
+    },
+    "rights": {
+      "title": "What you can ask",
+      "items": {
+        "know": "To know how your details are used: this notice.",
+        "copy": "A copy of your details: the shop can give you a file with everything it keeps about you.",
+        "correct": "To correct details that are wrong.",
+        "delete": "To delete your details: the shop deletes them for good, apart from what the law requires it to keep. It can once your orders are handed over and nothing is owed.",
+        "offers": "To stop offers, at any time."
+      },
+      "how": "Ask the shop, in person or by phone. The law gives it 30 days to answer."
+    },
+    "safe": {
+      "title": "How they are protected",
+      "items": {
+        "signIn": "Only the shop’s staff can sign in, and each sees only what their role needs.",
+        "apart": "Each shop’s details are kept apart: no other shop can see them.",
+        "links": "The links the shop sends you are private: keep them to yourself.",
+        "breach": "If your details are ever exposed in a way that may harm you, the shop will tell you, as the law requires."
+      }
+    },
+    "complain": {
+      "title": "Complaints",
+      "body": "If you think your details were misused, tell the shop first. You can also complain to the Saudi Data and AI Authority (SDAIA)."
+    },
+    "staff": {
+      "title": "If you work at a shop",
+      "body": "The shop keeps your name, mobile number and role, and Khayt records what you do in it, with your name, so that the shop’s records say who did what. These are kept for as long as the shop uses Khayt. Khayt also records the pages you open in it, as the last section below says."
+    },
+    "link": "Privacy notice",
+    "visits": {
+      "title": "Visits to Khayt’s pages",
+      "body": "Khayt itself records which of its pages each browser opens, before and after signing in, and how long each stays on screen, to learn how shops find Khayt and how they use it. This record is Khayt’s own, not a shop’s.",
+      "items": {
+        "what": "What is recorded: the name of the page (never what is on it or what is typed into it), when it was opened, how long it stayed on screen and how far down it was scrolled, the language, whether the browser is on a phone, a tablet or a computer, and the site or campaign that brought it there.",
+        "account": "Once someone signs in, the pages are linked to their account and to the shop they work in.",
+        "cookie": "A cookie holding a random number tells one browser’s visits from another’s. It ends {months, plural, one {# month} other {# months}} after it was set.",
+        "never": "Never recorded: the private links shops send their customers, and network addresses. Nothing is given to advertisers or anyone else.",
+        "refuse": "A browser set to ask sites not to follow it (Global Privacy Control or Do Not Track) is not recorded."
+      },
+      "recorded": "This browser’s visits are recorded.",
+      "stopped": "This browser’s visits are not recorded.",
+      "browser": "This browser asks sites not to follow it, so its visits are not recorded.",
+      "stop": "Stop recording this browser",
+      "stopHint": "What was recorded on it is deleted too. Other browsers and devices need the same choice there.",
+      "resume": "Record this browser again"
+    }
+  },
+  "landing": {
+    "meta": {
+      "title": "Khayt · Runs men’s tailoring shops and their workshops",
+      "description": "Customers and measurements, design and customer approval, orders, the workshop, pickup, payments and tax invoices. One system for the counter, the owner’s phone and the workshop tablet. Arabic first."
+    },
+    "nav": {
+      "label": "Khayt",
+      "sections": "Sections of this page",
+      "why": "Why Khayt",
+      "thread": "The order’s path",
+      "screens": "Screens",
+      "approval": "Customer link",
+      "faq": "Questions"
+    },
+    "hero": {
+      "kicker": "Men’s tailoring shops · Saudi Arabia",
+      "title": "From the first measure to the last stitch, <em>one thread.</em>",
+      "lede": "Khayt runs the shop and its workshop: customers and measurements, design and customer approval, orders, production, pickup, payments and tax invoices. One system for the counter computer, the owner’s phone and the workshop tablet.",
+      "hint": "Or try it now: change the collar or the colour on the tag.",
+      "promises": {
+        "label": "In short",
+        "arabic": "Arabic first",
+        "noApp": "No app for your customers",
+        "devices": "Runs on the devices you already have",
+        "invoices": "Tax invoices with a QR code"
+      }
+    },
+    "stage": {
+      "figure": "The thobe on the tag",
+      "views": "View",
+      "front": "Front",
+      "back": "Back",
+      "play": "Play the show",
+      "pause": "Pause the show",
+      "said": "How the tailor says it"
+    },
+    "tag": {
+      "label": "Workshop tag",
+      "demo": "Workshop tag · demo shop",
+      "colour": "Colour",
+      "buttons": "Buttons",
+      "options": {
+        "collar": {
+          "saudi": "Qallab",
+          "stand": "Round stand",
+          "kuwaiti": "Kuwaiti",
+          "qatari": "Qatari",
+          "emirati": "Emirati",
+          "omani": "Omani"
+        },
+        "placket": {
+          "hidden": "Hidden placket",
+          "open": "Visible buttons",
+          "zip": "Hidden zipper"
+        },
+        "cuff": {
+          "kabak": "Cufflink",
+          "plain": "Plain",
+          "button": "One button"
+        },
+        "pocket": {
+          "point": "Pointed",
+          "square": "Square",
+          "none": "None"
+        }
+      },
+      "tassel": "With the Emirati or Omani collar there is no placket: the tassel takes its place."
+    },
+    "why": {
+      "label": "Why shops move to Khayt",
+      "title": "The notebook gets lost. The thread doesn’t.",
+      "lede": "If one of these sounds like your shop, Khayt was built for it.",
+      "today": "Today",
+      "with": "With Khayt",
+      "rows": {
+        "notebook": {
+          "before": "Measurements in a paper notebook",
+          "after": "Every customer’s measurements, and his sons’, open from his mobile number."
+        },
+        "calls": {
+          "before": "“Where is my thobe?” calls every day",
+          "after": "He follows his order from a link, and a message tells him when it is ready."
+        },
+        "collar": {
+          "before": "The wrong collar reaches the tailor",
+          "after": "The customer signs the design, and the workshop sees the same codes."
+        },
+        "eid": {
+          "before": "The Eid rush gets out of hand",
+          "after": "Promised dates follow the workshop’s load, and late pieces show first."
+        },
+        "deposits": {
+          "before": "Deposits and balances kept in your head",
+          "after": "Every payment is recorded against the order’s tax invoice, and the balance shows at handover."
+        }
+      }
+    },
+    "thread": {
+      "label": "The order’s path",
+      "title": "Every piece follows the same thread, and you can see where it is.",
+      "lede": "Eight stages, and at each one you can see who has the piece. Every change is logged: who, what and when.",
+      "auto": "Automatic message",
+      "stages": {
+        "new": "It starts with the mobile number. Khayt opens the customer, his family’s profiles and their measurements, or creates a new customer.",
+        "cut": "The workshop never cuts a design the customer has not approved.",
+        "sew": "Each tailor sees his next piece with every code and measurement, and one button when it is done.",
+        "emb": "This stage appears only when the order has embroidery or a monogram.",
+        "fin": "A late piece, or one due within {days, plural, one {# day} other {# days}} with {stages} stages or more ahead, shows up before the customer calls.",
+        "qc": "The inspector can send a piece back to an earlier stage. It counts as rework.",
+        "ready": "The customer gets a message with the pickup code and the balance due.",
+        "done": "Handover needs the pickup code. The balance is paid or recorded as owed, and the receipt goes to the customer’s phone."
+      }
+    },
+    "rail": "Finished thobes on a rail, each with its tag",
+    "screens": {
+      "label": "One system, three places",
+      "title": "The counter, your pocket and the workshop see the same order.",
+      "tabs": "Screens of the demo shop",
+      "chrome": "Al Noor Tailoring · demo shop",
+      "captions": {
+        "dashboard": "What needs you today: late, due and ready for pickup.",
+        "orders": "Every order with its stage, promised date and balance.",
+        "studio": "The thobe in front of the customer, with his measurements on it.",
+        "customers": "Measurements on the figure, kept by date for each person.",
+        "board": "Every piece in its stage, from order taken to ready.",
+        "station": "The worker sees his next piece with every code, and one button to finish."
+      },
+      "devices": {
+        "counter": {
+          "title": "Counter computer",
+          "body": "Customers, measurements on the figure, the design studio, orders, payments and the daily cash close."
+        },
+        "phone": {
+          "title": "Owner’s phone",
+          "body": "Installs like an app. Take an order in four steps, anywhere."
+        },
+        "tablet": {
+          "title": "Workshop tablet",
+          "body": "The shop signs the tablet in once. Each worker takes and finishes pieces with a {digits}-digit PIN."
+        }
+      },
+      "note": "These screens show the demo shop. Every name, order and number in them is sample data."
+    },
+    "band": {
+      "text": "Want to see these screens with your shop’s name on them?"
+    },
+    "approval": {
+      "label": "The customer installs nothing",
+      "title": "A private link. He sees his thobe, signs, and the workshop starts.",
+      "lede": "This is the thobe you designed above. Sign in the box and approve it, then go back and change the collar.",
+      "points": {
+        "locks": {
+          "title": "Approval locks the design",
+          "body": "Any edit starts a new version that needs approval again."
+        },
+        "change": {
+          "title": "Or he asks for a change",
+          "body": "With a note, and the counter sees it at once."
+        },
+        "private": {
+          "title": "The link shows only what is his",
+          "body": "No internal notes, worker names or costs. It works for {days, plural, one {# day} other {# days}}, and the shop can stop it."
+        }
+      },
+      "card": {
+        "label": "Sample approval link",
+        "sample": "Sample link · demo shop",
+        "version": "Version {version}",
+        "waiting": "The workshop does not cut before this signature.",
+        "changed": "The design changed after approval, so this is a new version. It needs a new signature.",
+        "locked": "Locked {time}, Riyadh time. Cutting can start. Change anything on the tag above and this becomes version {next}, waiting for approval again."
+      }
+    },
+    "messages": {
+      "label": "Messages that send themselves",
+      "title": "Your customer knows before he asks.",
+      "lede": "Confirmed, fitting reminder, delayed, ready, delivered. By WhatsApp or text message, in your wording, in Arabic or English. Offers go only to customers who agreed to receive them.",
+      "chat": "Sample messages from the demo shop",
+      "shop": "Al Noor Tailoring",
+      "initial": "A",
+      "branch": "Olaya showroom",
+      "link": "link"
+    },
+    "rules": {
+      "label": "Shop rules, built in",
+      "title": "What your best employee knows by heart, the system applies every time.",
+      "vat": {
+        "title": "Prices include {percent}% VAT",
+        "body": "Type any total. Khayt counts in halalas, so the VAT and the amount before it always add up to the total.",
+        "total": "Total with VAT, SAR",
+        "before": "Before VAT",
+        "formula": "VAT = total × {percent} ÷ {base}"
+      },
+      "search": {
+        "title": "Arabic search that understands Arabic",
+        "body": "Each group of letters below counts as one letter, and diacritics are ignored. Try typing a name without its hamza.",
+        "label": "Search the names",
+        "found": "{count, plural, =0 {No name matches.} one {# name matches.} other {# names match.}}",
+        "groups": "Letters that count as one"
+      },
+      "measures": {
+        "title": "Measurements go out of date",
+        "body": "After {adult, plural, one {# day} other {# days}} for adults and {child, plural, one {# day} other {# days}} for children, a quick check is needed before a new order."
+      },
+      "rush": {
+        "title": "Rush orders",
+        "body": "Cost {percent}% more and take about half the days, unless the shop sets its own. The promised date follows the workshop’s real load."
+      },
+      "saudi": {
+        "title": "Made for Saudi shops",
+        "body": "Simplified tax invoices with a QR code, the riyal, Riyadh time, a privacy notice and marketing consent under the Personal Data Protection Law."
+      }
+    },
+    "faq": {
+      "label": "Questions shop owners ask",
+      "title": "Before you start, the short answers.",
+      "items": {
+        "app": {
+          "q": "Do my customers need to install an app?",
+          "a": "No. They get private links for approving the design, following the order and the receipt. A customer without a phone collects with the printed receipt."
+        },
+        "start": {
+          "q": "How do I start?",
+          "a": "Enter your mobile number and the code we text you, then name your shop. Setup then takes you through your branches, staff, prices and messages."
+        },
+        "devices": {
+          "q": "Do I need new devices?",
+          "a": "No. Khayt is one web app: it runs on the counter computer, installs on your phone like an app, and opens on the workshop tablet."
+        },
+        "workers": {
+          "q": "My workers are not good with computers. Will they manage?",
+          "a": "The workshop screen shows each worker one thing: his next piece with its codes and measurements, and a button when it is done. He opens it with a {digits}-digit PIN."
+        },
+        "prices": {
+          "q": "Can I set my own prices and options?",
+          "a": "Yes. Each shop sets its own prices, switches off the options it doesn’t offer, and chooses its deposit and the wording of its messages."
+        },
+        "privacy": {
+          "q": "Who can see my customers and my numbers?",
+          "a": "Only your shop. Each shop’s data is kept apart from every other shop’s, and each employee sees only what their role allows."
+        }
+      }
+    },
+    "statement": "Khayt is sold to shops. It is not a marketplace. <muted>Your customers stay yours, and two shops’ data never mix.</muted>",
+    "start": {
+      "label": "Sign up",
+      "title": "Run your shop on Khayt.",
+      "lede": "Start with your mobile number: we text you a code, then you name your shop. If you already have a shop on Khayt, the same number signs you in.",
+      "steps": {
+        "label": "What happens next",
+        "code": "Your mobile number, and the code we text you",
+        "shop": "Your shop’s name, and yours",
+        "setup": "Setup: your branches, staff and prices"
+      }
+    },
+    "footer": {
+      "tagline": "Khayt · the system for men’s tailoring shops"
+    }
+  },
+  "leads": {
+    "title": "Visits and leads",
+    "lead": "Who comes to Khayt and from where, which pages they open and for how long, and who goes on to make an account and a shop. Only Khayt’s admins can open this page.",
+    "link": "Visits and leads",
+    "period": "Period",
+    "days": "{days, plural, one {# day} other {# days}}",
+    "who": {
+      "label": "Browsers",
+      "all": "All",
+      "account": "With an account",
+      "none": "No account yet"
+    },
+    "kpis": {
+      "label": "The period in figures",
+      "visitors": "Visitors",
+      "visitorsSub": "browsers that opened a page",
+      "newVisitors": "New visitors",
+      "newVisitorsSub": "first seen in the period",
+      "signedUp": "Made an account",
+      "madeShop": "Made a shop",
+      "ofNew": "{percent}% of new visitors",
+      "landing": "Time on the landing page",
+      "landingSub": "median of {views, plural, one {# visit} other {# visits}}",
+      "noLanding": "not opened in the period"
+    },
+    "sources": {
+      "title": "Where new visitors came from",
+      "label": "Where the period’s new visitors came from",
+      "source": "Source",
+      "campaign": "Campaign",
+      "visitors": "New visitors",
+      "signedUp": "Made an account",
+      "direct": "Direct",
+      "directHint": "typed in, a bookmark, or an app that doesn’t say",
+      "empty": "No new visitors in this period."
+    },
+    "pages": {
+      "title": "Pages opened",
+      "label": "The pages opened most in the period",
+      "page": "Page",
+      "views": "Opened",
+      "visitors": "Browsers",
+      "median": "Median time on screen",
+      "empty": "No page was opened in this period."
+    },
+    "list": {
+      "title": "Browsers",
+      "label": "Browsers that opened a page in the period",
+      "lastSeen": "Last seen",
+      "firstSeen": "First seen",
+      "cameFrom": "Came from",
+      "firstPage": "First page",
+      "pages": "Pages",
+      "visits": "Visits",
+      "time": "Time on screen",
+      "account": "Account",
+      "empty": "No browser opened a page in this period.",
+      "newer": "Newer",
+      "older": "Older",
+      "page": "Page {page}"
+    },
+    "devices": {
+      "phone": "Phone",
+      "tablet": "Tablet",
+      "computer": "Computer"
+    },
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
+    },
+    "pageNames": {
+      "landing": "Landing page",
+      "privacy": "Privacy notice",
+      "signIn": "Sign in: number",
+      "signInCode": "Sign in: code",
+      "chooseShop": "Choose a shop",
+      "signUp": "Create a shop",
+      "dashboard": "Dashboard",
+      "orders": "Orders",
+      "newOrder": "New order",
+      "order": "Order",
+      "customers": "Customers",
+      "newCustomer": "New customer",
+      "customer": "Customer",
+      "editCustomer": "Edit a customer",
+      "deleteCustomer": "Delete a customer",
+      "newPerson": "Add a person",
+      "person": "A customer’s person",
+      "studio": "Design studio",
+      "newDesign": "New design",
+      "design": "Design",
+      "fittings": "Fittings",
+      "board": "Production board",
+      "station": "Workshop screen",
+      "workshop": "Workshop tablet",
+      "finance": "Finance",
+      "more": "More",
+      "account": "My account",
+      "settings": "Setup",
+      "settingsShop": "Shop details",
+      "branches": "Branches and rules",
+      "newBranch": "New branch",
+      "branch": "Branch",
+      "team": "Team and roles",
+      "newMember": "New team member",
+      "member": "Team member",
+      "catalog": "Catalog and prices",
+      "messages": "Customer messages",
+      "outbox": "Outbox",
+      "activity": "Activity log",
+      "take": "Phone order: customer",
+      "takeMeasure": "Phone order: measurements",
+      "takeDesign": "Phone order: design",
+      "takeOrder": "Phone order: order",
+      "takeDone": "Phone order: done"
+    },
+    "export": {
+      "link": "Download the period’s pages (CSV)",
+      "columns": {
+        "time": "Opened (Riyadh time)",
+        "browser": "Browser",
+        "page": "Page",
+        "pageName": "Page name",
+        "seconds": "Seconds on screen",
+        "scrolled": "Scrolled (%)",
+        "language": "Language",
+        "cameFrom": "Came from",
+        "source": "Campaign source",
+        "medium": "Campaign medium",
+        "campaign": "Campaign",
+        "device": "Device",
+        "account": "Account",
+        "shop": "Shop"
+      }
+    },
+    "detail": {
+      "title": "A browser’s visits",
+      "back": "Visits and leads",
+      "facts": "About this browser",
+      "firstSeen": "First seen",
+      "lastSeen": "Last seen",
+      "cameFrom": "Came from",
+      "medium": "Campaign medium",
+      "campaign": "Campaign",
+      "term": "Campaign term",
+      "content": "Campaign content",
+      "firstPage": "First page",
+      "device": "Device",
+      "total": "Pages and time",
+      "totalValue": "{pages, plural, one {# page} other {# pages}}, {time} on screen",
+      "account": "Account",
+      "accountMade": "Account made",
+      "linked": "First signed in here",
+      "noAccount": "No account has been signed in on this browser yet.",
+      "shops": "Shops",
+      "noShop": "The account is in no shop yet.",
+      "shopRole": "{role}, since {date}",
+      "inactive": "No longer active",
+      "accounts": "Other accounts signed in here",
+      "otherBrowsers": "The account’s other browsers",
+      "visits": "Visits",
+      "visitSummary": "{pages, plural, one {# page} other {# pages}}, {time} on screen",
+      "visitLabel": "Pages of the visit of {date}",
+      "latest": "The latest {shown} of {total} pages.",
+      "columns": {
+        "time": "Opened",
+        "page": "Page",
+        "onScreen": "On screen",
+        "scrolled": "Scrolled",
+        "language": "Language",
+        "shop": "Shop"
+      }
+    },
+    "team": "Khayt’s team"
   }
 }

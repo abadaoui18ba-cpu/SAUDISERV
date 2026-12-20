@@ -1,10 +1,13 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { describe, expect, it } from 'vitest';
+import { readZatcaQr } from '@/domain/invoice';
 import { normalizeSaudiMobile } from '@/domain/phone';
 import { PrismaClient } from '@/generated/prisma/client';
 import { withTenant } from '@/server/tenant';
 import {
+  DEMO_CR_NUMBER,
   DEMO_TENANT_ID,
+  DEMO_VAT_NUMBER,
   demoAddOns,
   demoBranches,
   demoCatalog,
@@ -51,7 +54,7 @@ describe('demo shop seed', () => {
       }),
     }));
 
-    expect(shop.tenant).toMatchObject({ nameEn: 'Al Noor Tailoring', nameAr: 'النور للخياطة', isDemo: true });
+    expect(shop.tenant).toMatchObject({ nameEn: 'Al Noor Tailoring', nameAr: 'النور للخياطة', isDemo: true, vatNumber: DEMO_VAT_NUMBER, crNumber: DEMO_CR_NUMBER });
     expect(shop.branches).toBe(demoBranches.length);
     expect(shop.staff).toHaveLength(demoStaff.length);
     expect(shop.garments).toHaveLength(demoGarments.length);
@@ -156,7 +159,32 @@ describe('demo orders', () => {
       expect(o.items[0]?.designId !== null).toBe(kind === 'thobe' || kind === 'kid_thobe');
     }
     expect(orders.rows.filter((o) => o.fittings.length).map((o) => o.number)).toEqual([1036, 1038, 1043, 1045]);
-    expect(by(1036)?.events.filter((e) => e.kind !== 'stage_done').map((e) => e.kind).sort()).toEqual(['created_from_design', 'deposit', 'fitting_booked']);
+    expect(by(1036)?.events.filter((e) => e.kind !== 'stage_done').map((e) => e.kind).sort()).toEqual(['created_from_design', 'deposit', 'fitting_booked', 'invoiced']);
+  });
+
+  it('have their tax invoices, issued and numbered as the orders were taken', async () => {
+    const shop = await withTenant(DEMO_TENANT_ID, async (tx) => ({
+      invoices: await tx.invoice.findMany({ orderBy: { number: 'asc' }, include: { order: { select: { number: true, total: true, createdAt: true, branchId: true } } } }),
+      orders: await tx.order.findMany({ orderBy: { number: 'asc' }, select: { number: true, total: true } }),
+      counter: await tx.counter.findUnique({ where: { tenantId_name: { tenantId: DEMO_TENANT_ID, name: 'invoice' } } }),
+    }));
+    // Every order that charges something has its invoice; the free rework A-1047 has none.
+    expect(shop.invoices.map((i) => i.order.number).sort((a, b) => a - b)).toEqual(shop.orders.filter((o) => o.total > 0).map((o) => o.number));
+    expect(shop.invoices.map((i) => i.number)).toEqual(shop.invoices.map((_, n) => n + 1));
+    expect(shop.counter?.value).toBe(shop.invoices.length);
+    for (const [n, i] of shop.invoices.entries()) {
+      expect(i).toMatchObject({ type: 'invoice', total: i.order.total, issuedAt: i.order.createdAt, branchId: i.order.branchId, invoiceId: null });
+      expect(i.net + i.vat).toBe(i.total);
+      expect(i.issuedAt.getTime()).toBeGreaterThanOrEqual(shop.invoices[n - 1]?.issuedAt.getTime() ?? 0);
+      const qr = readZatcaQr(i.qr);
+      expect([qr?.get(1), qr?.get(2)]).toEqual(['النور للخياطة', DEMO_VAT_NUMBER]);
+    }
+    // The school's orders get tax invoices with its name and address; everyone else a simplified one.
+    expect(shop.invoices.filter((i) => i.kind === 'standard').map((i) => [i.order.number, i.buyer])).toEqual([
+      [1044, { name: 'مدارس الروابي', vatNumber: null, address: 'حي الملقا، الرياض', poNumber: null }],
+      [1048, { name: 'مدارس الروابي', vatNumber: null, address: 'حي الملقا، الرياض', poNumber: null }],
+    ]);
+    expect(shop.invoices.filter((i) => i.kind === 'simplified').every((i) => i.buyer === null)).toBe(true);
   });
 
   it('are worked by the prototype’s workers, each stage finished before now', async () => {

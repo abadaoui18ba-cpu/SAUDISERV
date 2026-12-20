@@ -129,8 +129,12 @@ export const SIGNATURE: DrawnSpec = { types: ['png'], width: 640, height: 200, m
  */
 export const SIGNATURE_MIN_INK = 100;
 
-/** The front view of the approved design, as the customer saw it (half the figure's size). */
-export const DESIGN_IMAGE: DrawnSpec = { types: ['png', 'webp'], width: 384, height: 576, maxBytes: 1024 * 1024 };
+/**
+ * The front view of the approved design, as the customer saw it (half the figure's size). PNG
+ * only, like the signature: the server reads its pixels and writes the file again
+ * (src/server/png.ts), which it can't do for WebP. At this size a PNG stays under 900 KB.
+ */
+export const DESIGN_IMAGE: DrawnSpec = { types: ['png'], width: 384, height: 576, maxBytes: 1024 * 1024 };
 
 export type DrawnCheck = { ok: true; image: ImageInfo } | { ok: false; reason: 'empty' | 'tooBig' | 'notImage' | 'dimensions' };
 

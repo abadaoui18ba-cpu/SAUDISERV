@@ -10,7 +10,7 @@ import { maskedMobile, mobileTail } from '@/domain/customer';
 import { designNumber } from '@/domain/design';
 import { DESIGN_IMAGE, SIGNATURE } from '@/domain/image';
 import { canDesign } from '@/domain/roles';
-import { approveAtCounter, copyDesign, createDesign, LINKS_PER_DAY, saveDesign, sendDesign, stopLink, type SaveDesignResult, type SpecInput } from '@/server/designs';
+import { approveAtCounter, copyDesign, createDesign, isCounterTarget, LINKS_PER_DAY, saveDesign, sendDesign, stopLink, type SaveDesignResult, type SpecInput } from '@/server/designs';
 import { drawnFile, FormReader } from '@/server/form';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
@@ -92,7 +92,7 @@ export async function copyDesignAction(id: string, _: FormState): Promise<FormSt
   redirect(`/studio/${result.id}?saved=copy`);
 }
 
-/** Sends the saved version for approval: a private link by text message. */
+/** Sends the saved version for approval: a private link in a message to the customer. */
 export async function sendDesignAction(id: string, _: SendState, formData: FormData): Promise<SendState> {
   const viewer = await studioViewer();
   if (!isViewer(viewer)) return viewer;
@@ -117,11 +117,7 @@ export async function sendDesignAction(id: string, _: SendState, formData: FormD
   revalidatePath('/customers', 'layout');
   const tail = mobileTail(result.mobile);
   const sentTo = tail ? t('send.sentTo', { mobile: maskedMobile(tail) }) : '';
-  return {
-    status: result.delivered ? 'success' : 'error',
-    message: result.delivered ? `${t('send.sent')} ${sentTo}`.trim() : t('send.notDelivered'),
-    url: result.url,
-  };
+  return { status: 'success', message: `${t('send.sent')} ${sentTo}`.trim(), url: result.url };
 }
 
 /** Stops the approval link, e.g. sent to the wrong number. */
@@ -135,7 +131,6 @@ export async function stopLinkAction(id: string, _: FormState): Promise<FormStat
   return { status: 'success', message: t('link.stoppedDone') };
 }
 
-/** A drawn picture posted with the form, read only when it is small enough to be one. */
 /**
  * The customer approves on the shop's screen, with a signature: the choices as the screen
  * showed them are saved (starting the next version if the customer had seen this one, or
@@ -149,6 +144,7 @@ export async function approveAtCounterAction(
   const viewer = await studioViewer();
   if (!isViewer(viewer)) return viewer;
   const t = await getTranslations('studio.screen.errors');
+  if (!isCounterTarget(target)) return { status: 'error', message: t('notFound') };
   const form = await FormReader.from(formData);
   const [signature, image] = await Promise.all([drawnFile(formData.get('signature'), SIGNATURE.maxBytes), drawnFile(formData.get('image'), DESIGN_IMAGE.maxBytes)]);
   if (!signature) return { status: 'error', message: t('signature') };

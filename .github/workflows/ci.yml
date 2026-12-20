@@ -82,7 +82,22 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Database role and migrations
         run: pnpm db:migrate
-      - name: Database tests (tenant isolation, row-level security, accounts, files, queue)
+      # Ubuntu keeps only its own PostgreSQL version's tools: version 16's come from PostgreSQL's
+      # own repository (as in the tools image), for this Ubuntu release, or 24.04's if it has none yet.
+      - name: PostgreSQL 16's client tools, the server's version (the backup test runs pg_dump and pg_restore)
+        run: |
+          if ! test -x /usr/lib/postgresql/16/bin/pg_restore; then
+            sudo install -d /usr/share/postgresql-common/pgdg
+            sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+            curl -fsI "https://apt.postgresql.org/pub/repos/apt/dists/${codename}-pgdg/Release" > /dev/null || codename=noble
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${codename}-pgdg main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends postgresql-client-16
+          fi
+          /usr/lib/postgresql/16/bin/pg_dump --version && /usr/lib/postgresql/16/bin/pg_restore --version
+      - name: Database tests (tenant isolation, row-level security, accounts, files, queue, backups)
         run: pnpm test:db
       - name: Demo shop
         run: pnpm db:seed
@@ -123,6 +138,8 @@ jobs:
       AUTH_SECRET: ci-only-auth-secret-0123456789-abcdefghij
     steps:
       - uses: actions/checkout@v5
+      - name: Check the server set-up script
+        run: shellcheck deploy/setup-server.sh
       - name: Build the tools image
         run: docker build --target tools --tag khayt-tools:ci .
       - name: Build the app image
@@ -131,6 +148,15 @@ jobs:
         run: |
           docker run --rm --network host -e DATABASE_OWNER_URL -e DATABASE_URL khayt-tools:ci pnpm db:migrate
           docker run --rm --network host -e DATABASE_OWNER_URL -e DATABASE_URL khayt-tools:ci pnpm db:seed
+      - name: Back up and restore into a new database with the tools image
+        run: |
+          mkdir -m 777 "$RUNNER_TEMP/backups"
+          docker run --rm --network host -e DATABASE_OWNER_URL -v "$RUNNER_TEMP/backups:/backups" khayt-tools:ci pnpm backup /backups
+          docker run --rm --network host -e DATABASE_OWNER_URL khayt-tools:ci sh -c 'psql "$DATABASE_OWNER_URL" -c "CREATE DATABASE khayt_restored"'
+          docker run --rm --network host -e AUTH_SECRET -v "$RUNNER_TEMP/backups:/backups" \
+            -e DATABASE_OWNER_URL=postgresql://khayt:ci-owner-password@127.0.0.1:5432/khayt_restored \
+            -e DATABASE_URL=postgresql://khayt_app:ci-app-password@127.0.0.1:5432/khayt_restored \
+            khayt-tools:ci sh -c 'pnpm restore /backups/*/'
       - name: Start the app image and check its health
         run: |
           docker run -d --name khayt-app --network host -e DATABASE_URL -e AUTH_SECRET khayt-app:ci
@@ -154,3 +180,18 @@ jobs:
               console.log('PDF of', pdf.length, 'bytes');
             })().catch((error) => { console.error(error); process.exit(1); });
           "
+      # As deploy/setup-server.sh runs it on a server: compose with the profiles app and public, behind
+      # Caddy with the server's Caddyfile. localhost gets a certificate from Caddy's own authority.
+      - name: Run the server's stack and reach the app through Caddy over HTTPS
+        run: |
+          docker rm -f khayt-app
+          printf '%s\n' COMPOSE_PROFILES=app,public DOMAIN=localhost APP_URL=https://localhost DB_PORT=5433 \
+            POSTGRES_PASSWORD=ci-owner-password APP_DB_PASSWORD=ci-app-password \
+            S3_ACCESS_KEY_ID=khayt-storage S3_SECRET_ACCESS_KEY=ci-storage-secret > .env
+          docker compose --profile tools --profile app build
+          docker compose up -d --wait db storage
+          docker compose run --rm -T tools pnpm -s db:migrate
+          docker compose up -d --wait --wait-timeout 300 || { docker compose logs; exit 1; }
+          curl -kfsS --retry 10 --retry-delay 2 --retry-all-errors https://localhost/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/privacy)" = '308 https://localhost/privacy'
+          test "$(curl -ks --resolve www.localhost:443:127.0.0.1 -o /dev/null -w '%{http_code} %{redirect_url}' https://www.localhost/privacy)" = '301 https://localhost/privacy'

@@ -11,13 +11,25 @@ import pg from 'pg';
 /**
  * Tables the app may read and insert into, but never change or delete from. Measurement sets,
  * a design's timeline and its approved versions go when their customer is deleted, by the
- * foreign key's cascade, which runs as the owner. An order's timeline and its payments stay.
+ * foreign key's cascade, which runs as the owner. An order's timeline and its payments stay, and
+ * so does every cash close.
  */
-const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments'];
+const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'cash_closes', 'cash_close_payments', 'invoices'];
 /** Tables the app may change but never delete from: an order is cancelled, never removed. */
 const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items'];
+/**
+ * Reference data the app reads and never changes: the operator corrects it as the owner. And Khayt's
+ * admins, whom `pnpm admin` adds as the owner: the app can never make anyone an admin.
+ */
+const READ_ONLY_TABLES = ['hijri_months', 'admins'];
 /** Tables the app has no business reading. */
 const HIDDEN_TABLES = ['_prisma_migrations'];
+/**
+ * Functions that run as the owner: for the retention job (migration "retention"), the shops' ids,
+ * and deleting a shop's access-log entries once they are two years old; for the leads screens
+ * (migration "visits"), the shops of some accounts and the names of some shops.
+ */
+const APP_FUNCTIONS = ['app_shop_ids()', 'app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_names(uuid[])'];
 /** Schema owned by the app role, where pg-boss keeps its job queue. */
 const QUEUE_SCHEMA = 'pgboss';
 
@@ -54,6 +66,10 @@ async function main() {
     await client.query(exists.rowCount ? `ALTER ROLE ${role} WITH ${attrs}` : `CREATE ROLE ${role} WITH ${attrs}`);
 
     await client.query(`GRANT CONNECT ON DATABASE ${ident(database)} TO ${role}`);
+    // Nobody but the owner makes tables, functions or types: PostgreSQL 15 and later already
+    // leave CREATE out, a server older or set up otherwise may not.
+    await client.query('REVOKE CREATE ON SCHEMA public FROM PUBLIC');
+    await client.query(`REVOKE CREATE ON DATABASE ${ident(database)} FROM PUBLIC`);
     await client.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
     await client.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`);
     await client.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ${role}`);
@@ -69,8 +85,20 @@ async function main() {
     for (const t of NO_DELETE_TABLES.filter((x) => present.has(x))) {
       await client.query(`REVOKE DELETE, TRUNCATE ON TABLE ${ident(t)} FROM ${role}`);
     }
+    for (const t of READ_ONLY_TABLES.filter((x) => present.has(x))) {
+      await client.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE ${ident(t)} FROM ${role}`);
+    }
     for (const t of HIDDEN_TABLES.filter((x) => present.has(x))) {
       await client.query(`REVOKE ALL ON TABLE ${ident(t)} FROM ${role}`);
+    }
+
+    for (const fn of APP_FUNCTIONS) {
+      // Missing until the migrations have run (db:migrate runs this again after them). Only the app
+      // role may call them, also after a restore, which keeps no privileges.
+      const found = await client.query('SELECT to_regprocedure($1) IS NOT NULL AS ok', [fn]);
+      if (!found.rows[0].ok) continue;
+      await client.query(`REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC`);
+      await client.query(`GRANT EXECUTE ON FUNCTION ${fn} TO ${role}`);
     }
 
     await client.query(`CREATE SCHEMA IF NOT EXISTS ${ident(QUEUE_SCHEMA)} AUTHORIZATION ${role}`);

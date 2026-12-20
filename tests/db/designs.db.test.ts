@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { designPrice, specFields, type DesignSpec } from '@/domain/catalog';
 import { CHANGE_REQUESTS_PER_LINK } from '@/domain/design';
 import type { Role } from '@/domain/roles';
-import { getCatalogSettings, getShopCatalog, saveChoices, saveGarments, sectionKeys } from '@/server/catalog';
+import { getCatalogSettings, getShopCatalog, saveChoices, saveGarments, sectionKeys, type CatalogSection } from '@/server/catalog';
 import { deleteCustomer, exportCustomer, removeProfile } from '@/server/customers';
 import {
   approveAtCounter,
@@ -17,17 +17,20 @@ import {
   customerDesigns,
   getDesign,
   LINKS_PER_DAY,
+  openDesignId,
   saveDesign,
   sendDesign,
   stopLink,
   studioLists,
+  type CounterApproval,
 } from '@/server/designs';
 import { approveByLink, openLink, requestChange } from '@/server/links';
+import { readPng, writePng } from '@/server/png';
 import { getFile } from '@/server/storage';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
-import { designPng, signaturePng } from './drawn';
-import { asAppRole, asOwner, createShop, dropShops, TEST_SPEC, type TestShop } from './helpers';
+import { designPng, signaturePng, withSecondHeader } from './drawn';
+import { asAppRole, asOwner, createShop, dropShops, sendQueued, TEST_SPEC, type TestShop } from './helpers';
 
 let shop: TestShop;
 let other: TestShop;
@@ -116,6 +119,9 @@ async function totalOf(id: string): Promise<number> {
   return d.price.total;
 }
 
+const approvalsLogged = (id: string) =>
+  withTenant(shop.tenantId, (tx) => tx.auditLog.findMany({ where: { action: 'design.approved', entityId: id }, select: { actorId: true, entity: true, after: true } }));
+
 const eventsOf = (id: string) =>
   withTenant(shop.tenantId, (tx) => tx.designEvent.findMany({ where: { designId: id }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { kind: true, version: true } }));
 
@@ -195,6 +201,11 @@ describe("the shop's catalog", () => {
       changed: 6,
     });
     expect(await saveChoices(owner, 'monogram', { prices: { monogram: '20' }, offered: new Set(['monogram']) })).toEqual({ ok: true, changed: 1 });
+    // The section comes bound into the page's form: one the page doesn't have is refused.
+    for (const section of ['constructor', 'toString', '__proto__', 'garments']) {
+      expect(sectionKeys(section as CatalogSection)).toEqual([]);
+      expect(await saveChoices(owner, section as CatalogSection, { prices: {}, offered: new Set() })).toEqual({ ok: false, reason: 'section' });
+    }
     expect((await getShopCatalog(reception)).off).toEqual(expect.arrayContaining(['cloth.sat', 'cloth.wl', 'cloth.ln', 'pattern.stripe', 'pattern.twill']));
   });
 
@@ -279,16 +290,22 @@ describe('sending for approval', () => {
     expect(await sendDesign(reception, receipt.id, 1)).toEqual({ ok: false, reason: 'noMessages' });
   });
 
-  it('sends one text in Arabic and English with the private link, and not twice in a row', async () => {
+  it('sends a message in the customer’s language with the private link, and not twice in a row', async () => {
     const { id } = await newDesign();
     const d = await designOf(id);
     const sent = await sendDesign(reception, id, d.revision);
-    expect(sent).toMatchObject({ ok: true, mobile: d.person.mobile, delivered: true });
-    const message = await asOwner(async (client) => (await client.query('SELECT body FROM dev_outbox WHERE to_number = $1 ORDER BY created_at DESC LIMIT 1', [d.person.mobile])).rows[0]);
+    expect(sent).toMatchObject({ ok: true, mobile: d.person.mobile });
+    // The message waits in the shop's outbox with its link left out, until it goes.
+    const queued = await withTenant(shop.tenantId, (tx) => tx.outboundMessage.findFirstOrThrow({ where: { designId: id }, select: { kind: true, status: true, body: true, channel: true } }));
+    expect(queued).toMatchObject({ kind: 'approval', status: 'queued', channel: 'whatsapp' });
+    expect(queued.body).toContain('{link}');
+    expect(await sendQueued(shop.tenantId)).toContain('sent');
+    const message = await asOwner(async (client) => (await client.query('SELECT body, channel FROM dev_outbox WHERE to_number = $1 ORDER BY created_at DESC LIMIT 1', [d.person.mobile])).rows[0]);
     expect(message.body).toContain(`D-${d.number}`);
-    expect(message.body).toMatch(/تصميم ثوبك/);
-    expect(message.body).toMatch(/your thobe design/);
+    expect(message.body).toMatch(/^محل D1: تصميم ثوبك/);
+    expect(message.body).not.toMatch(/your thobe design/);
     expect(message.body).toContain(sent.ok ? sent.url : 'none');
+    expect(message.channel).toBe('whatsapp');
 
     expect(await sendDesign(reception, id, d.revision)).toEqual({ ok: false, reason: 'stale' });
     const again = await sendDesign(reception, id, (await designOf(id)).revision);
@@ -420,12 +437,16 @@ describe('the approval link (rule 11)', () => {
   });
 
   it('approves with a signature: the version is frozen with its price, person and measurements', async () => {
-    const { id } = await newDesign(spec({ monogram: 'KH' }, { cuff: 'kabak' }));
+    const { id, customerId } = await newDesign(spec({ monogram: 'KH' }, { cuff: 'kabak' }));
     const token = await send(id);
     const total = await totalOf(id);
     expect(await approveByLink(token, total + 100, files())).toEqual({ ok: false, reason: 'priceChanged' });
     expect(await approveByLink(token, total, files(false))).toEqual({ ok: false, reason: 'signature' });
+    // Without transparency the ink can't be told from the box; a second header must not change the size read.
+    expect(await approveByLink(token, total, { ...files(), signature: signaturePng(true, { opaque: true }) })).toEqual({ ok: false, reason: 'signature' });
+    expect(await approveByLink(token, total, { ...files(), signature: withSecondHeader(signaturePng(), 50_000_000, 1) })).toEqual({ ok: false, reason: 'signature' });
     expect(await approveByLink(token, total, { signature: signaturePng(), image: signaturePng() })).toEqual({ ok: false, reason: 'image' });
+    expect(await approveByLink(token, total, { ...files(), image: withSecondHeader(designPng(), 384, 577) })).toEqual({ ok: false, reason: 'image' });
 
     expect(await approveByLink(token, total, files())).toEqual({ ok: true });
     const d = await designOf(id);
@@ -445,12 +466,21 @@ describe('the approval link (rule 11)', () => {
     });
     const signature = await getFile(approval.signatureKey ?? '');
     expect(signature?.contentType).toBe('image/png');
-    expect(new Uint8Array(await new Response(signature?.body).arrayBuffer())).toEqual(signaturePng());
-    expect(approval.imageKey).toMatch(new RegExp(`^shops/${shop.tenantId}/design/`));
+    // Stored as this server wrote it again from the pixels, not the bytes that were sent.
+    const size = { width: 640, height: 200 };
+    expect(new Uint8Array(await new Response(signature?.body).arrayBuffer())).toEqual(new Uint8Array(writePng(readPng(signaturePng(), size)!)));
+    expect(approval.imageKey).toMatch(new RegExp(`^shops/${shop.tenantId}/design/.+\\.png$`));
+    const picture = await getFile(approval.imageKey ?? '');
+    expect(picture?.contentType).toBe('image/png');
+    expect(new Uint8Array(await new Response(picture?.body).arrayBuffer())).toEqual(new Uint8Array(writePng(readPng(designPng(), { width: 384, height: 576 })!)));
     expect(await eventsOf(id)).toEqual([
       { kind: 'created', version: 1 },
       { kind: 'sent', version: 1 },
       { kind: 'approved_link', version: 1 },
+    ]);
+    // In the activity log, by nobody of the shop: the customer approved through the link.
+    expect(await approvalsLogged(id)).toEqual([
+      { actorId: null, entity: 'design', after: { number: d.number, version: 1, channel: 'link', total, customerId } },
     ]);
 
     // Locked: an edit starts version 2, which needs approval again; the approval stays.
@@ -467,6 +497,8 @@ describe('the approval link (rule 11)', () => {
     expect(await stopLink(reception, id)).toEqual({ ok: false, reason: 'noLink' });
     expect(await openLink(token)).toMatchObject({ state: 'stopped', design: null });
     expect(await approveByLink(token, total, files())).toEqual({ ok: false, reason: 'closed' });
+    // Answered before the files are read: broken ones get the same answer.
+    expect(await approveByLink(token, total, { signature: new Uint8Array(), image: new Uint8Array() })).toEqual({ ok: false, reason: 'closed' });
     expect(await requestChange(token, 'hello')).toEqual({ ok: false, reason: 'closed' });
 
     const late = await newDesign();
@@ -502,9 +534,14 @@ describe('approval at the counter', () => {
     const { id } = await newDesign();
     const d = await designOf(id);
     expect(await approveAtCounter(reception, { id, revision: d.revision + 1 }, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'stale' });
+    // What the page binds into its form is checked as sent.
+    for (const target of [null, 'design', [id], { revision: d.revision }, { customerId: id }]) {
+      expect(await approveAtCounter(reception, target as unknown as CounterApproval, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'notFound' });
+    }
     expect(await approveAtCounter(reception, { id, revision: d.revision }, d.price?.total ?? 0, files())).toMatchObject({ ok: true, id });
     expect(await designOf(id)).toMatchObject({ status: 'approved', approval: { channel: 'counter', staffNameAr: reception.nameAr } });
     expect(await approveAtCounter(reception, { id, revision: d.revision + 1 }, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'approved' });
+    expect(await approvalsLogged(id)).toEqual([{ actorId: reception.staffId, entity: 'design', after: expect.objectContaining({ channel: 'counter', version: 1 }) }]);
   });
 
   it('prices a boy by the boy’s thobe, or the thobe when the shop has none', async () => {
@@ -580,6 +617,28 @@ describe('approval at the counter', () => {
   });
 });
 
+describe('an order on the phone', () => {
+  it('continues the person’s latest design not approved yet, until it is approved', async () => {
+    const person = await newCustomer();
+    expect(await openDesignId(reception, person.customerId, person.profileId)).toBeNull();
+    const first = await createDesign(reception, person.customerId, person.profileId, specFields(spec()));
+    const second = await createDesign(reception, person.customerId, person.profileId, specFields(spec({}, { fit: 'loose' })));
+    if (!first.ok || !second.ok) throw new Error('designs not created');
+    expect(await openDesignId(reception, person.customerId, person.profileId)).toBe(second.id);
+
+    const d = await designOf(second.id);
+    expect(await approveAtCounter(reception, { id: second.id, revision: d.revision }, d.price?.total ?? 0, files())).toMatchObject({ ok: true });
+    expect(await openDesignId(reception, person.customerId, person.profileId)).toBe(first.id);
+
+    // Another person of the customer, and another shop, have no open design here.
+    const son = await withTenant(shop.tenantId, (tx) => tx.customerProfile.create({ data: { customerId: person.customerId, name: 'سعود', relation: 'son' } }));
+    expect(await openDesignId(reception, person.customerId, son.id)).toBeNull();
+    expect(await openDesignId(foreign, person.customerId, person.profileId)).toBeNull();
+    expect(await openDesignId(reception, 'not-an-id', person.profileId)).toBeNull();
+    await expect(openDesignId(tailor, person.customerId, person.profileId)).rejects.toThrow(PermissionError);
+  });
+});
+
 describe('who may design, and whose designs', () => {
   it('is the owner and the front desk, in their own shop', async () => {
     const { id, customerId, profileId } = await newDesign();
@@ -631,7 +690,7 @@ describe("the customer's data", () => {
     expect(data?.designs[0]?.approvals[0]?.image).toMatch(/^data:image\/png;base64,/);
 
     const keys = await withTenant(shop.tenantId, (tx) => tx.designApproval.findFirstOrThrow({ where: { designId: id }, select: { signatureKey: true, imageKey: true } }));
-    expect(await deleteCustomer(owner, customerId)).toEqual({ ok: true });
+    expect(await deleteCustomer(owner, customerId)).toEqual({ ok: true, kept: 0 });
     expect(await getFile(keys.signatureKey ?? '')).toBeNull();
     expect(await getFile(keys.imageKey ?? '')).toBeNull();
     expect(await withTenant(shop.tenantId, (tx) => tx.design.count({ where: { customerId } }))).toBe(0);

@@ -3,7 +3,7 @@ import type { Prisma } from '@/generated/prisma/client';
 import { checkOrderSettings, readSettings, type OrderSettings, type OrderSettingsField, type PercentSetting, type ShopSettings } from '@/domain/settings';
 import { audit } from './audit';
 import { withTenant, type TenantDb } from './tenant';
-import { assertCanManageShop, type Viewer } from './viewer';
+import { assertCanManageShop, type Viewer } from './permissions';
 
 /**
  * The shop's settings (src/domain/settings.ts), kept as JSON on the shop. Everyone in the shop

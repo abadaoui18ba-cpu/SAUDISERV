@@ -1,6 +1,6 @@
 import 'server-only';
 import type { TenantDb } from './tenant';
-import type { Viewer } from './viewer';
+import type { Viewer } from './permissions';
 
 /**
  * The access log (brief section 7): who opened or exported a customer's personal data, and

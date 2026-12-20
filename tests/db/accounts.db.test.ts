@@ -11,6 +11,7 @@ import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { requestSignInCode, pendingCodeMobile, verifySignInCode } from '@/server/auth/codes';
 import { keyedHash } from '@/server/auth/crypto';
 import { acceptInvitation, declineInvitation, listMemberships } from '@/server/auth/memberships';
+import { endOtherSessions, otherSessionCount } from '@/server/auth/session';
 import { listBranches, saveBranch } from '@/server/branches';
 import { saveGarments } from '@/server/catalog';
 import { db } from '@/server/db';
@@ -18,7 +19,7 @@ import { createShop, getShopProfile, hideChecklist, setupProgress, updateShopPro
 import { inviteStaff, listTeam, removeAccess, saveStaff, type StaffInput } from '@/server/team';
 import { withTenant } from '@/server/tenant';
 import { PermissionError } from '@/server/viewer';
-import { asOwner } from './helpers';
+import { asOwner, dropShops } from './helpers';
 import { codeIn, testPeople } from './people';
 
 const { newMobile, lastText, signIn, viewerOf, newShop, cleanup } = testPeople();
@@ -131,6 +132,78 @@ describe('sign-in codes', () => {
     });
     expect(await requestSignInCode({ mobile: newMobile(), address, locale: 'ar' })).toMatchObject({ ok: false, reason: 'tooMany' });
   });
+
+  it('gives one address its last code of the hour once, however quickly two requests come', async () => {
+    const address = `198.51.100.${randomInt(1, 254)}`;
+    const other = newMobile();
+    await db().signInCode.createMany({
+      data: Array.from({ length: SIGN_IN_CODE.perAddressPerHour - 1 }, () => ({
+        mobile: other,
+        codeHash: 'x',
+        addressHash: keyedHash('address', address),
+        createdAt: new Date(Date.now() - 10 * 60_000),
+        expiresAt: new Date(Date.now() - 5 * 60_000),
+      })),
+    });
+    const both = await Promise.all([newMobile(), newMobile()].map((mobile) => requestSignInCode({ mobile, address, locale: 'ar' })));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.filter((r) => !r.ok)).toEqual([expect.objectContaining({ reason: 'tooMany' })]);
+  });
+
+  /** Codes sent to a number hours ago, with wrong tries typed for each. */
+  async function earlierCodes(mobile: string, codes: { hoursAgo: number; wrong: number }[]) {
+    await db().signInCode.createMany({
+      data: codes.map((c) => ({
+        mobile,
+        codeHash: 'x',
+        attempts: c.wrong,
+        createdAt: new Date(Date.now() - c.hoursAgo * 3_600_000),
+        expiresAt: new Date(Date.now() - c.hoursAgo * 3_600_000 + 300_000),
+      })),
+    });
+  }
+
+  it('sends a number ten codes a day at most', async () => {
+    const mobile = newMobile();
+    await earlierCodes(mobile, Array.from({ length: SIGN_IN_CODE.perMobilePerDay }, (_, i) => ({ hoursAgo: 2 + i * 2, wrong: 0 })));
+    // The oldest of the ten was sent 20 hours ago: a day old in 4 hours.
+    expect(await requestSignInCode({ mobile, address: null, locale: 'ar' })).toEqual({ ok: false, reason: 'tooManyToday', hours: 4 });
+  });
+
+  it('after fifteen wrong codes in a day, sends the number no code and checks none of its codes', async () => {
+    const mobile = newMobile();
+    const sent = await requestSignInCode({ mobile, address: null, locale: 'ar' });
+    if (!sent.ok) throw new Error('not sent');
+    const code = codeIn(await lastText(mobile));
+    const wrong = code === '000000' ? '111111' : '000000';
+    await earlierCodes(mobile, [
+      { hoursAgo: 20, wrong: 5 },
+      { hoursAgo: 10, wrong: 5 },
+      { hoursAgo: 2, wrong: 3 },
+    ]);
+    // Thirteen wrong today: this code has two tries left, not five.
+    expect(await verifySignInCode(sent.codeId, wrong)).toEqual({ ok: false, reason: 'wrong', triesLeft: 1 });
+    expect(await verifySignInCode(sent.codeId, wrong)).toEqual({ ok: false, reason: 'locked' });
+    expect(await verifySignInCode(sent.codeId, code)).toEqual({ ok: false, reason: 'locked' });
+    expect((await db().signInCode.findUniqueOrThrow({ where: { id: sent.codeId } })).attempts).toBe(2);
+    // Without the five of 20 hours ago, ten are left: in 4 hours.
+    expect(await requestSignInCode({ mobile, address: null, locale: 'ar' })).toEqual({ ok: false, reason: 'tooManyToday', hours: 4 });
+  });
+
+  it('stops codes to numbers that never signed in after 200 in an hour, and never to people who have', async () => {
+    const known = await signIn(newMobile());
+    await asOwner((c) => c.query("UPDATE sign_in_codes SET created_at = created_at - interval '2 minutes' WHERE mobile = $1", [known.mobile]));
+    const flood = Array.from({ length: SIGN_IN_CODE.newNumbersPerHour }, () => newMobile());
+    await db().signInCode.createMany({
+      data: flood.map((mobile) => ({ mobile, codeHash: 'x', createdAt: new Date(Date.now() - 20 * 60_000), expiresAt: new Date(Date.now() - 15 * 60_000) })),
+    });
+    try {
+      expect(await requestSignInCode({ mobile: newMobile(), address: null, locale: 'ar' })).toEqual({ ok: false, reason: 'busy' });
+      expect(await requestSignInCode({ mobile: known.mobile, address: null, locale: 'ar' })).toMatchObject({ ok: true });
+    } finally {
+      await db().signInCode.deleteMany({ where: { mobile: { in: flood } } });
+    }
+  });
 });
 
 describe('sign-up', () => {
@@ -147,6 +220,27 @@ describe('sign-up', () => {
     expect(branches).toMatchObject([{ nameAr: 'الفرع الرئيسي', nameEn: 'Main branch', kind: 'showroom', active: true, people: 1 }]);
     const audit = await withTenant(tenantId, (tx) => tx.auditLog.findMany({ select: { action: true } }));
     expect(audit.map((a) => a.action)).toEqual(['shop.created']);
+  });
+
+  it('creates one shop at a time per person: two at once can’t pass the limit', async () => {
+    const owner = await signIn(newMobile());
+    for (let i = 0; i < MAX_SHOPS_PER_PERSON - 1; i++) await newShop(owner, `محل ${i}`);
+    const both = await Promise.all([1, 2].map((n) => createShop(owner, { shopNameAr: `محل أخير ${n}`, shopNameEn: null, ownerNameAr: 'المالك' })));
+    await dropShops(both.flatMap((r) => (r.ok ? [r.tenantId] : [])));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'tooManyShops' }]);
+  });
+
+  it('refuses a web address in a shop’s name, which goes into text messages', async () => {
+    const owner = await signIn(newMobile());
+    const named = (shopNameAr: string, shopNameEn: string | null) => createShop(owner, { shopNameAr, shopNameEn, ownerNameAr: 'المالك' });
+    expect(await named('خياط النور www.example.com', null)).toEqual({ ok: false, reason: 'webAddress', field: 'nameAr' });
+    expect(await named('خياط النور', 'Noor tailors.example')).toEqual({ ok: false, reason: 'webAddress', field: 'nameEn' });
+    const viewer = await viewerOf(owner, await newShop(owner, 'خياط النور'));
+    const profile = { nameAr: 'خياط النور', crNumber: null, vatNumber: null };
+    expect(await updateShopProfile(viewer, { ...profile, nameEn: 'Visit https://x.co' })).toEqual({ ok: false, reason: 'webAddress', field: 'nameEn' });
+    expect((await getShopProfile(viewer)).nameEn).toBe('Test shop');
+    expect(await updateShopProfile(viewer, { ...profile, nameEn: 'Al Noor Tailoring Co.' })).toEqual({ ok: true });
   });
 
   it(`stops at ${MAX_SHOPS_PER_PERSON} shops per person`, async () => {
@@ -239,6 +333,27 @@ describe('team and invitations', () => {
     expect(await removeAccess(viewer, viewer.staffId)).toEqual({ ok: false, reason: 'keepOwner' });
     // An unchanged save is fine.
     expect(await saveStaff(viewer, viewer.staffId, self)).toEqual({ ok: true, id: viewer.staffId });
+  });
+
+  it('keeps an owner when two owners take away each other’s role at once', async () => {
+    const first = await signIn(newMobile());
+    const tenantId = await newShop(first);
+    const firstView = await viewerOf(first, tenantId);
+    const second = await signIn(newMobile());
+    const partner = person({ branchId: firstView.branchId, nameAr: 'الشريك', mobile: second.mobile, role: 'owner' });
+    const added = await saveStaff(firstView, null, partner);
+    if (!added.ok) throw new Error(added.reason);
+    expect(await inviteStaff(firstView, added.id)).toMatchObject({ ok: true });
+    expect(await acceptInvitation(second, tenantId, added.id)).toBe(true);
+    const secondView = await viewerOf(second, tenantId);
+
+    const both = await Promise.all([
+      saveStaff(firstView, added.id, { ...partner, role: 'reception' }),
+      saveStaff(secondView, firstView.staffId, person({ branchId: firstView.branchId, nameAr: 'المالك', mobile: first.mobile, role: 'reception' })),
+    ]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'keepOwner' }]);
+    expect((await listTeam(firstView)).filter((p) => p.role === 'owner')).toHaveLength(1);
   });
 
   it('refuses a number already on the team, and keeps capacity for workshop roles only', async () => {
@@ -336,7 +451,7 @@ describe('branches and shop details', () => {
     const owner = await signIn(newMobile());
     const tenantId = await newShop(owner);
     const viewer = await viewerOf(owner, tenantId);
-    expect(await setupProgress(viewer)).toEqual({ profileDone: false, pricesDone: false, branches: 1, people: 1, joined: 1, hidden: false });
+    expect(await setupProgress(viewer)).toEqual({ profileDone: false, pricesDone: false, addressesDone: false, branches: 1, people: 1, joined: 1, hidden: false });
 
     // A new shop has no thobe price until the owner sets one.
     expect(await saveGarments(viewer, { thobe: { price: '250', workDays: '6' }, kid_thobe: { price: '', workDays: '' } })).toEqual({ ok: true, changed: true });
@@ -345,11 +460,38 @@ describe('branches and shop details', () => {
     await updateShopProfile(viewer, { nameAr: 'محل الاختبار', nameEn: 'Test shop', crNumber: '1010123456', vatNumber: '300000000000003' });
     expect(await getShopProfile(viewer)).toMatchObject({ crNumber: '1010123456', vatNumber: '300000000000003' });
     expect((await setupProgress(viewer)).profileDone).toBe(true);
+    // Its showroom's address, which its invoices print; a workshop needs none.
+    const workshop = await saveBranch(viewer, null, branch);
+    if (!workshop.ok) throw new Error(workshop.reason);
+    expect((await setupProgress(viewer)).addressesDone).toBe(false);
+    expect(await saveBranch(viewer, viewer.branchId, { ...branch, nameAr: 'الفرع الرئيسي', kind: 'showroom', address: 'حي العليا، الرياض' })).toEqual({ ok: true, id: viewer.branchId });
+    expect((await setupProgress(viewer)).addressesDone).toBe(true);
     await hideChecklist(viewer);
     expect((await setupProgress(viewer)).hidden).toBe(true);
     const log = await withTenant(tenantId, (tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'shop.updated' } }));
     expect(log.before).toMatchObject({ crNumber: null });
     expect(log.after).toMatchObject({ crNumber: '1010123456' });
+  });
+});
+
+describe('signed in elsewhere', () => {
+  it('counts the account’s other live sessions and signs them out, this one staying, nobody else’s touched', async () => {
+    const day = 24 * 60 * 60_000;
+    const mine = await signIn(newMobile());
+    const someoneElse = await signIn(newMobile());
+    const session = (userId: string, name: string, expiresAt: Date) => db().session.create({ data: { userId, tokenHash: `${name}-${userId}`, expiresAt } });
+    const here = await session(mine.userId, 'here', new Date(Date.now() + day));
+    const phone = await session(mine.userId, 'phone', new Date(Date.now() + day));
+    await session(mine.userId, 'ended', new Date(Date.now() - 1000));
+    const theirs = await session(someoneElse.userId, 'theirs', new Date(Date.now() + day));
+
+    const current = { id: here.id, userId: mine.userId };
+    expect(await otherSessionCount(current)).toBe(1);
+    expect(await endOtherSessions(current)).toBe(2);
+    expect(await db().session.findUnique({ where: { id: phone.id } })).toBeNull();
+    expect(await db().session.findUnique({ where: { id: here.id } })).not.toBeNull();
+    expect(await db().session.findUnique({ where: { id: theirs.id } })).not.toBeNull();
+    expect(await otherSessionCount(current)).toBe(0);
   });
 });
 

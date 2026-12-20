@@ -10,7 +10,8 @@ import { Icon, type IconName } from '@/components/ui/Icon';
  * The forms of the production screens (the board, an order's production, a worker's screen, the
  * workshop tablet). They share one answer: a piece that moves takes its card to another column or
  * out of the queue, so the answer can't live in the card. It shows above the work and takes the
- * focus, so a keyboard or a screen reader carries on from there; a refused field takes it instead.
+ * focus, so a keyboard or a screen reader carries on from there; a refused field takes it instead,
+ * and says why beside it.
  */
 
 interface Shared {
@@ -27,7 +28,7 @@ export function ProductionForms({ action, children }: { action: FormAction; chil
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!state.message) return;
+    if (state.status === 'idle') return;
     const key = state.values?.form;
     const form = key ? document.querySelector(`[data-form-key="${CSS.escape(key)}"]`) : null;
     (form?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? ref.current)?.focus();

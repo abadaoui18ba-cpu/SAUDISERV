@@ -5,7 +5,7 @@
  * never point them at a database with real shops in it.
  */
 import 'dotenv/config';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { normalizeSaudiMobile } from '../../src/domain/phone';
 
@@ -17,6 +17,9 @@ export const TEST_MOBILE_PREFIX = '+966509';
 
 /** Marks the sessions the tests start directly, so a later run can remove them. */
 export const TEST_USER_AGENT = 'khayt-e2e';
+
+/** The campaign source of the pages the visit tests open (utm_source), so a later run can remove the browsers they recorded. */
+export const TEST_VISIT_SOURCE = 'khayt-e2e';
 
 export async function asOwner<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
   const url = process.env.DATABASE_OWNER_URL;
@@ -52,16 +55,48 @@ export function testMobile(workerIndex: number): TestMobile {
   return { local: `0509${digits}`, e164: `${TEST_MOBILE_PREFIX}${digits}` };
 }
 
-/** The last text message kept for a number by the development SMS driver. */
-export async function lastText(e164: string): Promise<string> {
-  for (let attempt = 0; attempt < 20; attempt++) {
+/**
+ * The last message kept for a number by the development provider. Customer messages go through
+ * the worker, so it waits for one (up to 10 seconds); with `containing`, for one that says it.
+ */
+export async function lastText(e164: string, containing?: string): Promise<string> {
+  for (let attempt = 0; attempt < 40; attempt++) {
     const { rows } = await asOwner((c) =>
       c.query<{ body: string }>('SELECT body FROM dev_outbox WHERE to_number = $1 ORDER BY created_at DESC LIMIT 1', [e164]),
     );
-    if (rows[0]) return rows[0].body;
+    if (rows[0] && (!containing || rows[0].body.includes(containing))) return rows[0].body;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(`No text message to ${e164}`);
+  throw new Error(`No text message to ${e164}${containing ? ` containing ${containing}` : ''}`);
+}
+
+/** How many texts the development provider kept for a number. */
+export async function textsTo(e164: string): Promise<number> {
+  const { rows } = await asOwner((c) => c.query<{ n: number }>('SELECT count(*)::int AS n FROM dev_outbox WHERE to_number = $1', [e164]));
+  return rows[0]?.n ?? 0;
+}
+
+export interface ShopMessage {
+  id: string;
+  kind: string;
+  status: string;
+}
+
+/** A shop's messages to a number, oldest first, as its outbox keeps them. */
+export async function messagesTo(e164: string): Promise<ShopMessage[]> {
+  const { rows } = await asOwner((c) => c.query<ShopMessage>('SELECT id, kind, status FROM outbound_messages WHERE to_number = $1 ORDER BY created_at, id', [e164]));
+  return rows;
+}
+
+/**
+ * The token of the link that stops offers, made from the offer's id as src/server/link-tokens.ts
+ * makes it: an offer waits for the hours offers go in, so a test can't count on its text.
+ */
+export function optOutToken(messageId: string): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error('AUTH_SECRET is not set: the browser tests make the links the app makes (see .env.example).');
+  const key = createHmac('sha256', secret).update('khayt customer links v1').digest();
+  return createHmac('sha256', key).update(`optOut:${messageId}`).digest('base64url');
 }
 
 /** The sign-in code in a text message. */
@@ -84,16 +119,41 @@ export async function savedPreferences(e164: string): Promise<{ locale: string |
  * Returns the cookie's value.
  */
 export async function demoOwnerSession(): Promise<string> {
+  return sessionFor(demoOwnerMobile(), DEMO_TENANT_ID, 'The demo owner has no account: run `pnpm db:seed` with DEMO_OWNER_MOBILE set.');
+}
+
+/**
+ * A new account for this number, signed in, written straight into the database as if the person
+ * had just typed the code: for tests that start a shop but aren't about signing in (the code
+ * screens have their own tests, and codes per network address are limited). Returns the cookie's value.
+ */
+export async function newAccountSession(e164: string): Promise<string> {
+  await asOwner((c) =>
+    c.query('INSERT INTO users (id, mobile, created_at, updated_at, last_sign_in_at) VALUES (gen_random_uuid(), $1, now(), now(), now())', [e164]),
+  );
+  return sessionFor(e164);
+}
+
+/**
+ * A session for the account with this number, written straight into the database, as on a
+ * second device of theirs (a text message would wait a minute after the last one). It opens
+ * `tenantId`, or the first shop they work at. Returns the cookie's value.
+ */
+export async function sessionFor(e164: string, tenantId?: string, missing = `No account for ${e164}`): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   const tokenHash = createHash('sha256').update(token).digest('base64url');
   await asOwner(async (c) => {
-    const { rows } = await c.query<{ id: string }>('SELECT id FROM users WHERE mobile = $1', [demoOwnerMobile()]);
-    const userId = rows[0]?.id;
-    if (!userId) throw new Error('The demo owner has no account: run `pnpm db:seed` with DEMO_OWNER_MOBILE set.');
+    const { rows } = await c.query<{ id: string; tenant_id: string | null }>(
+      `SELECT u.id, (SELECT s.tenant_id FROM staff s WHERE s.user_id = u.id AND s.active ORDER BY s.created_at LIMIT 1) AS tenant_id
+         FROM users u WHERE u.mobile = $1`,
+      [e164],
+    );
+    const user = rows[0];
+    if (!user) throw new Error(missing);
     await c.query(
       `INSERT INTO sessions (id, user_id, token_hash, active_tenant_id, expires_at, user_agent)
        VALUES (gen_random_uuid(), $1, $2, $3, now() + interval '1 day', $4)`,
-      [userId, tokenHash, DEMO_TENANT_ID, TEST_USER_AGENT],
+      [user.id, tokenHash, tenantId ?? user.tenant_id, TEST_USER_AGENT],
     );
   });
   return token;

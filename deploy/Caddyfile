@@ -1,0 +1,12 @@
+# Caddy in front of Khayt on a server (docker-compose.yml, service "proxy"); DOMAIN comes from .env.
+# Caddy gets the HTTPS certificate for the domain and renews it by itself once the domain's DNS
+# records point at the server, and sends http:// on to https://. It replaces any X-Forwarded-For
+# the caller sent with the caller's address: the one proxy TRUSTED_PROXY_HOPS=1 counts.
+{$DOMAIN} {
+	reverse_proxy app:3000
+}
+
+# www.<domain> leads to the domain itself.
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}

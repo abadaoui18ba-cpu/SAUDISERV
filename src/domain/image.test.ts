@@ -90,8 +90,15 @@ describe('checkDrawn', () => {
     expect(checkDrawn(fixture('logo-37x23-lossless.webp'), SIGNATURE)).toEqual({ ok: false, reason: 'notImage' });
   });
 
-  it('accepts the picture of a design as PNG or WebP of its size', () => {
+  it('accepts the picture of a design as a PNG of its size, and nothing else', () => {
     expect(checkDrawn(pngHeader(384, 576), DESIGN_IMAGE).ok).toBe(true);
     expect(checkDrawn(pngHeader(768, 1152), DESIGN_IMAGE)).toEqual({ ok: false, reason: 'dimensions' });
+    expect(checkDrawn(fixture('logo-37x23-lossy.webp'), DESIGN_IMAGE)).toEqual({ ok: false, reason: 'notImage' });
+  });
+
+  it('keeps a PNG of the design under its weight limit, even stored without compression', () => {
+    // 4 bytes a pixel and a filter byte a row, plus deflate's 5 bytes for each block of at most 64 KB
+    const raw = DESIGN_IMAGE.height * (DESIGN_IMAGE.width * 4 + 1);
+    expect(raw + Math.ceil(raw / 65_535) * 5 + 100).toBeLessThan(DESIGN_IMAGE.maxBytes);
   });
 });

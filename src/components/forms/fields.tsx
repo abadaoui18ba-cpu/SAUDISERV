@@ -255,18 +255,21 @@ export function FileField({
 export function RadioCards({
   name,
   legend,
+  hint,
   options,
   defaultValue,
 }: {
   name: string;
   legend: ReactNode;
+  /** A line under the choices, about all of them */
+  hint?: ReactNode;
   options: { value: string; label: ReactNode; hint?: ReactNode; lang?: string }[];
   defaultValue?: string;
 }) {
   const f = useField(name);
   const selected = f.echoed ?? defaultValue;
   return (
-    <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0" aria-describedby={f.error ? f.errorId : undefined}>
+    <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0" aria-describedby={describedBy(f, hint)}>
       <legend className="mb-1 p-0 text-xs font-semibold text-muted">{legend}</legend>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,160px),1fr))] gap-2">
         {options.map((o) => (
@@ -283,7 +286,7 @@ export function RadioCards({
           </label>
         ))}
       </div>
-      <Help hintId={f.hintId} error={f.error} errorId={f.errorId} />
+      <Help hint={hint} hintId={f.hintId} error={f.error} errorId={f.errorId} />
     </fieldset>
   );
 }

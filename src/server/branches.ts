@@ -2,7 +2,7 @@ import 'server-only';
 import { audit } from './audit';
 import { isUuid } from './ids';
 import { withTenant } from './tenant';
-import { assertCanManageShop, type Viewer } from './viewer';
+import { assertCanManageShop, type Viewer } from './permissions';
 
 export type BranchKind = 'showroom' | 'workshop';
 

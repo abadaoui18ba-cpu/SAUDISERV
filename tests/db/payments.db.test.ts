@@ -1,0 +1,383 @@
+/**
+ * Money at the counter through the real services, as the app's database role (brief section 5,
+ * rules 9 and 10): payments after the deposit, handing an order over with its pickup code and
+ * the balance paid or owed, the open balances, each showroom's daily cash close, and who may do
+ * what.
+ */
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { addDays, riyadhDay } from '@/domain/calendar';
+import type { Role } from '@/domain/roles';
+import { saveDirectGarment } from '@/server/catalog';
+import { cancelOrder, createOrder, getOrder, openBalances, type NewOrderInput } from '@/server/orders';
+import { cashDrawer, closeDay, handOver, recordPayment, type HandOverInput } from '@/server/payments';
+import { withTenant } from '@/server/tenant';
+import { PermissionError, type Viewer } from '@/server/viewer';
+import { createShop, dropShops, type TestShop } from './helpers';
+
+let shop: TestShop;
+let other: TestShop;
+let owner: Viewer;
+let reception: Viewer;
+let driver: Viewer;
+let tailor: Viewer;
+let foreign: Viewer;
+/** A showroom of its own for the cash close: the test shop's first one closed its drawer today. */
+let room: string;
+let abaya: string;
+
+const today = () => riyadhDay(new Date());
+const ABAYA = 36_000;
+const MM = { length: 1480, shoulder: 470, sleeve: 620, chest: 1120, waist: 1040, hip: 1100, neck: 410, cuff: 240, hem: 620 };
+
+async function viewerAs(s: TestShop, role: Role): Promise<Viewer> {
+  const staff = await withTenant(s.tenantId, (tx) => tx.staff.create({ data: { branchId: s.branchId, nameAr: `موظف ${role}`, role } }));
+  return {
+    userId: randomUUID(),
+    sessionId: 'test',
+    mobile: '+966500000000',
+    tenantId: s.tenantId,
+    staffId: staff.id,
+    role,
+    branchId: s.branchId,
+    nameAr: staff.nameAr,
+    nameEn: null,
+    shopNameAr: 'محل',
+    shopNameEn: null,
+    isDemo: false,
+  };
+}
+
+/** An abaya for a new customer at a showroom, with a deposit. */
+async function abayaOrder(branchId: string, deposit: { amount: number; method: string } | null = { amount: 10_000, method: 'cash' }) {
+  const person = await withTenant(shop.tenantId, async (tx) => {
+    const customer = await tx.customer.create({
+      data: { name: 'سعد الدوسري', nameKey: 'سعد الدوسري', mobile: `+9665${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`, homeBranchId: branchId },
+    });
+    const profile = await tx.customerProfile.create({ data: { customerId: customer.id, name: 'سعد الدوسري', relation: 'self' } });
+    await tx.measurementSet.create({ data: { profileId: profile.id, takenById: shop.staffId, source: 'body', ...MM } });
+    return { customerId: customer.id, profileId: profile.id };
+  });
+  const input: NewOrderInput = {
+    ...person,
+    branchId,
+    source: { kind: 'garment', garmentTypeId: abaya, addOnIds: [] },
+    quantity: 1,
+    rush: false,
+    note: null,
+    promisedOn: addDays(today(), 7),
+    shownTotal: ABAYA,
+    deposit,
+    fitting: null,
+    delivery: null,
+  };
+  const result = await createOrder(reception, input);
+  if (!result.ok) throw new Error(`order not taken: ${JSON.stringify(result)}`);
+  const view = await getOrder(owner, String(result.number));
+  if (!view) throw new Error('order not found');
+  return { id: result.id, number: result.number, pickupCode: view.pickupCode };
+}
+
+const ready = (orderId: string) =>
+  withTenant(shop.tenantId, async (tx) => {
+    await tx.order.update({ where: { id: orderId }, data: { stage: 'ready' } });
+    await tx.orderItem.updateMany({ where: { orderId }, data: { stage: 'ready' } });
+  });
+
+const hand = (code: string, over: Partial<HandOverInput> = {}): HandOverInput => ({ code, paid: null, method: null, owe: false, ...over });
+
+const eventsOf = (orderId: string) =>
+  withTenant(shop.tenantId, (tx) => tx.orderEvent.findMany({ where: { orderId }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { kind: true, data: true, staffId: true } }));
+
+const auditOf = (entityId: string) =>
+  withTenant(shop.tenantId, (tx) => tx.auditLog.findMany({ where: { entityId }, orderBy: { at: 'asc' }, select: { action: true, actorId: true, after: true } }));
+
+beforeAll(async () => {
+  [shop, other] = [await createShop('P1'), await createShop('P2')];
+  [owner, reception, driver, tailor] = [await viewerAs(shop, 'owner'), await viewerAs(shop, 'reception'), await viewerAs(shop, 'driver'), await viewerAs(shop, 'tailor')];
+  foreign = await viewerAs(other, 'owner');
+  room = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'معرض الاختبار', kind: 'showroom' } }))).id;
+  const garment = await saveDirectGarment(owner, null, { kind: 'other', nameAr: 'عباية', nameEn: 'Abaya', price: '360', workDays: '6', active: true });
+  if (!garment.ok) throw new Error(JSON.stringify(garment));
+  abaya = garment.id;
+});
+
+afterAll(async () => {
+  await dropShops([shop.tenantId, other.tenantId]);
+});
+
+describe('payments after the deposit', () => {
+  it('takes any amount up to the balance, on the timeline and in the audit log', async () => {
+    const o = await abayaOrder(shop.branchId);
+    expect(await recordPayment(reception, o.id, 6_000, 'mada')).toEqual({ ok: true, number: o.number, balance: ABAYA - 16_000 });
+    expect(await recordPayment(driver, o.id, 5_000, 'bank_transfer')).toEqual({ ok: true, number: o.number, balance: ABAYA - 21_000 });
+
+    const view = await getOrder(owner, String(o.number));
+    expect(view).toMatchObject({ paid: 21_000, balance: ABAYA - 21_000 });
+    expect(view?.payments.map((p) => [p.kind, p.method, p.amount])).toEqual([
+      ['deposit', 'cash', 10_000],
+      ['payment', 'mada', 6_000],
+      ['payment', 'bank_transfer', 5_000],
+    ]);
+    const events = await eventsOf(o.id);
+    expect(events.filter((e) => e.kind === 'paid').map((e) => e.data)).toEqual([
+      { amount: 6_000, method: 'mada' },
+      { amount: 5_000, method: 'bank_transfer' },
+    ]);
+    const log = (await auditOf(o.id)).filter((a) => a.action === 'payment.created');
+    expect(log.map((a) => (a.after as { kind: string }).kind)).toEqual(['deposit', 'payment', 'payment']);
+    expect(log[1]).toMatchObject({ actorId: reception.staffId, after: { number: o.number, kind: 'payment', method: 'mada', amount: 6_000 } });
+    expect(log[2]).toMatchObject({ actorId: driver.staffId, after: { number: o.number, kind: 'payment', method: 'bank_transfer', amount: 5_000 } });
+  });
+
+  it('refuses more than the balance, nothing, an unknown method, and a paid or cancelled order', async () => {
+    const o = await abayaOrder(shop.branchId);
+    expect(await recordPayment(reception, o.id, ABAYA, 'cash')).toEqual({ ok: false, reason: 'tooMuch' });
+    expect(await recordPayment(reception, o.id, 0, 'cash')).toEqual({ ok: false, reason: 'amount' });
+    expect(await recordPayment(reception, o.id, null, 'cash')).toEqual({ ok: false, reason: 'amount' });
+    expect(await recordPayment(reception, o.id, 10.5, 'cash')).toEqual({ ok: false, reason: 'amount' });
+    expect(await recordPayment(reception, o.id, 1_000, 'cheque')).toEqual({ ok: false, reason: 'method' });
+    expect(await recordPayment(reception, o.id, ABAYA - 10_000, 'cash')).toMatchObject({ ok: true, balance: 0 });
+    expect(await recordPayment(reception, o.id, 100, 'cash')).toEqual({ ok: false, reason: 'nothingDue' });
+
+    const cancelled = await abayaOrder(shop.branchId, null);
+    expect(await cancelOrder(owner, cancelled.id, { reason: 'غيّر رأيه', refund: null })).toMatchObject({ ok: true });
+    expect(await recordPayment(reception, cancelled.id, 1_000, 'cash')).toEqual({ ok: false, reason: 'cancelled' });
+    expect(await recordPayment(reception, randomUUID(), 1_000, 'cash')).toEqual({ ok: false, reason: 'notFound' });
+    expect(await recordPayment(reception, 'not-an-id', 1_000, 'cash')).toEqual({ ok: false, reason: 'notFound' });
+  });
+
+  it('is for those who take payments, in their own shop', async () => {
+    const o = await abayaOrder(shop.branchId);
+    await expect(recordPayment(tailor, o.id, 1_000, 'cash')).rejects.toBeInstanceOf(PermissionError);
+    expect(await recordPayment(foreign, o.id, 1_000, 'cash')).toEqual({ ok: false, reason: 'notFound' });
+    expect((await getOrder(owner, String(o.number)))?.paid).toBe(10_000);
+  });
+});
+
+describe('handing an order over (rule 9)', () => {
+  it('needs every piece ready and the pickup code; then the balance is paid and every piece delivered', async () => {
+    const o = await abayaOrder(shop.branchId);
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA - 10_000, method: 'cash' }))).toEqual({ ok: false, reason: 'notReady' });
+    await ready(o.id);
+    const wrong = o.pickupCode === '1111' ? '2222' : '1111';
+    expect(await handOver(reception, o.id, hand(wrong, { paid: ABAYA - 10_000, method: 'cash' }))).toEqual({ ok: false, reason: 'code' });
+    expect(await handOver(reception, o.id, hand('', { paid: ABAYA - 10_000, method: 'cash' }))).toEqual({ ok: false, reason: 'code' });
+
+    // The code as an Arabic keyboard types it.
+    const arabic = o.pickupCode.replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)] ?? d);
+    expect(await handOver(reception, o.id, hand(arabic, { paid: ABAYA - 10_000, method: 'mada' }))).toEqual({ ok: true, number: o.number, owed: 0, receipt: 'queued' });
+
+    const view = await getOrder(owner, String(o.number));
+    expect(view).toMatchObject({ state: 'delivered', stage: 'done', balance: 0, paid: ABAYA });
+    expect(view?.deliveredAt).toBeInstanceOf(Date);
+    expect(view?.items.every((i) => i.stage === 'done')).toBe(true);
+    const events = await eventsOf(o.id);
+    expect(events.slice(-2)).toEqual([
+      { kind: 'paid', data: { amount: ABAYA - 10_000, method: 'mada' }, staffId: reception.staffId },
+      { kind: 'handed_over', data: { owed: 0, delivery: false }, staffId: reception.staffId },
+    ]);
+    // The thank-you with the receipt link waits in the outbox for the worker; what was still
+    // waiting from before the handover no longer applies.
+    expect(view?.messages.map((m) => [m.kind, m.status, m.note])).toEqual([
+      ['delivered', 'queued', null],
+      ['confirmed', 'cancelled', 'outdated'],
+    ]);
+    expect((await auditOf(o.id)).at(-1)).toMatchObject({ action: 'order.handed_over', actorId: reception.staffId, after: { number: o.number, owed: 0, delivery: false } });
+
+    expect(await handOver(reception, o.id, hand(o.pickupCode))).toEqual({ ok: false, reason: 'delivered' });
+  });
+
+  it('leaves a balance owed only when the counter says so, with their name (decision 1)', async () => {
+    const o = await abayaOrder(shop.branchId);
+    await ready(o.id);
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cash' }))).toEqual({ ok: false, reason: 'owe' });
+    expect(await handOver(reception, o.id, hand(o.pickupCode))).toEqual({ ok: false, reason: 'owe' });
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).toEqual({ ok: false, reason: 'tooMuch' });
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cheque', owe: true }))).toEqual({ ok: false, reason: 'method' });
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cash', owe: true }))).toEqual({ ok: true, number: o.number, owed: ABAYA - 16_000, receipt: 'queued' });
+
+    const view = await getOrder(owner, String(o.number));
+    expect(view).toMatchObject({ state: 'delivered', paid: 16_000, balance: ABAYA - 16_000 });
+    expect((await eventsOf(o.id)).filter((e) => e.kind === 'handed_over')).toEqual([{ kind: 'handed_over', data: { owed: ABAYA - 16_000, delivery: false }, staffId: reception.staffId }]);
+
+    // What is owed is paid later, at the counter.
+    expect(await recordPayment(reception, o.id, ABAYA - 16_000, 'cash')).toMatchObject({ ok: true, balance: 0 });
+  });
+
+  it('the driver confirms a delivery and may record what the customer paid them', async () => {
+    const o = await abayaOrder(shop.branchId);
+    await withTenant(shop.tenantId, (tx) => tx.order.update({ where: { id: o.id }, data: { delivery: true } }));
+    await ready(o.id);
+    expect(await handOver(driver, o.id, hand(o.pickupCode, { paid: ABAYA - 10_000, method: 'cash' }))).toMatchObject({ ok: true, owed: 0 });
+    expect((await eventsOf(o.id)).filter((e) => e.kind === 'handed_over')).toEqual([{ kind: 'handed_over', data: { owed: 0, delivery: true }, staffId: driver.staffId }]);
+  });
+
+  it('refuses a cancelled order, and those who don’t hand orders over', async () => {
+    const o = await abayaOrder(shop.branchId, null);
+    await expect(handOver(tailor, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).rejects.toBeInstanceOf(PermissionError);
+    expect(await handOver(foreign, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).toEqual({ ok: false, reason: 'notFound' });
+    expect(await cancelOrder(owner, o.id, { reason: 'لم يحضر', refund: null })).toMatchObject({ ok: true });
+    await ready(o.id);
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).toEqual({ ok: false, reason: 'cancelled' });
+  });
+
+  it('the database refuses an order both delivered and cancelled', async () => {
+    const o = await abayaOrder(shop.branchId, null);
+    await expect(
+      withTenant(shop.tenantId, (tx) => tx.order.update({ where: { id: o.id }, data: { deliveredAt: new Date(), cancelledAt: new Date(), cancelReason: 'x' } })),
+    ).rejects.toThrow();
+  });
+});
+
+describe('open balances', () => {
+  it('lists what is owed after handover first, then what is due at pickup, with the sums; only the owner sees it', async () => {
+    const branch = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'معرض الأرصدة', kind: 'showroom' } }))).id;
+    const due = await abayaOrder(branch);
+    const owed = await abayaOrder(branch);
+    await ready(owed.id);
+    expect(await handOver(reception, owed.id, hand(owed.pickupCode, { owe: true }))).toMatchObject({ ok: true, owed: ABAYA - 10_000 });
+    const paid = await abayaOrder(branch, { amount: ABAYA, method: 'mada' });
+
+    const list = await openBalances(owner, branch);
+    expect(list.items.map((o) => o.number)).toEqual([owed.number, due.number]);
+    expect(list.items.map((o) => o.balance)).toEqual([ABAYA - 10_000, ABAYA - 10_000]);
+    expect(list.items.some((o) => o.number === paid.number)).toBe(false);
+    expect(list.owed).toEqual({ count: 1, amount: ABAYA - 10_000 });
+    expect(list.due).toEqual({ count: 1, amount: ABAYA - 10_000 });
+    expect((await openBalances(owner, null)).items.length).toBeGreaterThanOrEqual(2);
+
+    await expect(openBalances(reception, branch)).rejects.toBeInstanceOf(PermissionError);
+    expect((await openBalances(foreign, branch)).items).toEqual([]);
+  });
+});
+
+describe('the daily cash close', () => {
+  it('starts from the float the first close says, counts the payments since by method, and keeps the difference with a reason', async () => {
+    const first = await cashDrawer(owner, room);
+    expect(first).toMatchObject({ branch: { id: room }, last: null, closedToday: false, openingFloat: 0, cash: 0, expected: 0, payments: [], history: [] });
+
+    const a = await abayaOrder(room, { amount: 10_000, method: 'cash' });
+    const b = await abayaOrder(room, { amount: 20_000, method: 'mada' });
+    expect(await recordPayment(reception, a.id, 5_000, 'bank_transfer')).toMatchObject({ ok: true });
+    expect(await recordPayment(reception, b.id, 4_000, 'cash')).toMatchObject({ ok: true });
+
+    const drawer = await cashDrawer(owner, room);
+    expect(drawer.totals).toEqual({ cashIn: 14_000, cashOut: 0, mada: 20_000, bank: 5_000 });
+    expect(drawer).toMatchObject({ cash: 14_000, expected: 14_000 });
+    expect(drawer.payments.map((p) => [p.orderNumber, p.kind, p.method, p.amount])).toEqual([
+      [a.number, 'deposit', 'cash', 10_000],
+      [b.number, 'deposit', 'mada', 20_000],
+      [a.number, 'payment', 'bank_transfer', 5_000],
+      [b.number, 'payment', 'cash', 4_000],
+    ]);
+    // Another showroom's payments are not in this drawer.
+    expect((await cashDrawer(owner, shop.branchId)).payments.some((p) => p.orderNumber === a.number)).toBe(false);
+
+    const input = { opening: 50_000, counted: 63_000, kept: 50_000, reason: null, cash: 14_000 };
+    expect(await closeDay(owner, room, input)).toEqual({ ok: false, reason: 'invalid', problems: { reason: 'required' } });
+    expect(await closeDay(owner, room, { ...input, kept: 70_000 })).toMatchObject({ ok: false, reason: 'invalid', problems: { kept: 'keptTooMuch' } });
+    expect(await closeDay(owner, room, { ...input, counted: null })).toMatchObject({ ok: false, reason: 'invalid', problems: { counted: 'amount' } });
+    expect(await closeDay(owner, room, { ...input, opening: -1 })).toMatchObject({ ok: false, reason: 'invalid', problems: { opening: 'amount' } });
+    // A payment taken since the page showed its figures.
+    expect(await closeDay(owner, room, { ...input, cash: 10_000, reason: 'فكة' })).toEqual({ ok: false, reason: 'changed' });
+
+    expect(await closeDay(owner, room, { ...input, reason: '  فكة أعطيت مرتين  ' })).toEqual({ ok: true, difference: -1_000 });
+    const closed = await cashDrawer(owner, room);
+    expect(closed).toMatchObject({ closedToday: true, openingFloat: 50_000, cash: 0, expected: 50_000, payments: [] });
+    expect(closed.last).toMatchObject({
+      day: today(),
+      openingFloat: 50_000,
+      cashIn: 14_000,
+      cashOut: 0,
+      mada: 20_000,
+      bank: 5_000,
+      expected: 64_000,
+      counted: 63_000,
+      difference: -1_000,
+      kept: 50_000,
+      reason: 'فكة أعطيت مرتين',
+      staffNameAr: owner.nameAr,
+    });
+    const covered = await withTenant(shop.tenantId, (tx) => tx.cashClosePayment.count({ where: { closeId: closed.last?.id } }));
+    expect(covered).toBe(4);
+    const log = await withTenant(shop.tenantId, (tx) => tx.auditLog.findFirst({ where: { action: 'cash.closed', entityId: room }, select: { actorId: true, after: true } }));
+    expect(log).toMatchObject({ actorId: owner.staffId, after: { day: today(), payments: 4, opening: 50_000, expected: 64_000, counted: 63_000, difference: -1_000, kept: 50_000 } });
+
+    // Once a day; what is paid afterwards waits for the next close, from the float left.
+    expect(await closeDay(owner, room, { ...input, opening: null, counted: 50_000, cash: 0 })).toEqual({ ok: false, reason: 'closed' });
+    expect(await recordPayment(reception, a.id, 1_000, 'cash')).toMatchObject({ ok: true });
+    const next = await cashDrawer(owner, room);
+    expect(next).toMatchObject({ closedToday: true, openingFloat: 50_000, cash: 1_000, expected: 51_000 });
+    expect(next.payments.map((p) => p.amount)).toEqual([1_000]);
+  });
+
+  it('a close without a difference needs no reason, and a later close takes its float from the last one', async () => {
+    const branch = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'معرض ثالث', kind: 'showroom' } }))).id;
+    // Yesterday's close left SAR 20 in the drawer.
+    await withTenant(shop.tenantId, (tx) =>
+      tx.cashClose.create({
+        data: {
+          branchId: branch,
+          day: new Date(`${addDays(today(), -1)}T00:00:00.000Z`),
+          at: new Date(Date.now() - 86_400_000),
+          openingFloat: 0,
+          cashIn: 2_000,
+          cashOut: 0,
+          mada: 0,
+          bank: 0,
+          expected: 2_000,
+          counted: 2_000,
+          difference: 0,
+          kept: 2_000,
+          staffId: owner.staffId,
+        },
+      }),
+    );
+    await abayaOrder(branch, { amount: 10_000, method: 'cash' });
+    expect(await cashDrawer(owner, branch)).toMatchObject({ closedToday: false, openingFloat: 2_000, cash: 10_000, expected: 12_000 });
+    // The float a first close would say is not asked again.
+    expect(await closeDay(owner, branch, { opening: 99_000, counted: 12_000, kept: 2_000, reason: null, cash: 10_000 })).toEqual({ ok: true, difference: 0 });
+    const close = await withTenant(shop.tenantId, (tx) => tx.cashClose.findFirstOrThrow({ where: { branchId: branch, day: new Date(`${today()}T00:00:00.000Z`) } }));
+    expect(close).toMatchObject({ openingFloat: 2_000, cashIn: 10_000, expected: 12_000, counted: 12_000, difference: 0, kept: 2_000, reason: null });
+  });
+
+  it('is for the owner, at a showroom of their own shop', async () => {
+    await expect(cashDrawer(reception, room)).rejects.toBeInstanceOf(PermissionError);
+    await expect(closeDay(reception, room, { opening: null, counted: 0, kept: null, reason: null, cash: 0 })).rejects.toBeInstanceOf(PermissionError);
+    const workshop = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'الورشة', kind: 'workshop' } }))).id;
+    expect(await closeDay(owner, workshop, { opening: null, counted: 0, kept: null, reason: null, cash: 0 })).toEqual({ ok: false, reason: 'notFound' });
+    expect(await closeDay(foreign, room, { opening: null, counted: 0, kept: null, reason: null, cash: 0 })).toEqual({ ok: false, reason: 'notFound' });
+    expect(await closeDay(owner, 'not-an-id', { opening: null, counted: 0, kept: null, reason: null, cash: 0 })).toEqual({ ok: false, reason: 'notFound' });
+    // Another shop's owner sees its own showrooms, never this one's.
+    expect((await cashDrawer(foreign, room)).branch?.id).not.toBe(room);
+  });
+
+  it('the database keeps closes as they were made, and their figures consistent', async () => {
+    const id = (await cashDrawer(owner, room)).last?.id ?? '';
+    await expect(withTenant(shop.tenantId, (tx) => tx.cashClose.update({ where: { id }, data: { counted: 1 } }))).rejects.toThrow();
+    await expect(withTenant(shop.tenantId, (tx) => tx.cashClose.delete({ where: { id } }))).rejects.toThrow();
+    await expect(
+      withTenant(shop.tenantId, (tx) =>
+        tx.cashClose.create({
+          data: { branchId: room, day: new Date('2026-01-01'), openingFloat: 0, cashIn: 100, cashOut: 0, mada: 0, bank: 0, expected: 100, counted: 90, difference: -10, kept: 0, staffId: owner.staffId },
+        }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      withTenant(shop.tenantId, (tx) =>
+        tx.cashClose.create({
+          data: { branchId: room, day: new Date('2026-01-02'), openingFloat: 0, cashIn: 100, cashOut: 0, mada: 0, bank: 0, expected: 90, counted: 90, difference: 0, kept: 0, staffId: owner.staffId },
+        }),
+      ),
+    ).rejects.toThrow();
+    // A payment is covered by one close only.
+    const close = await withTenant(shop.tenantId, (tx) => tx.cashClosePayment.findFirstOrThrow({ where: { closeId: id } }));
+    const another = await withTenant(shop.tenantId, (tx) =>
+      tx.cashClose.create({
+        data: { branchId: room, day: new Date('2026-01-03'), openingFloat: 0, cashIn: 0, cashOut: 0, mada: 0, bank: 0, expected: 0, counted: 0, difference: 0, kept: 0, staffId: owner.staffId },
+      }),
+    );
+    await expect(withTenant(shop.tenantId, (tx) => tx.cashClosePayment.create({ data: { closeId: another.id, paymentId: close.paymentId } }))).rejects.toThrow();
+  });
+});

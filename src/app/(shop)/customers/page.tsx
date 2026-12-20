@@ -27,9 +27,9 @@ export default async function CustomersPage({ searchParams }: Props) {
 
   return (
     <>
-      {params.deleted === '1' ? (
+      {params.deleted === '1' || params.deleted === 'kept' ? (
         <p role="status" className="m-0 rounded-[10px] bg-good-bg px-3 py-2 font-semibold text-good">
-          {t('delete.done')}
+          {t(params.deleted === 'kept' ? 'delete.doneKept' : 'delete.done')}
         </p>
       ) : null}
       <SearchBox query={query} autoFocus />

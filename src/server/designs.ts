@@ -1,5 +1,4 @@
 import 'server-only';
-import { createHash, randomBytes } from 'node:crypto';
 import type { Prisma } from '@/generated/prisma/client';
 import {
   checkSpec,
@@ -16,21 +15,21 @@ import {
 } from '@/domain/catalog';
 import type { Channel, Relation } from '@/domain/customer';
 import { approvalLinkState, canApprove, canSend, designNumber, editStartsNewVersion, linkExpiry, type ApprovalLinkState, type DesignStatus } from '@/domain/design';
-import { checkDrawn, DESIGN_IMAGE, IMAGE_EXTENSION, IMAGE_MIME, SIGNATURE, SIGNATURE_MIN_INK, type ImageType } from '@/domain/image';
+import { DESIGN_IMAGE, IMAGE_MIME, SIGNATURE, SIGNATURE_MIN_INK } from '@/domain/image';
 import { freshness, isChild, MEASURES, type Freshness, type Measure, type Measurements, type Source } from '@/domain/measurements';
 import { canDesign } from '@/domain/roles';
 import { riyadhYear } from '@/i18n/format';
 import { logAccess } from './access-log';
+import { audit } from './audit';
 import { loadCatalog } from './catalog';
 import { nextNumber } from './counters';
-import { env } from './env';
-import { smsTexts } from './i18n';
-import { isUuid } from './ids';
-import { pngInkPixels } from './png';
-import { smsProvider } from './sms';
+import { isUuid, uuidv7 } from './ids';
+import { linkHashFor, linkToken, linkUrl } from './link-tokens';
+import { approvalMessage } from './messages';
+import { inkPixels, readDrawn, writePng } from './png';
 import { deleteFile, newShopFileKey, putFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
-import { PermissionError, type Viewer } from './viewer';
+import { PermissionError, type Viewer } from './permissions';
 
 /**
  * The design studio (brief rule 4): a thobe designed with the customer for one of their
@@ -157,6 +156,51 @@ export async function customerDesigns(viewer: Viewer, customerId: string): Promi
   return rows.map(listItem);
 }
 
+/** Designs with the customer (sent, or sent back with a change), the latest change first: the home's "Designs waiting" (mbHome). */
+export async function designsWaiting(tx: TenantDb, limit: number): Promise<DesignListItem[]> {
+  const rows = await tx.design.findMany({ where: { status: { in: ['sent', 'changes'] } }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: limit, select: LIST_SELECT });
+  return rows.map(listItem);
+}
+
+/** Designs sent for approval with no answer since a link went before `sentBefore`, and the one waiting longest. */
+export async function unanswered(tx: TenantDb, sentBefore: Date): Promise<{ count: number; oldest: { id: string; personName: string } | null }> {
+  const where = { status: 'sent' as const, links: { some: {}, none: { createdAt: { gt: sentBefore } } } };
+  const count = await tx.design.count({ where });
+  const oldest = count ? await tx.design.findFirst({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], select: { id: true, profile: { select: { name: true } } } }) : null;
+  return { count, oldest: oldest ? { id: oldest.id, personName: oldest.profile.name } : null };
+}
+
+/**
+ * Designs changed since `changedSince` and not approved yet whose person's measurements would stop
+ * the order (rule 3: out of date, estimated or none), the latest change first.
+ */
+export async function designsToMeasure(tx: TenantDb, changedSince: Date, now: Date): Promise<{ id: string; personName: string; freshness: 'stale' | 'estimated' | 'none' }[]> {
+  const rows = await tx.design.findMany({
+    where: { status: { not: 'approved' }, updatedAt: { gte: changedSince } },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+    take: DESIGN_LIST_LIMIT,
+    select: { id: true, customer: { select: CUSTOMER_SELECT }, profile: { select: PROFILE_SELECT } },
+  });
+  return rows.flatMap((r) => {
+    const { freshness } = personOf(r.customer, r.profile, now);
+    return freshness.state === 'valid' ? [] : [{ id: r.id, personName: r.profile.name, freshness: freshness.state }];
+  });
+}
+
+/** The person's latest design that is not approved yet: an order on the phone continues it (M8). */
+export async function openDesignId(viewer: Viewer, customerId: string, profileId: string): Promise<string | null> {
+  assertStudio(viewer);
+  if (!isUuid(customerId) || !isUuid(profileId)) return null;
+  const row = await withTenant(viewer.tenantId, (tx) =>
+    tx.design.findFirst({
+      where: { customerId, profileId, status: { not: 'approved' } },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    }),
+  );
+  return row?.id ?? null;
+}
+
 /* ---------- the person a design is for ---------- */
 
 export interface DesignMeasurements {
@@ -236,8 +280,8 @@ export async function newDesignContext(viewer: Viewer, customerId: string, profi
   if (!isUuid(customerId) || (profileId !== null && !isUuid(profileId))) return null;
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx) => {
-    const customer = await tx.customer.findUnique({
-      where: { id: customerId },
+    const customer = await tx.customer.findFirst({
+      where: { id: customerId, deletedAt: null },
       select: { ...CUSTOMER_SELECT, profiles: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } } },
     });
     if (!customer) return null;
@@ -440,7 +484,7 @@ export async function createDesign(viewer: Viewer, customerId: string, profileId
 }
 
 async function createIn(tx: TenantDb, viewer: Viewer, customerId: string, profileId: string, input: SpecInput): Promise<SaveDesignResult> {
-  const profile = await tx.customerProfile.findFirst({ where: { id: profileId, customerId }, select: { id: true } });
+  const profile = await tx.customerProfile.findFirst({ where: { id: profileId, customerId, customer: { deletedAt: null } }, select: { id: true } });
   if (!profile) return { ok: false, reason: 'notFound' };
   const check = checkSpec(input, await loadCatalog(tx));
   if (!check.ok) return { ok: false, reason: 'invalid', problems: check.problems };
@@ -507,20 +551,6 @@ export async function copyDesign(viewer: Viewer, id: string): Promise<CopyDesign
 
 /* ---------- the approval link ---------- */
 
-/** A new link token (256 random bits, in the address) and its hash (the only thing stored). */
-export function newLinkToken(): { token: string; hash: string } {
-  const token = randomBytes(32).toString('base64url');
-  return { token, hash: hashLinkToken(token) };
-}
-
-export function hashLinkToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
-
-export function linkUrl(token: string): string {
-  return new URL(`/l/${token}`, env().APP_URL).toString();
-}
-
 /** Why a design can't be shown to the customer as it stands. */
 type PriceProblem = 'noPrice' | 'notOffered';
 
@@ -532,21 +562,20 @@ function priceNow(spec: DesignSpec, catalog: ShopCatalog, child: boolean): { ok:
 }
 
 export type SendDesignResult =
-  /** delivered: false when the message could not be sent; the link works and can be copied */
-  | { ok: true; url: string; mobile: string; delivered: boolean }
+  /** The link, which can also be copied; its message is on its way */
+  | { ok: true; url: string; mobile: string }
   | { ok: false; reason: 'notFound' | 'stale' | 'approved' | 'noMobile' | 'noMessages' | 'dailyLimit' | PriceProblem }
   | { ok: false; reason: 'tooSoon'; seconds: number };
 
 /**
- * Sends the design for approval: a private link, in a text message in Arabic and English.
- * A newer link replaces the one before. Until a provider is chosen, messages go to the
- * development outbox, and a customer who prefers WhatsApp gets the text message too.
+ * Sends the design for approval: a private link, in a message in the customer's language on the
+ * channel they chose (src/server/messages.ts). A newer link replaces the one before.
  */
 export async function sendDesign(viewer: Viewer, id: string, revision: number): Promise<SendDesignResult> {
   assertStudio(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
   const now = new Date();
-  const { token, hash } = newLinkToken();
+  const linkId = uuidv7();
 
   const result = await withTenant(viewer.tenantId, async (tx) => {
     await lockDesign(tx, id);
@@ -560,7 +589,6 @@ export async function sendDesign(viewer: Viewer, id: string, revision: number): 
         spec: true,
         customer: { select: { mobile: true, channel: true } },
         profile: { select: { birthYear: true } },
-        tenant: { select: { nameAr: true, nameEn: true } },
       },
     });
     const spec = d ? parseSpec(d.spec) : null;
@@ -582,28 +610,15 @@ export async function sendDesign(viewer: Viewer, id: string, revision: number): 
 
     await tx.designLink.updateMany({ where: { designId: id, revokedAt: null }, data: { revokedAt: now } });
     await tx.designLink.create({
-      data: { tokenHash: hash, designId: id, version: d.version, createdById: viewer.staffId, createdAt: now, expiresAt: linkExpiry(now) },
+      data: { id: linkId, tokenHash: linkHashFor('design', linkId), designId: id, version: d.version, createdById: viewer.staffId, createdAt: now, expiresAt: linkExpiry(now) },
     });
     await tx.design.update({ where: { id }, data: { status: 'sent', revision: d.revision + 1, changeNote: null } });
-    await tx.designEvent.create({ data: { designId: id, version: d.version, kind: 'sent', staffId: viewer.staffId, channel: 'sms', at: now } });
-    return { ok: true as const, mobile: d.customer.mobile, number: designNumber(d.number), shop: d.tenant };
+    await tx.designEvent.create({ data: { designId: id, version: d.version, kind: 'sent', staffId: viewer.staffId, channel: d.customer.channel, at: now } });
+    await approvalMessage(tx, viewer.tenantId, { designId: id, designLinkId: linkId, designNumber: designNumber(d.number), actorId: viewer.staffId, now });
+    return { ok: true as const, mobile: d.customer.mobile };
   });
   if (!result.ok) return result;
-
-  const url = linkUrl(token);
-  const body = [
-    smsTexts('ar')('designApproval', { shop: result.shop.nameAr, no: result.number }),
-    smsTexts('en')('designApproval', { shop: result.shop.nameEn ?? result.shop.nameAr, no: result.number }),
-    url,
-  ].join('\n');
-  let delivered = true;
-  try {
-    await smsProvider().send({ to: result.mobile, body });
-  } catch (err) {
-    console.error('[sms] approval link not sent', err);
-    delivered = false;
-  }
-  return { ok: true, url, mobile: result.mobile, delivered };
+  return { ok: true, url: linkUrl('design', linkToken('design', linkId)), mobile: result.mobile };
 }
 
 export type StopLinkResult = { ok: true } | { ok: false; reason: 'notFound' | 'noLink' };
@@ -628,9 +643,9 @@ export async function stopLink(viewer: Viewer, id: string): Promise<StopLinkResu
 /* ---------- approval ---------- */
 
 export interface ApprovalFiles {
-  /** The signature, PNG 640 × 200 */
+  /** The signature, PNG 640 × 200 with transparency */
   signature: Uint8Array;
-  /** The front view the customer saw, PNG or WebP 384 × 576 */
+  /** The front view the customer saw, PNG 384 × 576 */
   image: Uint8Array;
 }
 
@@ -641,17 +656,19 @@ export type ApproveResult = { ok: true } | { ok: false; reason: ApproveProblem }
 /** How the approval came: the counter screen (a staff member) or the customer's link. */
 export type ApprovalVia = { channel: 'counter'; staffId: string; revision: number } | { channel: 'link'; linkId: string };
 
-type CheckedFiles = { signature: Uint8Array; image: Uint8Array; imageType: ImageType };
+type CheckedFiles = { signature: Uint8Array; image: Uint8Array };
 
-/** The signature and picture, checked by content: the right format and size, and ink in the box. */
+/**
+ * The signature and picture, read by content (a PNG of the exact size, and ink in the signature
+ * box) and written again here: what is stored is a PNG this server made from the pixels, never
+ * the bytes that were sent (src/server/png.ts). A signature that can't be read is refused.
+ */
 export function checkApprovalFiles(files: ApprovalFiles): { ok: true; files: CheckedFiles } | { ok: false; reason: 'signature' | 'image' } {
-  const signature = checkDrawn(files.signature, SIGNATURE);
-  if (!signature.ok) return { ok: false, reason: 'signature' };
-  const ink = pngInkPixels(files.signature);
-  if (ink !== null && ink < SIGNATURE_MIN_INK) return { ok: false, reason: 'signature' };
-  const image = checkDrawn(files.image, DESIGN_IMAGE);
-  if (!image.ok) return { ok: false, reason: 'image' };
-  return { ok: true, files: { signature: files.signature, image: files.image, imageType: image.image.type } };
+  const signature = readDrawn(files.signature, SIGNATURE);
+  if (!signature?.alpha || inkPixels(signature) < SIGNATURE_MIN_INK) return { ok: false, reason: 'signature' };
+  const image = readDrawn(files.image, DESIGN_IMAGE);
+  if (!image) return { ok: false, reason: 'image' };
+  return { ok: true, files: { signature: writePng(signature), image: writePng(image) } };
 }
 
 /** Deletes stored files, logging rather than failing: a leftover file is found by its key prefix. */
@@ -686,10 +703,10 @@ async function withApprovalFiles<R extends { ok: boolean }>(
   if (!checked.ok) return checked;
 
   const signatureKey = newShopFileKey(tenantId, 'signature', 'png');
-  const imageKey = newShopFileKey(tenantId, 'design', IMAGE_EXTENSION[checked.files.imageType]);
+  const imageKey = newShopFileKey(tenantId, 'design', 'png');
   try {
     await putFile(signatureKey, checked.files.signature, IMAGE_MIME.png);
-    await putFile(imageKey, checked.files.image, IMAGE_MIME[checked.files.imageType]);
+    await putFile(imageKey, checked.files.image, IMAGE_MIME.png);
   } catch (err) {
     await deleteFiles([signatureKey, imageKey]);
     throw err;
@@ -775,6 +792,14 @@ export async function freezeApproval(
       linkId: via.channel === 'link' ? via.linkId : null,
     },
   });
+  // Through the link nobody of the shop did it: the customer approved on their own phone.
+  await audit(tx, {
+    actorId: via.channel === 'counter' ? via.staffId : null,
+    action: 'design.approved',
+    entity: 'design',
+    entityId: designId,
+    after: { number: d.number, version: d.version, channel: via.channel, total: priced.price.total, customerId: d.customerId },
+  });
   await tx.customer.update({ where: { id: d.customerId }, data: { updatedAt: now } });
 }
 
@@ -784,6 +809,12 @@ export async function freezeApproval(
  * design not saved yet, created and approved together.
  */
 export type CounterApproval = { id: string; revision: number; input?: SpecInput } | { customerId: string; profileId: string; input: SpecInput };
+
+/** The design, or the customer and profile, a counter approval is for: bound into the page's form, so checked as sent. */
+export function isCounterTarget(target: unknown): target is { id: string } | { customerId: string; profileId: string } {
+  if (typeof target !== 'object' || target === null) return false;
+  return 'id' in target ? isUuid(target.id) : 'customerId' in target && 'profileId' in target && isUuid(target.customerId) && isUuid(target.profileId);
+}
 
 export type CounterApproveResult =
   | { ok: true; id: string; number: number; version: number }
@@ -796,7 +827,7 @@ export type CounterApproveResult =
  */
 export async function approveAtCounter(viewer: Viewer, target: CounterApproval, shownTotal: number, files: ApprovalFiles): Promise<CounterApproveResult> {
   assertStudio(viewer);
-  if ('id' in target ? !isUuid(target.id) : !isUuid(target.customerId) || !isUuid(target.profileId)) return { ok: false, reason: 'notFound' };
+  if (!isCounterTarget(target)) return { ok: false, reason: 'notFound' };
   return withApprovalFiles(viewer.tenantId, files, async (tx, keys): Promise<CounterApproveResult> => {
     const refuse = (result: Exclude<SaveDesignResult, { ok: true }>): never => {
       // "unchanged" is not a refusal here (the choices are approved as saved); it can't reach this.

@@ -11,6 +11,7 @@ import {
   customerAccessLog,
   deleteCustomer,
   exportCustomer,
+  findByMobile,
   getCustomer,
   PROFILES_MAX,
   removeProfile,
@@ -65,11 +66,13 @@ const input = (over: Partial<CustomerInput> = {}): CustomerInput => ({
   homeBranchId: shop.branchId,
   vip: false,
   channel: 'whatsapp',
+  language: 'ar',
   marketingConsent: false,
   notes: null,
   isCompany: false,
   vatNumber: null,
   poNumber: null,
+  address: null,
   ...over,
 });
 
@@ -94,14 +97,21 @@ afterAll(async () => {
 
 describe('creating and changing customers', () => {
   it('gives a person a first profile of their own, and a company none', async () => {
-    const person = await getCustomer(reception, await create({ name: 'ماجد الدوسري', mobile: '+966551110001' }));
+    const made = await saveCustomer(reception, null, input({ name: 'ماجد الدوسري', mobile: '+966551110001' }));
+    if (!made.ok) throw new Error(made.reason);
+    const person = await getCustomer(reception, made.id);
     expect(person?.profiles).toMatchObject([{ name: 'ماجد الدوسري', relation: 'self', sets: [], freshness: { state: 'none' } }]);
+    // The phone goes straight on to measure that person.
+    expect(made.profileId).toBe(person?.profiles[0]?.id);
 
     const company = await getCustomer(
       reception,
-      await create({ name: 'مدارس الروابي', mobile: '+966551110002', isCompany: true, vatNumber: '300000000000003', poNumber: 'PO-77' }),
+      await create({ name: 'مدارس الروابي', mobile: '+966551110002', isCompany: true, vatNumber: '300000000000003', poNumber: 'PO-77', address: 'حي الملقا، الرياض' }),
     );
-    expect(company).toMatchObject({ isCompany: true, vatNumber: '300000000000003', poNumber: 'PO-77', profiles: [] });
+    expect(company).toMatchObject({ isCompany: true, vatNumber: '300000000000003', poNumber: 'PO-77', address: 'حي الملقا، الرياض', profiles: [] });
+    expect(await saveCustomer(reception, null, input({ name: 'شركة', mobile: '+966551110015', isCompany: true }))).not.toHaveProperty('profileId');
+    // Only a company keeps an address: its tax invoices print it.
+    expect(await getCustomer(reception, await create({ name: 'سالم الدوسري', mobile: '+966551110014', address: 'حي النرجس' }))).toMatchObject({ address: null });
   });
 
   it('keeps a mobile number to one customer per shop, and says who has it', async () => {
@@ -200,6 +210,27 @@ describe('search', () => {
   });
 });
 
+describe('the phone starts from the mobile number', () => {
+  it('finds the shop’s customer however the number is written', async () => {
+    const id = await create({ name: 'عبدالعزيز', mobile: '+966551110016' });
+    for (const typed of ['0551110016', '055 111 0016', '+966551110016', '966551110016', '٠٥٥١١١٠٠١٦']) {
+      expect(await findByMobile(reception, typed)).toEqual({ kind: 'found', id });
+    }
+  });
+
+  it('offers a new customer for a valid number no one has, and nothing for a number that is not one', async () => {
+    expect(await findByMobile(reception, '0551110099')).toEqual({ kind: 'new', mobile: '+966551110099' });
+    for (const typed of ['', '0551', '0451110099', 'خالد', '05511100990']) expect(await findByMobile(reception, typed)).toEqual({ kind: 'invalid' });
+  });
+
+  it('looks only in the shop’s own customers, and only for those who take orders', async () => {
+    // createShop gives both shops a customer with +966551234821.
+    expect(await findByMobile(reception, '0551234821')).toEqual({ kind: 'found', id: shop.customerId });
+    expect(await findByMobile(await viewerAs(other, 'reception'), '0551234821')).toEqual({ kind: 'found', id: other.customerId });
+    await expect(findByMobile(tailor, '0551234821')).rejects.toThrow(PermissionError);
+  });
+});
+
 describe('profiles', () => {
   it('adds family members, up to the limit, and removes one without measurements', async () => {
     const id = await create({ name: 'عبدالله الزهراني', mobile: '+966551110005' });
@@ -271,6 +302,26 @@ describe('measurements', () => {
     await saveMeasurements(reception, id, profile, typed(KHALID, 'estimate'));
     expect((await getCustomer(reception, id))?.profiles[0]?.freshness).toEqual({ state: 'estimated' });
     expect(await saveMeasurements(reception, id, profile, typed(KHALID, 'body'))).toMatchObject({ ok: true, changed: [] });
+  });
+
+  it('only confirms, on the phone, values still the same as a valid set, whatever its source', async () => {
+    const id = await create({ name: 'مشعل', mobile: '+966551110017' });
+    const profile = (await getCustomer(reception, id))?.profiles[0]?.id ?? '';
+    await saveMeasurements(reception, id, profile, typed(KHALID, 'sample'));
+    const phone = { ...typed(KHALID, 'body'), confirmsValid: true };
+    expect(await saveMeasurements(reception, id, profile, phone)).toEqual({ ok: false, reason: 'unchanged' });
+    expect((await getCustomer(reception, id))?.profiles[0]?.sets).toHaveLength(1);
+    // At the counter, the same values taken on the body are a new set.
+    expect(await saveMeasurements(reception, id, profile, typed(KHALID, 'body'))).toMatchObject({ ok: true, changed: [] });
+
+    // Out of date, the same values are saved again: the staff has measured again.
+    const old = await create({ name: 'متعب', mobile: '+966551110018' });
+    const person = (await getCustomer(reception, old))?.profiles[0]?.id ?? '';
+    await withTenant(shop.tenantId, (tx) =>
+      tx.measurementSet.create({ data: { profileId: person, takenById: reception.staffId, source: 'body', takenAt: new Date(Date.now() - 400 * 864e5), ...KHALID } }),
+    );
+    expect(await saveMeasurements(reception, old, person, phone)).toMatchObject({ ok: true, changed: [] });
+    expect((await getCustomer(reception, old))?.profiles[0]?.freshness.state).toBe('valid');
   });
 
   it('runs the quick check on real measurements only, and flags a change over 3 cm', async () => {
@@ -374,7 +425,7 @@ describe('the customer’s rights', () => {
     await saveMeasurements(reception, id, profile, typed(KHALID, 'body'));
 
     await expect(deleteCustomer(reception, id)).rejects.toThrow(PermissionError);
-    expect(await deleteCustomer(owner, id)).toEqual({ ok: true });
+    expect(await deleteCustomer(owner, id)).toEqual({ ok: true, kept: 0 });
     expect(await getCustomer(owner, id)).toBeNull();
     expect(await deleteCustomer(owner, id)).toEqual({ ok: false, reason: 'notFound' });
 

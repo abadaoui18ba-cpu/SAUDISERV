@@ -1,7 +1,14 @@
 import 'dotenv/config';
+import { afterAll } from 'vitest';
+import { stopJobQueue } from '@/server/queue';
 
 for (const name of ['DATABASE_URL', 'DATABASE_OWNER_URL']) {
   if (!process.env[name]) {
     throw new Error(`${name} is not set. Database tests need a running database: see CLAUDE.md (docker compose up -d db).`);
   }
 }
+
+// Services that queue a message start the app's queue client: stop it, so the test file can end.
+afterAll(async () => {
+  await stopJobQueue();
+});

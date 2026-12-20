@@ -1,5 +1,6 @@
 import 'server-only';
-import { createTranslator, type AbstractIntlMessages } from 'next-intl';
+// The core of next-intl's own translator, without React, so the worker can load it too.
+import { createTranslator, type AbstractIntlMessages } from 'use-intl/core';
 import type { Locale } from '@/i18n/config';
 import ar from '../../messages/ar.json';
 import en from '../../messages/en.json';
@@ -21,4 +22,13 @@ export function smsTexts(locale: Locale) {
 export function screenMessages(): Record<Locale, AbstractIntlMessages> {
   const pick = (m: (typeof MESSAGES)[Locale]) => ({ studio: m.studio, catalog: m.catalog, shell: { otherLanguage: m.shell.otherLanguage } });
   return { ar: pick(MESSAGES.ar), en: pick(MESSAGES.en) };
+}
+
+/**
+ * The tax documents' texts (invoices, credit notes, the receipt). These are printed in Arabic and
+ * English together: every invoice must be in Arabic (VAT Implementing Regulations, article 53;
+ * E-Invoicing Detailed Guidelines 5.7), with English beside it for those who read it.
+ */
+export function documentTexts(locale: Locale) {
+  return createTranslator({ locale, messages: MESSAGES[locale], namespace: 'invoiceDocument' });
 }

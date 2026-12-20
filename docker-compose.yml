@@ -1,9 +1,18 @@
-# Local runs. Copy .env.example to .env first.
+# Local runs. Copy .env.example to .env first; for the app profile, give AUTH_SECRET a random value
+# (openssl rand -base64 48): the built app refuses the example.
 #   docker compose up -d db storage                  database and file storage only (for `pnpm dev`)
 #   docker compose run --rm tools pnpm db:migrate    app database role and migrations (again after upgrades)
 #   docker compose run --rm tools pnpm db:seed       demo shop "Al Noor Tailoring" (optional)
 #   docker compose --profile app up -d               the app on http://localhost:3000 and the job worker
+#   docker compose run --rm -v ./backups:/app/backups tools pnpm backup   back up everything (docs/operations.md)
+#   docker compose run --rm tools pnpm admin add 05XXXXXXXX               let someone from Khayt's team see the visits
+# On a server, deploy/setup-server.sh does all of this and puts Caddy (profile "public") in front for HTTPS
+# (docs/operations.md, "The server").
 name: khayt
+
+# Each container's own log: Docker's "local" driver keeps at most about 100 MB of it.
+x-logging: &logging
+  driver: local
 
 x-app-env: &app-env
   DATABASE_URL: postgresql://khayt_app:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-khayt}
@@ -16,6 +25,7 @@ x-app-env: &app-env
   S3_FORCE_PATH_STYLE: "true"
   APP_URL: ${APP_URL:-http://localhost:3000}
   AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+  TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
   SMS_DRIVER: ${SMS_DRIVER:-dev}
   DEV_OUTBOX_KEY: ${DEV_OUTBOX_KEY:-}
 
@@ -27,7 +37,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-khayt}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    restart: unless-stopped
+    logging: *logging
     volumes:
       - db-data:/var/lib/postgresql/data
     healthcheck:
@@ -45,7 +57,9 @@ services:
       ROOT_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?Set S3_ACCESS_KEY_ID in .env}
       ROOT_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?Set S3_SECRET_ACCESS_KEY in .env}
     ports:
-      - "9000:9000"
+      - "127.0.0.1:9000:9000"
+    restart: unless-stopped
+    logging: *logging
     volumes:
       - storage-data:/data
 
@@ -71,10 +85,12 @@ services:
       target: app
     init: true
     restart: unless-stopped
+    logging: *logging
     environment:
       <<: *app-env
+    # This computer only: on a server the app is reached through the proxy below, never directly.
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       db:
         condition: service_healthy
@@ -89,12 +105,35 @@ services:
     command: ["pnpm", "worker"]
     init: true
     restart: unless-stopped
+    logging: *logging
     environment:
       <<: *app-env
     depends_on:
       db:
         condition: service_healthy
 
+  # HTTPS in front of the app on a server: Caddy gets the certificate for DOMAIN and renews it by
+  # itself, sends http:// on to https://, and passes requests to the app (deploy/Caddyfile).
+  proxy:
+    profiles: ["public"]
+    image: caddy:2-alpine
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - app
+
 volumes:
   db-data:
   storage-data:
+  caddy-data:
+  caddy-config:

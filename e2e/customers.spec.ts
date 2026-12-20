@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { asOwner, DEMO_TENANT_ID, testMobile } from './support/db';
 import {
   arabicDigits,

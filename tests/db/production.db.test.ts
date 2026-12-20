@@ -40,6 +40,7 @@ import {
   lockDevice,
   setWorkerPin,
   signOutDevice,
+  tabletViewer,
   tabletWorkers,
   unlockWorker,
   type CurrentDevice,
@@ -235,7 +236,7 @@ describe('sending pieces to the workshop', () => {
 
   it('moves nothing on a cancelled order', async () => {
     const p = await abayaOrder();
-    expect(await cancelOrder(owner, p.orderId, 'غيّر رأيه')).toMatchObject({ ok: true });
+    expect(await cancelOrder(owner, p.orderId, { reason: 'غيّر رأيه', refund: null })).toMatchObject({ ok: true });
     expect(await advancePiece(owner, p.itemId, 'new')).toEqual({ ok: false, reason: 'notAllowed' });
     expect(await assignStages(owner, p.itemId, { sew: tailorA.staffId })).toEqual({ ok: false, reason: 'notAllowed' });
     const board = await productionBoard(owner);
@@ -572,14 +573,23 @@ describe('the workshop tablet', () => {
     expect(await unlockWorker(device, tailorA.staffId, '2580')).toMatchObject({ ok: false, reason: 'wait' });
     expect((await listTeam(owner)).find((r) => r.id === tailorA.staffId)?.pin).toBe('wait');
 
-    // After the wait, the right PIN signs in and the count starts again.
+    // After the wait, the right PIN signs in; the wrong ones still count until a day after the first.
+    const pinState = () =>
+      withTenant(shop.tenantId, (tx) => tx.staff.findUniqueOrThrow({ where: { id: tailorA.staffId }, select: { pinFailures: true, pinFailedSince: true, pinLockedUntil: true } }));
     await withTenant(shop.tenantId, (tx) => tx.staff.update({ where: { id: tailorA.staffId }, data: { pinLockedUntil: new Date(Date.now() - 1000) } }));
     expect(await unlockWorker(device, tailorA.staffId, '2580')).toEqual({ ok: true });
     expect((await refresh()).worker).toMatchObject({ id: tailorA.staffId, role: 'tailor', stage: 'sew' });
-    const reset = await withTenant(shop.tenantId, (tx) => tx.staff.findUniqueOrThrow({ where: { id: tailorA.staffId }, select: { pinFailures: true, pinLockedUntil: true } }));
-    expect(reset).toEqual({ pinFailures: 0, pinLockedUntil: null });
+    expect(await unlockWorker(device, tailorA.staffId, '0000')).toEqual({ ok: false, reason: 'wrong', triesLeft: PIN_TRIES - 1, stopped: false });
+    expect((await pinState()).pinFailures).toBe(PIN_TRIES + 1);
 
-    // Ten in a row stop the PIN.
+    // A day after the first, they no longer count, and the right PIN clears them.
+    await withTenant(shop.tenantId, (tx) => tx.staff.update({ where: { id: tailorA.staffId }, data: { pinFailedSince: new Date(Date.now() - 25 * 3_600_000) } }));
+    expect(await unlockWorker(device, tailorA.staffId, '2580')).toEqual({ ok: true });
+    expect(await pinState()).toEqual({ pinFailures: 0, pinFailedSince: null, pinLockedUntil: null });
+    expect(await unlockWorker(device, tailorA.staffId, '0000')).toEqual({ ok: false, reason: 'wrong', triesLeft: PIN_TRIES - 1, stopped: false });
+    expect(Date.now() - ((await pinState()).pinFailedSince?.getTime() ?? 0)).toBeLessThan(60_000);
+
+    // Ten within a day stop the PIN.
     await withTenant(shop.tenantId, (tx) => tx.staff.update({ where: { id: tailorA.staffId }, data: { pinFailures: PIN_STOP_AFTER - 1 } }));
     expect(await unlockWorker(device, tailorA.staffId, '0000')).toEqual({ ok: false, reason: 'wrong', triesLeft: PIN_TRIES, stopped: true });
     expect(await unlockWorker(device, tailorA.staffId, '2580')).toEqual({ ok: false, reason: 'stopped' });
@@ -587,6 +597,10 @@ describe('the workshop tablet', () => {
     expect((await listTeam(owner)).find((r) => r.id === tailorA.staffId)?.pin).toBe('stopped');
     const audits = await withTenant(shop.tenantId, (tx) => tx.auditLog.findMany({ where: { entityId: tailorA.staffId, action: { in: ['staff.pin_locked', 'staff.pin_stopped'] } } }));
     expect(audits.map((a) => a.action).sort()).toEqual(['staff.pin_locked', 'staff.pin_stopped']);
+    // Every wrong PIN is in the log, for the owner to see someone trying another worker's.
+    const wrong = await withTenant(shop.tenantId, (tx) => tx.auditLog.findMany({ where: { entityId: tailorA.staffId, action: 'staff.pin_wrong' }, select: { after: true } }));
+    expect(wrong).toHaveLength(PIN_TRIES - 1 + 2);
+    expect(wrong[0]?.after).toEqual({ device: device.id, failures: 1 });
 
     expect(await setWorkerPin(owner, tailorA.staffId, '3691')).toEqual({ ok: true });
     expect(await unlockWorker(device, tailorA.staffId, '3691')).toEqual({ ok: true });
@@ -607,6 +621,17 @@ describe('the workshop tablet', () => {
 
     await lockDevice(device);
     expect((await refresh()).worker).toBeNull();
+
+    // Looking at the tablet doesn't keep it theirs; doing something does.
+    await unlockWorker(device, tailorA.staffId, '3691');
+    const soon = new Date(Date.now() + 60_000);
+    await withTenant(shop.tenantId, (tx) => tx.workshopDevice.update({ where: { id: device.id }, data: { workerUntil: soon } }));
+    const looking = await refresh();
+    expect(tabletViewer(looking)).toEqual({ tenantId: shop.tenantId, staffId: tailorA.staffId, role: 'tailor' });
+    expect(looking.worker?.until).toEqual(soon);
+    expect((await refresh()).worker?.until).toEqual(soon);
+    await deviceActor(looking);
+    expect((await refresh()).worker?.until.getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
 
     // Five minutes without a tap sign the worker out.
     await unlockWorker(device, tailorA.staffId, '3691');

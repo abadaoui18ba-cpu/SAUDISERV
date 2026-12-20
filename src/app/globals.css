@@ -280,6 +280,12 @@
     border-radius: calc(var(--r) - 5px);
     pointer-events: none;
   }
+  .k-sewn[data-tone='bad']::after {
+    border-color: color-mix(in srgb, var(--bad) 45%, transparent);
+  }
+  .k-sewn[data-tone='good']::after {
+    border-color: color-mix(in srgb, var(--good) 45%, transparent);
+  }
   .k-btn-sewn {
     position: relative;
   }
@@ -289,6 +295,60 @@
     inset: 3px;
     border: 1px dashed color-mix(in srgb, var(--brand-ink) 50%, transparent);
     border-radius: 999px;
+    pointer-events: none;
+  }
+
+  /* the phone steps' main button, full width at the foot of the screen (prototype .mb-next) */
+  .k-next {
+    position: relative;
+    display: flex;
+    min-height: 54px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 14px;
+    padding: 0 18px;
+    background: var(--brand);
+    color: var(--brand-ink);
+    font-size: 16px;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .k-next::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border: 1px dashed color-mix(in srgb, var(--brand-ink) 50%, transparent);
+    border-radius: 11px;
+    pointer-events: none;
+  }
+  .k-next:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  /* the phone home's "New order", the brand's big tap target (prototype .mb-cta) */
+  .k-cta {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    border-radius: 16px;
+    padding: 16px;
+    background: var(--brand);
+    color: var(--brand-ink);
+    text-align: start;
+    text-decoration: none;
+  }
+  .k-cta::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border: 1px dashed color-mix(in srgb, var(--brand-ink) 50%, transparent);
+    border-radius: 12px;
     pointer-events: none;
   }
 

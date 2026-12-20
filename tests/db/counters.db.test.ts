@@ -17,12 +17,13 @@ afterAll(async () => {
 
 describe('per-shop counters', () => {
   it('count up by one, separately for each shop and each counter', async () => {
-    const first = await withTenant(a.tenantId, (tx) => nextNumber(tx, 'invoice'));
-    const second = await withTenant(a.tenantId, (tx) => nextNumber(tx, 'invoice'));
-    const otherShop = await withTenant(b.tenantId, (tx) => nextNumber(tx, 'invoice'));
+    const first = await withTenant(a.tenantId, (tx) => nextNumber(tx, 'credit_note'));
+    const second = await withTenant(a.tenantId, (tx) => nextNumber(tx, 'credit_note'));
+    const otherShop = await withTenant(b.tenantId, (tx) => nextNumber(tx, 'credit_note'));
     expect([first, second, otherShop]).toEqual([1, 2, 1]);
-    // Orders start at A-1001, which createShop already took in each shop.
+    // Orders start at A-1001 and invoices at INV-1, which createShop already took in each shop.
     expect(await withTenant(a.tenantId, (tx) => nextNumber(tx, 'order'))).toBe(1002);
+    expect(await withTenant(a.tenantId, (tx) => nextNumber(tx, 'invoice'))).toBe(2);
   });
 
   it('give a number back when the transaction rolls back, so none is skipped', async () => {

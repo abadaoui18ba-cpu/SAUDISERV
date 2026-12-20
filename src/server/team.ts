@@ -6,8 +6,8 @@ import { env } from './env';
 import { smsTexts } from './i18n';
 import { isUuid } from './ids';
 import { smsProvider } from './sms';
-import { withTenant } from './tenant';
-import { assertCanManageShop, type Viewer } from './viewer';
+import { withTenant, type TenantDb } from './tenant';
+import { assertCanManageShop, type Viewer } from './permissions';
 
 /** Wait before the same person can be invited again. */
 const REINVITE_AFTER_MINUTES = 10;
@@ -90,6 +90,15 @@ export type SaveStaffResult =
   | { ok: false; reason: 'notFound' | 'mobileTaken' | 'keepOwner' | 'branchInactive' };
 
 /**
+ * One change to a shop's team at a time: two owners changing each other's role at once can't
+ * both see the other still an owner and leave none, and invitations can't pass the day's limit
+ * together.
+ */
+async function lockTeam(tx: TenantDb, tenantId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`team:${tenantId}`}))`;
+}
+
+/**
  * Adds a person (id null) or changes one. Changing the mobile number of someone who has
  * joined disconnects their account: the new number has to be invited.
  */
@@ -99,6 +108,7 @@ export async function saveStaff(viewer: Viewer, id: string | null, input: StaffI
   if (!isUuid(input.branchId)) return { ok: false, reason: 'branchInactive' };
 
   return withTenant(viewer.tenantId, async (tx): Promise<SaveStaffResult> => {
+    await lockTeam(tx, viewer.tenantId);
     const existing = id
       ? await tx.staff.findUnique({
           where: { id },
@@ -129,7 +139,7 @@ export async function saveStaff(viewer: Viewer, id: string | null, input: StaffI
       ...input,
       dailyCapacity: hasDailyCapacity(input.role) ? input.dailyCapacity : null,
       // The tablet PIN is for the workshop roles only.
-      ...(hasDailyCapacity(input.role) ? {} : { pinHash: null, pinFailures: 0, pinLockedUntil: null }),
+      ...(hasDailyCapacity(input.role) ? {} : { pinHash: null, pinFailures: 0, pinFailedSince: null, pinLockedUntil: null }),
       ...(mobileChanged ? { userId: null, invitedAt: null } : {}),
       ...(!input.active ? { invitedAt: null } : {}),
     };
@@ -159,6 +169,7 @@ export async function inviteStaff(viewer: Viewer, id: string): Promise<InviteRes
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
 
   const result = await withTenant(viewer.tenantId, async (tx) => {
+    await lockTeam(tx, viewer.tenantId);
     const person = await tx.staff.findUnique({ where: { id }, select: { mobile: true, userId: true, active: true, invitedAt: true } });
     if (!person) return { ok: false as const, reason: 'notFound' as const };
     if (!person.active) return { ok: false as const, reason: 'inactive' as const };
@@ -196,6 +207,7 @@ export async function removeAccess(viewer: Viewer, id: string): Promise<RemoveAc
   assertCanManageShop(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
   return withTenant(viewer.tenantId, async (tx): Promise<RemoveAccessResult> => {
+    await lockTeam(tx, viewer.tenantId);
     const team = await tx.staff.findMany({ select: { id: true, role: true, active: true, userId: true } });
     const person = team.find((s) => s.id === id);
     if (!person) return { ok: false, reason: 'notFound' };

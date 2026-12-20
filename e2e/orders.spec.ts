@@ -1,7 +1,8 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
 import { addDays, addWorkDays, riyadhDay, type Weekday } from '../src/domain/calendar';
 import { asOwner, DEMO_TENANT_ID, testMobile } from './support/db';
-import { createCustomer, drawSignature, expectNoSidewaysScroll, saveFirstMeasures, signInAsDemoOwner, signUpNewShop, uniqueName } from './support/flows';
+import { createCustomer, drawSignature, expectNoSidewaysScroll, expectPdf, saveFirstMeasures, signInAsDemoOwner, signUpNewShop, uniqueName } from './support/flows';
 
 /**
  * M4 at the counter: orders in the demo shop for customers with test numbers, which the next
@@ -10,17 +11,6 @@ import { createCustomer, drawSignature, expectNoSidewaysScroll, saveFirstMeasure
 
 /** The demo shop works Saturday to Thursday. */
 const DEMO_WEEK: Weekday[] = [6, 0, 1, 2, 3, 4];
-
-/** A printed document as the browser gets it: a PDF, made on request. Returns its bytes. */
-async function expectPdf(page: Page, link: Locator): Promise<string> {
-  await expect(link).toHaveAttribute('target', '_blank');
-  const response = await page.request.get((await link.getAttribute('href'))!);
-  expect(response.status()).toBe(200);
-  expect(response.headers()['content-type']).toBe('application/pdf');
-  const pdf = (await response.body()).toString('latin1');
-  expect(pdf.startsWith('%PDF-')).toBe(true);
-  return pdf;
-}
 
 /** The order's number, from the address of its page. */
 function orderNumberIn(page: Page): string {
@@ -67,6 +57,8 @@ test.describe('in the demo shop', () => {
     // The tag and the workshop sheet, as PDFs; an alteration has no approved picture.
     await expectPdf(page, page.getByRole('link', { name: 'بطاقة الطلب' }));
     expect(await expectPdf(page, page.getByRole('link', { name: 'ورقة الورشة' }))).not.toContain('/Subtype /Image');
+    // The receipt he keeps: the shop's simplified tax invoice (its QR code is drawn as vector paths, checked in tax-documents.test.ts).
+    await expectPdf(page, page.getByRole('link', { name: 'الإيصال' }));
 
     // The customer asks for a later day, and a fitting before it.
     const today = riyadhDay(new Date());
@@ -110,15 +102,22 @@ test.describe('in the demo shop', () => {
     await expect(page.getByRole('link', { name: `A-${number}` }).first()).toBeVisible();
     await expectNoSidewaysScroll(page);
 
-    // Nothing cut and nothing paid: it can be cancelled, with a reason, and then prints nothing.
+    // Nothing cut and nothing paid: it can be cancelled, with a reason; a credit note cancels its
+    // tax invoice, and it then prints nothing.
     await page.goto(`/orders/${number}`);
     const cancel = changes.getByRole('region', { name: 'إلغاء الطلب' });
+    await expect(cancel.getByText(/^تُلغى الفاتورة INV-\d+ بإشعار دائن\.$/)).toBeVisible();
     await cancel.getByLabel('السبب').fill('غيّر العميل رأيه.');
     await cancel.getByRole('button', { name: 'إلغاء الطلب' }).click();
     await expect(page.getByText(/^أُلغي في .+\. السبب: غيّر العميل رأيه\.$/)).toBeVisible();
     await expect(page.getByRole('link', { name: 'بطاقة الطلب' })).toHaveCount(0);
     await expect(changes).toHaveCount(0);
     expect((await page.request.get(`/orders/${number}/tag`)).status()).toBe(404);
+    await page.getByRole('link', { name: 'الدفعات', exact: true }).click();
+    const invoices = page.getByRole('region', { name: 'الفاتورة الضريبية' });
+    await expect(invoices.getByText(/^أُلغيت بالإشعار CN-\d+$/)).toBeVisible();
+    await expect(invoices.getByText('يلغي الفاتورة', { exact: false })).toContainText('غيّر العميل رأيه.');
+    await expectPdf(page, invoices.getByRole('link', { name: /^CN-\d+$/ }));
 
     // Cancelled orders leave the open list, and stay under All.
     await page.goto(`/orders?q=${mobile.local}`);
@@ -126,12 +125,21 @@ test.describe('in the demo shop', () => {
     await page.goto(`/orders?f=all&q=${mobile.local}`);
     await expect(page.getByRole('link', { name: `A-${number}` }).first()).toBeVisible();
 
-    // His page lists it; a customer with an order is not deleted yet (that comes with invoices, M6).
+    // His page lists it. With nothing open and nothing owed he can be deleted: the shop keeps the
+    // order and its invoices, without his details.
     await page.goto(`/customers/${customerId}`);
     await expect(page.getByRole('region', { name: 'الطلبات' }).getByRole('listitem').filter({ hasText: `A-${number}` })).toContainText('ملغى');
     await page.goto(`/customers/${customerId}/delete`);
-    await expect(page.getByText(/^لهذا العميل طلبات، فلا يمكن حذفه الآن\./)).toBeVisible();
-    await expect(page.getByRole('button', { name: 'حذف نهائي' })).toHaveCount(0);
+    await expect(page.getByText('يحتفظ المحل بطلبه مع المدفوعات والفواتير الضريبية لسجلاته، دون اسمه أو رقمه أو مقاساته أو ملاحظاته.')).toBeVisible();
+    await page.getByLabel('أفهم أن الحذف نهائي').check();
+    await page.getByRole('button', { name: 'حذف نهائي' }).click();
+    await expect(page).toHaveURL(/\/customers\?deleted=kept$/);
+    await expect(page.getByText('حُذف العميل وبياناته. تبقى طلباته وفواتيره دونها.')).toBeVisible();
+    expect((await page.goto(`/customers/${customerId}`))?.status()).toBe(404);
+    await page.goto(`/orders/${number}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'عميل محذوف' })).toBeVisible();
+    await expect(page.getByText(name)).toHaveCount(0);
+    await expect(page.getByText('تقصير الكمين 2 سم.')).toHaveCount(0);
   });
 
   test('an order from an approved design waits for out-of-date measurements to be checked; two pieces, rush and a deposit by mada', async ({ page }, info) => {
@@ -191,8 +199,11 @@ test.describe('in the demo shop', () => {
     await expect(page.getByText('مستعجل', { exact: true })).toBeVisible();
     await expect(page.getByText('2 × ثوب · جديد')).toBeVisible();
     await expect(page.getByText(/مثبّت في هذا الطلب$/)).toBeVisible();
-    // Something was paid: cancelling waits for refunds and credit notes (M6).
-    await expect(page.getByText(/^دُفع مبلغ على هذا الطلب\./)).toBeVisible();
+    // Nothing cut yet: cancelling would give back what was paid, and cancel its tax invoice.
+    const cancel = page.getByRole('complementary', { name: 'تعديلات' }).getByRole('region', { name: 'إلغاء الطلب' });
+    await expect(cancel.getByText(/^المبلغ المُعاد: /)).toBeVisible();
+    await expect(cancel.getByLabel('طريقة الإعادة')).toHaveValue('cash');
+    await expect(cancel.getByText(/^تُلغى الفاتورة INV-\d+ بإشعار دائن\.$/)).toBeVisible();
 
     // The workshop sheet carries the front view he approved.
     expect(await expectPdf(page, page.getByRole('link', { name: 'ورقة الورشة' }))).toContain('/Subtype /Image');

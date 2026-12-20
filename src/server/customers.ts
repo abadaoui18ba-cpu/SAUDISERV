@@ -1,5 +1,5 @@
 import 'server-only';
-import type { Prisma } from '@/generated/prisma/client';
+import type { Language, Prisma } from '@/generated/prisma/client';
 import { contactRules, mobileTail, type Channel, type Relation } from '@/domain/customer';
 import {
   changedMeasures,
@@ -18,7 +18,7 @@ import {
   type Unit,
   type Warning,
 } from '@/domain/measurements';
-import { toLatinDigits } from '@/domain/phone';
+import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
 import { can, canOpen } from '@/domain/roles';
 import { parseCustomerQuery, searchKey, type CustomerQuery } from '@/domain/search';
 import { riyadhYear } from '@/i18n/format';
@@ -26,10 +26,11 @@ import { logAccess, type AccessAction } from './access-log';
 import { audit } from './audit';
 import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
+import { customerMessagesForExport, stopCustomerMessages, type MessageExport } from './messages';
 import { customerOrdersForExport, hasOrders, type OrderExport } from './orders';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
-import { assertCanManageShop, PermissionError, type Viewer } from './viewer';
+import { assertCanManageShop, PermissionError, type Viewer } from './permissions';
 
 /**
  * Customers, the people they order for (profiles), and their measurements. The owner and the
@@ -103,7 +104,7 @@ export async function searchCustomers(viewer: Viewer, typed: string): Promise<Cu
   const query = parseCustomerQuery(typed);
   const rows = await withTenant(viewer.tenantId, (tx) =>
     tx.customer.findMany({
-      where: whereFor(query),
+      where: { ...whereFor(query), deletedAt: null },
       orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       take: LIST_LIMIT + 1,
       select: { id: true, name: true, mobile: true, vip: true, isCompany: true },
@@ -115,6 +116,22 @@ export async function searchCustomers(viewer: Viewer, typed: string): Promise<Cu
     more: rows.length > LIST_LIMIT,
     exactId: query.kind === 'mobile' ? (rows[0]?.id ?? null) : null,
   };
+}
+
+export type MobileLookup =
+  | { kind: 'found'; id: string }
+  /** A whole number that no customer of the shop has: a new customer, in E.164 */
+  | { kind: 'new'; mobile: string }
+  /** Not a Saudi mobile number (yet) */
+  | { kind: 'invalid' };
+
+/** The counter types a customer's mobile number (rule 1): the customer who has it, or a new one. */
+export async function findByMobile(viewer: Viewer, typed: string): Promise<MobileLookup> {
+  assertCustomers(viewer);
+  const mobile = normalizeSaudiMobile(typed.slice(0, 40));
+  if (!mobile) return { kind: 'invalid' };
+  const found = await withTenant(viewer.tenantId, (tx) => tx.customer.findFirst({ where: { mobile, deletedAt: null }, select: { id: true } }));
+  return found ? { kind: 'found', id: found.id } : { kind: 'new', mobile };
 }
 
 /* ---------- one customer ---------- */
@@ -150,12 +167,15 @@ export interface CustomerView {
   homeBranchEn: string | null;
   vip: boolean;
   channel: Channel;
+  /** The language of the messages they get */
+  language: Language;
   marketingConsent: boolean;
   marketingConsentAt: Date | null;
   notes: string | null;
   isCompany: boolean;
   vatNumber: string | null;
   poNumber: string | null;
+  address: string | null;
   createdAt: Date;
   profiles: ProfileView[];
 }
@@ -166,8 +186,8 @@ export async function getCustomer(viewer: Viewer, id: string): Promise<CustomerV
   if (!isUuid(id)) return null;
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx) => {
-    const c = await tx.customer.findUnique({
-      where: { id },
+    const c = await tx.customer.findFirst({
+      where: { id, deletedAt: null },
       select: {
         id: true,
         name: true,
@@ -175,12 +195,14 @@ export async function getCustomer(viewer: Viewer, id: string): Promise<CustomerV
         homeBranchId: true,
         vip: true,
         channel: true,
+        language: true,
         marketingConsent: true,
         marketingConsentAt: true,
         notes: true,
         isCompany: true,
         vatNumber: true,
         poNumber: true,
+        address: true,
         createdAt: true,
         homeBranch: { select: { nameAr: true, nameEn: true } },
         profiles: {
@@ -254,21 +276,25 @@ export interface CustomerInput {
   homeBranchId: string;
   vip: boolean;
   channel: Channel;
+  language: Language;
   marketingConsent: boolean;
   notes: string | null;
   isCompany: boolean;
   vatNumber: string | null;
   poNumber: string | null;
+  /** A company's address, for its tax invoices */
+  address: string | null;
 }
 
 export type SaveCustomerResult =
-  | { ok: true; id: string }
+  /** profileId: the person made for a new customer who isn't a company */
+  | { ok: true; id: string; profileId?: string }
   | { ok: false; reason: 'notFound' | 'branchInvalid' }
   /** Another customer of the shop has this number. */
   | { ok: false; reason: 'mobileTaken'; holderId: string };
 
 /** Fields whose change is written to the audit log, by name only: the log keeps no personal data. */
-const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'marketingConsent', 'notes', 'isCompany', 'vatNumber', 'poNumber'] as const;
+const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'language', 'marketingConsent', 'notes', 'isCompany', 'vatNumber', 'poNumber', 'address'] as const;
 
 /**
  * Creates a customer (id null) with a first profile for themselves (a company starts with
@@ -284,8 +310,8 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
 
   return withTenant(viewer.tenantId, async (tx): Promise<SaveCustomerResult> => {
     const existing = id
-      ? await tx.customer.findUnique({
-          where: { id },
+      ? await tx.customer.findFirst({
+          where: { id, deletedAt: null },
           select: { ...(Object.fromEntries(CUSTOMER_FIELDS.map((f) => [f, true])) as Record<(typeof CUSTOMER_FIELDS)[number], true>) },
         })
       : null;
@@ -309,20 +335,20 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
       homeBranchId: input.homeBranchId,
       vip: input.vip,
       channel: contact.channel,
+      language: input.language,
       marketingConsent: contact.marketingConsent,
       notes: input.notes,
       isCompany: input.isCompany,
       vatNumber: input.isCompany ? input.vatNumber : null,
       poNumber: input.isCompany ? input.poNumber : null,
+      address: input.isCompany ? input.address : null,
     };
     const consentChanged = (existing?.marketingConsent ?? false) !== data.marketingConsent;
     const consent = consentChanged ? { marketingConsentAt: now } : {};
 
     if (!id || !existing) {
       const created = await tx.customer.create({ data: { ...data, ...consent }, select: { id: true } });
-      if (!input.isCompany) {
-        await tx.customerProfile.create({ data: { customerId: created.id, name: input.name, relation: 'self' } });
-      }
+      const self = input.isCompany ? null : await tx.customerProfile.create({ data: { customerId: created.id, name: input.name, relation: 'self' }, select: { id: true } });
       await audit(tx, {
         actorId: viewer.staffId,
         action: 'customer.created',
@@ -330,13 +356,17 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
         entityId: created.id,
         after: { homeBranchId: data.homeBranchId, channel: data.channel, marketingConsent: data.marketingConsent, isCompany: data.isCompany },
       });
-      return { ok: true, id: created.id };
+      return self ? { ok: true, id: created.id, profileId: self.id } : { ok: true, id: created.id };
     }
 
     const changed = CUSTOMER_FIELDS.filter((f) => existing[f] !== data[f]);
     if (!changed.length) return { ok: true, id };
     await tx.customer.update({ where: { id }, data: { ...data, ...consent } });
     await audit(tx, { actorId: viewer.staffId, action: 'customer.updated', entity: 'customer', entityId: id, after: { changed } });
+    // Messages waiting for a customer who can no longer get them, or stopped offers, don't go.
+    if (!data.mobile && existing.mobile) await stopCustomerMessages(tx, id, null, 'noMobile');
+    else if (data.channel === 'receipt' && existing.channel !== 'receipt') await stopCustomerMessages(tx, id, null, 'printedReceipt');
+    else if (consentChanged && !data.marketingConsent) await stopCustomerMessages(tx, id, ['marketing'], 'optedOut');
     if (consentChanged) {
       await audit(tx, {
         actorId: viewer.staffId,
@@ -366,12 +396,12 @@ export async function saveProfile(viewer: Viewer, customerId: string, profileId:
   const now = new Date();
 
   return withTenant(viewer.tenantId, async (tx): Promise<SaveProfileResult> => {
-    const customer = await tx.customer.findUnique({ where: { id: customerId }, select: { _count: { select: { profiles: true } } } });
+    const customer = await tx.customer.findFirst({ where: { id: customerId, deletedAt: null }, select: { _count: { select: { profiles: true } } } });
     if (!customer) return { ok: false, reason: 'notFound' };
 
     if (profileId) {
       const existing = await tx.customerProfile.findFirst({
-        where: { id: profileId, customerId },
+        where: { id: profileId, customerId, customer: { deletedAt: null } },
         select: { name: true, relation: true, birthYear: true },
       });
       if (!existing) return { ok: false, reason: 'notFound' };
@@ -402,7 +432,7 @@ export async function removeProfile(viewer: Viewer, customerId: string, profileI
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
   return withTenant(viewer.tenantId, async (tx): Promise<RemoveProfileResult> => {
     const profile = await tx.customerProfile.findFirst({
-      where: { id: profileId, customerId },
+      where: { id: profileId, customerId, customer: { deletedAt: null } },
       select: { _count: { select: { measurementSets: true, designs: true } } },
     });
     if (!profile) return { ok: false, reason: 'notFound' };
@@ -421,7 +451,7 @@ export type MeasureError = 'format' | 'range';
 
 export type SaveMeasurementsResult =
   | { ok: true; setId: string; changed: Measure[]; warnings: Warning[]; first: boolean }
-  /** Same values and source as the latest set, which is still valid: nothing to save. */
+  /** Same values and source as the latest set (or any source, with confirmsValid), which is still valid: nothing to save. */
   | { ok: false; reason: 'notFound' | 'unchanged' }
   | { ok: false; reason: 'invalid'; errors: Partial<Record<Measure, MeasureError>> };
 
@@ -435,6 +465,11 @@ export interface MeasurementsInput {
    * reads as that set's keeps its exact millimetres, so saving in inches moves nothing untouched.
    */
   basedOn: string | null;
+  /**
+   * The phone's steps: values equal to the latest set's, while it is still valid, are only
+   * confirmed, whatever its source, and nothing is saved (the prototype: "You only confirm them").
+   */
+  confirmsValid?: boolean;
 }
 
 const SET_SELECT = { id: true, takenAt: true, source: true, ...MEASURE_SELECT } as const;
@@ -442,7 +477,7 @@ const SET_SELECT = { id: true, takenAt: true, source: true, ...MEASURE_SELECT } 
 /** A profile's birth year and latest set, and the set a form showed when it isn't the latest. */
 async function profileSets(tx: TenantDb, customerId: string, profileId: string, basedOn: string | null) {
   const profile = await tx.customerProfile.findFirst({
-    where: { id: profileId, customerId },
+    where: { id: profileId, customerId, customer: { deletedAt: null } },
     select: { birthYear: true, measurementSets: { orderBy: [{ takenAt: 'desc' }, { id: 'desc' }], take: 1, select: SET_SELECT } },
   });
   if (!profile) return null;
@@ -504,7 +539,8 @@ export async function saveMeasurements(viewer: Viewer, customerId: string, profi
     if (Object.keys(errors).length) return { ok: false, reason: 'invalid', errors };
 
     const changed = latest ? changedMeasures(measuresOf(latest), values) : [...MEASURES];
-    if (latest && !changed.length && latest.source === input.source && freshness(latest, childNow(profile.birthYear, now), now).state === 'valid') {
+    const sameSource = latest?.source === input.source || input.confirmsValid === true;
+    if (latest && !changed.length && sameSource && freshness(latest, childNow(profile.birthYear, now), now).state === 'valid') {
       return { ok: false, reason: 'unchanged' };
     }
     const setId = await addSet(tx, viewer, customerId, profileId, input.source, values, changed, now);
@@ -559,10 +595,12 @@ export interface CustomerExport {
     homeBranch: string;
     vip: boolean;
     channel: Channel;
+    /** The language of the messages they get */
+    language: Language;
     marketingConsent: boolean;
     marketingConsentAt: string | null;
     notes: string | null;
-    company: { vatNumber: string | null; poNumber: string | null } | null;
+    company: { vatNumber: string | null; poNumber: string | null; address: string | null } | null;
     createdAt: string;
   };
   profiles: {
@@ -578,6 +616,8 @@ export interface CustomerExport {
   })[];
   /** Orders, with what each piece was made from (measurements in millimetres), payments and fittings */
   orders: OrderExport[];
+  /** The messages the shop sent them or will send, with their text */
+  messages: MessageExport[];
 }
 
 /** A stored file as a data URL, for the export; null when it is gone. */
@@ -598,20 +638,22 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
   if (!isUuid(id)) return null;
   const now = new Date();
   const found = await withTenant(viewer.tenantId, async (tx) => {
-    const c = await tx.customer.findUnique({
-      where: { id },
+    const c = await tx.customer.findFirst({
+      where: { id, deletedAt: null },
       select: {
         id: true,
         name: true,
         mobile: true,
         vip: true,
         channel: true,
+        language: true,
         marketingConsent: true,
         marketingConsentAt: true,
         notes: true,
         isCompany: true,
         vatNumber: true,
         poNumber: true,
+        address: true,
         createdAt: true,
         tenant: { select: { nameAr: true } },
         homeBranch: { select: { nameAr: true } },
@@ -634,7 +676,8 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     await audit(tx, { actorId: viewer.staffId, action: 'customer.exported', entity: 'customer', entityId: c.id });
     const designs = await customerDesignsForExport(tx, c.id);
     const orders = await customerOrdersForExport(tx, c.id);
-    const data: Omit<CustomerExport, 'designs' | 'orders'> = {
+    const messages = await customerMessagesForExport(tx, c.id);
+    const data: Omit<CustomerExport, 'designs' | 'orders' | 'messages'> = {
       exportedAt: now.toISOString(),
       shop: c.tenant.nameAr,
       customer: {
@@ -643,10 +686,11 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
         homeBranch: c.homeBranch.nameAr,
         vip: c.vip,
         channel: c.channel,
+        language: c.language,
         marketingConsent: c.marketingConsent,
         marketingConsentAt: c.marketingConsentAt?.toISOString() ?? null,
         notes: c.notes,
-        company: c.isCompany ? { vatNumber: c.vatNumber, poNumber: c.poNumber } : null,
+        company: c.isCompany ? { vatNumber: c.vatNumber, poNumber: c.poNumber, address: c.address } : null,
         createdAt: c.createdAt.toISOString(),
       },
       profiles: c.profiles.map((p) => ({
@@ -661,7 +705,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
         })),
       })),
     };
-    return { data, designs, orders };
+    return { data, designs, orders, messages };
   });
   if (!found) return null;
 
@@ -674,31 +718,114 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     }
     designs.push({ ...d, approvals });
   }
-  return { ...found.data, designs, orders: found.orders };
+  return { ...found.data, designs, orders: found.orders, messages: found.messages };
 }
 
-export type DeleteCustomerResult = { ok: true } | { ok: false; reason: 'notFound' | 'hasOrders' };
+/** What deleting a customer would keep, or what stops it, for the page that asks to confirm. */
+export interface CustomerDeletion {
+  /** Orders the shop keeps without the customer's data */
+  orders: number;
+  /** Orders not yet handed over or cancelled */
+  open: number;
+  /** Still owed after handovers */
+  owed: number;
+}
+
+export async function customerDeletion(viewer: Viewer, id: string): Promise<CustomerDeletion | null> {
+  assertCanManageShop(viewer);
+  if (!isUuid(id)) return null;
+  return withTenant(viewer.tenantId, async (tx) => {
+    const c = await tx.customer.findFirst({
+      where: { id, deletedAt: null },
+      select: { orders: { select: { total: true, cancelledAt: true, deliveredAt: true, payments: { select: { amount: true } } } } },
+    });
+    if (!c) return null;
+    const live = c.orders.filter((o) => !o.cancelledAt);
+    return {
+      orders: c.orders.length,
+      open: live.filter((o) => !o.deliveredAt).length,
+      owed: live.filter((o) => o.deliveredAt).reduce((sum, o) => sum + Math.max(0, o.total - o.payments.reduce((paid, p) => paid + p.amount, 0)), 0),
+    };
+  });
+}
+
+export type DeleteCustomerResult =
+  /** kept: orders the shop keeps, without the customer's data */
+  | { ok: true; kept: number }
+  | { ok: false; reason: 'notFound' }
+  /** Orders not yet handed over or cancelled */
+  | { ok: false; reason: 'openOrders'; count: number }
+  /** Still owed after a handover (decision 1): the shop keeps the details it needs to collect */
+  | { ok: false; reason: 'owed'; amount: number };
+
+/** What stands in for a deleted customer's name on the orders the shop keeps. */
+export const DELETED_NAME = '—';
 
 /**
  * Deletes a customer with their profiles, measurement history and designs, on their request
  * (PDPL), then the signatures and pictures of their approvals. The owner's. The audit and
- * access logs keep only ids, so nothing personal stays behind. A customer with orders stays
- * until M6 settles what the shop's books keep.
+ * access logs keep only ids, so nothing personal stays behind.
+ *
+ * The shop keeps the orders, payments, invoices and credit notes of a customer who has some
+ * (the VAT records, kept six years): they move to a stand-in customer without a name, a number
+ * or notes, and their pieces lose their measurements, notes and the designs they came from (the
+ * order keeps what was made and its price). A company's tax invoices keep its name, VAT number
+ * and address, as the law asks. Not while an order is open or anything is owed.
  */
 export async function deleteCustomer(viewer: Viewer, id: string): Promise<DeleteCustomerResult> {
   assertCanManageShop(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
-  const deleted = await withTenant(viewer.tenantId, async (tx): Promise<{ ok: true; keys: string[] } | Exclude<DeleteCustomerResult, { ok: true }>> => {
-    const found = await tx.customer.findUnique({ where: { id }, select: { id: true } });
-    if (!found) return { ok: false, reason: 'notFound' };
-    // Orders are kept for the shop's books; M6 decides what of them a deletion keeps.
-    if (await hasOrders(tx, { customerId: id })) return { ok: false, reason: 'hasOrders' };
-    const keys = await customerApprovalFiles(tx, id);
-    await tx.customer.delete({ where: { id } });
-    await audit(tx, { actorId: viewer.staffId, action: 'customer.deleted', entity: 'customer', entityId: id });
-    return { ok: true, keys };
-  });
-  if (!deleted.ok) return deleted;
+  const deleted = await withTenant(viewer.tenantId, (tx) => deleteCustomerTx(tx, id, { reason: 'request', actorId: viewer.staffId, now: new Date() }));
+  // "active" is the retention rule's alone.
+  if (!deleted.ok) return deleted.reason === 'active' ? { ok: false, reason: 'notFound' } : deleted;
   await deleteFiles(deleted.keys);
-  return { ok: true };
+  return { ok: true, kept: deleted.kept };
+}
+
+/**
+ * Why a customer is deleted: the owner, on the customer's request, or the retention rule, which
+ * nobody of the shop runs. The rule's check is made again once the customer is locked: false keeps
+ * them (something happened since the job looked, such as an order taken meanwhile).
+ */
+export type DeletionCause =
+  | { reason: 'request'; actorId: string; now: Date }
+  | { reason: 'retention'; now: Date; years: number; stillDue: (tx: TenantDb) => Promise<boolean> };
+
+type DeletedInTx = { ok: true; keys: string[]; kept: number } | Exclude<DeleteCustomerResult, { ok: true }> | { ok: false; reason: 'active' };
+
+/**
+ * The deletion inside the shop's transaction (deleteCustomer). Returns the stored files to delete
+ * once it has committed.
+ */
+export async function deleteCustomerTx(tx: TenantDb, id: string, by: DeletionCause): Promise<DeletedInTx> {
+  // Held until the end, so that no order is taken for them meanwhile.
+  const found = await tx.$queryRaw<{ id: string; home_branch_id: string }[]>`SELECT id, home_branch_id FROM customers WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+  const customer = found[0];
+  if (!customer) return { ok: false, reason: 'notFound' };
+  if (by.reason === 'retention' && !(await by.stillDue(tx))) return { ok: false, reason: 'active' };
+  const orders = await tx.order.findMany({
+    where: { customerId: id },
+    select: { id: true, total: true, cancelledAt: true, deliveredAt: true, payments: { select: { amount: true } } },
+  });
+  const open = orders.filter((o) => !o.cancelledAt && !o.deliveredAt).length;
+  if (open) return { ok: false, reason: 'openOrders', count: open };
+  const owed = orders.reduce((sum, o) => (o.cancelledAt ? sum : sum + Math.max(0, o.total - o.payments.reduce((paid, p) => paid + p.amount, 0))), 0);
+  if (owed > 0) return { ok: false, reason: 'owed', amount: owed };
+
+  const keys = await customerApprovalFiles(tx, id);
+  if (orders.length) {
+    const ids = orders.map((o) => o.id);
+    const keeper = await tx.customer.create({
+      data: { name: DELETED_NAME, nameKey: '', homeBranchId: customer.home_branch_id, channel: 'receipt', deletedAt: by.now },
+      select: { id: true },
+    });
+    const person = await tx.customerProfile.create({ data: { customerId: keeper.id, name: DELETED_NAME, relation: 'self' }, select: { id: true } });
+    await tx.$executeRaw`UPDATE order_items SET snapshot = snapshot - 'measurements', design_id = NULL, design_version = NULL, note = NULL WHERE order_id = ANY(${ids}::uuid[])`;
+    await tx.order.updateMany({ where: { id: { in: ids } }, data: { customerId: keeper.id, profileId: person.id, deliveryNote: null } });
+    await tx.orderLink.deleteMany({ where: { orderId: { in: ids } } });
+  }
+  await tx.customer.delete({ where: { id } });
+  const after = by.reason === 'retention' ? { ordersKept: orders.length, reason: by.reason, years: by.years } : { ordersKept: orders.length };
+  await audit(tx, { actorId: by.reason === 'request' ? by.actorId : null, action: 'customer.deleted', entity: 'customer', entityId: id, after });
+  return { ok: true, keys, kept: orders.length };
 }

@@ -2,6 +2,8 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { audit } from '@/server/audit';
 import { nextNumber } from '@/server/counters';
+import type { MessageProvider } from '@/server/provider';
+import { dispatchMessage, type DispatchResult } from '@/server/sending';
 import { withTenant } from '@/server/tenant';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
 
@@ -22,10 +24,17 @@ export interface TestShop {
   orderId: string;
   orderItemId: string;
   paymentId: string;
+  cashCloseId: string;
+  invoiceId: string;
+  /** The receipt link's token (only its hash is stored). */
+  orderLinkToken: string;
+  orderLinkId: string;
   fittingId: string;
   /** The workshop tablet's cookie token (only its hash is stored). */
   deviceToken: string;
   deviceId: string;
+  /** The order's ready message, sent. */
+  messageId: string;
 }
 
 /** A design's choices as the studio saves them (src/domain/catalog.ts DesignSpec). */
@@ -118,6 +127,48 @@ export async function createShop(label: string): Promise<TestShop> {
     const payment = await tx.payment.create({
       data: { orderId: order.id, branchId: branch.id, kind: 'deposit', method: 'cash', amount: 14_000, staffId: staff.id },
     });
+    const cashClose = await tx.cashClose.create({
+      data: {
+        branchId: branch.id,
+        day: new Date(new Date().toISOString().slice(0, 10)),
+        openingFloat: 0,
+        cashIn: 14_000,
+        cashOut: 0,
+        mada: 0,
+        bank: 0,
+        expected: 14_000,
+        counted: 14_000,
+        difference: 0,
+        kept: 0,
+        staffId: staff.id,
+      },
+    });
+    await tx.cashClosePayment.create({ data: { closeId: cashClose.id, paymentId: payment.id } });
+    const invoice = await tx.invoice.create({
+      data: {
+        type: 'invoice',
+        kind: 'simplified',
+        number: await nextNumber(tx, 'invoice'),
+        orderId: order.id,
+        branchId: branch.id,
+        net: 24_348,
+        vat: 3_652,
+        total: 28_000,
+        seller: { nameAr: `محل ${label}`, nameEn: null, vatNumber: '300000000000003', crNumber: null, address: 'Riyadh', branchAr: `فرع ${label}`, branchEn: null },
+        lines: [{ nameAr: 'ثوب', nameEn: null, design: 'D-1', rush: false, quantity: 1, unitPrice: 28_000, total: 28_000, unitNet: 24_348, vat: 3_652, net: 24_348 }],
+        qr: 'AQ==',
+        staffId: staff.id,
+      },
+    });
+    const orderLinkToken = randomBytes(32).toString('base64url');
+    const orderLink = await tx.orderLink.create({
+      data: {
+        tokenHash: createHash('sha256').update(orderLinkToken).digest('hex'),
+        orderId: order.id,
+        createdById: staff.id,
+        expiresAt: new Date(Date.now() + 90 * 86_400_000),
+      },
+    });
     const fitting = await tx.fitting.create({ data: { orderId: order.id, at: new Date(Date.now() + 3 * 86_400_000) } });
     const deviceToken = randomBytes(32).toString('base64url');
     const device = await tx.workshopDevice.create({
@@ -128,6 +179,24 @@ export async function createShop(label: string): Promise<TestShop> {
         expiresAt: new Date(Date.now() + 30 * 86_400_000),
         workerId: staff.id,
         workerUntil: new Date(Date.now() + 5 * 60_000),
+      },
+    });
+    const message = await tx.outboundMessage.create({
+      data: {
+        kind: 'ready',
+        customerId: customer.id,
+        orderId: order.id,
+        channel: 'sms',
+        to: customer.mobile ?? '+966500000000',
+        language: 'ar',
+        body: `محل ${label}: طلبك جاهز.`,
+        status: 'sent',
+        sendAt: new Date(),
+        attempts: 1,
+        provider: 'test',
+        providerRef: randomUUID(),
+        sentAt: new Date(),
+        createdById: staff.id,
       },
     });
     return {
@@ -146,9 +215,14 @@ export async function createShop(label: string): Promise<TestShop> {
       orderId: order.id,
       orderItemId: item.id,
       paymentId: payment.id,
+      cashCloseId: cashClose.id,
+      invoiceId: invoice.id,
+      orderLinkToken,
+      orderLinkId: orderLink.id,
       fittingId: fitting.id,
       deviceToken,
       deviceId: device.id,
+      messageId: message.id,
     };
   });
 }
@@ -198,4 +272,15 @@ export async function tenantTables(): Promise<string[]> {
     );
     return res.rows.map((r) => r.table_name);
   });
+}
+
+/**
+ * Sends the shop's queued messages, as the worker would (the tests run no worker), whatever their
+ * time: a test that checks when a message goes reads its send_at. A test may give the provider.
+ */
+export async function sendQueued(tenantId: string, through?: MessageProvider): Promise<DispatchResult[]> {
+  const queued = await withTenant(tenantId, (tx) => tx.outboundMessage.findMany({ where: { status: 'queued' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } }));
+  const results: DispatchResult[] = [];
+  for (const m of queued) results.push(await dispatchMessage(tenantId, m.id, through));
+  return results;
 }

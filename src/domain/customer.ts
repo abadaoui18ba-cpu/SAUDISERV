@@ -24,6 +24,8 @@ export function isRelation(value: unknown): value is Relation {
 
 export const NOTES_MAX = 500;
 export const PO_MAX = 40;
+/** A company's address, as its tax invoices print it. */
+export const ADDRESS_MAX = 200;
 
 /** Birth years the form accepts: from 100 years ago to this year. */
 export function birthYearRange(thisYear: number): { min: number; max: number } {
