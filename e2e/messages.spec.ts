@@ -219,6 +219,10 @@ test('an offer goes only to customers who agreed, and its link stops offers', as
   await expect(customer.getByText(`لن يرسل لك ${iso('محل العروض')} العروض بعد الآن. تبقى رسائل طلباتك كما هي. إن أردت العروض مرة أخرى فأخبر المحل.`)).toBeVisible();
   await customer.reload();
   await expect(customer.getByRole('heading', { level: 1 })).toHaveText('تم إيقاف العروض');
+  // How the shop keeps the customer's details is a tap away.
+  await customer.getByRole('link', { name: 'إشعار الخصوصية' }).click();
+  await expect(customer).toHaveURL(/\/privacy$/);
+  await expect(customer.getByRole('heading', { level: 1 })).toHaveText('إشعار الخصوصية');
   await customer.close();
 
   // The shop sees it: nobody to send offers to now, and the customer's page says consent was withdrawn.

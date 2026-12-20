@@ -1,4 +1,5 @@
 import { getLocale, getTranslations } from 'next-intl/server';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { LanguageSwitch } from '@/components/shell/LanguageSwitch';
@@ -8,8 +9,8 @@ import { localName } from '@/i18n/text';
 
 /**
  * A customer's link page (the prototype's customer phone): the shop on a dark band at the
- * top, with its logo, and Khayt small at the end; the shop's phone at the bottom. No menu and
- * no sign-in: the customer sees this one page.
+ * top, with its logo, and Khayt small at the end; the shop's phone and the privacy notice at the
+ * bottom. No menu and no sign-in: the customer sees this one page.
  */
 export async function LinkFrame({
   shop,
@@ -27,7 +28,7 @@ export async function LinkFrame({
   children: ReactNode;
 }) {
   const locale = await getLocale();
-  const t = await getTranslations('customerLink');
+  const [t, privacy] = await Promise.all([getTranslations('customerLink'), getTranslations('privacy')]);
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="k-dark border-b border-line bg-bg text-ink">
@@ -50,15 +51,20 @@ export async function LinkFrame({
       </header>
       <main id="main" className="mx-auto flex w-full max-w-[1080px] flex-1 flex-col gap-5 px-5 py-6 max-wide:px-4 max-wide:py-4">
         {children}
-        {phone ? (
-          <p className="m-0 mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line pt-4 text-muted">
-            {t('callShop')}
-            <a href={`tel:${phone}`} dir="ltr" className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-ink underline-offset-4 hover:underline">
-              <Icon name="mobile" size={16} />
-              {formatSaudiPhone(phone)}
-            </a>
-          </p>
-        ) : null}
+        <footer className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line pt-4 text-muted">
+          {phone ? (
+            <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1">
+              {t('callShop')}
+              <a href={`tel:${phone}`} dir="ltr" className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-ink underline-offset-4 hover:underline">
+                <Icon name="mobile" size={16} />
+                {formatSaudiPhone(phone)}
+              </a>
+            </p>
+          ) : null}
+          <Link href="/privacy" prefetch={false} className="ms-auto inline-flex min-h-11 items-center text-sm underline underline-offset-4 hover:text-ink">
+            {privacy('link')}
+          </Link>
+        </footer>
       </main>
     </div>
   );

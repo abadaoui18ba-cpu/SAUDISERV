@@ -2537,5 +2537,86 @@
       "quick": "Confirmed by a quick check",
       "estimate": "Estimated, not taken on the customer"
     }
+  },
+  "privacy": {
+    "title": "Privacy notice",
+    "lead": "How tailoring shops that use Khayt keep and use their customers’ details, and what you can ask of them. Khayt is the system a shop uses for its customers, orders and workshop.",
+    "updated": "Last changed {date}",
+    "contents": "On this page",
+    "who": {
+      "title": "Who keeps your details",
+      "body": "The shop where you are a customer. It decides what is kept and why, and it answers your requests. Its name is on your receipt and on every link it sends you.",
+      "khayt": "Khayt keeps the details for the shop, and uses them for nothing else."
+    },
+    "kept": {
+      "title": "What the shop keeps",
+      "items": {
+        "contact": "Your name and mobile number, and how you want to hear from the shop: WhatsApp, a text message, or a printed receipt only.",
+        "company": "For a company: its name, VAT number, address and purchase order number.",
+        "people": "The people you have clothes made for, such as your son, with their year of birth.",
+        "measurements": "Body measurements, every version with its date and who took it.",
+        "designs": "Your designs, and each version you approved, with your signature and a picture of the design.",
+        "orders": "Orders, fittings, payments, tax invoices and credit notes.",
+        "messages": "The messages the shop sent you, and whether they arrived.",
+        "offers": "Whether you agreed to receive offers, and when you said so.",
+        "notes": "Notes and preferences the staff write down, which only the shop sees."
+      }
+    },
+    "why": {
+      "title": "Why, and on what basis",
+      "items": {
+        "work": "To measure you, design your clothes with you, make them and hand them over: the work you ask the shop for.",
+        "messages": "To tell you about your order on the channel you chose: its confirmation, fitting reminders, a delay, when it is ready, and a thank-you. You can ask for a printed receipt only.",
+        "invoices": "To issue tax invoices and keep them, as tax law requires.",
+        "offers": "To send you offers, only if you agreed. You can stop them whenever you like, at no cost: with the link at the end of every offer, or by asking the shop."
+      }
+    },
+    "seen": {
+      "title": "Who sees them",
+      "items": {
+        "staff": "The shop’s staff, each only what their work needs: the workshop, for example, sees the pieces to make with their measurements and design.",
+        "logged": "Each time someone at the shop opens your details or downloads them, it is recorded.",
+        "delivery": "When the shop sends you a message, the company that delivers it gets your number and the message.",
+        "nobody": "Your details are not sold or given to anyone else, unless a law or a court requires it."
+      }
+    },
+    "keep": {
+      "title": "How long they are kept",
+      "items": {
+        "customer": "For as long as you are a customer. After {years, plural, one {# year} other {# years}} with nothing at the shop (no order, payment, design or measurement), your details, your people, their measurements and your designs are deleted.",
+        "invoices": "Tax invoices and their orders are kept for as long as tax law requires, without your number or measurements. A company’s invoice keeps its name, VAT number and address.",
+        "messages": "Messages are deleted {months, plural, one {# month} other {# months}} after they were sent.",
+        "accessLog": "The record of who opened your details is deleted after {years, plural, one {# year} other {# years}}."
+      }
+    },
+    "rights": {
+      "title": "What you can ask",
+      "items": {
+        "know": "To know how your details are used: this notice.",
+        "copy": "A copy of your details: the shop can give you a file with everything it keeps about you.",
+        "correct": "To correct details that are wrong.",
+        "delete": "To delete your details: the shop deletes them for good, apart from what the law requires it to keep. It can once your orders are handed over and nothing is owed.",
+        "offers": "To stop offers, at any time."
+      },
+      "how": "Ask the shop, in person or by phone. The law gives it 30 days to answer."
+    },
+    "safe": {
+      "title": "How they are protected",
+      "items": {
+        "signIn": "Only the shop’s staff can sign in, and each sees only what their role needs.",
+        "apart": "Each shop’s details are kept apart: no other shop can see them.",
+        "links": "The links the shop sends you are private: keep them to yourself.",
+        "breach": "If your details are ever exposed in a way that may harm you, the shop will tell you, as the law requires."
+      }
+    },
+    "complain": {
+      "title": "Complaints",
+      "body": "If you think your details were misused, tell the shop first. You can also complain to the Saudi Data and AI Authority (SDAIA)."
+    },
+    "staff": {
+      "title": "If you work at a shop",
+      "body": "The shop keeps your name, mobile number and role, and Khayt records what you do in it, with your name, so that the shop’s records say who did what. These are kept for as long as the shop uses Khayt."
+    },
+    "link": "Privacy notice"
   }
 }

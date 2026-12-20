@@ -1,4 +1,5 @@
 import { getTranslations } from 'next-intl/server';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Hero } from '@/components/brand/Hero';
 import { LanguageSwitch } from '@/components/shell/LanguageSwitch';
@@ -6,7 +7,7 @@ import { ThemeToggle } from '@/components/shell/ThemeToggle';
 
 /** Signing in, choosing a shop and creating one: the hero beside a single card. */
 export default async function AuthLayout({ children }: { children: ReactNode }) {
-  const t = await getTranslations('shell');
+  const [t, privacy] = await Promise.all([getTranslations('shell'), getTranslations('privacy')]);
   return (
     <div className="flex min-h-dvh flex-col">
       <a
@@ -25,6 +26,11 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
           {children}
         </main>
       </div>
+      <footer className="mx-auto flex w-full max-w-[1180px] justify-end px-5 pb-6 max-wide:px-4">
+        <Link href="/privacy" prefetch={false} className="inline-flex min-h-11 items-center text-sm text-muted underline underline-offset-4 hover:text-ink">
+          {privacy('link')}
+        </Link>
+      </footer>
     </div>
   );
 }
