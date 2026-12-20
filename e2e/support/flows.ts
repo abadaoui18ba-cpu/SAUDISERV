@@ -3,12 +3,21 @@
  * and the checks every screen gets.
  */
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { codeIn, demoOwnerSession, lastText, type TestMobile } from './db';
+import { codeIn, demoOwnerSession, lastText, sessionFor, type TestMobile } from './db';
+
+async function addSession(context: BrowserContext, baseURL: string | undefined, token: string): Promise<void> {
+  if (!baseURL) throw new Error('baseURL is not set in playwright.config.ts');
+  await context.addCookies([{ name: 'khayt_session', value: token, url: baseURL, httpOnly: true, sameSite: 'Lax' }]);
+}
 
 /** Opens the demo shop as its owner, without the code screens (see demoOwnerSession). */
 export async function signInAsDemoOwner(context: BrowserContext, baseURL: string | undefined): Promise<void> {
-  if (!baseURL) throw new Error('baseURL is not set in playwright.config.ts');
-  await context.addCookies([{ name: 'khayt_session', value: await demoOwnerSession(), url: baseURL, httpOnly: true, sameSite: 'Lax' }]);
+  await addSession(context, baseURL, await demoOwnerSession());
+}
+
+/** Opens a test account's first shop on another device, without the code screens (see sessionFor). */
+export async function signInOnAnotherDevice(context: BrowserContext, baseURL: string | undefined, mobile: TestMobile): Promise<void> {
+  await addSession(context, baseURL, await sessionFor(mobile.e164));
 }
 
 /** Number, then the code from the text message, as a person does it. Ends after the code is accepted. */

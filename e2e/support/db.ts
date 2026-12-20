@@ -84,16 +84,29 @@ export async function savedPreferences(e164: string): Promise<{ locale: string |
  * Returns the cookie's value.
  */
 export async function demoOwnerSession(): Promise<string> {
+  return sessionFor(demoOwnerMobile(), DEMO_TENANT_ID, 'The demo owner has no account: run `pnpm db:seed` with DEMO_OWNER_MOBILE set.');
+}
+
+/**
+ * A session for the account with this number, written straight into the database, as on a
+ * second device of theirs (a text message would wait a minute after the last one). It opens
+ * `tenantId`, or the first shop they work at. Returns the cookie's value.
+ */
+export async function sessionFor(e164: string, tenantId?: string, missing = `No account for ${e164}`): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   const tokenHash = createHash('sha256').update(token).digest('base64url');
   await asOwner(async (c) => {
-    const { rows } = await c.query<{ id: string }>('SELECT id FROM users WHERE mobile = $1', [demoOwnerMobile()]);
-    const userId = rows[0]?.id;
-    if (!userId) throw new Error('The demo owner has no account: run `pnpm db:seed` with DEMO_OWNER_MOBILE set.');
+    const { rows } = await c.query<{ id: string; tenant_id: string | null }>(
+      `SELECT u.id, (SELECT s.tenant_id FROM staff s WHERE s.user_id = u.id AND s.active ORDER BY s.created_at LIMIT 1) AS tenant_id
+         FROM users u WHERE u.mobile = $1`,
+      [e164],
+    );
+    const user = rows[0];
+    if (!user) throw new Error(missing);
     await c.query(
       `INSERT INTO sessions (id, user_id, token_hash, active_tenant_id, expires_at, user_agent)
        VALUES (gen_random_uuid(), $1, $2, $3, now() + interval '1 day', $4)`,
-      [userId, tokenHash, DEMO_TENANT_ID, TEST_USER_AGENT],
+      [user.id, tokenHash, tenantId ?? user.tenant_id, TEST_USER_AGENT],
     );
   });
   return token;
