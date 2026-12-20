@@ -15,8 +15,8 @@ describe('phone tabs', () => {
     expect(tabsFor('driver')).toEqual(['orders', 'more']);
   });
 
-  it('point New at the new order page', () => {
-    expect(tabPath('new')).toBe('/orders/new');
+  it('point New at the four steps of an order on the phone', () => {
+    expect(tabPath('new')).toBe('/take');
   });
 });
 

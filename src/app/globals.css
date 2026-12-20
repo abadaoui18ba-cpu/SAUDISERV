@@ -298,6 +298,38 @@
     pointer-events: none;
   }
 
+  /* the phone steps' main button, full width at the foot of the screen (prototype .mb-next) */
+  .k-next {
+    position: relative;
+    display: flex;
+    min-height: 54px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    border: 0;
+    border-radius: 14px;
+    padding: 0 18px;
+    background: var(--brand);
+    color: var(--brand-ink);
+    font-size: 16px;
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .k-next::after {
+    content: '';
+    position: absolute;
+    inset: 4px;
+    border: 1px dashed color-mix(in srgb, var(--brand-ink) 50%, transparent);
+    border-radius: 11px;
+    pointer-events: none;
+  }
+  .k-next:disabled {
+    cursor: default;
+    opacity: 0.6;
+  }
+
   /* the measuring tape: every progress and capacity bar (prototype .tape) */
   .k-tape {
     display: block;

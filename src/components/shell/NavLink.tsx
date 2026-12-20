@@ -12,7 +12,7 @@ export function NavLink({
   children,
 }: {
   href: string;
-  /** All hrefs of the same menu, so /orders/new marks "New" and not "Orders". */
+  /** All hrefs of the same menu: of those the address starts with, the longest is the current page. */
   siblings: readonly string[];
   className?: string;
   children: ReactNode;

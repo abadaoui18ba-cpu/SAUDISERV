@@ -1,4 +1,4 @@
-import { can, sectionsFor, type Role, type Section } from '@/domain/roles';
+import { canTakeOnPhone, sectionsFor, type Role, type Section } from '@/domain/roles';
 import type { IconName } from '@/components/ui/Icon';
 
 /** Where each section lives. */
@@ -14,7 +14,8 @@ export const SECTION_PATH: Record<Section, string> = {
   settings: '/settings',
 };
 
-export const NEW_ORDER_PATH = '/orders/new';
+/** The phone's four steps to an order (the prototype's phone app); the counter's form is /orders/new. */
+export const TAKE_PATH = '/take';
 export const MORE_PATH = '/more';
 
 export const SECTION_ICON: Record<Section, IconName> = {
@@ -59,8 +60,8 @@ export function tabsFor(role: Role): TabKey[] {
   const allowed = sectionsFor(role);
   const main = TAB_SECTIONS.filter((s) => allowed.includes(s)).slice(0, 3);
   const tabs: TabKey[] = [...main];
-  if (can(role, 'takeOrders')) {
-    // "New" sits in the middle, as in the prototype's phone app.
+  if (canTakeOnPhone(role)) {
+    // "New" sits in the middle, as in the prototype's phone app, and opens its four steps.
     tabs.splice(Math.min(2, tabs.length), 0, 'new');
   }
   tabs.push('more');
@@ -68,7 +69,7 @@ export function tabsFor(role: Role): TabKey[] {
 }
 
 export function tabPath(tab: TabKey): string {
-  if (tab === 'new') return NEW_ORDER_PATH;
+  if (tab === 'new') return TAKE_PATH;
   if (tab === 'more') return MORE_PATH;
   return SECTION_PATH[tab];
 }

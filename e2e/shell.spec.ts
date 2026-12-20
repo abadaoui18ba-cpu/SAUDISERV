@@ -91,10 +91,12 @@ test.describe('signed in as the demo owner', () => {
       await expect(tabs.getByRole('link')).toHaveText(['الرئيسية', 'الطلبات', 'جديد', 'العملاء', 'المزيد']);
       await expect(page.getByRole('navigation', { name: 'الأقسام' })).toBeHidden();
 
+      // New opens the four steps of an order on the phone, which have their own header.
       await tabs.getByRole('link', { name: 'جديد' }).click();
-      await expect(page).toHaveURL(/\/orders\/new$/);
-      await expect(tabs.getByRole('link', { name: 'جديد' })).toHaveAttribute('aria-current', 'page');
-      await expect(tabs.getByRole('link', { name: 'الطلبات' })).not.toHaveAttribute('aria-current', 'page');
+      await expect(page).toHaveURL(/\/take$/);
+      await expect(page.getByRole('heading', { level: 1, name: 'العميل' })).toBeVisible();
+      await expect(tabs).toHaveCount(0);
+      await page.goBack();
 
       await tabs.getByRole('link', { name: 'المزيد' }).click();
       await expect(page.getByRole('link', { name: 'الإعدادات' })).toBeVisible();

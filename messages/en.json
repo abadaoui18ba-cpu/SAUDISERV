@@ -935,7 +935,8 @@
         "image": "The picture of the design didn’t come through. Try again.",
         "notFound": "This design or person no longer exists.",
         "failed": "Not approved. Try again."
-      }
+      },
+      "staffOrder": "Staff: continue to the order"
     },
     "timeline": {
       "title": "History",
@@ -2125,5 +2126,86 @@
     "stoppedTitle": "Offers stopped",
     "stoppedBody": "{shop} won’t send you offers. Messages about your orders still come. To get offers again, tell the shop.",
     "demo": "This is a demo shop; all its data is invented."
+  },
+  "phoneOrder": {
+    "title": "New order",
+    "steps": {
+      "customer": "Customer",
+      "measure": "Measurements",
+      "design": "Design",
+      "order": "Order"
+    },
+    "step": "Step {step} / {count}",
+    "progress": "Step {step} of {count}: {name}",
+    "back": "Back",
+    "close": "Close",
+    "customer": {
+      "mobile": "Customer mobile number",
+      "hint": "Type the full number. If the customer has a profile, their measurements open by themselves.",
+      "searching": "Looking up the number…",
+      "invalid": "That isn’t a Saudi mobile number. Check the digits.",
+      "found": "Found",
+      "since": "Customer since {date}",
+      "forWhom": "Who is this order for?",
+      "state": {
+        "valid": "Saved measurements are valid. You only confirm them.",
+        "stale": "Saved measurements are old. You will re-check them.",
+        "estimated": "Saved measurements are estimated. You will take them now.",
+        "none": "No measurements yet. You will take them now."
+      },
+      "noPeople": "This company has no people yet. Add them on its page first.",
+      "openPage": "Open the customer page",
+      "continue": "Continue to measurements",
+      "new": "New customer",
+      "withoutMobile": "Customer without a mobile number",
+      "withMobile": "Type a mobile number instead",
+      "name": "Name",
+      "namePlaceholder": "Customer name",
+      "nameRequired": "Enter the customer name.",
+      "create": "Create profile and measure"
+    },
+    "measure": {
+      "valid": "{name} · Saved on {date}. Change only what differs today.",
+      "stale": "{name} · Last taken {date}. Measure again and correct the numbers.",
+      "estimated": "{name} · Estimated on {date}. Measure the customer and correct each number.",
+      "none": "{name} · Measure the customer and type each number.",
+      "less": "{measure} minus {step} {unit}",
+      "more": "{measure} plus {step} {unit}",
+      "confirm": "Measurements are right. Continue",
+      "save": "Save measurements and continue",
+      "saved": "Measurements saved as a new version."
+    },
+    "design": {
+      "style": "Style",
+      "colour": "Colour",
+      "cloth": "Cloth",
+      "vat": "VAT included",
+      "show": "Show the customer",
+      "toOrder": "Continue to the order",
+      "unsaved": "Nothing is kept until the customer approves on the screen.",
+      "approved": "Approved by the customer. Any change needs their approval again."
+    },
+    "order": {
+      "change": "Change design",
+      "stale": "These measurements are out of date. Measure again before the order."
+    },
+    "done": {
+      "created": "Order created from the approved design.",
+      "customer": "Customer",
+      "design": "Design",
+      "total": "Total",
+      "paid": "Deposit paid",
+      "balance": "Balance",
+      "fitting": "Fitting",
+      "noFitting": "Not booked",
+      "promised": "Promised",
+      "signature": "Customer signature",
+      "message": "The confirmation with the order’s link goes to the customer by {channel}.",
+      "noMessage": "No confirmation message. {reason}",
+      "print": "Print the receipt",
+      "open": "Open order",
+      "next": "Next customer",
+      "failed": "The confirmation couldn’t go. The order page shows why, and can send it again."
+    }
   }
 }

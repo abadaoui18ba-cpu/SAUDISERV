@@ -57,6 +57,8 @@ export interface NewOrderTarget {
   customerId: string;
   profileId: string;
   source: { kind: 'design'; designId: string; version: number } | { kind: 'garment'; garmentTypeId: string } | { kind: 'rework'; itemId: string };
+  /** Taken in the phone's four steps (/take): it ends on their last screen, and measurements are put right there. */
+  flow?: 'take';
 }
 
 /** The form's field for each field of the service. */
@@ -129,9 +131,20 @@ export async function createOrderAction(target: NewOrderTarget, _: FormState, fo
         revalidatePath('/orders/new');
         return {
           status: 'error',
-          message: result.state === 'stale' ? t('take.blocked.stale') : tc(result.state === 'estimated' ? 'passport.estimated' : 'passport.none'),
+          message:
+            result.state === 'stale'
+              ? target.flow === 'take'
+                ? (await getTranslations('phoneOrder.order'))('stale')
+                : t('take.blocked.stale')
+              : tc(result.state === 'estimated' ? 'passport.estimated' : 'passport.none'),
           values: form.values(),
-          link: { href: `/customers/${target.customerId}?p=${target.profileId}#passport`, label: result.state === 'stale' ? t('take.blocked.quickCheck') : tc('passport.takeNow') },
+          link:
+            target.flow === 'take'
+              ? {
+                  href: `/take/${target.customerId}/${target.profileId}/measure${target.source.kind === 'design' ? `?design=${target.source.designId}` : ''}`,
+                  label: tc('passport.takeNow'),
+                }
+              : { href: `/customers/${target.customerId}?p=${target.profileId}#passport`, label: result.state === 'stale' ? t('take.blocked.quickCheck') : tc('passport.takeNow') },
         };
       default:
         revalidatePath('/orders/new');
@@ -139,7 +152,7 @@ export async function createOrderAction(target: NewOrderTarget, _: FormState, fo
     }
   }
   ordersChanged();
-  redirect(`/orders/${result.number}?done=created`);
+  redirect(target.flow === 'take' ? `/take/done/${result.number}` : `/orders/${result.number}?done=created`);
 }
 
 type OrdersT = Awaited<ReturnType<typeof getTranslations<'orders'>>>;
