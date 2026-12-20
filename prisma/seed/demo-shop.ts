@@ -14,6 +14,7 @@ import { linkExpiry } from '../../src/domain/design';
 import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
 import { designNeedsEmbroidery, itemPrice, orderType, stagesFor, type Stage } from '../../src/domain/order';
 import { parseItemSnapshot, type FrozenMeasurements, type ItemSnapshot } from '../../src/domain/order-item';
+import { drawerTotals, expectedCash } from '../../src/domain/payment';
 import { isWorkStage, stageOfRole, type WorkStage } from '../../src/domain/production';
 import { DEFAULT_SETTINGS } from '../../src/domain/settings';
 import { searchKey } from '../../src/domain/search';
@@ -521,7 +522,7 @@ export interface DemoOrder {
  * real piece; and A-1031, late, has no fitting booked after its promised date: the one of
  * Faisal's A-1043 takes its place in the week. Stages and workers are the prototype's; each
  * stage a piece went through was finished by its worker, one a day at most (its "X started"
- * entries). The handover of the delivered ones comes with M6.
+ * entries). The delivered ones were handed over on their promised day, or once ready if later.
  */
 export const demoOrders: DemoOrder[] = [
   { number: 1027, customer: '4821', profile: 0, branch: 'olaya', design: 207, quantity: 2, stage: 'done', tailor: 'ash', createdDaysAgo: 26, dueInDays: -19, paid: 1 },
@@ -1066,7 +1067,7 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
     }
 
     // The stages it went through: the supervisor sent it to cutting, then each worker finished theirs,
-    // one stage a day at most and the last before now. A delivered piece stops at Ready (the handover is M6's).
+    // one stage a day at most and the last before now. A delivered piece stops at Ready: the handover follows.
     const seq = stagesFor(piece.needsEmbroidery);
     const reached = seq.indexOf(o.stage === 'done' ? 'ready' : o.stage);
     const step = Math.min(DAY_MS, (now - at.getTime()) / (reached + 1));
@@ -1086,7 +1087,73 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
         },
       });
     }
+
+    // Handed over at the counter (rule 9): what was still due was paid in cash then.
+    if (o.stage === 'done') {
+      const readyAt = at.getTime() + reached * step;
+      const promisedAt = riyadhMoment(addDays(today, o.dueInDays), '17:30').getTime();
+      const handedAt = new Date(Math.min(now - 60 * 60_000, Math.max(readyAt + 2 * 60 * 60_000, promisedAt)));
+      const paid = (await tx.payment.aggregate({ where: { tenantId: DEMO_TENANT_ID, orderId: order.id }, _sum: { amount: true } }))._sum.amount ?? 0;
+      const due = price.total - paid;
+      if (due > 0) {
+        await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at: handedAt, kind: 'payment', method: 'cash', amount: due, staffId: by } });
+        await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: handedAt, kind: 'paid', staffId: by, data: { amount: due, method: 'cash' } } });
+      }
+      await tx.order.update({ where: { id: order.id }, data: { deliveredAt: handedAt, updatedAt: handedAt } });
+      await tx.orderEvent.create({
+        data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: handedAt, kind: 'handed_over', staffId: by, data: { owed: 0, delivery: !!o.delivery } },
+      });
+    }
   }
   // The next order the shop takes follows the last one (A-1049).
   await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'order', value: Math.max(...demoOrders.map((o) => o.number)) } });
+  await seedCashCloses(tx, staffIds, branchIds, now);
+}
+
+/** The change a demo showroom keeps in its drawer (the prototype's opening float). */
+const DEMO_FLOAT = SAR(500);
+
+/**
+ * Each showroom's drawer was closed every evening it took a payment, before today: the count was
+ * what was expected, and the owner left the float in it for the next day. Today's payments wait
+ * for today's close.
+ */
+async function seedCashCloses(tx: SeedTx, staffIds: Map<string | undefined, string>, branchIds: Map<string, string>, now: number): Promise<void> {
+  const today = riyadhDay(new Date(now));
+  const owner = staffIds.get('yus') ?? '';
+  for (const b of demoBranches.filter((x) => x.kind === 'showroom')) {
+    const branchId = branchIds.get(b.key) ?? '';
+    const payments = await tx.payment.findMany({
+      where: { tenantId: DEMO_TENANT_ID, branchId },
+      orderBy: [{ at: 'asc' }, { id: 'asc' }],
+      select: { id: true, at: true, method: true, amount: true },
+    });
+    const days = [...new Set(payments.map((p) => riyadhDay(p.at)))].filter((d) => d < today).sort();
+    let float = DEMO_FLOAT;
+    for (const day of days) {
+      const covered = payments.filter((p) => riyadhDay(p.at) === day);
+      const totals = drawerTotals(covered);
+      const expected = expectedCash(float, totals);
+      const lastAt = Math.max(...covered.map((p) => p.at.getTime()));
+      const at = new Date(Math.min(now - 60_000, Math.max(riyadhMoment(day, '23:30').getTime(), lastAt + 5 * 60_000)));
+      const kept = Math.max(0, Math.min(DEMO_FLOAT, expected));
+      const close = await tx.cashClose.create({
+        data: {
+          tenantId: DEMO_TENANT_ID,
+          branchId,
+          day: new Date(`${day}T00:00:00.000Z`),
+          at,
+          openingFloat: float,
+          ...totals,
+          expected,
+          counted: expected,
+          difference: 0,
+          kept,
+          staffId: owner,
+        },
+      });
+      await tx.cashClosePayment.createMany({ data: covered.map((p) => ({ tenantId: DEMO_TENANT_ID, closeId: close.id, paymentId: p.id })) });
+      float = kept;
+    }
+  }
 }
