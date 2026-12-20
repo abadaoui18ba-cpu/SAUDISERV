@@ -235,6 +235,45 @@
       "alreadyJoined": "This person has already joined.",
       "tooSoon": "An invitation was just sent. Send it again in {minutes, plural, one {# minute} other {# minutes}}.",
       "dailyLimit": "The shop has reached today’s limit of invitations. Try again tomorrow."
+    },
+    "pin": {
+      "title": "Workshop PIN",
+      "lead": "{name} types it on the workshop tablet to take and finish pieces.",
+      "state": {
+        "none": "No PIN yet.",
+        "set": "A PIN is set.",
+        "wait": "Paused for 15 minutes after 5 wrong PINs.",
+        "stopped": "Stopped after 10 wrong PINs. Set a new one."
+      },
+      "new": "New PIN",
+      "hint": "4 digits, not one digit four times or four in a row (like 1234). Tell it to {name} in person.",
+      "save": "Set PIN",
+      "remove": "Remove PIN",
+      "saved": "PIN set.",
+      "removed": "PIN removed. {name} is signed out of the workshop tablets.",
+      "errors": {
+        "invalid": "Type 4 digits.",
+        "obvious": "Too easy to guess. Choose another.",
+        "notWorkshop": "Only the workshop roles use a PIN."
+      }
+    },
+    "tablets": {
+      "title": "Workshop tablets",
+      "lead": "A tablet in the workshop where each worker opens their screen with their PIN. Set it up once, on the tablet itself. Each worker’s PIN is set on their page.",
+      "none": "No workshop tablets yet.",
+      "name": "Name",
+      "setUpOn": "Set up",
+      "lastUsed": "Last used",
+      "this": "This device",
+      "signOut": "Sign out",
+      "signOutOf": "Sign out {name}",
+      "signedOut": "{name} is signed out.",
+      "setUp": "Set up this device",
+      "tabletName": "Tablet name",
+      "tabletHint": "So you can tell it in this list, like “Cutting table”.",
+      "setUpButton": "Use this device as a workshop tablet",
+      "setUpHint": "You are signed out on this device and it opens the workshop screen. It stays set up while it is used, for a year at most.",
+      "nameInvalid": "A name of up to {max} characters."
     }
   },
   "branches": {
