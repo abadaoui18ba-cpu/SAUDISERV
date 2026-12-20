@@ -165,7 +165,8 @@
       "team": "Team and roles",
       "branches": "Branches and rules",
       "shop": "Shop details",
-      "messages": "Customer messages"
+      "messages": "Customer messages",
+      "activity": "Activity log"
     }
   },
   "team": {
@@ -2310,6 +2311,230 @@
       "today": "today",
       "tomorrow": "tomorrow",
       "yesterday": "yesterday"
+    }
+  },
+  "activity": {
+    "title": "Activity log",
+    "lead": "Who did what, and when: money, orders, approvals, measurements, customers, prices and the team. Nobody can change or delete an entry.",
+    "filterLabel": "Show",
+    "listLabel": "Activity, newest first",
+    "groups": {
+      "all": "All",
+      "money": "Money",
+      "orders": "Orders",
+      "designs": "Approvals",
+      "customers": "Customers",
+      "prices": "Prices",
+      "team": "Team",
+      "shop": "Shop and messages"
+    },
+    "empty": "Nothing recorded yet.",
+    "emptyGroup": "Nothing recorded here yet.",
+    "lost": "That page of the log isn’t there.",
+    "older": "Older entries",
+    "newest": "Back to the newest",
+    "open": "Open",
+    "by": {
+      "unknown": "Unknown",
+      "customerLink": "The customer, through their link",
+      "tablet": "Workshop tablet",
+      "system": "Khayt"
+    },
+    "deletedCustomer": "a deleted customer",
+    "removedPerson": "a removed person",
+    "deletedOffer": "(deleted)",
+    "unknownStaff": "someone not on the team",
+    "change": "{from} → {to}",
+    "quoted": "“{name}”",
+    "methods": {
+      "cash": "in cash",
+      "mada": "by card (mada)",
+      "bank_transfer": "by bank transfer"
+    },
+    "entries": {
+      "payment": {
+        "deposit": "Deposit of {amount} {method} on order {order}",
+        "payment": "Payment of {amount} {method} on order {order}",
+        "refund": "Refund of {amount} {method} on order {order}"
+      },
+      "invoice": {
+        "issued": "Invoice {invoice} issued: {total}",
+        "credited": "Credit note {note} cancels invoice {invoice}: {total}"
+      },
+      "cash": {
+        "closed": "Cash closed at {branch} for {day}"
+      },
+      "order": {
+        "created": "Order {order} taken: {total}",
+        "cancelled": "Order {order} cancelled",
+        "handedOver": "Order {order} handed over",
+        "delivered": "Order {order} delivered"
+      },
+      "design": {
+        "approvedCounter": "Design {design} approved in the shop: {total}",
+        "approvedLink": "Design {design} approved through the link: {total}"
+      },
+      "customer": {
+        "created": "Customer {customer} added",
+        "createdCompany": "Company {customer} added",
+        "updated": "{customer}’s details changed",
+        "consentGiven": "{customer} agreed to receive offers",
+        "consentWithdrawn": "{customer} no longer agrees to receive offers",
+        "marketingStopped": "{customer} stopped offers with the link in a message",
+        "exported": "{customer}’s data exported",
+        "deleted": "A customer’s data deleted at their request"
+      },
+      "profile": {
+        "created": "{person} added to {customer}’s profile",
+        "updated": "{person}’s details changed, in {customer}’s profile",
+        "updatedOwn": "{person}’s personal details changed",
+        "removed": "A person removed from {customer}’s profile"
+      },
+      "measurement": {
+        "created": "New measurements for {person}, in {customer}’s profile",
+        "createdOwn": "New measurements for {person}"
+      },
+      "price": {
+        "added": "{item} added to the price list at {price}",
+        "changed": "{item} changed in the price list",
+        "ownPriceRemoved": "{item} no longer has its own price",
+        "section": "{section} changed in the price list"
+      },
+      "staff": {
+        "created": "{name} added to the team as {role}",
+        "updated": "{name}’s details changed",
+        "roleChanged": "{name}’s role changed: {change}",
+        "deactivated": "{name} no longer works at the shop",
+        "invited": "Invitation sent to {name}",
+        "joined": "{name} accepted the invitation",
+        "declined": "{name} turned down the invitation",
+        "accessRemoved": "{name}’s sign-in removed",
+        "pinSet": "Workshop PIN set for {name}",
+        "pinRemoved": "Workshop PIN removed for {name}",
+        "pinLocked": "{name}’s PIN paused after wrong tries",
+        "pinStopped": "{name}’s PIN stopped after too many wrong tries"
+      },
+      "device": {
+        "setUp": "Workshop tablet {device} set up",
+        "signedOut": "Workshop tablet {device} signed out"
+      },
+      "shop": {
+        "created": "Shop opened on Khayt",
+        "updated": "Shop details changed",
+        "logoChanged": "Logo changed",
+        "logoRemoved": "Logo removed"
+      },
+      "branch": {
+        "created": "Branch {branch} added",
+        "updated": "Branch {branch} changed"
+      },
+      "settings": {
+        "orderRules": "Order rules changed",
+        "reminderTime": "Fitting reminder time changed: {change}"
+      },
+      "message": {
+        "changed": "Message {message} changed",
+        "on": "Message {message} turned on",
+        "off": "Message {message} turned off",
+        "offerCreated": "Offer {offer} written",
+        "offerChanged": "Offer {offer} changed",
+        "offerDeleted": "Offer {offer} deleted"
+      },
+      "marketing": {
+        "sent": "Offer {offer} sent to {count, plural, one {# customer} other {# customers}}"
+      },
+      "other": "{action}"
+    },
+    "details": {
+      "changed": "Changed: {fields}",
+      "more": "{count, plural, one {and # more change} other {and # more changes}}",
+      "reason": "Reason: {reason}",
+      "order": "Order {order}",
+      "customer": "Customer: {customer}",
+      "version": "Version {version}",
+      "pieces": "{count, plural, one {# piece} other {# pieces}}",
+      "owed": "{amount} still to pay",
+      "cashCount": "Expected {expected}, counted {counted}",
+      "cashDifference": "Difference {difference}",
+      "ordersKept": "{count, plural, one {# order kept without their details} other {# orders kept without their details}}",
+      "allMeasures": "All the measurements",
+      "sameMeasures": "The same measurements, confirmed",
+      "name": "Name: {change}",
+      "price": "Price: {change}",
+      "workDays": "Working days: {change}",
+      "workDaysAre": "{count, plural, one {# working day} other {# working days}}",
+      "embroideryOn": "Now goes through embroidery",
+      "embroideryOff": "No longer goes through embroidery",
+      "notOffered": "No longer offered",
+      "offeredAgain": "Offered again",
+      "choiceOn": "{choice}: offered again",
+      "choiceOff": "{choice}: no longer offered",
+      "choiceExtra": "{choice}: extra {change}",
+      "rule": "{rule}: {change}",
+      "staffBack": "Works at the shop again",
+      "staffLeft": "No longer works at the shop",
+      "branchOpen": "Open again",
+      "branchClosed": "No longer open",
+      "stopped": "{count, plural, one {# waiting message stopped} other {# waiting messages stopped}}"
+    },
+    "fields": {
+      "customer": {
+        "name": "name",
+        "mobile": "mobile number",
+        "homeBranchId": "branch",
+        "vip": "VIP",
+        "channel": "channel",
+        "language": "language",
+        "marketingConsent": "consent to offers",
+        "notes": "notes",
+        "isCompany": "company account",
+        "vatNumber": "VAT number",
+        "poNumber": "purchase order number",
+        "address": "address"
+      },
+      "profile": {
+        "name": "name",
+        "relation": "relation",
+        "birthYear": "birth year"
+      },
+      "staff": {
+        "name": "name",
+        "mobile": "mobile number",
+        "branch": "place of work",
+        "capacity": "daily capacity"
+      },
+      "shop": {
+        "name": "name",
+        "crNumber": "commercial registration",
+        "vatNumber": "VAT number"
+      },
+      "branch": {
+        "name": "name",
+        "kind": "type",
+        "phone": "phone number",
+        "address": "address"
+      }
+    },
+    "sections": {
+      "cloth": "Cloth and weave",
+      "options": "Style options",
+      "colours": "Colours, buttons and trim",
+      "monogram": "Monogram",
+      "presets": "Ready-made styles",
+      "other": "The catalog"
+    },
+    "rules": {
+      "depositPercent": "Default deposit",
+      "rushPercent": "Rush extra",
+      "rushDaysPercent": "Rush working days",
+      "queuePercent": "Workload weight",
+      "workDays": "Working days"
+    },
+    "sources": {
+      "body": "Measured on the customer",
+      "sample": "Taken from his own thobe",
+      "quick": "Confirmed by a quick check",
+      "estimate": "Estimated, not taken on the customer"
     }
   }
 }

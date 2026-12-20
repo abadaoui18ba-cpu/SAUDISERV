@@ -1,0 +1,340 @@
+/**
+ * The activity log in words: every action the app writes reads as a sentence in Arabic and
+ * English with the app's own messages (a missing key or value fails), and says the right thing.
+ */
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { createTranslator } from 'use-intl/core';
+import { describe, expect, it } from 'vitest';
+import { groupOf, type ActivityEntry, type ActivityNames } from '@/domain/activity';
+import arMessages from '../../../messages/ar.json';
+import enMessages from '../../../messages/en.json';
+import { DETAILS_MAX, describeEntry } from './describe';
+import { ACTIVITY_NAMESPACES, activityFormat, type ActivityMessages, type LooseTranslate } from './format';
+
+const MESSAGES = { ar: arMessages, en: enMessages } as const;
+
+function format(locale: 'ar' | 'en') {
+  const m: Partial<ActivityMessages> = {};
+  for (const [name, namespace] of Object.entries(ACTIVITY_NAMESPACES) as [keyof ActivityMessages, string][]) {
+    const t = createTranslator({
+      locale,
+      messages: MESSAGES[locale],
+      namespace: namespace as never,
+      onError: (error) => {
+        throw error;
+      },
+    });
+    m[name] = t as unknown as LooseTranslate;
+  }
+  return activityFormat(locale, m as ActivityMessages);
+}
+
+const EN = format('en');
+const AR = format('ar');
+/** Without the isolation marks around names, so expectations read plainly. */
+const plain = (text: string) => text.replace(/[\u2066-\u2069]/g, '');
+
+const id = (n: number) => `01900000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+const IDS = {
+  owner: id(1),
+  reception: id(2),
+  tailor: id(3),
+  customer: id(10),
+  company: id(11),
+  gone: id(12),
+  self: id(20),
+  son: id(21),
+  branch: id(30),
+  order: id(40),
+  design: id(50),
+  bisht: id(60),
+  addOn: id(70),
+  offer: id(80),
+  device: id(90),
+  set: id(100),
+  tenant: id(110),
+};
+
+const NAMES: ActivityNames = {
+  staff: {
+    [IDS.owner]: { nameAr: 'يوسف', nameEn: 'Yusuf' },
+    [IDS.reception]: { nameAr: 'ليلى', nameEn: 'Layla' },
+    [IDS.tailor]: { nameAr: 'سالم', nameEn: 'Salim' },
+  },
+  customers: { [IDS.customer]: 'خالد', [IDS.company]: 'شركة الريان' },
+  profiles: { [IDS.self]: 'خالد', [IDS.son]: 'فهد' },
+  branches: { [IDS.branch]: { nameAr: 'العليا', nameEn: 'Olaya' } },
+  orders: { [IDS.order]: 1042 },
+  designs: { [IDS.design]: 31 },
+  garments: { [IDS.bisht]: { nameAr: 'بشت', nameEn: 'Bisht' } },
+  addOns: { [IDS.addOn]: { nameAr: 'تطريز الاسم', nameEn: 'Name embroidery' } },
+  offers: { [IDS.offer]: { nameAr: 'عرض رمضان', nameEn: 'Ramadan offer' } },
+};
+
+function entry(action: string, entity: string, entityId: string | null, after?: unknown, before?: unknown, actorId: string | null = IDS.owner): ActivityEntry {
+  return { id: id(999), at: new Date('2026-12-20T09:00:00Z'), actorId, action, entity, entityId, before: before ?? null, after: after ?? null };
+}
+
+const staffRow = { nameAr: 'ليلى', nameEn: 'Layla', mobile: '+966500000002', role: 'reception', branchId: IDS.branch, dailyCapacity: null, active: true };
+const orderRules = { depositPercent: 50, rushPercent: 30, rushDaysPercent: 50, queuePercent: 100, workDays: [6, 0, 1, 2, 3, 4] };
+
+/** An entry for each action, shaped as the services write it. */
+const FIXTURES: Record<string, ActivityEntry> = {
+  'payment.created': entry('payment.created', 'order', IDS.order, { number: 1042, kind: 'deposit', method: 'cash', amount: 20_000 }, undefined, IDS.reception),
+  'payment.refunded': entry('payment.refunded', 'order', IDS.order, { number: 1042, kind: 'refund', method: 'mada', amount: -15_000 }),
+  'invoice.issued': entry('invoice.issued', 'order', IDS.order, { number: 'INV-12', kind: 'simplified', total: 45_000 }),
+  'invoice.credited': entry('invoice.credited', 'order', IDS.order, { number: 'CN-3', invoice: 'INV-12', total: 45_000, reason: 'Wrong size' }),
+  'cash.closed': entry('cash.closed', 'branch', IDS.branch, {
+    day: '2026-12-19',
+    payments: 4,
+    opening: 10_000,
+    expected: 95_000,
+    counted: 94_000,
+    difference: -1_000,
+    kept: 10_000,
+    reason: 'Change given twice',
+  }),
+  'order.created': entry('order.created', 'order', IDS.order, { number: 1042, type: 'new', total: 90_000, quantity: 2 }),
+  'order.cancelled': entry('order.cancelled', 'order', IDS.order, { number: 1042, reason: 'Changed his mind' }),
+  'order.handed_over': entry('order.handed_over', 'order', IDS.order, { number: 1042, owed: 5_000, delivery: false }),
+  'design.approved': entry('design.approved', 'design', IDS.design, { number: 31, version: 2, channel: 'link', total: 48_000, customerId: IDS.customer }, undefined, null),
+  'customer.created': entry('customer.created', 'customer', IDS.company, { homeBranchId: IDS.branch, channel: 'sms', marketingConsent: false, isCompany: true }),
+  'customer.updated': entry('customer.updated', 'customer', IDS.customer, { changed: ['mobile', 'notes'] }),
+  'customer.consent_given': entry('customer.consent_given', 'customer', IDS.customer),
+  'customer.consent_withdrawn': entry('customer.consent_withdrawn', 'customer', IDS.customer),
+  'customer.marketing_stopped': entry('customer.marketing_stopped', 'customer', IDS.customer, { marketingConsent: false, via: 'link' }, { marketingConsent: true }, null),
+  'customer.exported': entry('customer.exported', 'customer', IDS.customer),
+  'customer.deleted': entry('customer.deleted', 'customer', IDS.gone, { ordersKept: 3 }),
+  'profile.created': entry('profile.created', 'customer_profile', IDS.son, { customerId: IDS.customer }),
+  'profile.updated': entry('profile.updated', 'customer_profile', IDS.son, { customerId: IDS.customer, changed: ['birthYear'] }),
+  'profile.removed': entry('profile.removed', 'customer_profile', id(22), { customerId: IDS.customer }),
+  'measurement.created': entry('measurement.created', 'measurement_set', IDS.set, { customerId: IDS.customer, profileId: IDS.son, source: 'body', changed: ['length', 'chest'] }),
+  'price.garment_changed': entry('price.garment_changed', 'garment_type', 'thobe', { price: 48_000, workDays: 7 }, { price: 45_000, workDays: 7 }),
+  'price.addon_changed': entry(
+    'price.addon_changed',
+    'add_on',
+    IDS.addOn,
+    { nameAr: 'تطريز الاسم', nameEn: 'Name embroidery', price: 3_000, needsEmbroidery: true, active: false },
+    { nameAr: 'تطريز الاسم', nameEn: 'Name embroidery', price: 2_500, needsEmbroidery: true, active: true },
+  ),
+  'price.catalog_changed': entry(
+    'price.catalog_changed',
+    'catalog',
+    'options',
+    { 'collar.qatari': { price: 1_500, offered: true }, 'cuff.kabak': { price: 0, offered: false } },
+    { 'collar.qatari': { price: 0, offered: true }, 'cuff.kabak': { price: 0, offered: true } },
+  ),
+  'staff.created': entry('staff.created', 'staff', IDS.tailor, { ...staffRow, nameAr: 'سالم', nameEn: 'Salim', role: 'tailor', dailyCapacity: 4 }),
+  'staff.updated': entry('staff.updated', 'staff', IDS.reception, { ...staffRow, mobile: '+966500000009' }, staffRow),
+  'staff.role_changed': entry('staff.role_changed', 'staff', IDS.reception, { ...staffRow, role: 'qc' }, staffRow),
+  'staff.deactivated': entry('staff.deactivated', 'staff', IDS.reception, { ...staffRow, active: false }, staffRow),
+  'staff.invited': entry('staff.invited', 'staff', IDS.tailor),
+  'staff.joined': entry('staff.joined', 'staff', IDS.tailor, undefined, undefined, IDS.tailor),
+  'staff.declined': entry('staff.declined', 'staff', IDS.tailor, undefined, undefined, IDS.tailor),
+  'staff.access_removed': entry('staff.access_removed', 'staff', IDS.tailor),
+  'staff.pin_set': entry('staff.pin_set', 'staff', IDS.tailor),
+  'staff.pin_removed': entry('staff.pin_removed', 'staff', IDS.tailor),
+  'staff.pin_locked': entry('staff.pin_locked', 'staff', IDS.tailor, { device: IDS.device }, undefined, null),
+  'staff.pin_stopped': entry('staff.pin_stopped', 'staff', IDS.tailor, { device: IDS.device }, undefined, null),
+  'device.set_up': entry('device.set_up', 'workshop_device', IDS.device, { name: 'Cutting table' }),
+  'device.signed_out': entry('device.signed_out', 'workshop_device', IDS.device, undefined, { name: 'Cutting table' }),
+  'shop.created': entry('shop.created', 'tenant', IDS.tenant, { nameAr: 'النور', nameEn: 'Al Noor' }),
+  'shop.updated': entry(
+    'shop.updated',
+    'tenant',
+    IDS.tenant,
+    { nameAr: 'النور', nameEn: 'Al Noor', crNumber: null, vatNumber: '300000000000003' },
+    { nameAr: 'النور', nameEn: 'Al Noor', crNumber: null, vatNumber: null },
+  ),
+  'shop.logo.changed': entry('shop.logo.changed', 'tenant', IDS.tenant),
+  'shop.logo.removed': entry('shop.logo.removed', 'tenant', IDS.tenant),
+  'branch.created': entry('branch.created', 'branch', IDS.branch, { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: null, address: null, active: true }),
+  'branch.updated': entry(
+    'branch.updated',
+    'branch',
+    IDS.branch,
+    { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: '0110000000', address: null, active: false },
+    { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: null, address: null, active: true },
+  ),
+  'settings.orders_changed': entry('settings.orders_changed', 'tenant', IDS.tenant, { ...orderRules, depositPercent: 40, workDays: [6, 0, 1, 2, 3] }, orderRules),
+  'settings.messages_changed': entry('settings.messages_changed', 'tenant', IDS.tenant, { reminderTime: '18:30' }, { reminderTime: '17:00' }),
+  'message_template.changed': entry('message_template.changed', 'message_template', null, { key: 'ready', bodyAr: '…', bodyEn: '…' }, { key: 'ready', bodyAr: '.', bodyEn: '.' }),
+  'message_template.on': entry('message_template.on', 'message_template', null, { key: 'fitting_reminder', stopped: 0 }),
+  'message_template.off': entry('message_template.off', 'message_template', null, { key: 'fitting_reminder', stopped: 2 }),
+  'message_template.created': entry('message_template.created', 'message_template', IDS.offer, { nameAr: 'عرض رمضان', nameEn: 'Ramadan offer', bodyAr: '…', bodyEn: '…' }),
+  'message_template.deleted': entry('message_template.deleted', 'message_template', id(81), undefined, { nameAr: 'عرض الصيف' }),
+  'marketing.sent': entry('marketing.sent', 'message_template', IDS.offer, { batchId: id(82), count: 12 }),
+};
+
+/** The actions the services write to the audit log, read from their code. */
+function writtenActions(): string[] {
+  const root = path.resolve(import.meta.dirname, '../../server');
+  const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+  const actions = new Set<string>();
+  for (const file of files) {
+    const code = readFileSync(path.join(root, file), 'utf8');
+    for (const [, expression] of code.matchAll(/\baction(?::|\s*=(?!=))\s*([^;\n]+)/g)) {
+      for (const [, action] of (expression ?? '').matchAll(/'([a-z_]+(?:\.[a-z_]+)+)'/g)) actions.add(action ?? '');
+    }
+  }
+  return [...actions].sort();
+}
+
+describe('every action in the log', () => {
+  const actions = writtenActions();
+
+  it('finds the actions in the services', () => {
+    expect(actions).toContain('design.approved');
+    expect(actions).toContain('staff.role_changed');
+    expect(actions).toContain('shop.logo.removed');
+    expect(actions.length).toBeGreaterThan(45);
+  });
+
+  it.each(actions)('%s has a group and reads as a sentence in both languages', (action) => {
+    expect(groupOf(action)).not.toBeNull();
+    const fixture = FIXTURES[action];
+    expect(fixture, `no fixture for ${action}`).toBeDefined();
+    for (const f of [EN, AR]) {
+      const d = describeEntry(fixture as ActivityEntry, NAMES, f);
+      expect(d.title).not.toBe(action);
+      for (const text of [d.title, ...d.details, d.actor]) expect(text).not.toMatch(/[{}]|undefined|NaN|null/);
+    }
+  });
+});
+
+const en = (action: string, names = NAMES) => {
+  const d = describeEntry(FIXTURES[action] as ActivityEntry, names, EN);
+  return { ...d, title: plain(d.title), details: d.details.map(plain) };
+};
+const ar = (action: string, names = NAMES) => {
+  const d = describeEntry(FIXTURES[action] as ActivityEntry, names, AR);
+  return { ...d, title: plain(d.title), details: d.details.map(plain) };
+};
+
+describe('money', () => {
+  it('says the amount, how it was paid and on which order, and opens the order', () => {
+    expect(en('payment.created')).toEqual({ title: 'Deposit of SAR 200 in cash on order A-1042', details: [], href: '/orders/1042', actor: 'Layla' });
+    expect(ar('payment.created')).toMatchObject({ title: 'عربون 200 ر.س نقداً على الطلب A-1042', actor: 'ليلى' });
+    expect(en('payment.refunded').title).toBe('Refund of SAR 150 by card (mada) on order A-1042');
+  });
+
+  it('names an invoice and a credit note, with their order when it is still there', () => {
+    expect(en('invoice.issued')).toMatchObject({ title: 'Invoice INV-12 issued: SAR 450', details: ['Order A-1042'], href: '/orders/1042' });
+    expect(en('invoice.credited')).toMatchObject({ title: 'Credit note CN-3 cancels invoice INV-12: SAR 450', details: ['Order A-1042', 'Reason: Wrong size'] });
+    expect(en('invoice.issued', { ...NAMES, orders: {} })).toMatchObject({ details: [], href: null });
+  });
+
+  it('shows a cash close with what was expected and counted, and why it differed', () => {
+    expect(en('cash.closed')).toEqual({
+      title: 'Cash closed at Olaya for Sat 19 Dec',
+      details: ['Expected SAR 950, counted SAR 940', 'Difference −SAR 10', 'Reason: Change given twice'],
+      href: `/finance?tab=cash&branch=${IDS.branch}`,
+      actor: 'Yusuf',
+    });
+    expect(ar('cash.closed').details).toEqual(['المتوقع 950 ر.س، المعدود 940 ر.س', 'الفرق −10 ر.س', 'السبب: Change given twice']);
+  });
+});
+
+describe('orders and approvals', () => {
+  it('says what happened to an order', () => {
+    expect(en('order.created')).toMatchObject({ title: 'Order A-1042 taken: SAR 900', details: ['2 pieces'] });
+    expect(ar('order.created').details).toEqual(['قطعتان']);
+    expect(en('order.cancelled').details).toEqual(['Reason: Changed his mind']);
+    expect(en('order.handed_over')).toMatchObject({ title: 'Order A-1042 handed over', details: ['SAR 50 still to pay'] });
+  });
+
+  it('says an approval came through the link, by the customer, and opens the design while it exists', () => {
+    expect(en('design.approved')).toEqual({
+      title: 'Design D-31 approved through the link: SAR 480',
+      details: ['Customer: خالد', 'Version 2'],
+      href: `/studio/${IDS.design}`,
+      actor: 'The customer, through their link',
+    });
+    expect(ar('design.approved').actor).toBe('العميل، عبر رابطه');
+    expect(en('design.approved', { ...NAMES, designs: {}, customers: {} })).toMatchObject({ href: null, details: ['Customer: a deleted customer', 'Version 2'] });
+  });
+});
+
+describe('customers', () => {
+  it('keeps no name for a customer deleted on request', () => {
+    expect(en('customer.deleted')).toEqual({ title: 'A customer’s data deleted at their request', details: ['3 orders kept without their details'], href: null, actor: 'Yusuf' });
+    expect(en('customer.updated', { ...NAMES, customers: {} })).toMatchObject({ title: 'A deleted customer’s details changed', href: null });
+  });
+
+  it('names what changed, never the values', () => {
+    expect(en('customer.created')).toMatchObject({ title: 'Company شركة الريان added', href: `/customers/${IDS.company}` });
+    expect(en('customer.updated').details).toEqual(['Changed: mobile number and notes']);
+    expect(ar('customer.updated').details).toEqual(['ما تغيّر: رقم الجوال والملاحظات']);
+    expect(en('customer.marketing_stopped').actor).toBe('The customer, through their link');
+  });
+
+  it('says whose measurements, what moved and how they were taken', () => {
+    expect(en('measurement.created')).toMatchObject({ title: 'New measurements for فهد, in خالد’s profile', details: ['Changed: length and chest', 'Measured on the customer'] });
+    const own = { ...FIXTURES['measurement.created'], after: { customerId: IDS.customer, profileId: IDS.self, source: 'quick', changed: [] } } as ActivityEntry;
+    expect(plain(describeEntry(own, NAMES, EN).title)).toBe('New measurements for خالد');
+    expect(describeEntry(own, NAMES, EN).details).toEqual(['The same measurements, confirmed', 'Confirmed by a quick check']);
+    expect(en('profile.updated')).toMatchObject({ title: 'فهد’s details changed, in خالد’s profile', details: ['Changed: birth year'] });
+  });
+});
+
+describe('prices', () => {
+  it('shows a price change from the old price to the new', () => {
+    expect(en('price.garment_changed')).toMatchObject({ title: 'Thobe changed in the price list', details: ['Price: SAR 450 → SAR 480'], href: '/settings/catalog' });
+    expect(ar('price.garment_changed').details).toEqual(['السعر: 450 ر.س ← 480 ر.س']);
+    expect(en('price.addon_changed').details).toEqual(['Price: SAR 25 → SAR 30', 'No longer offered']);
+  });
+
+  it('says when a garment is added or loses its own price', () => {
+    const added = entry('price.garment_changed', 'garment_type', IDS.bisht, { kind: 'other', nameAr: 'بشت', nameEn: 'Bisht', basePrice: 120_000, workDays: 10, active: true });
+    expect(describeEntry(added, NAMES, EN)).toMatchObject({ title: '\u2068Bisht\u2069 added to the price list at SAR 1,200', details: ['10 working days'] });
+    const kid = entry('price.garment_changed', 'garment_type', 'kid_thobe', undefined, { price: 30_000, workDays: 5 });
+    expect(plain(describeEntry(kid, NAMES, EN).title)).toBe('Boy’s thobe no longer has its own price');
+  });
+
+  it('lists the catalog choices that changed, and counts the rest', () => {
+    expect(en('price.catalog_changed')).toMatchObject({
+      title: 'Style options changed in the price list',
+      details: ['Collar · Qatari, tall and stiff: extra SAR 0 → SAR 15', 'Cuffs · Cufflink cuff: no longer offered'],
+    });
+    const many = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`colour.W-0${i}`, { price: 0, offered: false }]));
+    const was = Object.fromEntries(Object.keys(many).map((k) => [k, { price: 0, offered: true }]));
+    const d = describeEntry(entry('price.catalog_changed', 'catalog', 'colours', many, was), NAMES, EN);
+    expect(d.details).toHaveLength(DETAILS_MAX);
+    expect(d.details.at(-1)).toBe('and 5 more changes');
+  });
+});
+
+describe('the team and the shop', () => {
+  it('shows role changes and who was added', () => {
+    expect(en('staff.created').title).toBe('Salim added to the team as tailor');
+    expect(en('staff.role_changed').title).toBe('Layla’s role changed: front desk → quality inspector');
+    expect(en('staff.updated').details).toEqual(['Changed: mobile number']);
+    expect(en('staff.deactivated')).toMatchObject({ title: 'Layla no longer works at the shop', details: [] });
+  });
+
+  it('says who did it when nobody of the shop did', () => {
+    expect(en('staff.pin_locked')).toMatchObject({ title: 'Salim’s PIN paused after wrong tries', actor: 'Workshop tablet' });
+    expect(en('staff.joined').actor).toBe('Salim');
+    expect(describeEntry(entry('shop.created', 'tenant', IDS.tenant, {}, undefined, null), NAMES, EN).actor).toBe('Khayt');
+  });
+
+  it('names rules, times, messages and offers', () => {
+    expect(en('settings.orders_changed').details).toEqual([
+      'Default deposit: 50% → 40%',
+      'Working days: Saturday, Sunday, Monday, Tuesday, Wednesday and Thursday → Saturday, Sunday, Monday, Tuesday and Wednesday',
+    ]);
+    expect(en('settings.messages_changed').title).toBe('Fitting reminder time changed: 5:00 pm → 6:30 pm');
+    expect(en('message_template.off')).toMatchObject({ title: 'Message “Fitting reminder” turned off', details: ['2 waiting messages stopped'] });
+    expect(ar('message_template.off').title).toBe('إيقاف رسالة «تذكير البروفة»');
+    expect(en('message_template.deleted').title).toBe('Offer “عرض الصيف” deleted');
+    expect(en('marketing.sent').title).toBe('Offer “Ramadan offer” sent to 12 customers');
+    expect(en('marketing.sent', { ...NAMES, offers: {} }).title).toBe('Offer (deleted) sent to 12 customers');
+    expect(en('branch.updated').details).toEqual(['Changed: phone number', 'No longer open']);
+    expect(en('shop.updated').details).toEqual(['Changed: VAT number']);
+  });
+
+  it('shows an action it doesn’t know as it was recorded', () => {
+    expect(describeEntry(entry('thing.done', 'thing', null), NAMES, EN).title).toBe('thing.done');
+  });
+});

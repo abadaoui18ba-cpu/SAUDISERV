@@ -165,7 +165,8 @@
       "team": "الفريق والأدوار",
       "branches": "الفروع والقواعد",
       "shop": "بيانات المحل",
-      "messages": "رسائل العملاء"
+      "messages": "رسائل العملاء",
+      "activity": "سجل النشاط"
     }
   },
   "team": {
@@ -2310,6 +2311,230 @@
       "today": "اليوم",
       "tomorrow": "غداً",
       "yesterday": "أمس"
+    }
+  },
+  "activity": {
+    "title": "سجل النشاط",
+    "lead": "من فعل ماذا ومتى: المبالغ والطلبات والاعتمادات والمقاسات والعملاء والأسعار والفريق. لا يستطيع أحد تعديل أي سطر فيه أو حذفه.",
+    "filterLabel": "عرض",
+    "listLabel": "النشاط، الأحدث أولاً",
+    "groups": {
+      "all": "الكل",
+      "money": "المال",
+      "orders": "الطلبات",
+      "designs": "الاعتمادات",
+      "customers": "العملاء",
+      "prices": "الأسعار",
+      "team": "الفريق",
+      "shop": "المحل والرسائل"
+    },
+    "empty": "لم يُسجَّل شيء بعد.",
+    "emptyGroup": "لم يُسجَّل شيء هنا بعد.",
+    "lost": "هذه الصفحة من السجل غير موجودة.",
+    "older": "الأقدم",
+    "newest": "العودة إلى الأحدث",
+    "open": "فتح",
+    "by": {
+      "unknown": "غير معروف",
+      "customerLink": "العميل، عبر رابطه",
+      "tablet": "جهاز الورشة",
+      "system": "خيط"
+    },
+    "deletedCustomer": "عميل محذوف",
+    "removedPerson": "شخص محذوف",
+    "deletedOffer": "(محذوف)",
+    "unknownStaff": "شخص ليس في الفريق",
+    "change": "{from} ← {to}",
+    "quoted": "«{name}»",
+    "methods": {
+      "cash": "نقداً",
+      "mada": "ببطاقة مدى",
+      "bank_transfer": "بتحويل بنكي"
+    },
+    "entries": {
+      "payment": {
+        "deposit": "عربون {amount} {method} على الطلب {order}",
+        "payment": "دفعة {amount} {method} على الطلب {order}",
+        "refund": "استرداد {amount} {method} من الطلب {order}"
+      },
+      "invoice": {
+        "issued": "إصدار الفاتورة {invoice}: {total}",
+        "credited": "إشعار دائن {note} يلغي الفاتورة {invoice}: {total}"
+      },
+      "cash": {
+        "closed": "إقفال الصندوق في {branch} ليوم {day}"
+      },
+      "order": {
+        "created": "استلام الطلب {order}: {total}",
+        "cancelled": "إلغاء الطلب {order}",
+        "handedOver": "تسليم الطلب {order}",
+        "delivered": "توصيل الطلب {order}"
+      },
+      "design": {
+        "approvedCounter": "اعتماد التصميم {design} في المحل: {total}",
+        "approvedLink": "اعتماد التصميم {design} عبر الرابط: {total}"
+      },
+      "customer": {
+        "created": "إضافة العميل {customer}",
+        "createdCompany": "إضافة الشركة {customer}",
+        "updated": "تعديل بيانات {customer}",
+        "consentGiven": "موافقة {customer} على رسائل العروض",
+        "consentWithdrawn": "سحب موافقة {customer} على رسائل العروض",
+        "marketingStopped": "إيقاف {customer} للعروض من الرابط في رسالة",
+        "exported": "تصدير بيانات {customer}",
+        "deleted": "حذف بيانات عميل بطلب منه"
+      },
+      "profile": {
+        "created": "إضافة {person} إلى ملف {customer}",
+        "updated": "تعديل بيانات {person} في ملف {customer}",
+        "updatedOwn": "تعديل البيانات الشخصية لـ{person}",
+        "removed": "حذف شخص من ملف {customer}"
+      },
+      "measurement": {
+        "created": "مقاسات جديدة لـ{person} في ملف {customer}",
+        "createdOwn": "مقاسات جديدة لـ{person}"
+      },
+      "price": {
+        "added": "إضافة {item} إلى قائمة الأسعار بسعر {price}",
+        "changed": "تعديل {item} في قائمة الأسعار",
+        "ownPriceRemoved": "إلغاء السعر الخاص لـ{item}",
+        "section": "تعديل {section} في قائمة الأسعار"
+      },
+      "staff": {
+        "created": "إضافة {name} إلى الفريق: {role}",
+        "updated": "تعديل بيانات {name}",
+        "roleChanged": "تغيير دور {name}: {change}",
+        "deactivated": "إنهاء عمل {name} في المحل",
+        "invited": "إرسال دعوة إلى {name}",
+        "joined": "قبول {name} للدعوة",
+        "declined": "اعتذار {name} عن الدعوة",
+        "accessRemoved": "إلغاء دخول {name}",
+        "pinSet": "ضبط رمز الورشة لـ{name}",
+        "pinRemoved": "إزالة رمز الورشة لـ{name}",
+        "pinLocked": "إيقاف رمز {name} مؤقتاً بعد محاولات خاطئة",
+        "pinStopped": "إيقاف رمز {name} بعد محاولات خاطئة كثيرة"
+      },
+      "device": {
+        "setUp": "تجهيز جهاز الورشة {device}",
+        "signedOut": "إخراج جهاز الورشة {device}"
+      },
+      "shop": {
+        "created": "فتح المحل على خيط",
+        "updated": "تعديل بيانات المحل",
+        "logoChanged": "تغيير الشعار",
+        "logoRemoved": "إزالة الشعار"
+      },
+      "branch": {
+        "created": "إضافة الفرع {branch}",
+        "updated": "تعديل الفرع {branch}"
+      },
+      "settings": {
+        "orderRules": "تعديل قواعد الطلبات",
+        "reminderTime": "تغيير وقت تذكير البروفة: {change}"
+      },
+      "message": {
+        "changed": "تعديل رسالة {message}",
+        "on": "تشغيل رسالة {message}",
+        "off": "إيقاف رسالة {message}",
+        "offerCreated": "كتابة العرض {offer}",
+        "offerChanged": "تعديل العرض {offer}",
+        "offerDeleted": "حذف العرض {offer}"
+      },
+      "marketing": {
+        "sent": "إرسال العرض {offer} إلى {count, plural, zero {لا أحد} one {عميل واحد} two {عميلين} few {# عملاء} many {# عميلاً} other {# عميل}}"
+      },
+      "other": "{action}"
+    },
+    "details": {
+      "changed": "ما تغيّر: {fields}",
+      "more": "{count, plural, one {وتغيير آخر} two {وتغييران آخران} few {و# تغييرات أخرى} many {و# تغييراً آخر} other {و# تغيير آخر}}",
+      "reason": "السبب: {reason}",
+      "order": "الطلب {order}",
+      "customer": "العميل: {customer}",
+      "version": "النسخة {version}",
+      "pieces": "{count, plural, one {قطعة واحدة} two {قطعتان} few {# قطع} many {# قطعة} other {# قطعة}}",
+      "owed": "المتبقي للدفع {amount}",
+      "cashCount": "المتوقع {expected}، المعدود {counted}",
+      "cashDifference": "الفرق {difference}",
+      "ordersKept": "{count, plural, one {بقي طلب واحد بلا بياناته} two {بقي طلبان بلا بياناته} few {بقيت # طلبات بلا بياناته} many {بقي # طلباً بلا بياناته} other {بقي # طلب بلا بياناته}}",
+      "allMeasures": "كل المقاسات",
+      "sameMeasures": "المقاسات نفسها، مؤكدة",
+      "name": "الاسم: {change}",
+      "price": "السعر: {change}",
+      "workDays": "أيام العمل: {change}",
+      "workDaysAre": "{count, plural, one {يوم عمل واحد} two {يوما عمل} few {# أيام عمل} many {# يوم عمل} other {# يوم عمل}}",
+      "embroideryOn": "صارت تمر بمرحلة التطريز",
+      "embroideryOff": "لم تعد تمر بمرحلة التطريز",
+      "notOffered": "لم يعد متاحاً",
+      "offeredAgain": "متاح من جديد",
+      "choiceOn": "{choice}: متاح من جديد",
+      "choiceOff": "{choice}: لم يعد متاحاً",
+      "choiceExtra": "{choice}: الزيادة {change}",
+      "rule": "{rule}: {change}",
+      "staffBack": "عودة إلى العمل في المحل",
+      "staffLeft": "إنهاء العمل في المحل",
+      "branchOpen": "إعادة فتح الفرع",
+      "branchClosed": "إغلاق الفرع",
+      "stopped": "{count, plural, one {إيقاف رسالة واحدة منتظرة} two {إيقاف رسالتين منتظرتين} few {إيقاف # رسائل منتظرة} many {إيقاف # رسالة منتظرة} other {إيقاف # رسالة منتظرة}}"
+    },
+    "fields": {
+      "customer": {
+        "name": "الاسم",
+        "mobile": "رقم الجوال",
+        "homeBranchId": "الفرع",
+        "vip": "التمييز (VIP)",
+        "channel": "قناة التواصل",
+        "language": "اللغة",
+        "marketingConsent": "الموافقة على العروض",
+        "notes": "الملاحظات",
+        "isCompany": "حساب الشركة",
+        "vatNumber": "الرقم الضريبي",
+        "poNumber": "رقم أمر الشراء",
+        "address": "العنوان"
+      },
+      "profile": {
+        "name": "الاسم",
+        "relation": "الصلة",
+        "birthYear": "سنة الميلاد"
+      },
+      "staff": {
+        "name": "الاسم",
+        "mobile": "رقم الجوال",
+        "branch": "مكان العمل",
+        "capacity": "الطاقة اليومية"
+      },
+      "shop": {
+        "name": "الاسم",
+        "crNumber": "السجل التجاري",
+        "vatNumber": "الرقم الضريبي"
+      },
+      "branch": {
+        "name": "الاسم",
+        "kind": "النوع",
+        "phone": "رقم الهاتف",
+        "address": "العنوان"
+      }
+    },
+    "sections": {
+      "cloth": "القماش والنسيج",
+      "options": "خيارات التفصيل",
+      "colours": "الألوان والأزرار والسفيفة",
+      "monogram": "الحروف المطرزة",
+      "presets": "الطرازات الجاهزة",
+      "other": "الكتالوج"
+    },
+    "rules": {
+      "depositPercent": "العربون الافتراضي",
+      "rushPercent": "زيادة المستعجل",
+      "rushDaysPercent": "أيام عمل المستعجل",
+      "queuePercent": "وزن حمل العمل",
+      "workDays": "أيام العمل"
+    },
+    "sources": {
+      "body": "قياس على العميل",
+      "sample": "مأخوذة من ثوبه",
+      "quick": "مؤكدة بمراجعة سريعة",
+      "estimate": "تقديرية، لم تؤخذ على العميل"
     }
   }
 }

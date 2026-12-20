@@ -19,6 +19,7 @@ export default async function SettingsLayout({ children }: { children: ReactNode
           { href: '/settings/messages', label: t('tabs.messages') },
           { href: '/settings/branches', label: t('tabs.branches') },
           { href: '/settings/shop', label: t('tabs.shop') },
+          { href: '/settings/activity', label: t('tabs.activity') },
         ]}
       />
       {children}
