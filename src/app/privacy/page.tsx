@@ -1,22 +1,27 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { cookies, headers } from 'next/headers';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { LanguageSwitch } from '@/components/shell/LanguageSwitch';
 import { ThemeToggle } from '@/components/shell/ThemeToggle';
+import { buttonClass } from '@/components/ui/Button';
 import { RETENTION } from '@/domain/retention';
+import { asksNotToBeFollowed, NO_VISITS_COOKIE, saidNo } from '@/domain/tracking';
 import { formatDate } from '@/i18n/format';
+import { resumeVisitsAction, stopVisitsAction } from './actions';
 
 /** When the notice last changed: move it with every change to its text. */
-const CHANGED = new Date('2026-12-20T09:00:00Z');
+const CHANGED = new Date('2026-12-20T18:00:00Z');
 
 /** The notice's sections in order, and the points of those that are lists. */
 const LISTS = {
   kept: ['contact', 'company', 'people', 'measurements', 'designs', 'orders', 'messages', 'offers', 'notes'],
   why: ['work', 'messages', 'invoices', 'offers'],
   seen: ['staff', 'logged', 'delivery', 'nobody'],
-  keep: ['customer', 'invoices', 'messages', 'accessLog', 'backups'],
+  keep: ['customer', 'invoices', 'messages', 'accessLog', 'backups', 'visits'],
   rights: ['know', 'copy', 'correct', 'delete', 'offers'],
   safe: ['signIn', 'apart', 'links', 'breach'],
+  visits: ['what', 'account', 'cookie', 'never', 'refuse'],
 } as const;
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -28,10 +33,20 @@ export async function generateMetadata(): Promise<Metadata> {
  * The privacy notice (PDPL, brief section 7), for the customers of every shop that uses Khayt and
  * for their staff. Public: the customer's links and the sign-in page lead here. The periods are the
  * retention rule's own (src/domain/retention.ts), so the page always says what the system does.
+ * Its last section is Khayt's own record of visits (src/domain/tracking.ts), with this browser's
+ * choice: stopping it deletes what was recorded on the browser.
  */
 export default async function PrivacyPage() {
-  const [locale, t, shell, root] = await Promise.all([getLocale(), getTranslations('privacy'), getTranslations('shell'), getTranslations()]);
-  const keepValues = { customer: { years: RETENTION.customerYears }, invoices: {}, messages: { months: RETENTION.messageMonths }, accessLog: { years: RETENTION.accessLogYears }, backups: { days: RETENTION.backupDays } };
+  const [locale, t, shell, root, jar, requestHeaders] = await Promise.all([getLocale(), getTranslations('privacy'), getTranslations('shell'), getTranslations(), cookies(), headers()]);
+  const keepValues = {
+    customer: { years: RETENTION.customerYears },
+    invoices: {},
+    messages: { months: RETENTION.messageMonths },
+    accessLog: { years: RETENTION.accessLogYears },
+    backups: { days: RETENTION.backupDays },
+    visits: { months: RETENTION.visitMonths },
+  };
+  const visits = asksNotToBeFollowed(requestHeaders) ? 'browser' : saidNo(jar.get(NO_VISITS_COOKIE)?.value) ? 'stopped' : 'recorded';
   const heading = 'm-0 font-display text-xl leading-snug font-semibold';
   const list = 'm-0 flex list-disc flex-col gap-2 ps-5 leading-relaxed marker:text-muted';
   const section = 'flex flex-col gap-3 border-t border-line pt-5';
@@ -130,6 +145,40 @@ export default async function PrivacyPage() {
               <p className="m-0 max-w-[68ch] leading-relaxed">{t(`${key}.body`)}</p>
             </section>
           ))}
+
+          <section id="visits" aria-labelledby="privacy-visits" className={section}>
+            <h2 id="privacy-visits" className={heading}>
+              {t('visits.title')}
+            </h2>
+            <p className="m-0 max-w-[68ch] leading-relaxed">{t('visits.body')}</p>
+            <ul className={list}>
+              {LISTS.visits.map((item) => (
+                <li key={item} className="max-w-[68ch]">
+                  {item === 'cookie' ? t('visits.items.cookie', { months: RETENTION.visitMonths }) : t(`visits.items.${item}`)}
+                </li>
+              ))}
+            </ul>
+            <div className="flex max-w-[68ch] flex-col gap-3 rounded-card border border-line bg-surface p-4">
+              <p role="status" className="m-0 font-semibold">
+                {t(`visits.${visits}`)}
+              </p>
+              {visits === 'recorded' ? (
+                <form action={stopVisitsAction} className="flex flex-col items-start gap-2">
+                  <button type="submit" className={buttonClass('secondary')}>
+                    {t('visits.stop')}
+                  </button>
+                  <p className="m-0 text-sm text-muted">{t('visits.stopHint')}</p>
+                </form>
+              ) : null}
+              {visits === 'stopped' ? (
+                <form action={resumeVisitsAction}>
+                  <button type="submit" className={buttonClass('secondary')}>
+                    {t('visits.resume')}
+                  </button>
+                </form>
+              ) : null}
+            </div>
+          </section>
         </article>
       </main>
     </div>

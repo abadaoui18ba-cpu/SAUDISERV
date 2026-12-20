@@ -13,6 +13,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { formatSaudiMobile } from '@/domain/phone';
 import { isTheme, THEME_COOKIE } from '@/i18n/config';
 import { localName, ltr } from '@/i18n/text';
+import { currentAdmin } from '@/server/admins';
 import { currentSession, otherSessionCount } from '@/server/auth/session';
 import { requireViewer } from '@/server/viewer';
 
@@ -26,7 +27,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
   const [t, locale, jar, session, search] = await Promise.all([getTranslations(), getLocale(), cookies(), currentSession(), searchParams]);
   const themeCookie = jar.get(THEME_COOKIE)?.value;
   const theme = isTheme(themeCookie) ? themeCookie : 'system';
-  const others = session ? await otherSessionCount(session) : 0;
+  const [others, admin] = await Promise.all([session ? otherSessionCount(session) : 0, currentAdmin()]);
 
   return (
     <>
@@ -57,6 +58,15 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
             {t('account.switchShop')}
           </ButtonLink>
         </Card>
+
+        {admin ? (
+          // Khayt's own team only (pnpm admin).
+          <Card title={t('leads.team')}>
+            <ButtonLink href="/admin/leads" prefetch={false} className="self-start">
+              {t('leads.link')}
+            </ButtonLink>
+          </Card>
+        ) : null}
 
         <Card title={`${t('account.language')} · ${t('account.theme')}`}>
           <form action={savePreferencesAction} className="flex flex-col gap-4">

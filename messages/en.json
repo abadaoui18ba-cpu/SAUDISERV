@@ -2552,7 +2552,7 @@
   },
   "privacy": {
     "title": "Privacy notice",
-    "lead": "How tailoring shops that use Khayt keep and use their customers’ details, and what you can ask of them. Khayt is the system a shop uses for its customers, orders and workshop.",
+    "lead": "How tailoring shops that use Khayt keep and use their customers’ details, and what you can ask of them. Khayt is the system a shop uses for its customers, orders and workshop. The last section is about what Khayt itself records of visits to its pages.",
     "updated": "Last changed {date}",
     "contents": "On this page",
     "who": {
@@ -2599,7 +2599,8 @@
         "invoices": "Tax invoices and their orders are kept for as long as tax law requires, without your number or measurements. A company’s invoice keeps its name, VAT number and address.",
         "messages": "Messages are deleted {months, plural, one {# month} other {# months}} after they were sent.",
         "accessLog": "The record of who opened your details is deleted after {years, plural, one {# year} other {# years}}.",
-        "backups": "Backup copies of the system, kept to recover from a failure, are deleted after {days, plural, one {# day} other {# days}}, so whatever is deleted is gone from them too by then."
+        "backups": "Backup copies of the system, kept to recover from a failure, are deleted after {days, plural, one {# day} other {# days}}, so whatever is deleted is gone from them too by then.",
+        "visits": "Each page in Khayt’s record of visits is deleted {months, plural, one {# month} other {# months}} after it was opened."
       }
     },
     "rights": {
@@ -2628,9 +2629,26 @@
     },
     "staff": {
       "title": "If you work at a shop",
-      "body": "The shop keeps your name, mobile number and role, and Khayt records what you do in it, with your name, so that the shop’s records say who did what. These are kept for as long as the shop uses Khayt."
+      "body": "The shop keeps your name, mobile number and role, and Khayt records what you do in it, with your name, so that the shop’s records say who did what. These are kept for as long as the shop uses Khayt. Khayt also records the pages you open in it, as the last section below says."
     },
-    "link": "Privacy notice"
+    "link": "Privacy notice",
+    "visits": {
+      "title": "Visits to Khayt’s pages",
+      "body": "Khayt itself records which of its pages each browser opens, before and after signing in, and how long each stays on screen, to learn how shops find Khayt and how they use it. This record is Khayt’s own, not a shop’s.",
+      "items": {
+        "what": "What is recorded: the name of the page (never what is on it or what is typed into it), when it was opened, how long it stayed on screen and how far down it was scrolled, the language, whether the browser is on a phone, a tablet or a computer, and the site or campaign that brought it there.",
+        "account": "Once someone signs in, the pages are linked to their account and to the shop they work in.",
+        "cookie": "A cookie holding a random number tells one browser’s visits from another’s. It ends {months, plural, one {# month} other {# months}} after it was set.",
+        "never": "Never recorded: the private links shops send their customers, and network addresses. Nothing is given to advertisers or anyone else.",
+        "refuse": "A browser set to ask sites not to follow it (Global Privacy Control or Do Not Track) is not recorded."
+      },
+      "recorded": "This browser’s visits are recorded.",
+      "stopped": "This browser’s visits are not recorded.",
+      "browser": "This browser asks sites not to follow it, so its visits are not recorded.",
+      "stop": "Stop recording this browser",
+      "stopHint": "What was recorded on it is deleted too. Other browsers and devices need the same choice there.",
+      "resume": "Record this browser again"
+    }
   },
   "landing": {
     "meta": {
@@ -2890,5 +2908,180 @@
     "footer": {
       "tagline": "Khayt · the system for men’s tailoring shops"
     }
+  },
+  "leads": {
+    "title": "Visits and leads",
+    "lead": "Who comes to Khayt and from where, which pages they open and for how long, and who goes on to make an account and a shop. Only Khayt’s admins can open this page.",
+    "link": "Visits and leads",
+    "period": "Period",
+    "days": "{days, plural, one {# day} other {# days}}",
+    "who": {
+      "label": "Browsers",
+      "all": "All",
+      "account": "With an account",
+      "none": "No account yet"
+    },
+    "kpis": {
+      "label": "The period in figures",
+      "visitors": "Visitors",
+      "visitorsSub": "browsers that opened a page",
+      "newVisitors": "New visitors",
+      "newVisitorsSub": "first seen in the period",
+      "signedUp": "Made an account",
+      "madeShop": "Made a shop",
+      "ofNew": "{percent}% of new visitors",
+      "landing": "Time on the landing page",
+      "landingSub": "median of {views, plural, one {# visit} other {# visits}}",
+      "noLanding": "not opened in the period"
+    },
+    "sources": {
+      "title": "Where new visitors came from",
+      "label": "Where the period’s new visitors came from",
+      "source": "Source",
+      "campaign": "Campaign",
+      "visitors": "New visitors",
+      "signedUp": "Made an account",
+      "direct": "Direct",
+      "directHint": "typed in, a bookmark, or an app that doesn’t say",
+      "empty": "No new visitors in this period."
+    },
+    "pages": {
+      "title": "Pages opened",
+      "label": "The pages opened most in the period",
+      "page": "Page",
+      "views": "Opened",
+      "visitors": "Browsers",
+      "median": "Median time on screen",
+      "empty": "No page was opened in this period."
+    },
+    "list": {
+      "title": "Browsers",
+      "label": "Browsers that opened a page in the period",
+      "lastSeen": "Last seen",
+      "firstSeen": "First seen",
+      "cameFrom": "Came from",
+      "firstPage": "First page",
+      "pages": "Pages",
+      "visits": "Visits",
+      "time": "Time on screen",
+      "account": "Account",
+      "empty": "No browser opened a page in this period.",
+      "newer": "Newer",
+      "older": "Older",
+      "page": "Page {page}"
+    },
+    "devices": {
+      "phone": "Phone",
+      "tablet": "Tablet",
+      "computer": "Computer"
+    },
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
+    },
+    "pageNames": {
+      "landing": "Landing page",
+      "privacy": "Privacy notice",
+      "signIn": "Sign in: number",
+      "signInCode": "Sign in: code",
+      "chooseShop": "Choose a shop",
+      "signUp": "Create a shop",
+      "dashboard": "Dashboard",
+      "orders": "Orders",
+      "newOrder": "New order",
+      "order": "Order",
+      "customers": "Customers",
+      "newCustomer": "New customer",
+      "customer": "Customer",
+      "editCustomer": "Edit a customer",
+      "deleteCustomer": "Delete a customer",
+      "newPerson": "Add a person",
+      "person": "A customer’s person",
+      "studio": "Design studio",
+      "newDesign": "New design",
+      "design": "Design",
+      "fittings": "Fittings",
+      "board": "Production board",
+      "station": "Workshop screen",
+      "workshop": "Workshop tablet",
+      "finance": "Finance",
+      "more": "More",
+      "account": "My account",
+      "settings": "Setup",
+      "settingsShop": "Shop details",
+      "branches": "Branches and rules",
+      "newBranch": "New branch",
+      "branch": "Branch",
+      "team": "Team and roles",
+      "newMember": "New team member",
+      "member": "Team member",
+      "catalog": "Catalog and prices",
+      "messages": "Customer messages",
+      "outbox": "Outbox",
+      "activity": "Activity log",
+      "take": "Phone order: customer",
+      "takeMeasure": "Phone order: measurements",
+      "takeDesign": "Phone order: design",
+      "takeOrder": "Phone order: order",
+      "takeDone": "Phone order: done"
+    },
+    "export": {
+      "link": "Download the period’s pages (CSV)",
+      "columns": {
+        "time": "Opened (Riyadh time)",
+        "browser": "Browser",
+        "page": "Page",
+        "pageName": "Page name",
+        "seconds": "Seconds on screen",
+        "scrolled": "Scrolled (%)",
+        "language": "Language",
+        "cameFrom": "Came from",
+        "source": "Campaign source",
+        "medium": "Campaign medium",
+        "campaign": "Campaign",
+        "device": "Device",
+        "account": "Account",
+        "shop": "Shop"
+      }
+    },
+    "detail": {
+      "title": "A browser’s visits",
+      "back": "Visits and leads",
+      "facts": "About this browser",
+      "firstSeen": "First seen",
+      "lastSeen": "Last seen",
+      "cameFrom": "Came from",
+      "medium": "Campaign medium",
+      "campaign": "Campaign",
+      "term": "Campaign term",
+      "content": "Campaign content",
+      "firstPage": "First page",
+      "device": "Device",
+      "total": "Pages and time",
+      "totalValue": "{pages, plural, one {# page} other {# pages}}, {time} on screen",
+      "account": "Account",
+      "accountMade": "Account made",
+      "linked": "First signed in here",
+      "noAccount": "No account has been signed in on this browser yet.",
+      "shops": "Shops",
+      "noShop": "The account is in no shop yet.",
+      "shopRole": "{role}, since {date}",
+      "inactive": "No longer active",
+      "accounts": "Other accounts signed in here",
+      "otherBrowsers": "The account’s other browsers",
+      "visits": "Visits",
+      "visitSummary": "{pages, plural, one {# page} other {# pages}}, {time} on screen",
+      "visitLabel": "Pages of the visit of {date}",
+      "latest": "The latest {shown} of {total} pages.",
+      "columns": {
+        "time": "Opened",
+        "page": "Page",
+        "onScreen": "On screen",
+        "scrolled": "Scrolled",
+        "language": "Language",
+        "shop": "Shop"
+      }
+    },
+    "team": "Khayt’s team"
   }
 }
