@@ -51,6 +51,8 @@ pnpm worker                       # job worker (messages, reminders)
 
 Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health`.
 
+The workshop tablet: on the device, the owner uses Setup, Team, "Set up this device"; it then opens only `/workshop` until the owner signs it out from that page (or its `khayt_device` cookie is cleared). The demo shop's workers' PIN is 2468 when the seed runs with the app's `AUTH_SECRET`.
+
 Printing locally uses the Chromium Playwright installs (`pnpm exec playwright install chromium`), or the one `CHROMIUM_PATH` names.
 
 Signing in locally: every SMS goes to `/dev/outbox` (`SMS_DRIVER=dev`); the demo shop's owner is `DEMO_OWNER_MOBILE`. The browser tests need the demo shop seeded with that number; they create shops, and customers in the demo shop (with their designs and orders), under made-up 0509 numbers and remove them (with their stored files) at the start of the next run, so never point them at a database with real shops.

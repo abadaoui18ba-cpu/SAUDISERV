@@ -9,11 +9,34 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M2 Customers and measurements | Done |
 | M3 Design studio and approval | Done |
 | M4 Orders | Done |
-| M5 Production | Next |
-| M6 Pickup, payments and invoices | Not started |
+| M5 Production | Done |
+| M6 Pickup, payments and invoices | Next |
 | M7 Messages | Not started |
 | M8 Phone flow | Not started |
 | M9 Dashboard and hardening | Not started |
+
+## M5 Production
+
+**Works**
+- The production board (the prototype's board): a column per stage from "Order taken" to "Ready", each piece most urgent first with its number, rush, rework count, due day, customer, what it is and its worker's first name, and arrows that move it on or back. Below it, each workshop worker's pieces now at their stage against their daily capacity, marked over capacity (with about how many working days of work), nearly full or with room.
+- The order's production tab: each piece's stages, done (by whom, when), in progress or waiting, with each stage's worker, chosen there by the owner or the quality inspector. Send to cutting (never a design that isn't approved, rule 4), finish a stage, move back to put a mistake right, pass the quality check to Ready, or send the piece back for rework to an earlier stage with what to redo (rule 8): free, and counted against that stage's worker (rule 5).
+- The workshop screen (the prototype's station): the worker's figures (pieces in their queue, finished today, late), their pieces most urgent first with the approved front view, every choice and code, the measurements, the note and the customer's preferences; then the pieces of their stage that nobody has yet. They take a piece, finish it ("Finished. Pass to Sewing"), report a problem, and at the quality check pass it or send it back. Pieces finished are counted, not money (decision 5). The owner and the quality inspector open any worker's screen and give them pieces.
+- The workshop tablet: the owner sets a device up from Setup, Team, on the device itself (and is signed out on it). It opens the workers' names by stage, then the chosen worker's 4-digit PIN on large number keys, then their own screen, and locks after 5 minutes without use or with "Lock". A wrong PIN says how many tries are left; after 5 the worker waits 15 minutes, after 10 the owner sets a new PIN. The owner sets and removes PINs on each worker's page (obvious ones refused) and sees and signs out the tablets on the Team page.
+- The timeline records every move: sent to cutting, a stage finished and by whom, finished again after rework, moved back, sent back for rework with the reason, a problem reported, a worker chosen or removed.
+- Every rule on the server: those who assign work (owner, quality inspector) move and assign any piece; a worker takes and finishes only pieces at their own stage; nothing moves on a cancelled order; a move made from a screen that is out of date is refused, and the screen then shows where the piece is. The workshop roles don't open orders, so their screens name orders without linking them.
+- The demo shop: the prototype's workers with their daily capacities, each order's stage history, and the PIN 2468 for every worker (when the seed knows the app's `AUTH_SECRET`).
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 21 files, 254 tests (now also the stages and who may move a piece, rule 4, rework only from the quality check, problem reports, the queue's order, load against capacity, PINs typed in Latin or Arabic digits, obvious PINs and the waits after wrong ones). Database tests: 13 files, 155 tests (now also sending to cutting and finishing stages, rule 4 on the approved version, cancelled orders, taking and giving pieces, the order's stages, the quality check passing and sending back, embroidery only for pieces that have it, moving back as a correction, stage, role and staff checks, problems, the board and the load, workers' screens, isolation from another shop, setting tablets up and finding them by token, PINs, the waits and the stop, the worker on a tablet acting as themselves until they lock it, stop using it or lose their PIN, and tablets signed out).
+- Browser flows: 56 (28 on desktop 1440 px, 28 on phone 390 px), 52 run and 4 skipped as before, against the development server. New in M5: in the demo shop, an alteration sent to cutting from its order and given to Imran, moved to sewing on the board, given to Rafiq on the workshop screen, a problem reported and shown, finished, finishing done, an empty rework reason refused beside the field, then sent back to sewing for rework, every step in the timeline, and the piece back in Rafiq's queue marked as rework. In a new shop: a cutter added, an obvious PIN refused and another set, an alteration ordered and sent to cutting, the device set up as a tablet (the owner's pages then ask for sign-in, and the start page opens the tablet), a wrong PIN on the keys answered with the tries left, the right one opening the cutter's screen, the piece taken and finished with the count shown, the tablet locked, then signed out by the owner from another device. A device that isn't a tablet says so.
+- Screens looked at in Arabic and English, desktop and 390 px: the board, the order's production tab and timeline, the workshop screen (signed in and on the tablet), the tablet's names, PIN, wrong PIN, worker's screen and its answer after finishing, the Team page with its tablets and a worker's page with the PIN card.
+- Fixed on the way: a transaction's queries run one after another (the database driver warned about queries started together on its one connection); the board's screen-reader counts no longer make the page scroll sideways; refused fields in the production forms say why beside the field only, and take the focus.
+
+**Not checked yet**
+- A real workshop tablet in use for a day (touch, glare, the on-screen keyboard), and the workshop screen with a screen reader.
+- The board and the load with hundreds of pieces.
+- Prisma's own nested reads still make the database driver warn that a query started while another was running on a transaction's connection. It is inside Prisma 7.10 and harmless with pg 8, which the app keeps (`^8`); pg 9 will need Prisma to change first.
+- Messages when a piece is ready or late come with M7; handover with the pickup code comes with M6.
 
 ## M4 Orders
 
