@@ -27,10 +27,9 @@ export async function requestSignInCode(input: { mobile: string; address: string
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sign-in:${mobile}`}))`;
     const now = new Date();
     const since = new Date(now.getTime() - HOUR_MS);
-    const [mobileSends, addressSends] = await Promise.all([
-      tx.signInCode.findMany({ where: { mobile, createdAt: { gt: since } }, select: { createdAt: true } }),
-      addressHash ? tx.signInCode.findMany({ where: { addressHash, createdAt: { gt: since } }, select: { createdAt: true } }) : [],
-    ]);
+    // A transaction is one connection: its queries run one after another.
+    const mobileSends = await tx.signInCode.findMany({ where: { mobile, createdAt: { gt: since } }, select: { createdAt: true } });
+    const addressSends = addressHash ? await tx.signInCode.findMany({ where: { addressHash, createdAt: { gt: since } }, select: { createdAt: true } }) : [];
     const decision = codeRequestDecision({
       now,
       mobileSends: mobileSends.map((r) => r.createdAt),

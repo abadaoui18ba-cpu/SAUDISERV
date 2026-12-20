@@ -163,13 +163,12 @@ const settingsOf = (value: unknown): Record<string, unknown> =>
 
 export async function setupProgress(viewer: Viewer): Promise<SetupProgress> {
   return withTenant(viewer.tenantId, async (tx) => {
-    const [shop, thobes, branches, people, joined] = await Promise.all([
-      tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { crNumber: true, vatNumber: true, settings: true } }),
-      tx.garmentType.count({ where: { code: 'thobe', active: true } }),
-      tx.branch.count({ where: { active: true } }),
-      tx.staff.count({ where: { active: true } }),
-      tx.staff.count({ where: { active: true, userId: { not: null } } }),
-    ]);
+    // A transaction is one connection: its queries run one after another.
+    const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { crNumber: true, vatNumber: true, settings: true } });
+    const thobes = await tx.garmentType.count({ where: { code: 'thobe', active: true } });
+    const branches = await tx.branch.count({ where: { active: true } });
+    const people = await tx.staff.count({ where: { active: true } });
+    const joined = await tx.staff.count({ where: { active: true, userId: { not: null } } });
     return {
       profileDone: !!shop.crNumber && !!shop.vatNumber,
       pricesDone: thobes > 0,
