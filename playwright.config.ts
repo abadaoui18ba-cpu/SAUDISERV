@@ -4,6 +4,8 @@ const port = Number(process.env.E2E_PORT ?? 3100);
 const baseURL = `http://localhost:${port}`;
 /** The job worker's health port: the tests wait for it, as messages go only through it. */
 const workerPort = Number(process.env.E2E_WORKER_PORT ?? 3199);
+/** The browsers say they are automated, so their pages are never recorded as visits (e2e/tracking.spec.ts uses a person's). */
+const userAgent = `${devices['Desktop Chrome'].userAgent} Playwright`;
 
 export default defineConfig({
   testDir: 'e2e',
@@ -20,11 +22,11 @@ export default defineConfig({
   projects: [
     {
       name: 'desktop',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+      use: { ...devices['Desktop Chrome'], userAgent, viewport: { width: 1440, height: 900 } },
     },
     {
       name: 'phone',
-      use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+      use: { ...devices['Desktop Chrome'], userAgent, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     },
   ],
   webServer: [
