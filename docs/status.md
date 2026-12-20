@@ -10,10 +10,38 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M3 Design studio and approval | Done |
 | M4 Orders | Done |
 | M5 Production | Done |
-| M6 Pickup, payments and invoices | Next |
-| M7 Messages | Not started |
+| M6 Pickup, payments and invoices | Done |
+| M7 Messages | Next |
 | M8 Phone flow | Not started |
 | M9 Dashboard and hardening | Not started |
+
+## M6 Pickup, payments and invoices
+
+**Works**
+- The order's payments tab: the total, its VAT, what was paid and what is left; every payment with its kind (deposit, payment, refund), method, who took it and when; "Record payment" up to the balance, in cash, by mada card or by bank transfer, before the handover or after it.
+- Handover (rule 9): once every piece is ready, the order page asks for the pickup code the customer gives or that is printed on their receipt (Arabic digits accepted), takes the balance or, ticked in so many words, records the rest as owed with the name of whoever handed it over, and marks every piece delivered. The driver confirms a delivery the same way. A customer with a mobile number then gets the receipt link by text message.
+- Tax invoices (rule 10, ZATCA's generation phase): each order gets its invoice when it is taken, a simplified tax invoice on the 80 mm roll for a person, a tax invoice on A4 for a company account (its name, address, VAT and purchase order numbers), Arabic and English together, with the QR code. Numbers run INV-1, INV-2… per shop, never skipped or reused, and an invoice never changes. Without the shop's VAT number, the showroom's address or a company's address, the order page says what is missing (with links for the owner) and issues the invoice once all is there. "Start here" has a new step for the showrooms' addresses; companies have an address field.
+- Cancelling before cutting now also works for a paid order: everything paid is given back in one refund by the method chosen, and the invoice is cancelled with a credit note (CN-1, CN-2…) that carries the reason.
+- The receipt (80 mm PDF), printed by everyone who opens orders: the simplified invoice with the order beneath it and the pickup code until the handover; for a company, the number of its A4 tax invoice.
+- The receipt link page on the customer's phone, without signing in: the pieces, the amounts, the payments (no staff names), and the invoice and credit note as PDFs. It works for 90 days; the order page shows when it was sent and opened, sends it again and stops it.
+- Finance, for the owner: "Invoices" (a month at a time, with what was invoiced, credited and the VAT; a CSV list and a ZIP of the PDFs named as ZATCA names exported documents), "Balances" (owed first, then due, by showroom, each linked to its payment form) and "Cash close" (per showroom: the money since the last close by method, the float, the cash expected, the count with its difference and reason, what stays in the drawer, and the closes before).
+- Deleting a customer who has orders: their orders, payments and invoices stay under a stand-in without a name, number or notes; not while an order is open or anything is owed.
+- The demo shop: placeholder VAT and registration numbers and showroom addresses, invoices INV-1 to INV-16 for its orders, its delivered orders handed over and each showroom's evening closes. Every document it prints, and its receipt links, say it is a demo shop with invented data.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 25 files, 303 tests (now also payments up to the balance, the handover's code and the owed rest, the cash close, invoice numbers and kinds, what an invoice needs, VAT shared over the lines to the halala, the QR code's fields read back, the exported file names, the receipt link's expiry, the CSV's quoting and formula guard, and the tax documents and receipt each carrying the QR code of their own fields, escaped, with the demo mark). Database tests: 15 files, 180 tests (now also payments and their limits, the handover and who may do it, balances, cash closes and a close refused once a payment came in, invoices issued with the order and later from the order page, numbers per shop, the frozen copy, the app unable to change or delete an invoice, credit notes with the refund, invoiced once and credited once, Finance's month and its sums, the receipt link sent, opened, sent again, stopped and expired, isolation from another shop, deleting a customer who has orders, and the seed's invoices).
+- Browser flows: 58 (29 on desktop 1440 px, 29 on phone 390 px), 54 run and 4 skipped as before, against the development server. New in M6, in a new shop: an alteration taken with the 50% deposit; a payment over the balance refused, then one by mada; once ready, a wrong pickup code refused, part paid and the rest refused until it is ticked as owed; the receipt link read from the text message and opened in a second browser (no referrer, not indexed, no staff names), shown as sent and opened on the order; the owed amount found in Finance and collected from there; the shop's first cash close, refused without a reason for its difference, then closed; the invoice missing the VAT number and the address, both added from the order's links, then issued as INV-1 with its PDF and shown on the customer's link; Finance listing it paid, its CSV row checked to the halala and its ZIP. In the demo shop: the receipt PDF; an order cancelled with its credit note and its PDF; a paid order's cancel form offering the refund; a customer with a cancelled order deleted, the order staying under the stand-in.
+- PDFs looked at as images: the receipt (before and after the handover), the simplified invoice, a company's A4 tax invoice and a credit note, Arabic and English together, with the QR code and the demo mark; and a new shop's invoice without the mark.
+- Screens looked at in Arabic and English, desktop and 390 px: the order's payments tab with its invoice and receipt link cards, a cancelled order with its credit note, Finance's invoices, a new shop's "Start here" with the addresses step, the showroom and company address fields, the customer deletion page, and the customer's receipt link page.
+- Fixed on the way: the receipt link now has the approval link's no-referrer and no-index headers; on a phone, amounts in Finance's figures take a whole row instead of being cut off, and the order's payments fit without scrolling sideways; English texts use curly apostrophes.
+
+**Not checked yet**
+- The QR code was checked by reading our own back (its five fields and values), not with ZATCA's VAT app or a validator; printing on a real thermal printer and scanning from paper.
+- ZATCA's integration phase (phase 2: XML, cryptographic stamp, clearance and reporting) is not in release 1 (brief section 11); decision 149 says how it can be added.
+- Real text messages: no provider is chosen, so receipt links go to the development outbox.
+- Partial refunds, discounts after the order and credit notes for part of an order (decision 142).
+- The cash close and Finance with months of real payments; with a screen reader.
+- The ready message with the pickup code and the balance comes with M7.
 
 ## M5 Production
 
