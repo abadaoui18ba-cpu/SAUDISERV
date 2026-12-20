@@ -1246,7 +1246,20 @@
         "fitting_done": "تمت البروفة",
         "delivery_on": "يُوصَل بسائق المحل",
         "delivery_off": "يُستلم من المعرض",
-        "cancelled": "أُلغي الطلب. السبب: {reason}"
+        "cancelled": "أُلغي الطلب. السبب: {reason}",
+        "sent_to_cutting": "أُرسل إلى القص",
+        "stage_done": "انتهت مرحلة {stage}",
+        "stage_done_by": "أنهى {worker} مرحلة {stage}",
+        "passed_check": "اجتاز فحص الجودة",
+        "passed_check_by": "اجتاز فحص الجودة، فحصه {worker}",
+        "stage_redone": "انتهت مرحلة {stage} مرة أخرى",
+        "stage_redone_by": "أنهى {worker} مرحلة {stage} مرة أخرى",
+        "stage_back": "أُعيد إلى مرحلة {stage}",
+        "rework": "أُرجع إلى {stage} لإعادة العمل: {note}",
+        "problem": "بُلّغ عن مشكلة في مرحلة {stage}: {note}",
+        "assigned": "أُسندت مرحلة {stage} إلى {worker}",
+        "unassigned": "أُلغي إسناد مرحلة {stage}",
+        "piece": "القطعة {piece}: {text}"
       },
       "changes": {
         "title": "تعديلات",

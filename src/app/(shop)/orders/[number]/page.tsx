@@ -19,7 +19,7 @@ import { SegLinks } from '@/components/ui/SegLinks';
 import { riyadhDay, riyadhTime } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
 import { fromMm, MEASURES, type Unit } from '@/domain/measurements';
-import { orderNumber, parseOrderNumber, vatIncluded } from '@/domain/order';
+import { orderNumber, parseOrderNumber, vatIncluded, type Stage } from '@/domain/order';
 import { canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatTime } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
@@ -475,6 +475,12 @@ const DOT: Record<OrderEventDetail['kind'], string> = {
   fitting_done: 'bg-good',
   delivery_changed: 'bg-info',
   cancelled: 'bg-bad',
+  stage_done: 'bg-good',
+  stage_redone: 'bg-good',
+  stage_back: 'bg-late',
+  rework: 'bg-bad',
+  problem: 'bg-late',
+  assigned: 'bg-info',
 };
 
 /** Every change on the order, newest first (the prototype's `.tl`). */
@@ -483,6 +489,15 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
   const moment = (iso: string | null) => (iso ? formatDateTime(new Date(iso), locale) : '–');
   const money = (amount: number | null) => (amount === null ? '–' : formatMoney(amount, locale));
   const method = (m: string | null) => (m ? t(`methods.${m as 'cash'}`) : '–');
+  const stage = (s: Stage | null) => (s ? t(`stages.${s}`) : '–');
+  const person = (p: { nameAr: string; nameEn: string | null } | null) => (p ? isolate(localName(locale, p.nameAr, p.nameEn)) : null);
+  const finished = (d: Extract<OrderEventDetail, { kind: 'stage_done' | 'stage_redone' }>): string => {
+    const worker = person(d.worker);
+    if (d.stage === 'new') return t('page.timeline.sent_to_cutting');
+    if (d.stage === 'qc' && d.kind === 'stage_done') return worker ? t('page.timeline.passed_check_by', { worker }) : t('page.timeline.passed_check');
+    return worker ? t(`page.timeline.${d.kind}_by`, { stage: stage(d.stage), worker }) : t(`page.timeline.${d.kind}`, { stage: stage(d.stage) });
+  };
+  const ofPiece = (d: { piece: number | null }, line: string) => (d.piece === null ? line : t('page.timeline.piece', { piece: d.piece, text: line }));
   const text = (d: OrderEventDetail): string => {
     switch (d.kind) {
       case 'created':
@@ -505,6 +520,18 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
         return t(d.delivery ? 'page.timeline.delivery_on' : 'page.timeline.delivery_off');
       case 'cancelled':
         return t('page.timeline.cancelled', { reason: d.reason ?? '–' });
+      case 'stage_done':
+      case 'stage_redone':
+        return ofPiece(d, finished(d));
+      case 'stage_back':
+        return ofPiece(d, t('page.timeline.stage_back', { stage: stage(d.stage) }));
+      case 'rework':
+      case 'problem':
+        return ofPiece(d, t(`page.timeline.${d.kind}`, { stage: stage(d.stage), note: d.note ?? '–' }));
+      case 'assigned': {
+        const worker = person(d.worker);
+        return ofPiece(d, worker ? t('page.timeline.assigned', { stage: stage(d.stage), worker }) : t('page.timeline.unassigned', { stage: stage(d.stage) }));
+      }
     }
   };
   return (

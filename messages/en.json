@@ -1246,7 +1246,20 @@
         "fitting_done": "Fitting done",
         "delivery_on": "To be delivered by the shop’s driver",
         "delivery_off": "To be collected from the showroom",
-        "cancelled": "Order cancelled. Reason: {reason}"
+        "cancelled": "Order cancelled. Reason: {reason}",
+        "sent_to_cutting": "Sent to cutting",
+        "stage_done": "{stage} finished",
+        "stage_done_by": "{stage} finished by {worker}",
+        "passed_check": "Passed the quality check",
+        "passed_check_by": "Quality check passed, checked by {worker}",
+        "stage_redone": "{stage} finished again",
+        "stage_redone_by": "{stage} finished again by {worker}",
+        "stage_back": "Moved back to {stage}",
+        "rework": "Sent back to {stage} for rework: {note}",
+        "problem": "Problem reported at {stage}: {note}",
+        "assigned": "{stage} assigned to {worker}",
+        "unassigned": "{stage} unassigned",
+        "piece": "Piece {piece}: {text}"
       },
       "changes": {
         "title": "Changes",

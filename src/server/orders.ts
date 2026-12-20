@@ -890,9 +890,21 @@ export type OrderEventKind =
   | 'fitting_done'
   | 'delivery_changed'
   | 'cancelled'
-  | 'refunded';
+  | 'refunded'
+  | 'stage_done'
+  | 'stage_redone'
+  | 'stage_back'
+  | 'rework'
+  | 'assigned'
+  | 'problem';
 
-/** What an entry of the timeline says, read from what was stored with it. */
+/** Who an entry is about, by name. */
+export interface NamedPerson {
+  nameAr: string;
+  nameEn: string | null;
+}
+
+/** What an entry of the timeline says, read from what was stored with it. `piece` is the item's position when the order has several. */
 export type OrderEventDetail =
   | { kind: 'created' }
   | { kind: 'created_from_design'; design: number | null; version: number | null }
@@ -901,7 +913,11 @@ export type OrderEventDetail =
   | { kind: 'fitting_booked' | 'fitting_cancelled' | 'fitting_done'; at: string | null }
   | { kind: 'fitting_moved'; from: string | null; to: string | null }
   | { kind: 'delivery_changed'; delivery: boolean; note: string | null }
-  | { kind: 'cancelled'; reason: string | null };
+  | { kind: 'cancelled'; reason: string | null }
+  | { kind: 'stage_done' | 'stage_redone'; stage: Stage | null; worker: NamedPerson | null; piece: number | null }
+  | { kind: 'stage_back'; stage: Stage | null; piece: number | null }
+  | { kind: 'rework' | 'problem'; stage: Stage | null; note: string | null; piece: number | null }
+  | { kind: 'assigned'; stage: Stage | null; worker: NamedPerson | null; piece: number | null };
 
 export interface OrderEventView {
   id: string;
@@ -911,7 +927,14 @@ export interface OrderEventView {
   detail: OrderEventDetail;
 }
 
-function eventDetail(kind: OrderEventKind, data: unknown, note: string | null): OrderEventDetail {
+/** About a piece in production: its stage, the worker, and the piece's position when the order has several. */
+interface EventAbout {
+  stage: Stage | null;
+  worker: NamedPerson | null;
+  piece: number | null;
+}
+
+function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, about: EventAbout): OrderEventDetail {
   const d = (data && typeof data === 'object' && !Array.isArray(data) ? data : {}) as Record<string, unknown>;
   const num = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
@@ -935,6 +958,16 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null): 
       return { kind, delivery: d.delivery === true, note: str(d.note) };
     case 'cancelled':
       return { kind, reason: note };
+    case 'stage_done':
+    case 'stage_redone':
+      return { kind, stage: about.stage, worker: about.worker, piece: about.piece };
+    case 'stage_back':
+      return { kind, stage: about.stage, piece: about.piece };
+    case 'rework':
+    case 'problem':
+      return { kind, stage: about.stage, note, piece: about.piece };
+    case 'assigned':
+      return { kind, stage: about.stage, worker: about.worker, piece: about.piece };
   }
 }
 
@@ -1064,7 +1097,11 @@ const ORDER_SELECT = {
   },
   payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, method: true, amount: true, staff: { select: { nameAr: true, nameEn: true } } } },
   fittings: { orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { id: true, at: true, status: true } },
-  events: { orderBy: [{ at: 'desc' }, { id: 'desc' }], take: 200, select: { id: true, at: true, kind: true, staffId: true, data: true, note: true } },
+  events: {
+    orderBy: [{ at: 'desc' }, { id: 'desc' }],
+    take: 200,
+    select: { id: true, at: true, kind: true, staffId: true, data: true, note: true, itemId: true, stage: true, worker: { select: { nameAr: true, nameEn: true } } },
+  },
 } as const satisfies Prisma.OrderSelect;
 
 /** An order by its number in the shop (A-1049 or 1049), with everything its page shows. */
@@ -1159,7 +1196,11 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         at: e.at,
         staffNameAr: nameOf(e.staffId)?.nameAr ?? null,
         staffNameEn: nameOf(e.staffId)?.nameEn ?? null,
-        detail: eventDetail(e.kind, e.data, e.note),
+        detail: eventDetail(e.kind, e.data, e.note, {
+          stage: e.stage,
+          worker: e.worker,
+          piece: o.items.length > 1 ? (o.items.find((i) => i.id === e.itemId)?.position ?? null) : null,
+        }),
       })),
       reworkOf: o.reworkOf,
       reworks: o.reworks,

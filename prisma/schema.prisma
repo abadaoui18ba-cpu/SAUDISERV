@@ -59,6 +59,7 @@ model Tenant {
   orderEvents      OrderEvent[]
   payments         Payment[]
   fittings         Fitting[]
+  workshopDevices  WorkshopDevice[]
 
   @@map("tenants")
 }
@@ -109,27 +110,31 @@ enum StaffRole {
 }
 
 model Staff {
-  id            String    @id @default(uuid(7)) @db.Uuid
-  tenantId      String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
-  branchId      String    @map("branch_id") @db.Uuid
-  nameAr        String    @map("name_ar")
-  nameEn        String?   @map("name_en")
+  id             String    @id @default(uuid(7)) @db.Uuid
+  tenantId       String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  branchId       String    @map("branch_id") @db.Uuid
+  nameAr         String    @map("name_ar")
+  nameEn         String?   @map("name_en")
   /// E.164. Needed to sign in by SMS; workshop workers may have none.
-  mobile        String?
-  role          StaffRole
+  mobile         String?
+  role           StaffRole
   /// Piece rate in halalas, entered by the shop
-  pieceRate     Int?      @map("piece_rate")
+  pieceRate      Int?      @map("piece_rate")
   /// Pieces per day this person can handle, entered by the shop
-  dailyCapacity Int?      @map("daily_capacity")
-  /// Hash of the 4-digit workshop PIN
-  pinHash       String?   @map("pin_hash")
-  active        Boolean   @default(true)
+  dailyCapacity  Int?      @map("daily_capacity")
+  /// Keyed hash of the 4-digit PIN for the workshop tablet (src/server/workshop.ts)
+  pinHash        String?   @map("pin_hash")
+  /// Wrong PINs in a row; ten stop the PIN until the owner sets a new one
+  pinFailures    Int       @default(0) @map("pin_failures")
+  /// After five wrong PINs in a row, no PIN is taken until then
+  pinLockedUntil DateTime? @map("pin_locked_until") @db.Timestamptz(3)
+  active         Boolean   @default(true)
   /// The account this person signs in with, once they have joined the shop
-  userId        String?   @map("user_id") @db.Uuid
+  userId         String?   @map("user_id") @db.Uuid
   /// When the owner invited this person to sign in; cleared when they join or decline
-  invitedAt     DateTime? @map("invited_at") @db.Timestamptz(3)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  invitedAt      DateTime? @map("invited_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch          Branch           @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
@@ -140,6 +145,14 @@ model Staff {
   designLinks     DesignLink[]
   orders          Order[]
   payments        Payment[]
+  cutting         OrderItem[]      @relation("ItemCutter")
+  sewing          OrderItem[]      @relation("ItemTailor")
+  embroidering    OrderItem[]      @relation("ItemEmbroiderer")
+  finishing       OrderItem[]      @relation("ItemFinisher")
+  inspecting      OrderItem[]      @relation("ItemInspector")
+  orderEvents     OrderEvent[]     @relation("EventWorker")
+  devicesSetUp    WorkshopDevice[] @relation("DeviceSetUpBy")
+  devicesUsed     WorkshopDevice[] @relation("DeviceWorker")
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -421,10 +434,10 @@ model Design {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant    Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customer  Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
-  profile   CustomerProfile  @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
-  createdBy Staff            @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer   Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  profile    CustomerProfile  @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
+  createdBy  Staff            @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
   events     DesignEvent[]
   approvals  DesignApproval[]
   links      DesignLink[]
@@ -666,11 +679,25 @@ model OrderItem {
   /// Frozen when ordered: the approved design, or the garment and add-ons, and the
   /// measurements (src/domain/order-item.ts)
   snapshot        Json
+  /// Who works each stage (src/domain/production.ts); none yet means anyone of its role may take it
+  cutterId        String?    @map("cutter_id") @db.Uuid
+  tailorId        String?    @map("tailor_id") @db.Uuid
+  embroidererId   String?    @map("embroiderer_id") @db.Uuid
+  finisherId      String?    @map("finisher_id") @db.Uuid
+  inspectorId     String?    @map("inspector_id") @db.Uuid
+  /// A problem reported at the current stage; cleared when the piece moves on
+  problem         String?
 
-  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order       Order       @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
-  garmentType GarmentType @relation(fields: [tenantId, garmentTypeId], references: [tenantId, id], onDelete: NoAction)
-  design      Design?     @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: NoAction)
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order       Order        @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  garmentType GarmentType  @relation(fields: [tenantId, garmentTypeId], references: [tenantId, id], onDelete: NoAction)
+  design      Design?      @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: NoAction)
+  cutter      Staff?       @relation("ItemCutter", fields: [tenantId, cutterId], references: [tenantId, id], onDelete: NoAction)
+  tailor      Staff?       @relation("ItemTailor", fields: [tenantId, tailorId], references: [tenantId, id], onDelete: NoAction)
+  embroiderer Staff?       @relation("ItemEmbroiderer", fields: [tenantId, embroidererId], references: [tenantId, id], onDelete: NoAction)
+  finisher    Staff?       @relation("ItemFinisher", fields: [tenantId, finisherId], references: [tenantId, id], onDelete: NoAction)
+  inspector   Staff?       @relation("ItemInspector", fields: [tenantId, inspectorId], references: [tenantId, id], onDelete: NoAction)
+  events      OrderEvent[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, orderId, position])
@@ -700,6 +727,18 @@ enum OrderEventKind {
   cancelled
   /// Money given back (data: amount, method)
   refunded
+  /// A piece's stage finished and passed on (stage: the one finished; worker: whose stage it was)
+  stage_done
+  /// A stage finished again after rework or a move back: not counted as new work
+  stage_redone
+  /// Moved back a stage to put a mistake right (stage: the one it went back to)
+  stage_back
+  /// Sent back by the quality check (stage: the one to redo; worker: whose stage it is; note: why)
+  rework
+  /// Who works a stage (stage; worker: none when no one is)
+  assigned
+  /// A problem reported at a stage (stage; note)
+  problem
 
   @@map("order_event_kind")
 }
@@ -719,12 +758,20 @@ model OrderEvent {
   data     Json?
   /// A reason
   note     String?
+  /// The production stage it is about
+  stage    OrderStage?
+  /// The workshop worker it is about: who finished the stage, whose work is redone, who was assigned
+  workerId String?        @map("worker_id") @db.Uuid
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  Order      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  item   OrderItem? @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  worker Staff?     @relation("EventWorker", fields: [tenantId, workerId], references: [tenantId, id], onDelete: NoAction)
 
   @@unique([tenantId, id])
   @@index([tenantId, orderId, at])
+  @@index([tenantId, itemId, kind])
+  @@index([tenantId, workerId, kind, at])
   @@map("order_events")
 }
 
@@ -800,6 +847,36 @@ model Fitting {
   @@index([tenantId, status, at])
   @@index([tenantId, orderId])
   @@map("fittings")
+}
+
+// ---------------------------------------------------------------------------
+// Workshop tablets
+
+/// A tablet the owner signed in for the workshop (brief section 4): it opens only the workshop
+/// screen, where each worker signs in with their 4-digit PIN. Its cookie holds a random token;
+/// only the token's hash is kept. One worker at a time is signed in on it.
+model WorkshopDevice {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// As the owner sees it in the list of tablets
+  name        String
+  tokenHash   String    @unique @map("token_hash")
+  setUpById   String    @map("set_up_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSeenAt  DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  /// Signed out after 30 days unused, and a year after it was set up (src/domain/production.ts)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// The worker signed in with their PIN, until workerUntil
+  workerId    String?   @map("worker_id") @db.Uuid
+  workerUntil DateTime? @map("worker_until") @db.Timestamptz(3)
+
+  tenant  Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  setUpBy Staff  @relation("DeviceSetUpBy", fields: [tenantId, setUpById], references: [tenantId, id], onDelete: NoAction)
+  worker  Staff? @relation("DeviceWorker", fields: [tenantId, workerId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@map("workshop_devices")
 }
 
 // ---------------------------------------------------------------------------

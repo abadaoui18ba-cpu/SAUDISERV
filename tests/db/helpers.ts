@@ -23,6 +23,9 @@ export interface TestShop {
   orderItemId: string;
   paymentId: string;
   fittingId: string;
+  /** The workshop tablet's cookie token (only its hash is stored). */
+  deviceToken: string;
+  deviceId: string;
 }
 
 /** A design's choices as the studio saves them (src/domain/catalog.ts DesignSpec). */
@@ -107,13 +110,26 @@ export async function createShop(label: string): Promise<TestShop> {
         total: 28_000,
         needsEmbroidery: false,
         snapshot: { kind: 'design', spec: TEST_SPEC },
+        tailorId: staff.id,
       },
     });
     await tx.orderEvent.create({ data: { orderId: order.id, kind: 'created', staffId: staff.id } });
+    await tx.orderEvent.create({ data: { orderId: order.id, itemId: item.id, kind: 'assigned', stage: 'sew', workerId: staff.id, staffId: staff.id } });
     const payment = await tx.payment.create({
       data: { orderId: order.id, branchId: branch.id, kind: 'deposit', method: 'cash', amount: 14_000, staffId: staff.id },
     });
     const fitting = await tx.fitting.create({ data: { orderId: order.id, at: new Date(Date.now() + 3 * 86_400_000) } });
+    const deviceToken = randomBytes(32).toString('base64url');
+    const device = await tx.workshopDevice.create({
+      data: {
+        name: `Tablet ${label}`.slice(0, 40),
+        tokenHash: createHash('sha256').update(deviceToken).digest('base64url'),
+        setUpById: staff.id,
+        expiresAt: new Date(Date.now() + 30 * 86_400_000),
+        workerId: staff.id,
+        workerUntil: new Date(Date.now() + 5 * 60_000),
+      },
+    });
     return {
       tenantId,
       branchId: branch.id,
@@ -131,6 +147,8 @@ export async function createShop(label: string): Promise<TestShop> {
       orderItemId: item.id,
       paymentId: payment.id,
       fittingId: fitting.id,
+      deviceToken,
+      deviceId: device.id,
     };
   });
 }
