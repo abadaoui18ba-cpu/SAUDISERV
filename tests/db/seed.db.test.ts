@@ -156,6 +156,45 @@ describe('demo orders', () => {
       expect(o.items[0]?.designId !== null).toBe(kind === 'thobe' || kind === 'kid_thobe');
     }
     expect(orders.rows.filter((o) => o.fittings.length).map((o) => o.number)).toEqual([1036, 1038, 1043, 1045]);
-    expect(by(1036)?.events.map((e) => e.kind).sort()).toEqual(['created_from_design', 'deposit', 'fitting_booked']);
+    expect(by(1036)?.events.filter((e) => e.kind !== 'stage_done').map((e) => e.kind).sort()).toEqual(['created_from_design', 'deposit', 'fitting_booked']);
+  });
+
+  it('are worked by the prototype’s workers, each stage finished before now', async () => {
+    const shop = await withTenant(DEMO_TENANT_ID, async (tx) => ({
+      staff: await tx.staff.findMany({ select: { id: true, nameEn: true, role: true, pinHash: true } }),
+      orders: await tx.order.findMany({
+        orderBy: { number: 'asc' },
+        include: { items: true, events: { where: { kind: 'stage_done' }, orderBy: [{ at: 'asc' }, { id: 'asc' }] } },
+      }),
+    }));
+    const name = (id: string | null | undefined) => shop.staff.find((s) => s.id === id)?.nameEn ?? null;
+    const by = (n: number) => shop.orders.find((o) => o.number === n);
+
+    // A-1042 (D-201, with a monogram): Rafiq sews it; cutting, embroidery, finishing and the check are the prototype's.
+    const a1042 = by(1042)?.items[0];
+    expect([a1042?.cutterId, a1042?.tailorId, a1042?.embroidererId, a1042?.finisherId, a1042?.inspectorId].map(name)).toEqual([
+      'Imran Khan',
+      'Rafiq Ahmed',
+      'Farid Aziz',
+      'Bilal Raza',
+      'Mansour Al-Qarni',
+    ]);
+    // Order taken, then cut: the supervisor sent it to cutting and Imran finished it.
+    expect(by(1042)?.events.map((e) => [e.stage, name(e.workerId), name(e.staffId)])).toEqual([
+      ['new', null, 'Mansour Al-Qarni'],
+      ['cut', 'Imran Khan', 'Imran Khan'],
+    ]);
+    // Nobody sews A-1045 yet; nothing to embroider on the uniforms.
+    expect(by(1045)?.items[0]?.tailorId).toBeNull();
+    expect(by(1044)?.items[0]?.embroidererId).toBeNull();
+    // A delivered piece went through every stage up to the check; no history ends in the future.
+    expect(by(1027)?.events.at(-1)?.stage).toBe('qc');
+    const now = Date.now();
+    for (const o of shop.orders) {
+      for (const e of o.events) expect(e.at.getTime()).toBeLessThanOrEqual(now);
+      expect(o.events.every((e, i, all) => i === 0 || e.at >= (all[i - 1]?.at ?? e.at))).toBe(true);
+    }
+    // Workshop workers have the demo PIN; nobody else has one.
+    expect(shop.staff.filter((s) => s.pinHash).map((s) => s.role).sort()).toEqual(['cutter', 'embroiderer', 'finisher', 'qc', 'tailor', 'tailor', 'tailor']);
   });
 });

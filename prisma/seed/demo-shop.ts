@@ -12,11 +12,13 @@ import { addDays, riyadhDay, riyadhMoment } from '../../src/domain/calendar';
 import { DEFAULT_OPTIONS, designPrice, parseSpec, type DesignOptions, type DesignPrice, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
 import { linkExpiry } from '../../src/domain/design';
 import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
-import { designNeedsEmbroidery, itemPrice, orderType, type Stage } from '../../src/domain/order';
+import { designNeedsEmbroidery, itemPrice, orderType, stagesFor, type Stage } from '../../src/domain/order';
 import { parseItemSnapshot, type FrozenMeasurements, type ItemSnapshot } from '../../src/domain/order-item';
+import { isWorkStage, stageOfRole, type WorkStage } from '../../src/domain/production';
 import { DEFAULT_SETTINGS } from '../../src/domain/settings';
 import { searchKey } from '../../src/domain/search';
 import { riyadhYear } from '../../src/i18n/format';
+import { pinHash } from '../../src/server/auth/pin-hash';
 import type {
   BranchKind,
   CustomerChannel,
@@ -47,8 +49,8 @@ export const demoBranches: { key: string; nameAr: string; nameEn: string; kind: 
 ];
 
 export const demoStaff: {
-  /** The prototype's id, for the people who recorded measurements */
-  key?: string;
+  /** The prototype's id (STAFF in prototype/core.js) */
+  key: string;
   nameAr: string;
   nameEn: string;
   role: StaffRole;
@@ -59,15 +61,24 @@ export const demoStaff: {
   { key: 'yus', nameAr: 'يوسف العامري', nameEn: 'Yusuf Al-Amri', role: 'owner', branch: 'olaya' },
   { key: 'lay', nameAr: 'ليلى حسن', nameEn: 'Layla Hassan', role: 'reception', branch: 'olaya' },
   { key: 'ham', nameAr: 'حمد سعيد', nameEn: 'Hamad Saeed', role: 'reception', branch: 'malqa' },
-  { nameAr: 'عمران خان', nameEn: 'Imran Khan', role: 'cutter', branch: 'workshop', pieceRate: SAR(12), dailyCapacity: 14 },
-  { nameAr: 'رفيق أحمد', nameEn: 'Rafiq Ahmed', role: 'tailor', branch: 'workshop', pieceRate: SAR(45), dailyCapacity: 4 },
-  { nameAr: 'سليم نور', nameEn: 'Salim Noor', role: 'tailor', branch: 'workshop', pieceRate: SAR(45), dailyCapacity: 4 },
-  { nameAr: 'أشرف علي', nameEn: 'Ashraf Ali', role: 'tailor', branch: 'workshop', pieceRate: SAR(55), dailyCapacity: 3 },
-  { nameAr: 'فريد عزيز', nameEn: 'Farid Aziz', role: 'embroiderer', branch: 'workshop', pieceRate: SAR(30), dailyCapacity: 6 },
-  { nameAr: 'بلال رضا', nameEn: 'Bilal Raza', role: 'finisher', branch: 'workshop', pieceRate: SAR(10), dailyCapacity: 16 },
-  { nameAr: 'منصور القرني', nameEn: 'Mansour Al-Qarni', role: 'qc', branch: 'workshop', dailyCapacity: 20 },
-  { nameAr: 'ناصر السبيعي', nameEn: 'Nasser Al-Subaie', role: 'driver', branch: 'olaya' },
+  { key: 'imr', nameAr: 'عمران خان', nameEn: 'Imran Khan', role: 'cutter', branch: 'workshop', pieceRate: SAR(12), dailyCapacity: 14 },
+  { key: 'raf', nameAr: 'رفيق أحمد', nameEn: 'Rafiq Ahmed', role: 'tailor', branch: 'workshop', pieceRate: SAR(45), dailyCapacity: 4 },
+  { key: 'sal', nameAr: 'سليم نور', nameEn: 'Salim Noor', role: 'tailor', branch: 'workshop', pieceRate: SAR(45), dailyCapacity: 4 },
+  { key: 'ash', nameAr: 'أشرف علي', nameEn: 'Ashraf Ali', role: 'tailor', branch: 'workshop', pieceRate: SAR(55), dailyCapacity: 3 },
+  { key: 'far', nameAr: 'فريد عزيز', nameEn: 'Farid Aziz', role: 'embroiderer', branch: 'workshop', pieceRate: SAR(30), dailyCapacity: 6 },
+  { key: 'bil', nameAr: 'بلال رضا', nameEn: 'Bilal Raza', role: 'finisher', branch: 'workshop', pieceRate: SAR(10), dailyCapacity: 16 },
+  { key: 'man', nameAr: 'منصور القرني', nameEn: 'Mansour Al-Qarni', role: 'qc', branch: 'workshop', dailyCapacity: 20 },
+  { key: 'nas', nameAr: 'ناصر السبيعي', nameEn: 'Nasser Al-Subaie', role: 'driver', branch: 'olaya' },
 ];
+
+/**
+ * The PIN every demo worker types on the workshop tablet. Demo only: a real shop's owner sets
+ * each worker's own PIN on their page in Settings.
+ */
+export const DEMO_WORKER_PIN = '2468';
+
+/** Who works each stage (ASSIGN in prototype/core.js); the tailor is each order's own. */
+const demoAssign = { cut: 'imr', emb: 'far', fin: 'bil', qc: 'man' } as const;
 
 export const demoGarments: {
   code: string;
@@ -489,6 +500,8 @@ export interface DemoOrder {
   reworkOf?: number;
   quantity: number;
   stage: Stage;
+  /** Who sews it (the prototype's tailor of the order); none yet for A-1045 and A-1048 */
+  tailor?: 'raf' | 'sal' | 'ash';
   createdDaysAgo: number;
   dueInDays: number;
   /** The share of the total paid as the deposit when ordered: by mada card when all of it, else cash */
@@ -506,15 +519,16 @@ export interface DemoOrder {
  * directly, with the prototype's deposits, fittings, deliveries and pickup codes. Two changes
  * keep the rules: A-1040, a delivered alteration, is added so that the rework A-1047 remakes a
  * real piece; and A-1031, late, has no fitting booked after its promised date: the one of
- * Faisal's A-1043 takes its place in the week. Stages are set as the prototype has them; their
- * history comes with production (M5), the handover of the delivered ones with M6.
+ * Faisal's A-1043 takes its place in the week. Stages and workers are the prototype's; each
+ * stage a piece went through was finished by its worker, one a day at most (its "X started"
+ * entries). The handover of the delivered ones comes with M6.
  */
 export const demoOrders: DemoOrder[] = [
-  { number: 1027, customer: '4821', profile: 0, branch: 'olaya', design: 207, quantity: 2, stage: 'done', createdDaysAgo: 26, dueInDays: -19, paid: 1 },
-  { number: 1029, customer: '3356', profile: 0, branch: 'malqa', garment: 'abaya', quantity: 2, stage: 'done', createdDaysAgo: 20, dueInDays: -13, paid: 1 },
-  { number: 1031, customer: '6612', profile: 0, branch: 'olaya', design: 210, quantity: 3, stage: 'cut', createdDaysAgo: 9, dueInDays: -1, paid: 0.45 },
-  { number: 1033, customer: '5148', profile: 0, branch: 'olaya', design: 208, quantity: 2, stage: 'done', createdDaysAgo: 16, dueInDays: -9, paid: 1 },
-  { number: 1035, customer: '2087', profile: 0, branch: 'olaya', design: 209, quantity: 2, stage: 'ready', createdDaysAgo: 12, dueInDays: -5, paid: 0.5 },
+  { number: 1027, customer: '4821', profile: 0, branch: 'olaya', design: 207, quantity: 2, stage: 'done', tailor: 'ash', createdDaysAgo: 26, dueInDays: -19, paid: 1 },
+  { number: 1029, customer: '3356', profile: 0, branch: 'malqa', garment: 'abaya', quantity: 2, stage: 'done', tailor: 'sal', createdDaysAgo: 20, dueInDays: -13, paid: 1 },
+  { number: 1031, customer: '6612', profile: 0, branch: 'olaya', design: 210, quantity: 3, stage: 'cut', tailor: 'ash', createdDaysAgo: 9, dueInDays: -1, paid: 0.45 },
+  { number: 1033, customer: '5148', profile: 0, branch: 'olaya', design: 208, quantity: 2, stage: 'done', tailor: 'raf', createdDaysAgo: 16, dueInDays: -9, paid: 1 },
+  { number: 1035, customer: '2087', profile: 0, branch: 'olaya', design: 209, quantity: 2, stage: 'ready', tailor: 'raf', createdDaysAgo: 12, dueInDays: -5, paid: 0.5 },
   {
     number: 1036,
     customer: '2087',
@@ -523,6 +537,7 @@ export const demoOrders: DemoOrder[] = [
     design: 211,
     quantity: 6,
     stage: 'emb',
+    tailor: 'ash',
     createdDaysAgo: 7,
     dueInDays: 3,
     paid: 0.5,
@@ -538,12 +553,13 @@ export const demoOrders: DemoOrder[] = [
     addOns: ['embroidery'],
     quantity: 1,
     stage: 'emb',
+    tailor: 'ash',
     createdDaysAgo: 10,
     dueInDays: 4,
     paid: 0.6,
     fitting: { inDays: 0, time: '16:30' },
   },
-  { number: 1039, customer: '3356', profile: 0, branch: 'malqa', garment: 'abaya', addOns: ['embroidery'], quantity: 1, stage: 'ready', createdDaysAgo: 8, dueInDays: -2, paid: 1 },
+  { number: 1039, customer: '3356', profile: 0, branch: 'malqa', garment: 'abaya', addOns: ['embroidery'], quantity: 1, stage: 'ready', tailor: 'sal', createdDaysAgo: 8, dueInDays: -2, paid: 1 },
   {
     number: 1040,
     customer: '6612',
@@ -552,13 +568,14 @@ export const demoOrders: DemoOrder[] = [
     garment: 'alteration',
     quantity: 1,
     stage: 'done',
+    tailor: 'ash',
     createdDaysAgo: 6,
     dueInDays: -5,
     paid: 1,
     note: 'تقصير الأكمام 1.5 سم.',
   },
-  { number: 1041, customer: '4821', profile: 1, branch: 'olaya', design: 212, quantity: 2, stage: 'fin', createdDaysAgo: 5, dueInDays: 1, paid: 1 },
-  { number: 1042, customer: '4821', profile: 0, branch: 'olaya', design: 201, quantity: 2, stage: 'sew', createdDaysAgo: 4, dueInDays: 0, paid: 0.5, rush: true },
+  { number: 1041, customer: '4821', profile: 1, branch: 'olaya', design: 212, quantity: 2, stage: 'fin', tailor: 'sal', createdDaysAgo: 5, dueInDays: 1, paid: 1 },
+  { number: 1042, customer: '4821', profile: 0, branch: 'olaya', design: 201, quantity: 2, stage: 'sew', tailor: 'raf', createdDaysAgo: 4, dueInDays: 0, paid: 0.5, rush: true },
   {
     number: 1043,
     customer: '7730',
@@ -567,12 +584,13 @@ export const demoOrders: DemoOrder[] = [
     design: 213,
     quantity: 1,
     stage: 'cut',
+    tailor: 'sal',
     createdDaysAgo: 2,
     dueInDays: 5,
     paid: 1,
     fitting: { inDays: 2, time: '17:30' },
   },
-  { number: 1044, customer: '9010', profile: 0, branch: 'malqa', garment: 'uniform', quantity: 40, stage: 'sew', createdDaysAgo: 3, dueInDays: 9, paid: 0, delivery: true },
+  { number: 1044, customer: '9010', profile: 0, branch: 'malqa', garment: 'uniform', quantity: 40, stage: 'sew', tailor: 'raf', createdDaysAgo: 3, dueInDays: 9, paid: 0, delivery: true },
   {
     number: 1045,
     customer: '7730',
@@ -594,6 +612,7 @@ export const demoOrders: DemoOrder[] = [
     garment: 'alteration',
     quantity: 2,
     stage: 'qc',
+    tailor: 'sal',
     createdDaysAgo: 2,
     dueInDays: 0,
     paid: 1,
@@ -607,6 +626,7 @@ export const demoOrders: DemoOrder[] = [
     reworkOf: 1040,
     quantity: 1,
     stage: 'sew',
+    tailor: 'ash',
     createdDaysAgo: 0,
     dueInDays: 1,
     paid: 0,
@@ -690,6 +710,16 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
           s.id,
         ]),
       );
+      // The workers' PIN for the workshop tablet is kept with the app's key, so it needs the app's AUTH_SECRET.
+      const secret = process.env.AUTH_SECRET;
+      if (secret && secret.length >= 32) {
+        for (const s of demoStaff.filter((d) => stageOfRole(d.role) !== null)) {
+          const id = staffIds.get(s.key) ?? '';
+          await tx.staff.update({ where: { id }, data: { pinHash: pinHash(secret, id, DEMO_WORKER_PIN) } });
+        }
+      } else {
+        console.warn('AUTH_SECRET is not set: the demo workers have no PIN for the workshop tablet.');
+      }
       const now = Date.now();
       const thisYear = new Date(now).getFullYear();
       for (const c of demoCustomers) {
@@ -959,6 +989,14 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
     }
 
     const garmentKind = garments.find((g) => g.id === piece.garmentTypeId)?.kind ?? 'other';
+    const who = (key: string | undefined) => (key ? (staffIds.get(key) ?? null) : null);
+    const workers: Record<WorkStage, string | null> = {
+      cut: who(demoAssign.cut),
+      sew: who(o.tailor),
+      emb: piece.needsEmbroidery ? who(demoAssign.emb) : null,
+      fin: who(demoAssign.fin),
+      qc: who(demoAssign.qc),
+    };
     const price = itemPrice({ base: piece.base, addOns: piece.addOns, quantity: o.quantity, rush: !!o.rush, rushPercent: settings.rushPercent, free: piece.kind === 'rework' });
     const order = await tx.order.create({
       data: {
@@ -993,6 +1031,11 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
         total: price.total,
         needsEmbroidery: piece.needsEmbroidery,
         stage: o.stage,
+        cutterId: workers.cut,
+        tailorId: workers.sew,
+        embroidererId: workers.emb,
+        finisherId: workers.fin,
+        inspectorId: workers.qc,
         note: o.note ?? null,
         snapshot: JSON.parse(JSON.stringify(piece.snapshot)) as Prisma.InputJsonValue,
       },
@@ -1020,6 +1063,28 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
       const fittingAt = riyadhMoment(addDays(today, o.fitting.inDays), o.fitting.time);
       await tx.fitting.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: fittingAt, createdAt: at } });
       await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'fitting_booked', staffId: by, data: { at: fittingAt.toISOString() } } });
+    }
+
+    // The stages it went through: the supervisor sent it to cutting, then each worker finished theirs,
+    // one stage a day at most and the last before now. A delivered piece stops at Ready (the handover is M6's).
+    const seq = stagesFor(piece.needsEmbroidery);
+    const reached = seq.indexOf(o.stage === 'done' ? 'ready' : o.stage);
+    const step = Math.min(DAY_MS, (now - at.getTime()) / (reached + 1));
+    for (const [i, stage] of seq.slice(0, reached).entries()) {
+      const worker = isWorkStage(stage) ? workers[stage] : null;
+      await tx.orderEvent.create({
+        data: {
+          tenantId: DEMO_TENANT_ID,
+          orderId: order.id,
+          itemId: item.id,
+          at: new Date(at.getTime() + (i + 1) * step),
+          kind: 'stage_done',
+          stage,
+          workerId: worker,
+          staffId: worker ?? workers.qc,
+          data: { to: seq[i + 1] ?? null },
+        },
+      });
     }
   }
   // The next order the shop takes follows the last one (A-1049).
