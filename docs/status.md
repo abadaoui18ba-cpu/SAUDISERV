@@ -12,8 +12,28 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M5 Production | Done |
 | M6 Pickup, payments and invoices | Done |
 | M7 Messages | Done |
-| M8 Phone flow | Next |
-| M9 Dashboard and hardening | Not started |
+| M8 Phone flow | Done |
+| M9 Dashboard and hardening | Next |
+
+## M8 Phone flow
+
+**Works**
+- The phone's "New" tab opens the prototype's phone app: an order in four steps, each a page with a back button, "Step n / 4", a close button, the tape and the step's main button at the bottom. For the owner and the front desk.
+- Step 1, the customer: the mobile number typed in full, in any usual form, opens the customer's card (name, customer since, the people on the account to choose from, where that person's measurements stand, the shop's notes). A number nobody has offers a new customer (name, and the language for messages), made in the staff member's showroom, on WhatsApp, without consent to offers. A customer without a mobile can be made too and collects with the printed receipt. A number that isn't a Saudi mobile is said to be one.
+- Step 2, measurements: the nine measures with minus and plus for half a unit, the thobe with the values on it, and the sanity warnings, which never block. Valid saved measurements left as they are are only confirmed and nothing is saved; changed, out-of-date or estimated ones are saved as a new version taken on the customer.
+- Step 3, design: the person's open design continued (else a new one) with the prototype's phone choices (Saudi styles, colour, cloth, collar, placket, cuffs, pocket, fit), the thobe front and back staying in view while the choices scroll, and the price with VAT. "Show the customer" opens the customer screen, where the customer approves with a signature, which saves and locks the design; "Staff: continue to the order" goes on.
+- Step 4, order: the approved design and the counter's order form: quantity, rush, notes, the deposit with 50% chosen and its method, the suggested promised day, a fitting, delivery and the showroom. Out-of-date measurements refuse the order and send the staff member to measure again, then back to the same design.
+- The last screen: the order number, customer, design, total, paid, balance, fitting, promised day and the customer's signature; whether the confirmation message is on its way, or why not; the printed receipt; the order's page; "Next customer".
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 26 files, 330 tests (new: minus and plus by half a unit within the limits, and who may take an order on the phone). Database tests: 16 files, 208 tests (5 new: finding a customer by number however it is written, a new or invalid number, only within the shop and only for staff who take orders; the new customer's first person returned; valid measurements only confirmed whatever way they were taken, and out-of-date ones saved again; the person's open design, until it is approved, never another person's or shop's).
+- Browser flows: 68 (34 on desktop 1440 px, 34 on phone 390 px), 64 run and 4 skipped as before, against the development server and the worker. New in M8, on the phone and a wide screen: a new customer from the number to the last screen in Arabic (the name required, plus and minus, a colour chosen, approval signed on the customer screen, 50% deposit, the signature and the confirmation on the last screen, the receipt as a PDF, "Next customer"); a customer found by a number with the country code, in English: valid measurements only confirmed (no new version), the design approved, the measurements then out of date so step 4 refuses and sends to step 2, measured again, back to the same design and an order with no deposit; a number that isn't a Saudi mobile, and a customer without one offered the printed receipt. The shell's test now opens the four steps from the New tab.
+- Screens looked at in Arabic and English, on a 390 px phone and at 1440 px: each step for a new customer, a customer found with valid measurements, one with a son, one with an open design sent for approval, and one with out-of-date measurements; the customer screen; the last screen. No screen scrolls sideways.
+
+**Not checked yet**
+- A real phone: the steps were checked in a desktop browser at phone size with touch, not on an iPhone or an Android phone, nor installed as the app.
+- The steps with a screen reader.
+- The phone's home with today's figures: M9.
 
 ## M7 Messages
 
