@@ -138,6 +138,8 @@ jobs:
       AUTH_SECRET: ci-only-auth-secret-0123456789-abcdefghij
     steps:
       - uses: actions/checkout@v5
+      - name: Check the server set-up script
+        run: shellcheck deploy/setup-server.sh
       - name: Build the tools image
         run: docker build --target tools --tag khayt-tools:ci .
       - name: Build the app image
@@ -178,3 +180,18 @@ jobs:
               console.log('PDF of', pdf.length, 'bytes');
             })().catch((error) => { console.error(error); process.exit(1); });
           "
+      # As deploy/setup-server.sh runs it on a server: compose with the profiles app and public, behind
+      # Caddy with the server's Caddyfile. localhost gets a certificate from Caddy's own authority.
+      - name: Run the server's stack and reach the app through Caddy over HTTPS
+        run: |
+          docker rm -f khayt-app
+          printf '%s\n' COMPOSE_PROFILES=app,public DOMAIN=localhost APP_URL=https://localhost DB_PORT=5433 \
+            POSTGRES_PASSWORD=ci-owner-password APP_DB_PASSWORD=ci-app-password \
+            S3_ACCESS_KEY_ID=khayt-storage S3_SECRET_ACCESS_KEY=ci-storage-secret > .env
+          docker compose --profile tools --profile app build
+          docker compose up -d --wait db storage
+          docker compose run --rm -T tools pnpm -s db:migrate
+          docker compose up -d --wait --wait-timeout 300 || { docker compose logs; exit 1; }
+          curl -kfsS --retry 10 --retry-delay 2 --retry-all-errors https://localhost/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/privacy)" = '308 https://localhost/privacy'
+          test "$(curl -ks --resolve www.localhost:443:127.0.0.1 -o /dev/null -w '%{http_code} %{redirect_url}' https://www.localhost/privacy)" = '301 https://localhost/privacy'
