@@ -58,6 +58,25 @@ export function checkMeasure(typed: string, unit: Unit, previousMm: number | nul
   return { ok: true, mm };
 }
 
+/** What one tap of plus or minus moves a measure by, in the unit shown (the prototype's phone app). */
+export const MEASURE_STEP = 0.5;
+
+/**
+ * A typed measure moved one step up or down: onto the next half unit, so 41.3 goes to 41.5 or
+ * 41, and 41.5 to 42 or 41; never past the limits. Null when the field doesn't read as a measure,
+ * so the person types it first.
+ */
+export function stepMeasure(typed: string, direction: 1 | -1, unit: Unit, toLatin: (s: string) => string): string | null {
+  const value = parseMeasure(typed, toLatin);
+  if (value === null) return null;
+  const halves = value / MEASURE_STEP;
+  const onGrid = Math.abs(halves - Math.round(halves)) < 1e-9;
+  const next = (direction > 0 ? (onGrid ? Math.round(halves) + 1 : Math.ceil(halves)) : onGrid ? Math.round(halves) - 1 : Math.floor(halves)) * MEASURE_STEP;
+  const min = fromMm(MEASURE_LIMITS_CM.min * 10, unit);
+  const max = fromMm(MEASURE_LIMITS_CM.max * 10, unit);
+  return String(Math.min(max, Math.max(min, next)));
+}
+
 /** The measures that differ between two sets. */
 export function changedMeasures(before: Measurements, after: Measurements): Measure[] {
   return MEASURES.filter((m) => before[m] !== after[m]);

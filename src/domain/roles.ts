@@ -123,3 +123,12 @@ export function keepsAnOwner(team: readonly TeamSeat[], change: TeamSeat): boole
 export function canDesign(role: Role): boolean {
   return canOpen(role, 'studio') && can(role, 'takeOrders');
 }
+
+/**
+ * Takes an order on the phone in four steps, standing with the customer (the prototype's phone
+ * app): finds or adds the customer, measures them, designs with them and their signature, and
+ * creates the order. Each step needs what its own screen needs.
+ */
+export function canTakeOnPhone(role: Role): boolean {
+  return canDesign(role) && can(role, 'measure') && canOpen(role, 'customers') && canOpen(role, 'orders');
+}

@@ -8,6 +8,7 @@ import {
   measurementWarnings,
   parseMeasure,
   quickCheck,
+  stepMeasure,
   toMm,
   type Measurements,
 } from './measurements';
@@ -145,5 +146,39 @@ describe('quick check (studio.js dzquick)', () => {
       ok: false,
       errors: { length: 'range', chest: 'format', sleeve: 'range' },
     });
+  });
+});
+
+describe('plus and minus on the phone', () => {
+  const step = (typed: string, direction: 1 | -1, unit: 'cm' | 'in' = 'cm') => stepMeasure(typed, direction, unit, toLatinDigits);
+
+  it('moves half a unit at a time', () => {
+    expect(step('148', 1)).toBe('148.5');
+    expect(step('148.5', 1)).toBe('149');
+    expect(step('148', -1)).toBe('147.5');
+    expect(step('16.5', 1, 'in')).toBe('17');
+  });
+
+  it('puts a number between the halves on the next half up or down', () => {
+    expect(step('41.3', 1)).toBe('41.5');
+    expect(step('41.3', -1)).toBe('41');
+    expect(step('41.8', 1)).toBe('42');
+    expect(step('41.8', -1)).toBe('41.5');
+  });
+
+  it('reads Arabic digits and a decimal comma', () => {
+    expect(step('١٤٨٫٥', 1)).toBe('149');
+    expect(step('62,5', -1)).toBe('62');
+  });
+
+  it('stays within the measures a body can have', () => {
+    expect(step('10', -1)).toBe('10');
+    expect(step('250', 1)).toBe('250');
+    expect(step('3.9', -1, 'in')).toBe('3.9');
+  });
+
+  it('waits for a number to be typed first', () => {
+    expect(step('', 1)).toBeNull();
+    expect(step('abc', -1)).toBeNull();
   });
 });
