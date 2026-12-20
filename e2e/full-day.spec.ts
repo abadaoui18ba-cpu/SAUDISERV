@@ -71,10 +71,9 @@ for (const language of ['ar', 'en'] as const) {
     if (language === 'en') await page.getByRole('button', { name: 'English' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', language);
     await page.getByRole('link', { name: t('auth.shops.create') }).click();
-    await page.getByLabel(t('auth.signUp.shopNameAr')).fill('محل اليوم الكامل');
-    await page.getByLabel(t('auth.signUp.shopNameEn')).fill('Full Day Tailoring');
-    await page.getByLabel(t('auth.signUp.ownerName')).fill(people.owner);
-    await page.getByRole('button', { name: t('auth.signUp.submit') }).click();
+    await page.getByLabel(t('auth.signUp.shopName')).fill(language === 'ar' ? 'محل اليوم الكامل' : 'Full Day Tailoring');
+    await page.getByLabel(t('auth.signUp.name')).fill(people.owner);
+    await page.getByRole('button', { name: t('auth.newShop.submit') }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
 
     // Setup: the thobe's price, the VAT number and the showroom's address (a tax invoice needs both).

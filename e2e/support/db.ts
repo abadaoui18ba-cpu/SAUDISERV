@@ -1,11 +1,13 @@
 /**
  * The browser tests' own access to the database, as its owner: the texts the development
- * SMS driver keeps (to read the codes), a session for the demo shop's owner, and clearing
- * what earlier runs left behind. The browser tests write to the database they are given:
- * never point them at a database with real shops in it.
+ * SMS driver keeps (to read the codes), a session for the demo shop's owner, made-up numbers and
+ * email addresses, and clearing what earlier runs left behind. The browser tests write to the
+ * database they are given: never point them at a database with real shops in it.
  */
 import 'dotenv/config';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { createHash, createHmac, randomBytes, scryptSync } from 'node:crypto';
+import { promisify } from 'node:util';
 import pg from 'pg';
 import { normalizeSaudiMobile } from '../../src/domain/phone';
 
@@ -14,6 +16,9 @@ export const DEMO_TENANT_ID = 'a1000000-0000-4000-8000-000000000001';
 
 /** Every number the browser tests make up starts with this (050 9…), so a later run can remove it. */
 export const TEST_MOBILE_PREFIX = '+966509';
+
+/** Every email address the browser tests make up matches this (e2e-…@example.com), so a later run can remove its account. */
+export const TEST_EMAIL_PATTERN = 'e2e-%@example.com';
 
 /** Marks the sessions the tests start directly, so a later run can remove them. */
 export const TEST_USER_AGENT = 'khayt-e2e';
@@ -54,6 +59,29 @@ export function testMobile(workerIndex: number): TestMobile {
   const digits = `${String(workerIndex % 100).padStart(2, '0')}${String(made++ % 10_000).padStart(4, '0')}`;
   return { local: `0509${digits}`, e164: `${TEST_MOBILE_PREFIX}${digits}` };
 }
+
+/** A made-up email address for one test, unique across runs. */
+export function testEmail(workerIndex: number): string {
+  return `e2e-${workerIndex}-${randomBytes(5).toString('hex')}@example.com`;
+}
+
+/** A keyed hash, as src/server/auth/crypto.ts makes it for the limits (HMAC-SHA-256 with AUTH_SECRET). */
+export function keyedHash(purpose: string, value: string): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error('AUTH_SECRET is not set: the browser tests find what the app counted (see .env.example).');
+  return createHmac('sha256', secret).update(`${purpose}\u0000${value}`).digest('base64url');
+}
+
+/** A link to choose a new password, made by the script Khayt's team runs (`pnpm account reset-link`). Returns its address. */
+export async function resetLink(email: string): Promise<string> {
+  const { stdout } = await promisify(execFile)('pnpm', ['-s', 'account', 'reset-link', email], { timeout: 60_000 });
+  const url = /https?:\/\/\S+\/password\/[\w-]+/.exec(stdout)?.[0];
+  if (!url) throw new Error(`No link in: ${stdout}`);
+  return url;
+}
+
+/** The network addresses the browsers' requests come from, on this machine. */
+export const TEST_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
 
 /**
  * The last message kept for a number by the development provider. Customer messages go through
@@ -134,19 +162,42 @@ export async function newAccountSession(e164: string): Promise<string> {
   return sessionFor(e164);
 }
 
+/** A password's stored form, as src/server/auth/passwords.ts makes it (scrypt, N = 2^15, r = 8, p = 3). */
+function passwordHash(password: string): string {
+  const salt = randomBytes(16);
+  const key = scryptSync(password.normalize('NFKC'), salt, 32, { N: 2 ** 15, r: 8, p: 3, maxmem: 160 * 1024 * 1024 });
+  return ['scrypt', 15, 8, 3, salt.toString('base64url'), key.toString('base64url')].join('$');
+}
+
 /**
- * A session for the account with this number, written straight into the database, as on a
- * second device of theirs (a text message would wait a minute after the last one). It opens
- * `tenantId`, or the first shop they work at. Returns the cookie's value.
+ * A new account with this email address and password, signed in, written straight into the
+ * database as if the person had just signed up: for tests that need an account with a password
+ * but aren't about the sign-up form (new accounts per network address are limited). Returns the
+ * cookie's value.
  */
-export async function sessionFor(e164: string, tenantId?: string, missing = `No account for ${e164}`): Promise<string> {
+export async function newEmailAccountSession(account: { name: string; email: string; password: string }): Promise<string> {
+  await asOwner((c) =>
+    c.query(
+      'INSERT INTO users (id, email, name, password_hash, created_at, updated_at, last_sign_in_at) VALUES (gen_random_uuid(), $1, $2, $3, now(), now(), now())',
+      [account.email, account.name, passwordHash(account.password)],
+    ),
+  );
+  return sessionFor(account.email);
+}
+
+/**
+ * A session for the account with this number (or email address), written straight into the
+ * database, as on a second device of theirs (a text message would wait a minute after the last
+ * one). It opens `tenantId`, or the first shop they work at. Returns the cookie's value.
+ */
+export async function sessionFor(who: string, tenantId?: string, missing = `No account for ${who}`): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   const tokenHash = createHash('sha256').update(token).digest('base64url');
   await asOwner(async (c) => {
     const { rows } = await c.query<{ id: string; tenant_id: string | null }>(
       `SELECT u.id, (SELECT s.tenant_id FROM staff s WHERE s.user_id = u.id AND s.active ORDER BY s.created_at LIMIT 1) AS tenant_id
-         FROM users u WHERE u.mobile = $1`,
-      [e164],
+         FROM users u WHERE u.mobile = $1 OR u.email = $1`,
+      [who],
     );
     const user = rows[0];
     if (!user) throw new Error(missing);

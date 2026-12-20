@@ -1,8 +1,8 @@
 import { expect, test } from './support/test';
-import { codeIn, lastText, savedPreferences, testMobile } from './support/db';
-import { arabicDigits, expectNoSidewaysScroll, signInOnAnotherDevice, signInWithCode, signUpNewShop } from './support/flows';
+import { codeIn, lastText, resetLink, savedPreferences, testEmail, testMobile, textsTo } from './support/db';
+import { arabicDigits, expectNoSidewaysScroll, signInOnAnotherDevice, signInWithPassword, signOut, signUpNewShop, signUpWithEmailAccount } from './support/flows';
 
-// Each test below starts its own shop with a new number, through the real screens.
+// Each test below starts its own shop with a new number or email address, through the real screens.
 
 test.describe('signed out', () => {
   test('the back office and the shop logo ask for sign-in first', async ({ page, request }) => {
@@ -17,10 +17,125 @@ test.describe('signed out', () => {
   });
 });
 
-test('a new shop signs up with a code sent by text message', async ({ page }, info) => {
-  const mobile = testMobile(info.workerIndex);
+test('a new shop signs up with a name, the shop’s name, an email address and a password, then signs in with them', async ({ page }, info) => {
+  const account = { name: 'سالم', email: testEmail(info.workerIndex), password: `حرير-${info.workerIndex}-kh2026` };
 
   await page.goto('/sign-in');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('الدخول');
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('link', { name: 'أنشئ حساب محلك' }).click();
+  await expect(page).toHaveURL(/\/sign-up$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('أنشئ حساب محلك');
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page.getByText('هذه الخانة مطلوبة.')).toHaveCount(4);
+  await expectNoSidewaysScroll(page);
+
+  const password = page.getByLabel('كلمة المرور', { exact: true });
+  await page.getByLabel('الاسم الكامل').fill(account.name);
+  await page.getByLabel('اسم المحل').fill('خياط التجربة');
+  await page.getByLabel('البريد الإلكتروني').fill('salem@');
+  await password.fill('12345678');
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page.getByText('اكتب بريداً إلكترونياً صحيحاً، مثل name@example.com.')).toBeVisible();
+  await expect(page.getByText('كلمة المرور هذه من الأكثر استخداماً، فيسهل تخمينها. اختر غيرها.')).toBeVisible();
+  // What was typed comes back, but never the password.
+  await expect(page.getByLabel('الاسم الكامل')).toHaveValue(account.name);
+  await expect(page.getByLabel('البريد الإلكتروني')).toHaveValue('salem@');
+  await expect(password).toHaveValue('');
+
+  // The password shows while typed, when asked.
+  await password.fill(account.password);
+  await expect(password).toHaveAttribute('type', 'password');
+  await page.getByRole('button', { name: 'أظهر كلمة المرور' }).click();
+  await expect(password).toHaveAttribute('type', 'text');
+  await expect(password).toHaveValue(account.password);
+  // An address is one account whatever its letters' case.
+  await page.getByLabel('البريد الإلكتروني').fill(account.email.toUpperCase());
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole('heading', { name: 'ابدأ من هنا' })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+
+  // The first branch was made with the shop.
+  await page.goto('/settings/branches');
+  await expect(page.getByRole('heading', { level: 2, name: 'الفرع الرئيسي' })).toBeVisible();
+
+  await page.goto('/account');
+  const details = page.getByRole('region', { name: 'الحساب' });
+  await expect(details).toContainText(account.email);
+  await expect(page.getByRole('main').getByText('خياط التجربة')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: 'تسجيل الخروج' }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/sign-in$/);
+
+  // The same address can't make a second account.
+  await page.goto('/sign-up');
+  await page.getByLabel('الاسم الكامل').fill('آخر');
+  await page.getByLabel('اسم المحل').fill('محل آخر');
+  await page.getByLabel('البريد الإلكتروني').fill(account.email);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill('another long password');
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page.locator('[data-form-message]')).toHaveText('يوجد حساب بهذا البريد الإلكتروني. ادخل به');
+  await page.getByRole('link', { name: 'ادخل به' }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+
+  // A wrong password, then the right one.
+  await page.getByLabel('البريد الإلكتروني').fill(account.email);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill(`${account.password}x`);
+  await page.getByRole('button', { name: 'دخول', exact: true }).click();
+  await expect(page.getByText('البريد الإلكتروني أو كلمة المرور غير صحيحة.')).toBeVisible();
+  await expect(page.getByLabel('البريد الإلكتروني')).toHaveValue(account.email);
+  await expectNoSidewaysScroll(page);
+  await signInWithPassword(page, account);
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  // Forgotten passwords go through Khayt's team.
+  await signOut(page);
+  await page.getByRole('link', { name: 'نسيت كلمة المرور؟' }).click();
+  await expect(page).toHaveURL(/\/sign-in\/forgot$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('نسيت كلمة المرور');
+  await expect(page.getByText(/اطلب الرابط من فريق خيط/)).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('link', { name: 'رجوع إلى الدخول' }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+});
+
+test('a link from Khayt’s team sets a new password once, and signs every other device out', async ({ page, browser, csp }, info) => {
+  const account = { name: 'نورة', email: testEmail(info.workerIndex), password: `قماش-${info.workerIndex}-kh2026` };
+  await signUpWithEmailAccount(page, account, 'خياط الروابط');
+
+  const link = new URL(await resetLink(account.email)).pathname;
+  const other = await browser.newPage();
+  csp.watch(other.context());
+  await other.goto(link);
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('اختر كلمة مرور جديدة');
+  await expect(other.getByText(account.email)).toBeVisible();
+  await expectNoSidewaysScroll(other);
+  await other.getByLabel('كلمة المرور الجديدة', { exact: true }).fill('short');
+  await other.getByRole('button', { name: 'احفظ وادخل' }).click();
+  await expect(other.getByText('كلمة المرور قصيرة: 8 أحرف على الأقل.')).toBeVisible();
+  await other.getByLabel('كلمة المرور الجديدة', { exact: true }).fill('a new long password');
+  await other.getByRole('button', { name: 'احفظ وادخل' }).click();
+  await expect(other).toHaveURL(/\/dashboard$/);
+
+  // Spent; and the first browser was signed out.
+  await other.goto(link);
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('رابط كلمة المرور هذا لم يعد يعمل');
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/sign-in$/);
+  await signInWithPassword(page, { email: account.email, password: 'a new long password' });
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await other.close();
+});
+
+test('a person signs in with a code sent by text message, then creates a shop', async ({ page }, info) => {
+  const mobile = testMobile(info.workerIndex);
+
+  // Not linked from the live site's sign-in page (decision 256), but there for accounts made with a number.
+  await page.goto('/sign-in/mobile');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('الدخول برقم الجوال');
   await page.getByLabel('رقم الجوال').fill('0551234');
   await page.getByRole('button', { name: 'أرسل الرمز' }).click();
   await expect(page.getByText('اكتب رقم جوال سعودي من 10 أرقام يبدأ بـ 05.')).toBeVisible();
@@ -42,47 +157,38 @@ test('a new shop signs up with a code sent by text message', async ({ page }, in
   await page.getByLabel('الرمز', { exact: true }).fill(arabicDigits(code));
   await page.getByRole('button', { name: 'دخول', exact: true }).click();
   await expect(page).toHaveURL(/\/sign-in\/shop$/);
-  await expect(page.getByText(/رقمك غير مرتبط بأي محل بعد/)).toBeVisible();
+  await expect(page.getByText(/حسابك ليس في فريق أي محل بعد/)).toBeVisible();
   await expectNoSidewaysScroll(page);
 
   await page.getByRole('link', { name: 'أنشئ محلاً جديداً' }).click();
   await expect(page).toHaveURL(/\/sign-up$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('أنشئ محلك');
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
   await expect(page.getByText('هذه الخانة مطلوبة.')).toHaveCount(2);
   await expectNoSidewaysScroll(page);
-
-  await page.getByLabel('اسم المحل بالعربية').fill('خياط التجربة');
-  await page.getByLabel('اسم المحل بالإنجليزية').fill('Trial Tailors');
-  await page.getByLabel('اسمك').fill('سالم');
+  await page.getByLabel('اسم المحل').fill('خياط الرقم');
+  await page.getByLabel('الاسم الكامل').fill('سالم');
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole('heading', { name: 'ابدأ من هنا' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'أكمل البيانات' })).toBeVisible();
-  await expectNoSidewaysScroll(page);
-
-  // The first branch was made with the shop.
-  await page.goto('/settings/branches');
-  await expect(page.getByRole('heading', { level: 2, name: 'الفرع الرئيسي' })).toBeVisible();
 
   await page.goto('/account');
-  await expect(page.getByRole('main').getByText('خياط التجربة')).toBeVisible();
-  await expectNoSidewaysScroll(page);
+  await expect(page.getByRole('region', { name: 'الحساب' })).toContainText(`${mobile.local.slice(0, 3)} ${mobile.local.slice(3, 6)} ${mobile.local.slice(6)}`);
   await page.getByRole('button', { name: 'تسجيل الخروج' }).click();
-  await expect(page).toHaveURL(/\/sign-in$/);
-  await page.goto('/dashboard');
   await expect(page).toHaveURL(/\/sign-in$/);
 });
 
-test('the owner invites a person, who joins with their own number and sees only their sections', async ({ page, browser, csp }, info) => {
+test('the owner invites a person with a link; they make their account on it and see only their sections', async ({ page, browser, csp }, info) => {
   const owner = testMobile(info.workerIndex);
   const person = testMobile(info.workerIndex);
+  const leila = { name: 'ليلى', email: testEmail(info.workerIndex), password: `استقبال-${info.workerIndex}-kh2026` };
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await signUpNewShop(page, owner, { nameAr: 'محل الدعوات', nameEn: 'Invitations Shop', owner: 'المالك' });
 
   await page.goto('/settings/team');
   await expectNoSidewaysScroll(page);
   await page.getByRole('link', { name: 'إضافة شخص' }).click();
   await expect(page).toHaveURL(/\/settings\/team\/new$/);
-  await page.getByLabel('الاسم بالعربية').fill('ليلى');
+  await page.getByLabel('الاسم بالعربية').fill(leila.name);
   await page.getByLabel('رقم الجوال').fill('0551234');
   await page.getByLabel('الدور').selectOption('reception');
   await page.getByRole('button', { name: 'حفظ' }).click();
@@ -92,22 +198,35 @@ test('the owner invites a person, who joins with their own number and sees only 
   await page.getByLabel('رقم الجوال').fill(person.local);
   await page.getByRole('button', { name: 'حفظ' }).click();
   await expect(page.getByText('أُضيف إلى الفريق.')).toBeVisible();
-  await expect(page.getByText(/لم تُرسل إليه دعوة بعد/)).toBeVisible();
-  await page.getByRole('button', { name: 'أرسل دعوة' }).click();
-  await expect(page.getByText(/أُرسلت الدعوة إلى/)).toBeVisible();
+  await expect(page.getByText(/لم تُصنع له دعوة بعد/)).toBeVisible();
+  await page.getByRole('button', { name: 'اصنع رابط دعوة' }).click();
+  await expect(page.getByText(/رابط دعوة ليلى جاهز/)).toBeVisible();
+  const box = page.getByLabel('رابط الدعوة');
+  await expect(box).toHaveValue(/\/join\/[\w-]{43}$/);
+  const invitation = new URL(await box.inputValue()).pathname;
+  // Sent from the owner's own phone: Khayt sends nothing.
+  const whatsapp = new URL((await page.getByRole('link', { name: 'أرسله على واتساب' }).getAttribute('href'))!);
+  expect(whatsapp.origin + whatsapp.pathname).toBe(`https://wa.me/${person.e164.slice(1)}`);
+  expect(whatsapp.searchParams.get('text')).toContain('محل الدعوات يدعوك إلى فريقه على خيط.');
+  expect(whatsapp.searchParams.get('text')).toContain(invitation);
+  await page.getByRole('button', { name: 'انسخ الرابط' }).click();
+  await expect(page.getByText('نُسخ الرابط.')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(invitation);
   await expectNoSidewaysScroll(page);
-  const invitation = await lastText(person.e164);
-  expect(invitation).toContain('محل الدعوات أضافك إلى فريقه على خيط.');
-  expect(invitation).toMatch(/\/sign-in$/);
+  expect(await textsTo(person.e164)).toBe(0);
 
   // The person, on their own phone.
   const theirs = await browser.newPage();
   csp.watch(theirs.context());
-  await signInWithCode(theirs, person);
-  await expect(theirs).toHaveURL(/\/sign-in\/shop$/);
-  await expect(theirs.getByText('يدعوك للانضمام بدور: الاستقبال')).toBeVisible();
+  await theirs.goto(invitation);
+  await expect(theirs.getByRole('heading', { level: 1 })).toHaveText('انضم إلى فريق محل الدعوات');
+  await expect(theirs.getByText('يدعوك محل الدعوات لتعمل معه على خيط بدور: الاستقبال.')).toBeVisible();
+  await expect(theirs.getByText('الدعوة باسم ليلى.')).toBeVisible();
   await expectNoSidewaysScroll(theirs);
-  await theirs.getByRole('button', { name: 'انضمام' }).click();
+  await expect(theirs.getByLabel('الاسم الكامل')).toHaveValue(leila.name);
+  await theirs.getByLabel('البريد الإلكتروني').fill(leila.email);
+  await theirs.getByLabel('كلمة المرور', { exact: true }).fill(leila.password);
+  await theirs.getByRole('button', { name: 'أنشئ الحساب وانضم' }).click();
   await expect(theirs).toHaveURL(/\/dashboard$/);
   // The front desk's dashboard has the day's orders, but not the sales or the workshop.
   await expect(theirs.getByRole('heading', { level: 1 })).toHaveText(/ليلى/);
@@ -129,10 +248,119 @@ test('the owner invites a person, who joins with their own number and sees only 
   expect((await theirs.goto(`${customer}/delete`))?.status()).toBe(404);
   await theirs.close();
 
+  // The link worked once.
+  const later = await browser.newPage();
+  csp.watch(later.context());
+  await later.goto(invitation);
+  await expect(later.getByRole('heading', { level: 1 })).toHaveText('رابط الدعوة هذا لم يعد يعمل');
+  await expectNoSidewaysScroll(later);
+  await later.close();
+
   await page.reload();
-  await expect(page.getByText(/يدخل إلى التطبيق برقم/)).toBeVisible();
+  await expect(page.getByText(/^يدخل إلى التطبيق بحساب/)).toContainText(leila.email);
   await page.goto('/settings/team');
   await expect(page.getByRole('row', { name: /ليلى/ })).toContainText('انضم');
+});
+
+test('an invited person who has an account signs in on the link’s page and joins', async ({ page, browser, csp }, info) => {
+  const owner = testMobile(info.workerIndex);
+  const hind = { name: 'هند', email: testEmail(info.workerIndex), password: `خياطة-${info.workerIndex}-kh2026` };
+  await signUpNewShop(page, owner, { nameAr: 'محل الشريكة', nameEn: 'Partner Shop', owner: 'المالك' });
+  await page.goto('/settings/team/new');
+  await page.getByLabel('الاسم بالعربية').fill(hind.name);
+  await page.getByLabel('الدور').selectOption('reception');
+  await page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(page.getByText('أُضيف إلى الفريق.')).toBeVisible();
+  await page.getByRole('button', { name: 'اصنع رابط دعوة' }).click();
+  const invitation = new URL(await page.getByLabel('رابط الدعوة').inputValue()).pathname;
+  // No number: WhatsApp asks whom to send it to.
+  expect(await page.getByRole('link', { name: 'أرسله على واتساب' }).getAttribute('href')).toMatch(/^https:\/\/wa\.me\/\?text=/);
+
+  // Hind has her own shop already, made with her email address.
+  const theirs = await browser.newPage();
+  csp.watch(theirs.context());
+  await signUpWithEmailAccount(theirs, hind, 'خياطة هند');
+  await signOut(theirs);
+  await theirs.goto(invitation);
+  await theirs.getByRole('link', { name: 'ادخل لتنضم' }).click();
+  await expect(theirs).toHaveURL(/\/sign-in\?next=%2Fjoin%2F/);
+  await expect(theirs.getByText('ادخل بحسابك لتنضم إلى الفريق الذي دعاك.')).toBeVisible();
+  await theirs.getByLabel('البريد الإلكتروني').fill(hind.email);
+  await theirs.getByLabel('كلمة المرور', { exact: true }).fill(hind.password);
+  await theirs.getByRole('button', { name: 'دخول', exact: true }).click();
+  // Back on the link's page, signed in.
+  await expect(theirs).toHaveURL(new RegExp(`${invitation}$`));
+  await expect(theirs.getByText(/^أنت داخل بحساب/)).toContainText(hind.email);
+  await expectNoSidewaysScroll(theirs);
+  await theirs.getByRole('button', { name: 'انضم إلى الفريق' }).click();
+  await expect(theirs).toHaveURL(/\/dashboard$/);
+  await theirs.goto('/account');
+  await expect(theirs.getByRole('main').getByText('محل الشريكة')).toBeVisible();
+  // Both shops are hers now.
+  await theirs.goto('/sign-in/shop');
+  await expect(theirs.getByRole('main')).toContainText('محل الشريكة');
+  await expect(theirs.getByRole('main')).toContainText('خياطة هند');
+  await theirs.close();
+});
+
+test('My account changes the password, given the current one, and signs the other devices out', async ({ page, browser, csp }, info) => {
+  const account = { name: 'فهد', email: testEmail(info.workerIndex), password: `بشت-${info.workerIndex}-kh2026` };
+  await signUpWithEmailAccount(page, account, 'خياط فهد');
+  const phone = await browser.newPage();
+  csp.watch(phone.context());
+  await signInWithPassword(phone, account);
+  await expect(phone).toHaveURL(/\/dashboard$/);
+
+  await page.goto('/account');
+  const card = page.getByRole('region', { name: 'كلمة المرور' });
+  await card.getByLabel('كلمة المرور الحالية', { exact: true }).fill('not the password');
+  await card.getByLabel('كلمة المرور الجديدة', { exact: true }).fill('a new long password');
+  await card.getByRole('button', { name: 'غيّر كلمة المرور' }).click();
+  await expect(card.getByText('كلمة المرور الحالية غير صحيحة.')).toBeVisible();
+  await expect(card.getByLabel('كلمة المرور الحالية', { exact: true })).toHaveValue('');
+  await expectNoSidewaysScroll(page);
+
+  await card.getByLabel('كلمة المرور الحالية', { exact: true }).fill(account.password);
+  await card.getByLabel('كلمة المرور الجديدة', { exact: true }).fill('a new long password');
+  await card.getByRole('button', { name: 'غيّر كلمة المرور' }).click();
+  await expect(card.getByText('غُيّرت كلمة المرور، وسُجّل الخروج من الأجهزة الأخرى.')).toBeVisible();
+  await phone.reload();
+  await expect(phone).toHaveURL(/\/sign-in$/);
+  await signInWithPassword(phone, { email: account.email, password: 'a new long password' });
+  await expect(phone).toHaveURL(/\/dashboard$/);
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await phone.close();
+});
+
+test('Continue with Google goes to Google with a state, a nonce and PKCE, and an answer that isn’t this browser’s is refused', async ({ page }) => {
+  // The tests never reach Google: they read where the app sends the browser, without going there.
+  await page.route('https://accounts.google.com/**', (route) => route.abort());
+  await page.goto('/sign-in');
+  await expect(page.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveAttribute('href', '/api/auth/google');
+  // The browser's own request (it keeps the cookie the answer sets), stopped at the redirect.
+  const started = await page.request.get('/api/auth/google', { maxRedirects: 0 });
+  expect(started.status()).toBe(307);
+  const asked = new URL(started.headers()['location'] ?? '');
+  expect(asked.origin + asked.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
+  const q = Object.fromEntries(asked.searchParams);
+  expect(q).toMatchObject({ response_type: 'code', scope: 'openid email profile', code_challenge_method: 'S256', prompt: 'select_account', hl: 'ar' });
+  expect(q.client_id).toMatch(/\.apps\.googleusercontent\.com$/);
+  expect(q.redirect_uri).toMatch(/\/api\/auth\/google\/callback$/);
+  for (const key of ['state', 'nonce', 'code_challenge'] as const) expect(q[key]).toMatch(/^[\w-]{43}$/);
+  // What the answer must match stays in this browser, for the callback only.
+  const cookie = (await page.context().cookies()).find((c) => c.name === 'khayt_google');
+  expect(cookie).toMatchObject({ path: '/api/auth/google', httpOnly: true, sameSite: 'Lax' });
+
+  // The person said no at Google.
+  await page.goto(`/api/auth/google/callback?error=access_denied&state=${q.state}`);
+  await expect(page).toHaveURL(/\/sign-in\?google=cancelled$/);
+  await expect(page.getByText('أُلغي الدخول بحساب Google.')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  // An answer this browser didn't ask for: its state was used once.
+  await page.goto(`/api/auth/google/callback?code=made-up&state=${q.state}`);
+  await expect(page).toHaveURL(/\/sign-in\?google=failed$/);
+  await expect(page.getByText('لم يكتمل الدخول بحساب Google. حاول مرة أخرى.')).toBeVisible();
 });
 
 test('the owner adds a branch and fills in the shop details and logo', async ({ page }, info) => {
@@ -239,7 +467,7 @@ test('My account signs the other devices out, this one staying signed in', async
   await expect(others.getByTestId('other-devices')).toContainText('مسجّل الدخول أيضاً في جهاز آخر واحد.');
   await expectNoSidewaysScroll(page);
   await others.getByRole('button', { name: 'تسجيل الخروج من الأجهزة الأخرى' }).click();
-  await expect(others.getByRole('status')).toHaveText('تم تسجيل الخروج من الأجهزة الأخرى. يحتاج كل منها إلى رمز جديد لتسجيل الدخول مرة أخرى.');
+  await expect(others.getByRole('status')).toHaveText('تم تسجيل الخروج من الأجهزة الأخرى. يحتاج كل منها إلى الدخول مرة أخرى.');
   await expect(others.getByTestId('other-devices')).toHaveText('هذا الحساب غير مسجّل الدخول في أي جهاز آخر.');
 
   await phone.reload();
@@ -257,6 +485,6 @@ test('My account signs the other devices out, this one staying signed in', async
   await expect(othersEn.getByTestId('other-devices')).toContainText('Also signed in on one other device.');
   await expectNoSidewaysScroll(page);
   await othersEn.getByRole('button', { name: 'Sign out the other devices' }).click();
-  await expect(othersEn.getByRole('status')).toHaveText('Signed out of the other devices. Each needs a new code to sign in again.');
+  await expect(othersEn.getByRole('status')).toHaveText('Signed out of the other devices. Each needs to sign in again.');
   await lost.close();
 });

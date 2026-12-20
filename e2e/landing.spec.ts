@@ -154,21 +154,24 @@ test('the rules can be tried: the VAT in a total, and the Arabic search', async 
   await expectNoSidewaysScroll(page);
 });
 
-test('creating a shop starts on the page, with the mobile number', async ({ page }) => {
+test('creating a shop starts on the page, with the account and the shop’s name', async ({ page }) => {
   await openLanding(page);
-  await page.getByRole('link', { name: 'أنشئ محلك' }).first().click();
+  await page.getByRole('link', { name: 'أنشئ حساب محلك' }).first().click();
   await expect(page).toHaveURL(/#start$/);
   const start = page.getByRole('region', { name: 'شغّل محلك على خيط.' });
-  await expect(start.getByLabel('رقم الجوال')).toBeInViewport();
+  await expect(start.getByLabel('الاسم الكامل')).toBeInViewport();
 
-  // The form is sign-in's own (requestCodeAction): the server answers it. A right number goes on to
-  // the code, which the sign-in tests follow; this one sends no code, as the browser tests share the
-  // limit of codes per network address (decision 222).
-  await start.getByLabel('رقم الجوال').fill('12345');
-  await start.getByRole('button', { name: 'أرسل الرمز' }).click();
-  await expect(start.getByText('اكتب رقم جوال سعودي من 10 أرقام يبدأ بـ 05.')).toBeVisible();
-  await expect(start.getByLabel('رقم الجوال')).toHaveValue('12345');
+  // The form is sign-up's own (signUpAction): the server answers it. This one makes no account, as
+  // the browser tests share the limit of new accounts per network address (decision 262); the
+  // sign-up tests make theirs.
+  await start.getByLabel('البريد الإلكتروني').fill('salem@');
+  await start.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(start.getByText('اكتب بريداً إلكترونياً صحيحاً، مثل name@example.com.')).toBeVisible();
+  await expect(start.getByText('هذه الخانة مطلوبة.')).toHaveCount(3);
+  await expect(start.getByLabel('البريد الإلكتروني')).toHaveValue('salem@');
   await expect(page).toHaveURL(/\/#start$/);
+  // Or Google's account, when Google sign-in is set up (as for these tests).
+  await expect(start.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveAttribute('href', '/api/auth/google');
   await expectNoSidewaysScroll(page);
 });
 

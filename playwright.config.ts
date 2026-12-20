@@ -34,6 +34,8 @@ export default defineConfig({
       // CI builds first and serves the production build; locally the dev server is enough.
       command: process.env.CI ? `pnpm start -p ${port}` : `pnpm dev -p ${port}`,
       url: baseURL,
+      // Google sign-in set up with a made-up client, so its button shows: the tests stand in for Google's page.
+      env: { GOOGLE_CLIENT_ID: 'khayt-e2e.apps.googleusercontent.com', GOOGLE_CLIENT_SECRET: 'not-a-secret-e2e-only' },
       reuseExistingServer: !process.env.CI,
       timeout: 180_000,
     },

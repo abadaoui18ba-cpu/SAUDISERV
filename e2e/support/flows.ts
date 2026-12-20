@@ -3,7 +3,7 @@
  * and the checks every screen gets.
  */
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { codeIn, demoOwnerSession, lastText, newAccountSession, sessionFor, type TestMobile } from './db';
+import { codeIn, demoOwnerSession, lastText, newAccountSession, newEmailAccountSession, sessionFor, type TestMobile } from './db';
 
 async function addSession(context: BrowserContext, baseURL: string | undefined, token: string): Promise<void> {
   if (!baseURL) throw new Error('baseURL is not set in playwright.config.ts');
@@ -25,9 +25,9 @@ export async function signInAsNewAccount(context: BrowserContext, baseURL: strin
   await addSession(context, baseURL, await newAccountSession(mobile.e164));
 }
 
-/** Number, then the code from the text message, as a person does it. Ends after the code is accepted. */
+/** Number, then the code from the text message, as a person does it (decision 256). Ends after the code is accepted. */
 export async function signInWithCode(page: Page, mobile: TestMobile): Promise<void> {
-  await page.goto('/sign-in');
+  await page.goto('/sign-in/mobile');
   await page.getByLabel('رقم الجوال').fill(mobile.local);
   await page.getByRole('button', { name: 'أرسل الرمز' }).click();
   await expect(page).toHaveURL(/\/sign-in\/code$/);
@@ -42,16 +42,62 @@ export interface NewShop {
   owner: string;
 }
 
-/** Signs a new number in and creates its shop; ends on the new shop's dashboard. */
+/**
+ * A new account for this number, signed in without the sign-up screens (see newAccountSession:
+ * they have their own tests, and new accounts per network address are limited), then its shop
+ * made on the new-shop form, and the shop's English name added in Setup, as an owner does.
+ * Ends on the new shop's dashboard.
+ */
 export async function signUpNewShop(page: Page, mobile: TestMobile, shop: NewShop): Promise<void> {
-  await signInWithCode(page, mobile);
-  await expect(page).toHaveURL(/\/sign-in\/shop$/);
-  await page.getByRole('link', { name: 'أنشئ محلاً جديداً' }).click();
-  await page.getByLabel('اسم المحل بالعربية').fill(shop.nameAr);
-  await page.getByLabel('اسم المحل بالإنجليزية').fill(shop.nameEn);
-  await page.getByLabel('اسمك').fill(shop.owner);
+  await page.goto('/sign-up');
+  await signInAsNewAccount(page.context(), new URL(page.url()).origin, mobile);
+  await page.reload();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('أنشئ محلك');
+  await page.getByLabel('اسم المحل').fill(shop.nameAr);
+  await page.getByLabel('الاسم الكامل').fill(shop.owner);
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto('/settings/shop');
+  await page.getByLabel('اسم المحل بالإنجليزية').fill(shop.nameEn);
+  await page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(page.getByText('حُفظت التغييرات.')).toBeVisible();
+  await page.goto('/dashboard');
+}
+
+export interface EmailAccount {
+  name: string;
+  email: string;
+  password: string;
+}
+
+/**
+ * A new account with an email address and a password, signed in without the sign-up form (see
+ * newEmailAccountSession), and its shop made on the new-shop form. Ends on the new shop's dashboard.
+ */
+export async function signUpWithEmailAccount(page: Page, account: EmailAccount, shopName: string): Promise<void> {
+  await page.goto('/sign-up');
+  await addSession(page.context(), new URL(page.url()).origin, await newEmailAccountSession(account));
+  await page.reload();
+  await expect(page.getByLabel('الاسم الكامل')).toHaveValue(account.name);
+  await page.getByLabel('اسم المحل').fill(shopName);
+  await page.getByRole('button', { name: 'أنشئ المحل' }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+}
+
+/** Signs this browser out, from My account. */
+export async function signOut(page: Page): Promise<void> {
+  await page.goto('/account');
+  await page.getByRole('button', { name: 'تسجيل الخروج', exact: true }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+}
+
+/** The email address and password on the sign-in page. Ends after they are accepted. */
+export async function signInWithPassword(page: Page, account: Pick<EmailAccount, 'email' | 'password'>): Promise<void> {
+  await page.goto('/sign-in');
+  await page.getByLabel('البريد الإلكتروني').fill(account.email);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'دخول', exact: true }).click();
+  await expect(page).not.toHaveURL(/\/sign-in$/);
 }
 
 /** A name nobody else in the run has: the test number's last six digits. */
