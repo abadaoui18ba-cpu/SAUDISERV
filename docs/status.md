@@ -16,19 +16,20 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M9 Dashboard and hardening | Done |
 | Landing page (after release 1’s milestones) | Done |
 | Visits and leads (the owner’s request, after the landing page) | Done |
-| The server (Hostinger VPS, usekhayt.com) | Ready; the owner runs one command on the server |
+| The server (Hostinger VPS, usekhayt.com) | Live at https://usekhayt.com |
 
 ## The server
 
 The owner's request (December 2026): everything on `main`, deployed to the Hostinger VPS, with the domain usekhayt.com. Decisions 245 to 252; how to run it is in docs/operations.md, "The server".
 
 **Works**
-- `main` on GitHub holds all the work (it didn't exist before: GitHub's default branch is still an older one, which only the owner can change in the repository's settings).
+- Khayt is live at https://usekhayt.com (20 December 2026), on the Hostinger VPS (Ubuntu 26.04), from `main`, which is now GitHub's default branch.
 - One command, pasted into the server's terminal, puts Khayt on a new Ubuntu server: Docker if missing, the code of `main` in `/srv/khayt`, new random secrets made on the server, the images built, the database migrated, and the database, the file storage, the app, the job worker and Caddy started. Caddy serves the domain over HTTPS with a certificate it gets and renews by itself, and sends `http://` and `www.` to `https://usekhayt.com`. The same command updates. It prints the DNS records to set and, at the end, whether the site answers.
 - Every container starts again with the server; logs are kept small; a backup is made every night and kept 30 days on the server.
 - Only ports 80 and 443 (Caddy) are open to the internet: the app, the database and the storage listen on the server itself only.
 
 **Checked**
+- On the server, run by Claude in Chrome for the owner: the set-up finished in about 5 minutes with every container healthy; `/api/health` answered `{"ok":true}` over HTTPS at the first try; Chrome shows the site with a valid certificate and no warning, and `www.usekhayt.com` leads to it. In DNS only the A record "@" changed, from the parking page's address to the server's; the `www` CNAME, the MX and TXT records and the nameservers were kept; there are no CAA records and no Hostinger firewall.
 - The script on Ubuntu 26.04, the system the Hostinger server came with, in a 26.04 system built here: the system packages, Docker from Docker's repository (Docker 29.10, Compose 5.8), the code, the settings, Compose reading them, and the backup folder. That found one difference, fixed: 26.04's `install` refused the backup folder's owner (decision 253).
 - The script: shellcheck clean, and its parts tried here: the domain as typed (`https://www.UseKhayt.com/` becomes `usekhayt.com`), the settings file (readable by root only, each secret of the right length, a new domain replacing the old one, an existing file kept), the DNS lines; Compose reads the file it writes and starts the database, the storage, the app, the worker and Caddy.
 - Caddy with the server's Caddyfile, in front of a test server: HTTPS, `http://` sent to `https://` (308), `www.` sent to the domain with the path and query kept (301), and a forged `X-Forwarded-For` replaced by the caller's address.
@@ -36,8 +37,9 @@ The owner's request (December 2026): everything on `main`, deployed to the Hosti
 - CI on GitHub passed all three jobs, on `main` and on the working branch. The Docker job now also runs the server's stack as the script does (compose with Caddy, the database migrated by the tools image): the app answered `{"ok":true}` over HTTPS through Caddy, and both redirects held. Browser flows on the production build: 104 passed, 4 skipped, as before.
 
 **Not checked yet**
-- The script on the Hostinger server itself: this session can't reach the owner's Chrome, computer or server, so the owner pastes the command and sets the two DNS records. The whole stack couldn't run here either (Docker Hub refused this environment's downloads); CI runs it on GitHub.
-- A real Let's Encrypt certificate for usekhayt.com: it comes once the domain points at the server.
+- From this session: its network doesn't reach usekhayt.com, so the site was checked from the owner's Chrome only.
+- No admin for the visits yet: the set-up ran without a mobile number. The owner adds theirs with `pnpm admin add` in the server's Web console (docs/operations.md).
+- The first nightly backup (01:30 server time).
 - Sign-up by text message for shops that find the site (no SMS provider yet, decision 246); backups kept away from the server (decision 251).
 
 ## Visits and leads
