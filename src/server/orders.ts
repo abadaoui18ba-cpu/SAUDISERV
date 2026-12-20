@@ -164,7 +164,25 @@ export interface ReworkablePiece {
   garment: FrozenGarment;
   design: { number: number; version: number } | null;
   quantity: number;
+  /** The pieces that can still be made again: those delivered, less any already ordered as rework */
+  left: number;
   workDays: number;
+}
+
+/**
+ * The pieces already ordered again as rework of each of these orders, cancelled orders aside.
+ * An order has one line, so its rework orders' lines are what was remade of it.
+ */
+async function reworkedPieces(tx: TenantDb, orderIds: string[]): Promise<Map<string, number>> {
+  const reworks = orderIds.length
+    ? await tx.order.findMany({ where: { reworkOfId: { in: orderIds }, cancelledAt: null }, select: { reworkOfId: true, items: { select: { quantity: true } } } })
+    : [];
+  const pieces = new Map<string, number>();
+  for (const r of reworks) {
+    if (!r.reworkOfId) continue;
+    pieces.set(r.reworkOfId, (pieces.get(r.reworkOfId) ?? 0) + r.items.reduce((sum, i) => sum + i.quantity, 0));
+  }
+  return pieces;
 }
 
 export interface NewOrderContext {
@@ -261,13 +279,15 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
         designVersion: true,
         garmentType: { select: { workDays: true } },
         design: { select: { number: true } },
-        order: { select: { number: true, createdAt: true } },
+        order: { select: { id: true, number: true, createdAt: true } },
       },
     });
+    const reworked = await reworkedPieces(tx, [...new Set(delivered.map((i) => i.order.id))]);
     const rework: ReworkablePiece[] = [];
     for (const i of delivered) {
       const snap = parseItemSnapshot(i.snapshot);
-      if (!snap) continue;
+      const left = i.quantity - (reworked.get(i.order.id) ?? 0);
+      if (!snap || left < 1) continue;
       rework.push({
         itemId: i.id,
         orderNumber: i.order.number,
@@ -275,6 +295,7 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
         garment: snap.garment,
         design: i.design && i.designVersion !== null ? { number: i.design.number, version: i.designVersion } : null,
         quantity: i.quantity,
+        left,
         workDays: i.garmentType.workDays,
       });
     }
@@ -486,6 +507,10 @@ async function resolvePiece(tx: TenantDb, input: NewOrderInput, profile: Profile
   if (it.stage !== 'done' || it.order.cancelledAt) return { ok: false, reason: 'notDelivered' };
   const snap = parseItemSnapshot(it.snapshot);
   if (!snap) return { ok: false, reason: 'notFound' };
+  // Decision 92: rework takes at most the pieces delivered, counting those already ordered again,
+  // so the delivered order is locked while this one is taken.
+  await lockOrder(tx, it.order.id);
+  const left = it.quantity - ((await reworkedPieces(tx, [it.order.id])).get(it.order.id) ?? 0);
   // Made again from the person's latest real measurements: they may have been taken again to fix it.
   const measurements = snap.measurements && latest && latest.source !== 'estimate' ? frozenSet(latest) : snap.measurements;
   return {
@@ -501,7 +526,7 @@ async function resolvePiece(tx: TenantDb, input: NewOrderInput, profile: Profile
       needsEmbroidery: it.needsEmbroidery,
       free: true,
       measured: false,
-      maxQuantity: it.quantity,
+      maxQuantity: Math.max(0, left),
       reworkOfId: it.order.id,
       snapshot: { ...snap, measurements },
     },

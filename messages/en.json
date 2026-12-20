@@ -1180,7 +1180,7 @@
         "garment": "Garment",
         "quantity": "Quantity",
         "bulkHint": "{count} pieces or more is a bulk order.",
-        "reworkHint": "At most {count}, the pieces delivered.",
+        "reworkHint": "At most {count}: the pieces delivered, less any already ordered as rework.",
         "addOns": "Add-ons",
         "rush": "Rush +{percent}%",
         "rushHint": "Takes about {percent}% of the working days.",
@@ -1226,7 +1226,7 @@
         "fittingAfter": "The fitting must be on or before the promised date.",
         "fittingInvalid": "Give the fitting a day and a time.",
         "branch": "Choose an open showroom.",
-        "tooMany": "No more than the pieces delivered."
+        "tooMany": "No more than the pieces delivered, less any already ordered as rework."
       },
       "created": "{number} created. Its tag is ready to print."
     },

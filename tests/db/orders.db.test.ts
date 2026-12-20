@@ -395,6 +395,35 @@ describe('rework', () => {
     expect(o?.items[0]).toMatchObject({ quantity: 1, unitPrice: 0, design: original?.items[0]?.design, note: 'الكم أطول من المطلوب' });
     expect((await getOrder(reception, String(number)))?.reworks).toEqual([{ number: taken.number }]);
   });
+
+  it('takes at most the pieces delivered, counting those already ordered again', async () => {
+    const { person, id, number } = await designOrder({ quantity: 2 });
+    const itemId = (await getOrder(reception, String(number)))?.items[0]?.id ?? '';
+    const rework: OrderSourceInput = { kind: 'rework', itemId };
+    await setStage(id, 'done');
+    const reworkable = async () => (await newOrderContext(reception, person.customerId, person.profileId))?.rework.filter((r) => r.itemId === itemId);
+
+    const first = await take(order(person, rework, { note: 'الكم' }));
+    expect(await reworkable()).toMatchObject([{ quantity: 2, left: 1 }]);
+    expect(await createOrder(reception, order(person, rework, { quantity: 2, note: 'الياقة' }))).toEqual({ ok: false, reason: 'invalid', problems: { quantity: 'tooMany' } });
+    await take(order(person, rework, { note: 'الياقة' }));
+    expect(await reworkable()).toEqual([]);
+    expect(await createOrder(reception, order(person, rework, { note: 'الجيب' }))).toEqual({ ok: false, reason: 'invalid', problems: { quantity: 'tooMany' } });
+
+    // A cancelled rework gives its pieces back.
+    expect(await cancelOrder(reception, first.id, { reason: 'خطأ', refund: null })).toMatchObject({ ok: true });
+    expect(await reworkable()).toMatchObject([{ left: 1 }]);
+    await take(order(person, rework, { note: 'الجيب' }));
+  });
+
+  it('takes one rework at a time of a delivered piece', async () => {
+    const { person, id, number } = await designOrder();
+    const itemId = (await getOrder(reception, String(number)))?.items[0]?.id ?? '';
+    await setStage(id, 'done');
+    const both = await Promise.all([1, 2].map(() => createOrder(reception, order(person, { kind: 'rework', itemId }, { note: 'الكم' }))));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.find((r) => !r.ok)).toEqual({ ok: false, reason: 'invalid', problems: { quantity: 'tooMany' } });
+  });
 });
 
 describe('the list and the order page', () => {

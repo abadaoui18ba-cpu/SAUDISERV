@@ -435,7 +435,7 @@ async function PriceStep({ context, design, garment, rework, locale, t }: Chosen
   } else {
     const r = rework!;
     target = { customerId: person.customerId, profileId: person.profileId, source: { kind: 'rework', itemId: r.itemId } };
-    piece = { note, noteRequired, garmentName: localName(locale, r.garment.nameAr, r.garment.nameEn), base: 0, free: true, workDays: r.workDays, maxQuantity: r.quantity };
+    piece = { note, noteRequired, garmentName: localName(locale, r.garment.nameAr, r.garment.nameEn), base: 0, free: true, workDays: r.workDays, maxQuantity: r.left };
   }
 
   return (
