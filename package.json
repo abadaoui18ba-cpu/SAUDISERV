@@ -72,6 +72,9 @@
       "@prisma/engines",
       "prisma",
       "esbuild"
-    ]
+    ],
+    "overrides": {
+      "effect@<3.22.1": ">=3.22.1 <4"
+    }
   }
 }
