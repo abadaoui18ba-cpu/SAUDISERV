@@ -1,4 +1,5 @@
 import 'server-only';
+import { pinGate } from '@/domain/production';
 import { hasDailyCapacity, keepsAnOwner, type Role, type TeamSeat } from '@/domain/roles';
 import { audit } from './audit';
 import { env } from './env';
@@ -15,6 +16,9 @@ const INVITATIONS_PER_DAY = 30;
 
 export type Access = 'joined' | 'invited' | 'none';
 
+/** A workshop worker's PIN for the tablet: none, usable, waiting after 5 wrong ones, or stopped after 10. */
+export type PinState = 'none' | 'set' | 'wait' | 'stopped';
+
 export interface TeamRow {
   id: string;
   nameAr: string;
@@ -29,6 +33,7 @@ export interface TeamRow {
   active: boolean;
   access: Access;
   invitedAt: Date | null;
+  pin: PinState;
 }
 
 export async function listTeam(viewer: Viewer): Promise<TeamRow[]> {
@@ -47,14 +52,19 @@ export async function listTeam(viewer: Viewer): Promise<TeamRow[]> {
         active: true,
         userId: true,
         invitedAt: true,
+        pinHash: true,
+        pinFailures: true,
+        pinLockedUntil: true,
         branch: { select: { nameAr: true, nameEn: true } },
       },
     });
-    return rows.map(({ branch, userId, ...r }) => ({
+    const now = new Date();
+    return rows.map(({ branch, userId, pinHash, pinFailures, pinLockedUntil, ...r }) => ({
       ...r,
       branchNameAr: branch.nameAr,
       branchNameEn: branch.nameEn,
       access: userId ? 'joined' : r.invitedAt ? 'invited' : 'none',
+      pin: pinHash ? (({ open: 'set', wait: 'wait', stopped: 'stopped' }) as const)[pinGate(pinFailures, pinLockedUntil, now).state] : 'none',
     }));
   });
 }
@@ -118,6 +128,8 @@ export async function saveStaff(viewer: Viewer, id: string | null, input: StaffI
     const data = {
       ...input,
       dailyCapacity: hasDailyCapacity(input.role) ? input.dailyCapacity : null,
+      // The tablet PIN is for the workshop roles only.
+      ...(hasDailyCapacity(input.role) ? {} : { pinHash: null, pinFailures: 0, pinLockedUntil: null }),
       ...(mobileChanged ? { userId: null, invitedAt: null } : {}),
       ...(!input.active ? { invitedAt: null } : {}),
     };
