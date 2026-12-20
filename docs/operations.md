@@ -12,8 +12,8 @@ storage and the app listen on the server itself only. Every container starts aga
 
 ### Putting it on a new server
 
-On a new Ubuntu 24.04 server (the plain system, without a web panel, which would hold ports 80 and
-443), in its terminal, as root, with the domain name and, optionally, the mobile number of someone
+On a new Ubuntu server (24.04 or 26.04, the plain system, without a web panel, which would hold ports
+80 and 443), in its terminal, as root, with the domain name and, optionally, the mobile number of someone
 from Khayt's team who may see the visits:
 
 ```bash

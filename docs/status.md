@@ -29,6 +29,7 @@ The owner's request (December 2026): everything on `main`, deployed to the Hosti
 - Only ports 80 and 443 (Caddy) are open to the internet: the app, the database and the storage listen on the server itself only.
 
 **Checked**
+- The script on Ubuntu 26.04, the system the Hostinger server came with, in a 26.04 system built here: the system packages, Docker from Docker's repository (Docker 29.10, Compose 5.8), the code, the settings, Compose reading them, and the backup folder. That found one difference, fixed: 26.04's `install` refused the backup folder's owner (decision 253).
 - The script: shellcheck clean, and its parts tried here: the domain as typed (`https://www.UseKhayt.com/` becomes `usekhayt.com`), the settings file (readable by root only, each secret of the right length, a new domain replacing the old one, an existing file kept), the DNS lines; Compose reads the file it writes and starts the database, the storage, the app, the worker and Caddy.
 - Caddy with the server's Caddyfile, in front of a test server: HTTPS, `http://` sent to `https://` (308), `www.` sent to the domain with the path and query kept (301), and a forged `X-Forwarded-For` replaced by the caller's address.
 - Lint, typecheck and unit tests pass; nothing in the app changed except where its port is published.

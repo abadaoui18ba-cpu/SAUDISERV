@@ -185,6 +185,7 @@ jobs:
       - name: Run the server's stack and reach the app through Caddy over HTTPS
         run: |
           docker rm -f khayt-app
+          docker compose version
           printf '%s\n' COMPOSE_PROFILES=app,public DOMAIN=localhost APP_URL=https://localhost DB_PORT=5433 \
             POSTGRES_PASSWORD=ci-owner-password APP_DB_PASSWORD=ci-app-password \
             S3_ACCESS_KEY_ID=khayt-storage S3_SECRET_ACCESS_KEY=ci-storage-secret > .env

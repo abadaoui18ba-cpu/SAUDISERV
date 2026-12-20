@@ -165,12 +165,16 @@ check_ports() {
   [ -n "$(docker compose ps --quiet proxy 2> /dev/null)" ] && return
   if ss -ltnH 2> /dev/null | awk '$4 ~ /:(80|443)$/ { busy = 1 } END { exit !busy }'; then
     ss -ltnp | grep -E ':(80|443) ' || true
-    fail 'Another program already uses port 80 or 443 (above). Choose the plain Ubuntu 24.04 system for the server, or stop that program, then run this again.'
+    fail 'Another program already uses port 80 or 443 (above). Choose a plain Ubuntu system for the server (24.04 or 26.04), or stop that program, then run this again.'
   fi
 }
 
 install_backups() {
-  install -d -m 700 -o 1000 -g 1000 "$DIR/backups"
+  # The tools container writes as uid 1000, which usually has no name on the server: Ubuntu 26.04's
+  # install (uutils) refuses such an owner, chown takes it.
+  mkdir -p "$DIR/backups"
+  chown 1000:1000 "$DIR/backups"
+  chmod 700 "$DIR/backups"
   cat > /etc/cron.d/khayt-backup << EOF
 # Khayt: a backup of everything every night at 01:30 server time (04:30 in Riyadh on a UTC server),
 # into $DIR/backups, which keeps 30 days. Copy them off this server too (docs/operations.md).
