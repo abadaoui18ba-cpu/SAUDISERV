@@ -1320,3 +1320,22 @@ model DevOutboxMessage {
   @@index([createdAt])
   @@map("dev_outbox")
 }
+
+// ---------------------------------------------------------------------------
+// Reference data, the same for every shop
+
+/// The first day of each Hijri month on the Umm al-Qura calendar, for the seasons the dashboard
+/// counts down to (brief section 8: a table, not a date in the code). Filled for 1447 to 1461 AH by
+/// its migration; the operator corrects a month once the moon is sighted (docs/operations.md). The
+/// app only reads it (src/server/seasons.ts).
+model HijriMonth {
+  /// Hijri year, 1448 for 2027
+  year     Int
+  /// 1 to 12: 9 is Ramadan, 10 Shawwal (Eid al-Fitr is its first day)
+  month    Int
+  startsOn DateTime @map("starts_on") @db.Date
+
+  @@id([year, month])
+  @@unique([startsOn])
+  @@map("hijri_months")
+}

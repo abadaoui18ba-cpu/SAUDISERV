@@ -17,6 +17,8 @@ import pg from 'pg';
 const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'cash_closes', 'cash_close_payments', 'invoices'];
 /** Tables the app may change but never delete from: an order is cancelled, never removed. */
 const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items'];
+/** Reference data the app reads and never changes: the operator corrects it as the owner. */
+const READ_ONLY_TABLES = ['hijri_months'];
 /** Tables the app has no business reading. */
 const HIDDEN_TABLES = ['_prisma_migrations'];
 /** Schema owned by the app role, where pg-boss keeps its job queue. */
@@ -69,6 +71,9 @@ async function main() {
     }
     for (const t of NO_DELETE_TABLES.filter((x) => present.has(x))) {
       await client.query(`REVOKE DELETE, TRUNCATE ON TABLE ${ident(t)} FROM ${role}`);
+    }
+    for (const t of READ_ONLY_TABLES.filter((x) => present.has(x))) {
+      await client.query(`REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE ${ident(t)} FROM ${role}`);
     }
     for (const t of HIDDEN_TABLES.filter((x) => present.has(x))) {
       await client.query(`REVOKE ALL ON TABLE ${ident(t)} FROM ${role}`);

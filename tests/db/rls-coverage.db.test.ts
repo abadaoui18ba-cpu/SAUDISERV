@@ -46,7 +46,7 @@ describe('row-level security coverage', () => {
     const shopTables = await tenantTables();
     const others = tables.filter((t) => !shopTables.includes(t) && t !== 'tenants').sort();
     // A new table without tenant_id must be added here and to GLOBAL_MODELS on purpose.
-    expect(others).toEqual(['dev_outbox', 'sessions', 'sign_in_codes', 'users']);
+    expect(others).toEqual(['dev_outbox', 'hijri_months', 'sessions', 'sign_in_codes', 'users']);
     expect(GLOBAL_MODELS).toHaveLength(others.length);
   });
 
@@ -122,7 +122,7 @@ describe('app database role', () => {
     expect(can).toEqual(expected);
   });
 
-  it('cannot change or delete the audit log, delete shops or orders, or read migration history', async () => {
+  it('cannot change or delete the audit log, delete shops or orders, read migration history or change the Hijri months', async () => {
     const can = await asOwner(async (client) => {
       const q = async (table: string, privilege: string) =>
         (await client.query('SELECT has_table_privilege($1, $2, $3) AS ok', [appRole, table, privilege])).rows[0].ok as boolean;
@@ -138,6 +138,10 @@ describe('app database role', () => {
         itemsUpdate: await q('order_items', 'UPDATE'),
         itemsDelete: await q('order_items', 'DELETE'),
         migrations: await q('_prisma_migrations', 'SELECT'),
+        hijriSelect: await q('hijri_months', 'SELECT'),
+        hijriInsert: await q('hijri_months', 'INSERT'),
+        hijriUpdate: await q('hijri_months', 'UPDATE'),
+        hijriDelete: await q('hijri_months', 'DELETE'),
       };
     });
     expect(can).toEqual({
@@ -152,6 +156,10 @@ describe('app database role', () => {
       itemsUpdate: true,
       itemsDelete: false,
       migrations: false,
+      hijriSelect: true,
+      hijriInsert: false,
+      hijriUpdate: false,
+      hijriDelete: false,
     });
   });
 });

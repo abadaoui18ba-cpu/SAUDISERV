@@ -45,9 +45,10 @@ export const TENANT_MODELS = [
 
 /**
  * Models shared by all shops, with no tenant_id: accounts, sessions, sign-in codes and the
- * development SMS outbox. Only src/server/auth reads and writes them, through db().
+ * development SMS outbox, which only src/server/auth (and the outbox, src/server/sms.ts) reads and
+ * writes through db(); and the Hijri months, which src/server/seasons.ts only reads.
  */
-export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'DevOutboxMessage'] as const satisfies readonly Prisma.ModelName[];
+export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'DevOutboxMessage', 'HijriMonth'] as const satisfies readonly Prisma.ModelName[];
 
 const TENANT_MODEL_SET = new Set<string>(TENANT_MODELS);
 
