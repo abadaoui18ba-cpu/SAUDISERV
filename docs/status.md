@@ -11,9 +11,33 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M4 Orders | Done |
 | M5 Production | Done |
 | M6 Pickup, payments and invoices | Done |
-| M7 Messages | Next |
-| M8 Phone flow | Not started |
+| M7 Messages | Done |
+| M8 Phone flow | Next |
 | M9 Dashboard and hardening | Not started |
+
+## M7 Messages
+
+**Works**
+- Setup, "Customer messages" (owner): the five service messages (order confirmed, fitting reminder, delayed, ready, delivered), each with its wording in Arabic and English, buttons for the values it may use, how many text messages it takes once filled in, a switch, and "Original wording"; and the time the fitting reminder goes, the day before.
+- The messages go by themselves: the confirmation with the order's link when an order is taken; the fitting reminder the day before at the shop's time, moved or stopped with the fitting; a delay message when the promised day moves later; the ready message with the pickup code and the balance when the last piece passes the quality check (rule 9), stopped if a piece goes back; the thank-you with the receipt at the handover, on the same link. Each starts with the shop's name and goes in the customer's language (a new "Messages in" field on the customer), on their channel; a customer without a number, or who takes the printed receipt only, gets none. The ready and delay messages go between 08:00 and 23:00, offers between 09:00 and 20:00, the others at once.
+- Offers (rule 12): the owner writes them in both languages and sends one, after a confirmation with the count, to the customers who agreed to offers, at most once a day each. Every offer ends with a private link that stops the shop's offers: its page asks first, then stops them at once, withdraws the consent with its time, stops the offers still waiting and records it in the audit log. Service messages go on.
+- The outbox (owner): every message, newest first, with its status (waiting, sent, delivered, failed, not sent), the customer, the order or design, the channel, the number's last four digits, the text and why one didn't go; filters for waiting and failed; "Try again" and "Don't send".
+- The order page's "What the customer sees" tab (the prototype's): the order as the customer's link shows it, the link with "Send again" and "Stop", and the order's messages, which the counter (owner, front desk, driver) can try again or stop.
+- The customer's link now shows the order before the handover: its steps, the promised day or an apology when it is late, and once ready the pickup code and the balance; then the receipt.
+- Sending: each message's job joins the queue with the change that causes it. The worker checks again that the message should still go (otherwise it is stopped, with the reason), sends it, tries again after 1, 5 and 30 minutes, and keeps the provider's delivery report. Until a provider is chosen messages go to the development outbox, where a delivery can be reported as delivered or not, as a provider would. The design's approval link and the receipt go the same way.
+- Customer data: the customer's messages are in their export and are deleted with them; changing a customer's number, channel or consent stops the messages that no longer apply.
+- The demo shop: the message history its orders would have, one ready message that didn't arrive (for the outbox to show a failure), and an Eid offer sent to the customers who agreed.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 26 files, 324 tests (now also the default wording, the values each message may and must use, tidying and filling the text, the shop's name first, who gets which message, the sending hours, the reminder's time, what counts as a delay, the order link's expiry, the tries and delivery reports, and the length in text messages for Latin and Arabic). Database tests: 16 files, 203 tests (23 new: the templates, their checks and switches; each message with its exact text, in Arabic and English; delays; reminders moved and stopped; the ready message with the code and the balance, stopped when a piece goes back; the thank-you on the confirmation's link; customers who get no messages and changes to a customer; offers with their checks, audience, daily limit and audit; the link that stops offers; the sender's checks as a message goes; tries, a refusing and a broken provider and a message caught while sending; delivery reports; the outbox and who may use it, isolated from another shop; and the export).
+- Browser flows: 62 (31 on desktop 1440 px, 31 on phone 390 px), 58 run and 4 skipped as before, against the development server and the worker. New in M7, in a new shop: the confirmation's wording edited (a missing {link} refused, a value put in with its button, the count of text messages), the delay message switched off and the reminder's time kept, an order taken and its confirmation read from the development outbox word for word; the order's "What the customer sees" tab; a failed message tried again from the order page and sent; a waiting message stopped from the outbox. In another new shop: an offer with a value refused, then sent to the one customer who agreed, in English, ending with its link; the link's page asking, then stopping offers; the shop then showing nobody to send to and the customer's consent withdrawn. The handover flow now opens the receipt from the thank-you message.
+- Screens looked at in Arabic and English, desktop and 390 px: Setup "Customer messages", the outbox (all and failed), the page that stops offers (asking, stopped, not found), the order's "What the customer sees" tab at several stages, the customer's link for a ready, a late and a delivered order, and the customer form and page with "Messages in".
+
+**Not checked yet**
+- Real text and WhatsApp messages: no provider is chosen, so every message goes to the development outbox, and delivery reports were made by hand there. The sender names (with "-AD" for offers), WhatsApp's approved templates and the provider's own rules come with the provider (decision 172).
+- The hours for offers follow providers' guides; the regulator's own text couldn't be read from here (decision 157).
+- An offer to thousands of customers, a full day with the worker running, and the screens with a screen reader.
+- How long messages are kept: M9, with the retention rule.
 
 ## M6 Pickup, payments and invoices
 
@@ -42,7 +66,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 - Real text messages: no provider is chosen, so receipt links go to the development outbox.
 - Partial refunds, discounts after the order and credit notes for part of an order (decision 142).
 - The cash close and Finance with months of real payments; with a screen reader.
-- The ready message with the pickup code and the balance comes with M7.
+- The ready message with the pickup code and the balance: done in M7.
 
 ## M5 Production
 
