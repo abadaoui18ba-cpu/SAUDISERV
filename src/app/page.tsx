@@ -1,6 +1,5 @@
 import { redirect } from 'next/navigation';
-import { SECTION_PATH } from '@/components/shell/nav';
-import { homeSection } from '@/domain/roles';
+import { homePath } from '@/components/shell/nav';
 import { getViewer, requireViewer } from '@/server/viewer';
 import { currentDevice } from '@/server/workshop';
 
@@ -8,5 +7,5 @@ import { currentDevice } from '@/server/workshop';
 export default async function Home() {
   if (!(await getViewer()) && (await currentDevice())) redirect('/workshop');
   const viewer = await requireViewer();
-  redirect(SECTION_PATH[homeSection(viewer.role)]);
+  redirect(homePath(viewer.role));
 }

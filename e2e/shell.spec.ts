@@ -26,12 +26,15 @@ test.describe('signed in as the demo owner', () => {
       await expect(page).toHaveURL(/\/dashboard$/);
       await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('لوحة المتابعة');
+      // The dashboard greets the owner by name, by the time of day in Riyadh.
+      await expect(page).toHaveTitle(/لوحة المتابعة/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^(صباح|مساء) الخير يا \u2068يوسف\u2069$/);
 
       await page.getByRole('button', { name: 'English' }).click();
       await expect(page.locator('html')).toHaveAttribute('lang', 'en');
       await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText('Dashboard');
+      await expect(page).toHaveTitle(/Dashboard/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Good (morning|afternoon|evening), \u2068Yusuf\u2069$/);
 
       await page.getByRole('button', { name: 'العربية' }).click();
       await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
@@ -44,12 +47,6 @@ test.describe('signed in as the demo owner', () => {
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
       await page.reload();
       await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-    });
-
-    test('says plainly that unbuilt screens are being built', async ({ page }) => {
-      await page.goto('/dashboard');
-      await expect(page.getByText('قيد البناء')).toBeVisible();
-      await expect(page.getByText('تصل هذه الشاشة في المرحلة M9: لوحة المتابعة والتحصين.')).toBeVisible();
     });
   });
 

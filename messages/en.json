@@ -67,21 +67,6 @@
     "takePayment": "Take payment",
     "handOver": "Hand over"
   },
-  "placeholder": {
-    "badge": "Being built",
-    "body": "This screen arrives in milestone {milestone}: {name}."
-  },
-  "milestones": {
-    "M1": "Accounts and shop",
-    "M2": "Customers and measurements",
-    "M3": "Design studio and approval",
-    "M4": "Orders",
-    "M5": "Production",
-    "M6": "Pickup, payments and invoices",
-    "M7": "Messages",
-    "M8": "Phone flow",
-    "M9": "Dashboard and hardening"
-  },
   "errors": {
     "notFoundTitle": "Page not found",
     "notFoundBody": "The link may have changed, or the page no longer exists.",
@@ -2206,6 +2191,125 @@
       "open": "Open order",
       "next": "Next customer",
       "failed": "The confirmation couldn’t go. The order page shows why, and can send it again."
+    }
+  },
+  "dashboard": {
+    "greeting": {
+      "morning": "Good morning, {name}",
+      "evening": "Good evening, {name}",
+      "afternoon": "Good afternoon, {name}"
+    },
+    "phoneNew": {
+      "title": "New order",
+      "body": "Phone number, measurements, design, approval"
+    },
+    "figures": {
+      "label": "Today’s figures",
+      "open": "Open orders",
+      "openSub": "{count, plural, =0 {nothing in work} one {# piece in work} other {# pieces in work}}",
+      "dueToday": "Due today",
+      "dueTodaySub": "not yet ready",
+      "late": "Late",
+      "lateSub": "past the promised date",
+      "ready": "Ready to collect",
+      "readySub": "{amount} to collect",
+      "readyPaid": "nothing left to pay",
+      "fittings": "Fittings today",
+      "fittingsNone": "none booked",
+      "sales": "Sales this week",
+      "salesSub": "last week {amount}",
+      "fittingsDone": "all done"
+    },
+    "suggestions": {
+      "title": "Suggestions",
+      "count": "{count, plural, one {# suggestion from today’s data} other {# suggestions from today’s data}}",
+      "none": "Nothing needs you right now.",
+      "overloaded": {
+        "title": "{name} is overloaded",
+        "body": "{pieces, plural, one {# piece} other {# pieces}} at {stage}, about {days, plural, one {# working day} other {# working days}}. {other} has {otherPieces, plural, =0 {none} one {# piece} other {# pieces}}. Moving {number} ({quantity, plural, one {# piece} other {# pieces}}) evens the load.",
+        "action": "Move to {name}"
+      },
+      "ready": {
+        "title": "{count, plural, one {# finished order is waiting on the rack} other {# finished orders are waiting on the rack}}",
+        "body": "{amount} is still to collect on them.",
+        "bodyPaid": "They are paid in full: the customers only need to come.",
+        "action": "See ready orders"
+      },
+      "waiting": {
+        "title": "{count, plural, one {# design is waiting for the customer} other {# designs are waiting for the customer}}",
+        "body": "{name} has not answered the approval link for a day. Nothing is cut before approval.",
+        "action": "Open the design"
+      },
+      "measure": {
+        "stale": "{name}: measurements out of date",
+        "staleBody": "There is a design in progress. Do the quick check of length, chest and sleeve before the order.",
+        "missing": "{name}: no measurements taken",
+        "missingBody": "There is a design in progress. Take the measurements before the order.",
+        "action": "Open the design"
+      },
+      "failed": {
+        "title": "{count, plural, one {# message didn’t go} other {# messages didn’t go}}",
+        "body": "In the last {days} days. The outbox says why, and sends them again.",
+        "action": "Open the outbox"
+      },
+      "ramadan": {
+        "title": "{days, plural, one {Ramadan starts tomorrow} other {Ramadan is about # days away}}",
+        "body": "Thobe orders rise before Eid al-Fitr. Decide the last day you take orders for Eid, and tell customers early."
+      },
+      "eid": {
+        "title": "{days, plural, one {Eid al-Fitr is tomorrow} other {Eid al-Fitr is in # days}}",
+        "body": "Promise only what the workshop can finish before Eid, and keep customers told of their dates."
+      },
+      "offer": "Write an offer"
+    },
+    "pipeline": {
+      "title": "Workshop pipeline, pieces per stage",
+      "open": "Open the production board"
+    },
+    "attention": {
+      "title": "Needs attention",
+      "late": "Promised {date}, still in {stage}",
+      "atRisk": "Due {date}, {stage} not finished",
+      "uncollected": "Ready and not collected, {amount} due",
+      "uncollectedPaid": "Ready and not collected, paid in full",
+      "none": "Nothing needs you right now.",
+      "more": "{count, plural, one {# more in the orders} other {# more in the orders}}"
+    },
+    "fittings": {
+      "title": "Today’s fittings",
+      "none": "No fittings today.",
+      "done": "Done",
+      "all": "All fittings"
+    },
+    "designs": {
+      "title": "Designs waiting",
+      "none": "No design is waiting for a customer.",
+      "all": "Open the studio"
+    },
+    "ready": {
+      "title": "Ready for pickup",
+      "none": "Nothing on the rack.",
+      "balance": "{amount} to pay",
+      "paid": "Paid"
+    },
+    "sales": {
+      "title": "Sales, last 12 weeks (SAR)",
+      "lead": "Tax invoices less credit notes, VAT included, in weeks from Saturday.",
+      "chart": "Sales per week for the last 12 weeks, this week last",
+      "week": "Week of {date}",
+      "thisWeek": "This week",
+      "bar": "{week}: {amount}",
+      "table": "Show the figures",
+      "columns": {
+        "week": "Week",
+        "amount": "Sales"
+      },
+      "none": "No sales in the last 12 weeks."
+    },
+    "days": {
+      "today": "today",
+      "tomorrow": "tomorrow",
+      "yesterday": "yesterday"
     }
   }
 }

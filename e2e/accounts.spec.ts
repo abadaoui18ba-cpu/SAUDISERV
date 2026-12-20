@@ -107,6 +107,11 @@ test('the owner invites a person, who joins with their own number and sees only 
   await expectNoSidewaysScroll(theirs);
   await theirs.getByRole('button', { name: 'انضمام' }).click();
   await expect(theirs).toHaveURL(/\/dashboard$/);
+  // The front desk's dashboard has the day's orders, but not the sales or the workshop.
+  await expect(theirs.getByRole('heading', { level: 1 })).toHaveText(/ليلى/);
+  await expect(theirs.getByLabel('أرقام اليوم').getByRole('link', { name: 'طلبات مفتوحة' })).toBeVisible();
+  await expect(theirs.getByText('مبيعات هذا الأسبوع')).toHaveCount(0);
+  await expect(theirs.getByRole('region', { name: 'خط الإنتاج، عدد القطع في كل مرحلة' })).toHaveCount(0);
   // The front desk has no setup: no start-here steps, and the server answers 404.
   await expect(theirs.getByRole('heading', { name: 'ابدأ من هنا' })).toHaveCount(0);
   expect((await theirs.goto('/settings/team'))?.status()).toBe(404);
@@ -176,7 +181,7 @@ test('the owner adds a branch and fills in the shop details and logo', async ({ 
 
   await page.goto('/dashboard');
   await expect(page.getByRole('heading', { name: 'بيانات المحل' })).toBeVisible();
-  await expect(page.getByText('تم')).toBeVisible();
+  await expect(page.getByText('تم', { exact: true })).toBeVisible();
 });
 
 test('My account switches the language and theme and keeps them on the account', async ({ page }, info) => {

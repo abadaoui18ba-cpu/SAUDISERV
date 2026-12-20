@@ -1,4 +1,4 @@
-import { canTakeOnPhone, sectionsFor, type Role, type Section } from '@/domain/roles';
+import { canTakeOnPhone, homeSection, sectionsFor, type Role, type Section } from '@/domain/roles';
 import type { IconName } from '@/components/ui/Icon';
 
 /** Where each section lives. */
@@ -13,6 +13,14 @@ export const SECTION_PATH: Record<Section, string> = {
   finance: '/finance',
   settings: '/settings',
 };
+
+/**
+ * Where a role starts, after signing in and from the logo: its first section; the driver on the
+ * orders that are ready, which are the ones to take out.
+ */
+export function homePath(role: Role): string {
+  return role === 'driver' ? '/orders?f=ready' : SECTION_PATH[homeSection(role)];
+}
 
 /** The phone's four steps to an order (the prototype's phone app); the counter's form is /orders/new. */
 export const TAKE_PATH = '/take';
