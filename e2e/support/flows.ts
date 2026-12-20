@@ -117,3 +117,14 @@ export async function expectNoSidewaysScroll(page: Page): Promise<void> {
 export function arabicDigits(latin: string): string {
   return latin.replace(/\d/g, (d) => String.fromCharCode(0x0660 + Number(d)));
 }
+
+/** A printed document as the browser gets it: a PDF, made on request. Returns its bytes. */
+export async function expectPdf(page: Page, link: Locator): Promise<string> {
+  await expect(link).toHaveAttribute('target', '_blank');
+  const response = await page.request.get((await link.getAttribute('href'))!);
+  expect(response.status()).toBe(200);
+  expect(response.headers()['content-type']).toBe('application/pdf');
+  const pdf = (await response.body()).toString('latin1');
+  expect(pdf.startsWith('%PDF-')).toBe(true);
+  return pdf;
+}

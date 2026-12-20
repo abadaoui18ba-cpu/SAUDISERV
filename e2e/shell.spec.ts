@@ -47,9 +47,9 @@ test.describe('signed in as the demo owner', () => {
     });
 
     test('says plainly that unbuilt screens are being built', async ({ page }) => {
-      await page.goto('/finance');
+      await page.goto('/dashboard');
       await expect(page.getByText('قيد البناء')).toBeVisible();
-      await expect(page.getByText('تصل هذه الشاشة في المرحلة M6: الاستلام والمدفوعات والفواتير.')).toBeVisible();
+      await expect(page.getByText('تصل هذه الشاشة في المرحلة M9: لوحة المتابعة والتحصين.')).toBeVisible();
     });
   });
 

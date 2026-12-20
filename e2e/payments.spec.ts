@@ -1,11 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
-import { asOwner, testMobile } from './support/db';
-import { createCustomer, expectNoSidewaysScroll, signUpNewShop, uniqueName } from './support/flows';
+import { asOwner, lastText, testMobile } from './support/db';
+import { createCustomer, expectNoSidewaysScroll, expectPdf, signUpNewShop, uniqueName } from './support/flows';
 
 /**
  * M6 at the counter and in Finance, in a new shop so its drawer is its own: a payment after the
- * deposit, the handover with the pickup code and the rest owed, the balance collected from
- * Finance, then the shop's first cash close with its float and a difference.
+ * deposit, the handover with the pickup code and the rest owed, the receipt link the customer
+ * gets, the balance collected from Finance, the shop's first cash close with its float and a
+ * difference, then the order's tax invoice once the shop has what it needs.
  */
 
 /** The workshop finished every piece (M5's own tests go through its screens). */
@@ -25,7 +26,8 @@ async function pickupCode(page: Page): Promise<string> {
   return code;
 }
 
-test('a payment, the handover with its code and the rest owed, collected from Finance, then the first cash close', async ({ page }, info) => {
+test('a payment, the handover with its code and the rest owed, collected from Finance, the first cash close, then the invoice', async ({ page, browser }, info) => {
+  test.slow();
   await signUpNewShop(page, testMobile(info.workerIndex), { nameAr: 'محل الصندوق', nameEn: 'Cash Shop', owner: 'المالك' });
 
   // An alteration for 80 riyals.
@@ -83,14 +85,33 @@ test('a payment, the handover with its code and the rest owed, collected from Fi
   await expect(handover.getByText('المدفوع أقل من المتبقي: اختر هذا لتسجيل الباقي على العميل.')).toBeVisible();
   await handover.getByLabel('يبقى الباقي على العميل').check();
   await handover.getByRole('button', { name: 'تسليم للعميل' }).click();
-  await expect(page).toHaveURL(new RegExp(`/orders/${number}\\?done=handed$`));
-  await expect(page.getByText('تم التسليم. يبقى على العميل 10 ر.س، وسُجّل ذلك باسمك.')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/orders/${number}\\?done=handed&receipt=sent$`));
+  await expect(page.getByText('تم التسليم. يبقى على العميل 10 ر.س، وسُجّل ذلك باسمك. وأُرسل رابط الإيصال إلى العميل برسالة نصية.')).toBeVisible();
   await expect(page.getByText('تم التسليم', { exact: true }).first()).toBeVisible();
   await expect(changes.getByRole('region', { name: 'التسليم للعميل' })).toHaveCount(0);
   await expectNoSidewaysScroll(page);
 
+  // The customer's receipt link, on his phone: no sign-in, what he paid and what is left, no staff names.
+  const link = /\/r\/[A-Za-z0-9_-]{43}$/.exec(await lastText(mobile.e164))?.[0];
+  expect(link).toBeTruthy();
+  const customer = await browser.newPage();
+  const opened = await customer.goto(link!);
+  expect(opened?.headers()).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
+  await expect(customer.getByRole('heading', { level: 1 })).toHaveText('إيصالك');
+  const yours = customer.getByRole('region', { name: 'طلبك' });
+  await expect(yours.getByRole('definition').filter({ hasText: '70 ر.س' })).toBeVisible();
+  await expect(yours.getByRole('definition').filter({ hasText: '10 ر.س' })).toBeVisible();
+  await expect(customer.getByRole('region', { name: 'الدفعات' }).getByRole('term')).toHaveCount(3);
+  await expect(customer.getByText('المالك')).toHaveCount(0);
+  await expectNoSidewaysScroll(customer);
+  // The order page says it was sent, and opened.
+  await page.getByRole('link', { name: 'الدفعات', exact: true }).click();
+  const receipt = page.getByRole('region', { name: 'رابط الإيصال' });
+  await expect(receipt.getByText(/^أُرسل في .+، ويُفتح حتى .+\.$/)).toBeVisible();
+  await expect(receipt.getByText(/^فتحه العميل في /)).toBeVisible();
+
   // Finance: owed after the handover, collected from there.
-  await page.goto('/finance');
+  await page.goto('/finance?tab=balances');
   await expect(page.getByRole('heading', { level: 1, name: 'المالية' })).toBeVisible();
   const kpis = page.getByRole('definition').filter({ hasText: '10 ر.س' });
   await expect(kpis.first()).toBeVisible();
@@ -106,7 +127,7 @@ test('a payment, the handover with its code and the rest owed, collected from Fi
   await record.getByRole('button', { name: 'تسجيل دفعة' }).click();
   await expect(page.getByText('تم تسجيل الدفعة.')).toBeVisible();
   await expect(page.getByRole('region', { name: 'تسجيل دفعة' })).toHaveCount(0);
-  await page.goto('/finance');
+  await page.goto('/finance?tab=balances');
   await expect(page.getByText('لا يوجد مبلغ متبقٍ. كل الطلبات مدفوعة.')).toBeVisible();
 
   // The first close: 70 riyals in cash and 10 by mada since the start, and the float it began with.
@@ -136,4 +157,56 @@ test('a payment, the handover with its code and the rest owed, collected from Fi
   await expect(history.getByRole('row').nth(1)).toContainText('فكة أُعطيت مرتين.');
   await expect(history.getByRole('row').nth(1)).toContainText('−5 ر.س');
   await expectNoSidewaysScroll(page);
+
+  // No tax invoice yet: the new shop has no VAT number, nor its showroom an address.
+  await page.goto(`/orders/${number}?tab=payments`);
+  const invoice = page.getByRole('region', { name: 'الفاتورة الضريبية' });
+  await expect(invoice.getByText('لم تصدر فاتورة ضريبية لهذا الطلب بعد. ينقصها:')).toBeVisible();
+  await expect(invoice.getByRole('listitem')).toHaveText(['الرقم الضريبي للمحل · أضفه في الإعداد', 'عنوان هذا المعرض · أضفه في الإعداد']);
+  await page.goto('/finance');
+  await expect(page.getByText('تحتاج الفواتير الضريبية إلى الرقم الضريبي للمحل.')).toBeVisible();
+  await expect(page.getByText('لا فواتير هذا الشهر.')).toBeVisible();
+
+  // The owner adds them in Setup, from the order.
+  await page.goto(`/orders/${number}?tab=payments`);
+  await invoice.getByRole('link', { name: 'أضفه في الإعداد' }).first().click();
+  await expect(page).toHaveURL(/\/settings\/shop$/);
+  await page.getByLabel('الرقم الضريبي').fill('300000000000003');
+  await page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(page.getByText('حُفظت التغييرات.')).toBeVisible();
+  await page.goto(`/orders/${number}?tab=payments`);
+  await expect(invoice.getByRole('listitem')).toHaveText(['عنوان هذا المعرض · أضفه في الإعداد']);
+  await invoice.getByRole('link', { name: 'أضفه في الإعداد' }).click();
+  await expect(page).toHaveURL(/\/settings\/branches\/[0-9a-f-]{36}$/);
+  await page.getByRole('textbox', { name: 'العنوان (اختياري)' }).fill('حي العليا، الرياض');
+  await page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(page.getByText('حُفظت التغييرات.')).toBeVisible();
+
+  // Then the order's invoice is issued, dated today: a simplified tax invoice, on the receipt printer's roll.
+  await page.goto(`/orders/${number}?tab=payments`);
+  await expect(invoice.getByText('لم تصدر فاتورة ضريبية لهذا الطلب بعد، وكل ما تحتاجه متوفر الآن: أصدرها بتاريخ اليوم.')).toBeVisible();
+  await invoice.getByRole('button', { name: 'أصدر الفاتورة الضريبية' }).click();
+  const issued = invoice.getByRole('link', { name: 'INV-1' });
+  await expect(issued).toBeVisible();
+  await expect(invoice.getByText('فاتورة ضريبية مبسطة', { exact: true })).toBeVisible();
+  await expectPdf(page, issued);
+  await expectNoSidewaysScroll(page);
+  // The customer's link shows it too.
+  await customer.reload();
+  await expect(customer.getByRole('region', { name: 'الفاتورة الضريبية' }).getByRole('link', { name: /^INV-1/ })).toBeVisible();
+  await customer.close();
+
+  // Finance lists it, paid, and exports the month: the list, and a ZIP of the PDFs with the list.
+  await page.goto('/finance');
+  await expect(page.getByRole('link', { name: 'INV-1' }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByText('مدفوعة', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expectNoSidewaysScroll(page);
+  const csv = await page.request.get((await page.getByRole('link', { name: 'نزّل القائمة (CSV)' }).getAttribute('href'))!);
+  expect(csv.headers()['content-type']).toBe('text/csv; charset=utf-8');
+  const rows = (await csv.text()).replace(/^\uFEFF/, '').trimEnd().split('\r\n');
+  expect(rows).toHaveLength(2);
+  expect(rows[1]).toMatch(new RegExp(`^فاتورة ضريبية مبسطة,INV-1,\\d{4}-\\d{2}-\\d{2},\\d{2}:\\d{2}:\\d{2},A-${number},,,69\\.57,10\\.43,80\\.00,,,300000000000003_\\d{8}T\\d{6}_INV-1\\.pdf$`));
+  const zip = await page.request.get((await page.getByRole('link', { name: 'نزّل ملفات PDF (ZIP)' }).getAttribute('href'))!);
+  expect(zip.headers()['content-type']).toBe('application/zip');
+  expect((await zip.body()).subarray(0, 2).toString('latin1')).toBe('PK');
 });
