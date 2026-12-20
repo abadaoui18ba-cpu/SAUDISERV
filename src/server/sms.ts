@@ -1,7 +1,8 @@
 import 'server-only';
 import type { MessageStatus } from '@/domain/messages';
+import { sameHash, tokenHash } from './auth/crypto';
 import { db } from './db';
-import { env } from './env';
+import { env, type Env } from './env';
 import { messageProvider } from './provider';
 
 /**
@@ -31,14 +32,15 @@ export function smsProvider(): SmsProvider {
 }
 
 /**
- * Whether /dev/outbox may be shown: only with the development adapter, and on a production
- * build only with the DEV_OUTBOX_KEY (a test deployment before a provider is chosen).
+ * Whether /dev/outbox may be shown: only with the development adapter, and outside `pnpm dev`
+ * only with the DEV_OUTBOX_KEY (a test deployment before a provider is chosen). The key is
+ * compared in constant time: the page shows sign-in codes.
  */
-export function devOutboxOpen(key: string | null | undefined): boolean {
-  const e = env();
+export function devOutboxOpen(key: string | null | undefined, e: Pick<Env, 'SMS_DRIVER' | 'NODE_ENV' | 'DEV_OUTBOX_KEY'> = env()): boolean {
   if (e.SMS_DRIVER !== 'dev') return false;
-  if (e.NODE_ENV !== 'production') return true;
-  return !!e.DEV_OUTBOX_KEY && key === e.DEV_OUTBOX_KEY;
+  if (e.NODE_ENV === 'development') return true;
+  if (!e.DEV_OUTBOX_KEY || typeof key !== 'string') return false;
+  return sameHash(tokenHash(key), tokenHash(e.DEV_OUTBOX_KEY));
 }
 
 /** The latest messages of the development outbox, newest first. */
