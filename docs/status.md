@@ -34,6 +34,7 @@ The owner's request (December 2026): record each visit to Khayt, every page open
 - Browser flows: 108 (54 on desktop 1440 px, 54 on phone 390 px), 104 passed and 4 skipped as before, against the development server and the worker. New (10): a person's pages and their time recorded, including the time of a page left by loading another, and linked at sign-in; the admin screens closed to others, then open to an admin, in Arabic and English, with the export; the privacy notice's stop and start again; Global Privacy Control; the other tests' browsers not recorded.
 - The leads, a browser's page, the privacy notice's new section and My account's button looked at in Arabic and English, at 1440 px and on a 390 px phone: no sideways scroll, and the Arabic line with the English names of the settings reads in the right order.
 - Found and fixed while testing: starting again on the privacy notice showed "not recorded" until the next page (decision 243); a campaign's name broke at its hyphen on the phone.
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests (252) and browser flows against the production build, with the worker (104 passed, 4 skipped, none run twice); both Docker images built and started.
 
 **Not checked yet**
 - A real phone, and Safari on an iPhone.
