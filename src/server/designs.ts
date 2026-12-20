@@ -20,6 +20,7 @@ import { freshness, isChild, MEASURES, type Freshness, type Measure, type Measur
 import { canDesign } from '@/domain/roles';
 import { riyadhYear } from '@/i18n/format';
 import { logAccess } from './access-log';
+import { audit } from './audit';
 import { loadCatalog } from './catalog';
 import { nextNumber } from './counters';
 import { isUuid, uuidv7 } from './ids';
@@ -788,6 +789,14 @@ export async function freezeApproval(
       staffId: via.channel === 'counter' ? via.staffId : null,
       linkId: via.channel === 'link' ? via.linkId : null,
     },
+  });
+  // Through the link nobody of the shop did it: the customer approved on their own phone.
+  await audit(tx, {
+    actorId: via.channel === 'counter' ? via.staffId : null,
+    action: 'design.approved',
+    entity: 'design',
+    entityId: designId,
+    after: { number: d.number, version: d.version, channel: via.channel, total: priced.price.total, customerId: d.customerId },
   });
   await tx.customer.update({ where: { id: d.customerId }, data: { updatedAt: now } });
 }

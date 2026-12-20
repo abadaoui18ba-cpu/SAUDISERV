@@ -117,6 +117,9 @@ async function totalOf(id: string): Promise<number> {
   return d.price.total;
 }
 
+const approvalsLogged = (id: string) =>
+  withTenant(shop.tenantId, (tx) => tx.auditLog.findMany({ where: { action: 'design.approved', entityId: id }, select: { actorId: true, entity: true, after: true } }));
+
 const eventsOf = (id: string) =>
   withTenant(shop.tenantId, (tx) => tx.designEvent.findMany({ where: { designId: id }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { kind: true, version: true } }));
 
@@ -427,7 +430,7 @@ describe('the approval link (rule 11)', () => {
   });
 
   it('approves with a signature: the version is frozen with its price, person and measurements', async () => {
-    const { id } = await newDesign(spec({ monogram: 'KH' }, { cuff: 'kabak' }));
+    const { id, customerId } = await newDesign(spec({ monogram: 'KH' }, { cuff: 'kabak' }));
     const token = await send(id);
     const total = await totalOf(id);
     expect(await approveByLink(token, total + 100, files())).toEqual({ ok: false, reason: 'priceChanged' });
@@ -458,6 +461,10 @@ describe('the approval link (rule 11)', () => {
       { kind: 'created', version: 1 },
       { kind: 'sent', version: 1 },
       { kind: 'approved_link', version: 1 },
+    ]);
+    // In the activity log, by nobody of the shop: the customer approved through the link.
+    expect(await approvalsLogged(id)).toEqual([
+      { actorId: null, entity: 'design', after: { number: d.number, version: 1, channel: 'link', total, customerId } },
     ]);
 
     // Locked: an edit starts version 2, which needs approval again; the approval stays.
@@ -512,6 +519,7 @@ describe('approval at the counter', () => {
     expect(await approveAtCounter(reception, { id, revision: d.revision }, d.price?.total ?? 0, files())).toMatchObject({ ok: true, id });
     expect(await designOf(id)).toMatchObject({ status: 'approved', approval: { channel: 'counter', staffNameAr: reception.nameAr } });
     expect(await approveAtCounter(reception, { id, revision: d.revision + 1 }, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'approved' });
+    expect(await approvalsLogged(id)).toEqual([{ actorId: reception.staffId, entity: 'design', after: expect.objectContaining({ channel: 'counter', version: 1 }) }]);
   });
 
   it('prices a boy by the boy’s thobe, or the thobe when the shop has none', async () => {
