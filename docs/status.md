@@ -13,7 +13,29 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M6 Pickup, payments and invoices | Done |
 | M7 Messages | Done |
 | M8 Phone flow | Done |
-| M9 Dashboard and hardening | Next |
+| M9 Dashboard and hardening | Done |
+
+## M9 Dashboard and hardening
+
+**Works**
+- The dashboard, for the owner and the front desk, from the shop's own data: a greeting by the time in Riyadh; the day's figures (open orders with their pieces, due today, late and at risk, ready to collect with what is left to pay, today's fittings and, for the owner, this week's sales against last week's), each opening what it counts; suggestions, each a plain rule over today's data (a worker overloaded at a stage, with the piece to move in one tap; messages that failed; ready orders not collected; designs with no answer; a design whose measurements are out of date; Ramadan and Eid, from a table of Hijri months); what needs attention; the workshop's pieces per stage and each worker's load against their daily capacity; twelve weeks of sales as a chart, with the figures in a table; designs waiting, today's fittings and orders ready.
+- Home screens per role: the owner and the front desk start on the dashboard (on a phone, its "New order" opens the four steps); the workshop's roles on their workshop screen; the driver on the orders that are ready.
+- The activity log, the owner's, in Setup: who did what and when, by day, filtered by money, orders, approvals, customers, prices, team, and shop and messages, each entry opening what it is about. Design approvals and wrong PINs are in it; nobody can change or delete a line.
+- Personal data (PDPL): the privacy notice at /privacy in both languages, open to anyone; the retention rule every night (customers with nothing at the shop for 5 years are deleted, access-log entries after 2 years); what to do on a breach (`docs/breach-response.md`).
+- Backups: `pnpm backup` saves every shop's rows and stored files with their counts and checksums, and removes its own after 30 days; `pnpm restore` loads one into a new, empty database and checks every row and file (`docs/operations.md`).
+- The security review (`docs/security.md`): four reviews of the code, 20 findings, each fixed or left with its reason. Among the fixes: customers' pictures read strictly and written again by the server; sign-in codes limited per day and counted by the address the proxy saw; team changes, sign-ups and offers taken one at a time; rework capped at the pieces delivered; wrong PINs counted for a day and logged; the tablet's lock timed on the server; a limited wait at the printer; the example secrets refused by a built app. Every page has a Content-Security-Policy with a new nonce. My account signs out the account's other devices.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 35 files, 457 tests. Database tests: 20 files, 238 tests (new: the dashboard's figures from a shop's rows; the activity log; the retention rule; a backup restored into a new database, row by row, with its file, job, row-level security and the app role's limits; the sign-in limits; the serialized team changes, sign-ups and offers; the rework cap, also with two orders at once; wrong PINs over a day; the tablet's time; the app role unable to create objects; signing out the other devices).
+- Browser flows: 86 (43 on desktop 1440 px, 43 on phone 390 px), 82 run and 4 skipped as before, against the development server and the worker. New in M9: a full day in a new shop, in Arabic and in English, on both sizes: the owner sets the price, VAT number, showroom address, a cutter and a tailor with PINs; a new customer is measured and approves a design on the customer screen with a signature; the order with half paid and its tax invoice; the cutter and the tailor on the workshop tablet; finishing and the quality check; the handover with the pickup code and the rest paid; the invoice paid in Finance; the cash close; the dashboard's figures after the order, when it is ready and at the end of the day; the customer's three texts; the activity log. Also the dashboard and where its figures lead, the activity log, the privacy notice, signing out the other devices, and a Content-Security-Policy that refuses nothing on any page the tests open and keeps out a script slipped into a page.
+- Screens looked at in Arabic and English, on a 390 px phone and at 1440 px: the dashboard, the activity log, the privacy notice and My account. No screen scrolls sideways.
+- CI on GitHub passed all three jobs for each push of the security fixes: lint, types and unit tests; the database tests and browser flows against the production build, with the worker; both Docker images built and started, and a backup restored with the tools image.
+
+**Not checked yet**
+- A real phone, and the screens with a screen reader.
+- A backup copied off a real server and restored there: hosting isn't chosen (`docs/operations.md`, the drill).
+- An outside security test: the review read the code. What hosting, the proxy and a text-message provider will need is in `docs/security.md`.
+- Real text messages: the development driver keeps them in the outbox.
 
 ## M8 Phone flow
 
