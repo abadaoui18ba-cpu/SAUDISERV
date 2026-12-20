@@ -17,15 +17,19 @@ import pg from 'pg';
 const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'cash_closes', 'cash_close_payments', 'invoices'];
 /** Tables the app may change but never delete from: an order is cancelled, never removed. */
 const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items'];
-/** Reference data the app reads and never changes: the operator corrects it as the owner. */
-const READ_ONLY_TABLES = ['hijri_months'];
+/**
+ * Reference data the app reads and never changes: the operator corrects it as the owner. And Khayt's
+ * admins, whom `pnpm admin` adds as the owner: the app can never make anyone an admin.
+ */
+const READ_ONLY_TABLES = ['hijri_months', 'admins'];
 /** Tables the app has no business reading. */
 const HIDDEN_TABLES = ['_prisma_migrations'];
 /**
- * Functions that run as the owner, for the retention job (migration "retention"): the shops' ids,
- * and deleting a shop's access-log entries once they are two years old.
+ * Functions that run as the owner: for the retention job (migration "retention"), the shops' ids,
+ * and deleting a shop's access-log entries once they are two years old; for the leads screens
+ * (migration "visits"), the shops of some accounts and the names of some shops.
  */
-const APP_FUNCTIONS = ['app_shop_ids()', 'app_forget_old_access_logs()'];
+const APP_FUNCTIONS = ['app_shop_ids()', 'app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_names(uuid[])'];
 /** Schema owned by the app role, where pg-boss keeps its job queue. */
 const QUEUE_SCHEMA = 'pgboss';
 

@@ -46,7 +46,7 @@ describe('row-level security coverage', () => {
     const shopTables = await tenantTables();
     const others = tables.filter((t) => !shopTables.includes(t) && t !== 'tenants').sort();
     // A new table without tenant_id must be added here and to GLOBAL_MODELS on purpose.
-    expect(others).toEqual(['dev_outbox', 'hijri_months', 'sessions', 'sign_in_codes', 'users']);
+    expect(others).toEqual(['admins', 'dev_outbox', 'hijri_months', 'page_views', 'sessions', 'sign_in_codes', 'users', 'visitors']);
     expect(GLOBAL_MODELS).toHaveLength(others.length);
   });
 
@@ -109,7 +109,7 @@ describe('app database role', () => {
     expect(rights).toEqual({ schema: false, database: false });
   });
 
-  it('can call only the functions that run as the owner on purpose: the two of the retention job', async () => {
+  it('can call only the functions that run as the owner on purpose: the two of the retention job and the two of the leads screens', async () => {
     const fns = await asOwner(async (client) => {
       const res = await client.query<{ name: string }>(
         `SELECT p.oid::regprocedure::text AS name FROM pg_proc p
@@ -118,7 +118,7 @@ describe('app database role', () => {
       );
       return res.rows.map((r) => r.name).sort();
     });
-    expect(fns).toEqual(['app_forget_old_access_logs()', 'app_shop_ids()']);
+    expect(fns).toEqual(['app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_ids()', 'app_shop_names(uuid[])']);
   });
 
   it('can only add to the logs, measurement sets, design history, order timelines and payments, never change or delete them', async () => {

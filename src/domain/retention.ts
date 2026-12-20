@@ -27,6 +27,11 @@ export const RETENTION = {
    * for copies kept elsewhere). What is deleted from the system is gone from every backup after this.
    */
   backupDays: 30,
+  /**
+   * Khayt's own record of the pages each browser opened and for how long (src/domain/tracking.ts),
+   * from when each page was opened; a browser with no page left in it goes too.
+   */
+  visitMonths: 13,
 } as const;
 
 /** Messages that will not change again. A queued or sending message is never deleted. */

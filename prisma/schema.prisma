@@ -65,6 +65,7 @@ model Tenant {
   invoices          Invoice[]
   orderLinks        OrderLink[]
   outboundMessages  OutboundMessage[]
+  pageViews         PageView[]
 
   @@map("tenants")
 }
@@ -1264,8 +1265,10 @@ model User {
   updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   lastSignInAt DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
 
-  sessions Session[]
-  staff    Staff[]
+  sessions  Session[]
+  staff     Staff[]
+  visitors  Visitor[]
+  pageViews PageView[]
 
   @@map("users")
 }
@@ -1321,6 +1324,85 @@ model DevOutboxMessage {
 
   @@index([createdAt])
   @@map("dev_outbox")
+}
+
+// ---------------------------------------------------------------------------
+// Visits: how people find and use Khayt (src/domain/tracking.ts). Khayt's own data, not a shop's:
+// no tenant_id and no row-level security; only src/server/tracking.ts and src/server/leads.ts read
+// and write these tables, and only Khayt's team (admins) sees them. A customer's private link is
+// never recorded, nor a network address, nor anything typed in a page.
+
+/// Khayt's own team, who may open the leads (/admin). The app only reads it: `pnpm admin` adds and
+/// removes people as the database owner.
+model Admin {
+  /// E.164
+  mobile    String   @id
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("admins")
+}
+
+/// A browser that opened Khayt: the random id in its khayt_visitor cookie. Nothing about the person
+/// until they sign in; then the first account signed in on it.
+model Visitor {
+  id          String    @id @db.Uuid
+  firstSeenAt DateTime  @default(now()) @map("first_seen_at") @db.Timestamptz(3)
+  lastSeenAt  DateTime  @default(now()) @map("last_seen_at") @db.Timestamptz(3)
+  /// The first account signed in on this browser: the lead, once they have one
+  userId      String?   @map("user_id") @db.Uuid
+  linkedAt    DateTime? @map("linked_at") @db.Timestamptz(3)
+  /// The first visit: the site or app it came from (its host), the campaign's tags and the first page
+  referrer    String?
+  utmSource   String?   @map("utm_source")
+  utmMedium   String?   @map("utm_medium")
+  utmCampaign String?   @map("utm_campaign")
+  utmTerm     String?   @map("utm_term")
+  utmContent  String?   @map("utm_content")
+  landingPage String?   @map("landing_page")
+  /// phone, tablet or computer
+  device      String?
+
+  user  User?      @relation(fields: [userId], references: [id], onDelete: SetNull)
+  views PageView[]
+
+  @@index([lastSeenAt])
+  @@index([firstSeenAt])
+  @@index([userId])
+  @@map("visitors")
+}
+
+/// A page opened, and how long it was in front of the person.
+model PageView {
+  /// Made by the browser, so that the page's time reaches its row
+  id          String   @id @db.Uuid
+  visitorId   String   @map("visitor_id") @db.Uuid
+  /// Who was signed in, and the shop they were working in (a workshop tablet's shop, with nobody)
+  userId      String?  @map("user_id") @db.Uuid
+  shopId      String?  @map("shop_id") @db.Uuid
+  /// The page, its ids replaced: /customers/[id]
+  page        String
+  /// The page's language: ar or en
+  language    String?
+  /// Where this page was opened from, for the first page of a visit: another site's host and a campaign's tags
+  referrer    String?
+  utmSource   String?  @map("utm_source")
+  utmMedium   String?  @map("utm_medium")
+  utmCampaign String?  @map("utm_campaign")
+  startedAt   DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
+  /// Seconds the page was in front of the person (its tab visible); none until the browser first says
+  seconds     Int?
+  /// How far down the page they went, in percent; none until the browser first says
+  scrolled    Int?
+
+  visitor Visitor @relation(fields: [visitorId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  shop    Tenant? @relation(fields: [shopId], references: [id], onDelete: SetNull)
+
+  @@index([visitorId, startedAt])
+  @@index([startedAt])
+  @@index([userId, startedAt])
+  @@index([shopId, startedAt])
+  @@map("page_views")
 }
 
 // ---------------------------------------------------------------------------

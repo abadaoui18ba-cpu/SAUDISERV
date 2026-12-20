@@ -18,8 +18,8 @@ describe('retention periods', () => {
     expect(monthsBefore(at('2028-02-29T21:00:00Z'), 60).toISOString()).toBe('2023-02-28T21:00:00.000Z');
   });
 
-  it('deletes customers after five quiet years and messages after a year', () => {
-    expect(RETENTION).toEqual({ customerYears: 5, messageMonths: 12, accessLogYears: 2, backupDays: 30 });
+  it('deletes customers after five quiet years, messages after a year and visits after 13 months', () => {
+    expect(RETENTION).toEqual({ customerYears: 5, messageMonths: 12, accessLogYears: 2, backupDays: 30, visitMonths: 13 });
     const cut = retentionCutoffs(at('2026-12-20T00:17:00Z'));
     expect(cut.customers.toISOString()).toBe('2021-12-20T00:17:00.000Z');
     expect(cut.messages.toISOString()).toBe('2025-12-20T00:17:00.000Z');

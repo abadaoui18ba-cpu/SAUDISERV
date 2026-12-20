@@ -1,7 +1,7 @@
 /**
  * The worker: runs queued jobs outside web requests. It sends customer messages
  * (src/server/sending.ts) and, every night, deletes expired sign-in data and applies the
- * retention rule (src/server/retention.ts).
+ * retention rule (src/server/retention.ts), to the shops and to the visits (src/server/tracking.ts).
  * Start it with `pnpm worker`.
  */
 import 'dotenv/config';
@@ -12,6 +12,7 @@ import { env } from '@/server/env';
 import { MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS, QUEUE_SCHEMA, type MessageJob } from '@/server/queue';
 import { applyRetention } from '@/server/retention';
 import { dispatchMessage, MessageBusyError } from '@/server/sending';
+import { forgetOldVisits } from '@/server/tracking';
 
 /** Every night at 03:17 Riyadh time. */
 const AUTH_CLEANUP = { queue: 'auth-cleanup', cron: '17 3 * * *', tz: 'Asia/Riyadh' } as const;
@@ -38,6 +39,8 @@ async function main() {
   await boss.work(RETENTION.queue, async () => {
     const run = await applyRetention();
     console.log('[worker] retention', run);
+    const visits = await forgetOldVisits();
+    console.log('[worker] retention of visits', visits);
   });
 
   await boss.createQueue(MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS);
