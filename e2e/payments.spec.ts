@@ -85,30 +85,37 @@ test('a payment, the handover with its code and the rest owed, collected from Fi
   await expect(handover.getByText('المدفوع أقل من المتبقي: اختر هذا لتسجيل الباقي على العميل.')).toBeVisible();
   await handover.getByLabel('يبقى الباقي على العميل').check();
   await handover.getByRole('button', { name: 'تسليم للعميل' }).click();
-  await expect(page).toHaveURL(new RegExp(`/orders/${number}\\?done=handed&receipt=sent$`));
-  await expect(page.getByText('تم التسليم. يبقى على العميل 10 ر.س، وسُجّل ذلك باسمك. وأُرسل رابط الإيصال إلى العميل برسالة نصية.')).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/orders/${number}\\?done=handed&receipt=queued$`));
+  await expect(page.getByText('تم التسليم. يبقى على العميل 10 ر.س، وسُجّل ذلك باسمك. رسالة الشكر مع رابط الإيصال في طريقها إلى العميل.')).toBeVisible();
   await expect(page.getByText('تم التسليم', { exact: true }).first()).toBeVisible();
   await expect(changes.getByRole('region', { name: 'التسليم للعميل' })).toHaveCount(0);
   await expectNoSidewaysScroll(page);
 
-  // The customer's receipt link, on his phone: no sign-in, what he paid and what is left, no staff names.
-  const link = /\/r\/[A-Za-z0-9_-]{43}$/.exec(await lastText(mobile.e164))?.[0];
-  expect(link).toBeTruthy();
+  // The receipt link in the thank-you the worker sent, on his phone: no sign-in, what he paid and what is left, no staff names.
+  const thanks = await lastText(mobile.e164, 'إيصالك');
+  expect(thanks).toMatch(/^محل الصندوق: شكراً لك\. إيصالك: http\S+\/r\/[A-Za-z0-9_-]{43}$/);
+  const link = /\/r\/[A-Za-z0-9_-]{43}$/.exec(thanks)?.[0];
   const customer = await browser.newPage();
   const opened = await customer.goto(link!);
   expect(opened?.headers()).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
-  await expect(customer.getByRole('heading', { level: 1 })).toHaveText('إيصالك');
-  const yours = customer.getByRole('region', { name: 'طلبك' });
+  await expect(customer.getByRole('heading', { level: 1 })).toHaveText('تم الاستلام. شكراً لك.');
+  const yours = customer.getByRole('region', { name: 'إيصالك' });
   await expect(yours.getByRole('definition').filter({ hasText: '70 ر.س' })).toBeVisible();
   await expect(yours.getByRole('definition').filter({ hasText: '10 ر.س' })).toBeVisible();
   await expect(customer.getByRole('region', { name: 'الدفعات' }).getByRole('term')).toHaveCount(3);
   await expect(customer.getByText('المالك')).toHaveCount(0);
   await expectNoSidewaysScroll(customer);
-  // The order page says it was sent, and opened.
-  await page.getByRole('link', { name: 'الدفعات', exact: true }).click();
-  const receipt = page.getByRole('region', { name: 'رابط الإيصال' });
+  // The order page says it was sent, and opened, beside the messages the customer got: the confirmation, then the thank-you.
+  await page.getByRole('link', { name: 'ما يراه العميل', exact: true }).click();
+  const receipt = page.getByRole('region', { name: 'رابط العميل' });
   await expect(receipt.getByText(/^أُرسل في .+، ويُفتح حتى .+\.$/)).toBeVisible();
   await expect(receipt.getByText(/^فتحه العميل في /)).toBeVisible();
+  await expect(receipt.getByText('يعرض الرابط للعميل الإيصال: القطع والمدفوعات والفاتورة الضريبية.')).toBeVisible();
+  const sent = page.getByRole('list', { name: 'الرسائل إلى العميل' }).getByRole('listitem');
+  await expect(sent).toHaveCount(2);
+  await expect(sent.nth(0)).toContainText('تم التسليم');
+  await expect(sent.nth(1)).toContainText('تأكيد الطلب');
+  await expectNoSidewaysScroll(page);
 
   // Finance: owed after the handover, collected from there.
   await page.goto('/finance?tab=balances');

@@ -5,7 +5,7 @@
  * never point them at a database with real shops in it.
  */
 import 'dotenv/config';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes } from 'node:crypto';
 import pg from 'pg';
 import { normalizeSaudiMobile } from '../../src/domain/phone';
 
@@ -65,6 +65,35 @@ export async function lastText(e164: string, containing?: string): Promise<strin
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`No text message to ${e164}${containing ? ` containing ${containing}` : ''}`);
+}
+
+/** How many texts the development provider kept for a number. */
+export async function textsTo(e164: string): Promise<number> {
+  const { rows } = await asOwner((c) => c.query<{ n: number }>('SELECT count(*)::int AS n FROM dev_outbox WHERE to_number = $1', [e164]));
+  return rows[0]?.n ?? 0;
+}
+
+export interface ShopMessage {
+  id: string;
+  kind: string;
+  status: string;
+}
+
+/** A shop's messages to a number, oldest first, as its outbox keeps them. */
+export async function messagesTo(e164: string): Promise<ShopMessage[]> {
+  const { rows } = await asOwner((c) => c.query<ShopMessage>('SELECT id, kind, status FROM outbound_messages WHERE to_number = $1 ORDER BY created_at, id', [e164]));
+  return rows;
+}
+
+/**
+ * The token of the link that stops offers, made from the offer's id as src/server/link-tokens.ts
+ * makes it: an offer waits for the hours offers go in, so a test can't count on its text.
+ */
+export function optOutToken(messageId: string): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error('AUTH_SECRET is not set: the browser tests make the links the app makes (see .env.example).');
+  const key = createHmac('sha256', secret).update('khayt customer links v1').digest();
+  return createHmac('sha256', key).update(`optOut:${messageId}`).digest('base64url');
 }
 
 /** The sign-in code in a text message. */

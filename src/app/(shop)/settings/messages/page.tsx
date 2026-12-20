@@ -85,7 +85,7 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
           </Note>
         ) : null}
         {editingOffer ? (
-          <Card id="new-offer" title={t('offers.new')} className="scroll-mt-4">
+          <Card id="new-offer" title={t('offers.new')} titleId="new-offer-title" className="scroll-mt-4">
             <TemplateEditor
               action={saveOfferAction.bind(null, null)}
               names={{ nameAr: '', nameEn: null }}
