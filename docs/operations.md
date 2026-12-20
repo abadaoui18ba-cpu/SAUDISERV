@@ -31,8 +31,12 @@ What it needs:
 - `DATABASE_OWNER_URL` naming a role that reads every shop: a superuser, or a role with BYPASSRLS
   (row-level security is forced, so owning the tables isn't enough). It refuses to make a partial
   backup.
-- PostgreSQL's `pg_dump` and `pg_restore` of the server's major version or newer. The tools image
-  has them for PostgreSQL 16; for another server, build it with `--build-arg PG_MAJOR=17`.
+- PostgreSQL's `pg_dump` and `pg_restore` of the server's major version, no other: an older
+  `pg_dump` refuses the server, and a newer `pg_restore` sends settings it doesn't know. On Debian
+  and Ubuntu they are found in `/usr/lib/postgresql/<version>/bin` (package
+  `postgresql-client-16`), elsewhere first in `PATH`; the commands stop and say so when the version
+  differs. The tools image has them for PostgreSQL 16; for another server, build it with
+  `--build-arg PG_MAJOR=17`.
 - The storage settings in `.env` (`S3_*`), as the app has them.
 
 ### Every night
@@ -63,9 +67,10 @@ Then:
 A restore goes into a new, empty database, never over the one in use.
 
 1. Stop the app and the worker.
-2. Make a new database on a PostgreSQL server of the same major version or newer, with an owner role
-   of the same name as before (`khayt`, unless you changed it: one policy names it). The app's role
-   is shared by the whole server and is set up again by the restore.
+2. Make a new database on a PostgreSQL server of the same major version or newer (with that
+   version's client tools), with an owner role of the same name as before (`khayt`, unless you
+   changed it: one policy names it). The app's role is shared by the whole server and is set up
+   again by the restore.
 3. Point `DATABASE_URL` and `DATABASE_OWNER_URL` at the new database (same users and passwords), and
    the `S3_*` settings at the bucket to fill (the same one, or a new one).
 4. `pnpm restore <backup folder>`. It checks the backup's checksum, loads the database, gives the

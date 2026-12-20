@@ -20,12 +20,22 @@ import pg from 'pg';
 import { requeueWaitingMessages } from '@/server/sending';
 import { stopJobQueue } from '@/server/queue';
 import { writeStoredFile } from './files';
-import { databaseOf, pgEnv, run, safeKey, sha256, sha256File, TOOLS_HINT, type FileEntry, type Manifest } from './pg-tools';
+import { databaseOf, majorOf, pgEnv, pgTool, run, safeKey, sha256, sha256File, type FileEntry, type Manifest } from './pg-tools';
 
 function required(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set. Copy .env.example to .env and fill it in.`);
   return value;
+}
+
+async function serverMajor(ownerUrl: string): Promise<number> {
+  const client = new pg.Client({ connectionString: ownerUrl });
+  await client.connect();
+  try {
+    return majorOf((await client.query<{ server_version_num: string }>('SHOW server_version_num')).rows[0]!.server_version_num);
+  } finally {
+    await client.end();
+  }
 }
 
 async function tableRows(ownerUrl: string): Promise<{ tables: number; rows: Record<string, number> }> {
@@ -66,9 +76,14 @@ async function main() {
     throw new Error(`The database "${database}" already has ${before.tables} tables. Restore into a new, empty database, then point the app at it (docs/operations.md).`);
   }
 
-  // 2. The tables, their rows, row-level security and its policies, owned by the owner.
+  // 2. The tables, their rows, row-level security and its policies, owned by the owner, with the
+  // server's own pg_restore, into a server as new as the backup's or newer.
+  const major = await serverMajor(ownerUrl);
+  const from = Number.parseInt(manifest.postgres, 10);
+  if (major < from) throw new Error(`The backup is of PostgreSQL ${from}, and "${database}" is on PostgreSQL ${major}: restore it into PostgreSQL ${from} or newer.`);
+  const pgRestore = await pgTool('pg_restore', major);
   console.log(`Restoring the backup of ${manifest.createdAt} into "${database}"…`);
-  await run('pg_restore', ['--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', `--dbname=${database}`, dumpFile], pgEnv(ownerUrl), TOOLS_HINT);
+  await run(pgRestore, ['--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', `--dbname=${database}`, dumpFile], pgEnv(ownerUrl));
 
   // 3. The app's role, its grants and what it may never do (the backup keeps no privileges).
   await run('pnpm', ['-s', 'db:setup'], process.env);

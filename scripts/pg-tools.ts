@@ -3,9 +3,10 @@
  * URL in .env and goes to the tool in its environment, so the password never shows in the list of
  * running programs.
  */
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { access, constants, createReadStream } from 'node:fs';
+import { promisify } from 'node:util';
 
 /** libpq's environment for a postgresql:// URL. */
 export function pgEnv(url: string): NodeJS.ProcessEnv {
@@ -74,4 +75,31 @@ export interface FileEntry {
   sha256: string;
 }
 
-export const TOOLS_HINT = 'Install the PostgreSQL client tools of the server\'s version (16) or newer, for example postgresql-client-16.';
+/** What to install when the tools of a server's version are missing. */
+export const toolsHint = (major: number) =>
+  `Install PostgreSQL's client tools of version ${major}, the server's (for example postgresql-client-${major}), or put them first in PATH.`;
+
+/** The server's major version (16 for 16.15). */
+export const majorOf = (serverVersionNum: string | number) => Math.floor(Number(serverVersionNum) / 10_000);
+
+const runnable = (file: string) => new Promise<boolean>((resolve) => access(file, constants.X_OK, (err) => resolve(!err)));
+
+/**
+ * pg_dump or pg_restore of the server's major version. Another version doesn't do: pg_dump refuses
+ * a newer server, and pg_restore of a newer version sends settings an older server doesn't know.
+ * Debian and Ubuntu keep each version's tools in /usr/lib/postgresql/<version>/bin, where the
+ * plain command may run another version; elsewhere, the one in PATH.
+ */
+export async function pgTool(name: 'pg_dump' | 'pg_restore', serverMajor: number): Promise<string> {
+  const debian = `/usr/lib/postgresql/${serverMajor}/bin/${name}`;
+  const command = (await runnable(debian)) ? debian : name;
+  let version: string;
+  try {
+    version = (await promisify(execFile)(command, ['--version'])).stdout;
+  } catch {
+    throw new Error(`${name} was not found. ${toolsHint(serverMajor)}`);
+  }
+  const major = Number(/\(PostgreSQL\)\s+(\d+)/.exec(version)?.[1]);
+  if (major !== serverMajor) throw new Error(`${command} is PostgreSQL ${major || 'of an unknown version'}'s, and the server is PostgreSQL ${serverMajor}. ${toolsHint(serverMajor)}`);
+  return command;
+}

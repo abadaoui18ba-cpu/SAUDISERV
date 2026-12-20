@@ -20,7 +20,7 @@ import path from 'node:path';
 import pg from 'pg';
 import { expiredBackups, RETENTION } from '@/domain/retention';
 import { listStoredFiles, readStoredFile } from './files';
-import { pgEnv, run, safeKey, sha256, sha256File, TOOLS_HINT, type FileEntry, type Manifest } from './pg-tools';
+import { majorOf, pgEnv, pgTool, run, safeKey, sha256, sha256File, type FileEntry, type Manifest } from './pg-tools';
 
 /** pg-boss's schema: jobs carry only ids, and a restore queues the waiting messages again. */
 const QUEUE_SCHEMA = 'pgboss';
@@ -62,6 +62,7 @@ async function main() {
   const rows: Record<string, number> = {};
   try {
     postgres = (await client.query<{ server_version: string }>('SHOW server_version')).rows[0]!.server_version;
+    const pgDump = await pgTool('pg_dump', majorOf((await client.query<{ server_version_num: string }>('SHOW server_version_num')).rows[0]!.server_version_num));
     // One snapshot for the counts and for pg_dump, which takes it over while this transaction stays open.
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ, READ ONLY');
     // Fail rather than count only the rows row-level security lets through.
@@ -83,12 +84,7 @@ async function main() {
       'SELECT migration_name FROM public._prisma_migrations WHERE finished_at IS NOT NULL ORDER BY migration_name DESC LIMIT 1',
     );
     lastMigration = migration.rows[0]?.migration_name ?? null;
-    await run(
-      'pg_dump',
-      ['--format=custom', `--exclude-schema=${QUEUE_SCHEMA}`, '--no-owner', '--no-privileges', `--snapshot=${snapshot}`, `--file=${dumpFile}`],
-      pgEnv(ownerUrl),
-      TOOLS_HINT,
-    );
+    await run(pgDump, ['--format=custom', `--exclude-schema=${QUEUE_SCHEMA}`, '--no-owner', '--no-privileges', `--snapshot=${snapshot}`, `--file=${dumpFile}`], pgEnv(ownerUrl));
     await client.query('COMMIT');
   } finally {
     await client.end();
