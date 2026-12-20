@@ -136,7 +136,9 @@
       "missing": "Start with your mobile number.",
       "wait": "Wait {seconds, plural, one {# second} other {# seconds}}, then ask for a new code.",
       "tooMany": "Too many codes were asked for this number or from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "tooManyShops": "You have reached the limit of {max, plural, one {# shop} other {# shops}} per person."
+      "tooManyShops": "You have reached the limit of {max, plural, one {# shop} other {# shops}} per person.",
+      "tooManyToday": "Too many codes or wrong codes for this number today. Try again in {hours, plural, one {# hour} other {# hours}}.",
+      "busy": "We can’t send codes to new numbers right now. Try again in a few minutes."
     }
   },
   "forms": {

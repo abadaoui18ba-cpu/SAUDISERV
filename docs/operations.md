@@ -3,6 +3,20 @@
 What the person running Khayt does by hand. Commands run from the project folder; `psql` connects
 as the database owner (`DATABASE_OWNER_URL` in `.env`), never as the app's role.
 
+## In front of the app
+
+The app expects one proxy in front of it (a load balancer, or the server that holds the TLS
+certificate), and must be reachable only through it:
+
+- It serves HTTPS and passes the requests on to the app. `APP_URL` starts with `https://`, which
+  marks cookies Secure and sends Strict-Transport-Security.
+- It adds the address it was reached from to the end of `X-Forwarded-For` (most load balancers do
+  so by themselves; nginx: `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
+  `TRUSTED_PROXY_HOPS` is the number of such proxies, 1 by default: the sign-in limits per network
+  address read the entry that many places from the end. If it counts too many, every caller looks
+  like the first proxy and they share one limit; too few, and a caller can write their own address
+  before the proxy's and escape the limit.
+
 ## The Hijri months
 
 The dashboard's Ramadan and Eid notices (decision 196) read `hijri_months`: the first day of each

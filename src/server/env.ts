@@ -17,6 +17,11 @@ const schema = z.object({
   DEV_OUTBOX_KEY: optional(z.string().min(16, 'DEV_OUTBOX_KEY must be at least 16 characters.')),
   /** The Chromium that prints documents (src/server/pdf.ts). Unset: the browser Playwright installed. */
   CHROMIUM_PATH: optional(z.string().min(1)),
+  /**
+   * Proxies in front of the app that add to X-Forwarded-For (a load balancer, a TLS terminator):
+   * the caller's address is that many entries from the end (src/server/request.ts).
+   */
+  TRUSTED_PROXY_HOPS: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(1).max(5).default(1)),
   /** The worker answers GET /health on this port once it runs jobs (the browser tests wait for it). Unset: no health port. */
   WORKER_HEALTH_PORT: optional(z.coerce.number().int().min(1).max(65535)),
 });

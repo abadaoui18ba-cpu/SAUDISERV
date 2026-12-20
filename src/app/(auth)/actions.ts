@@ -23,7 +23,16 @@ async function locale() {
 
 async function refusedCode(result: Exclude<RequestCodeResult, { ok: true }>): Promise<string> {
   const t = await getTranslations('auth.errors');
-  return result.reason === 'wait' ? t('wait', { seconds: result.seconds }) : t('tooMany', { minutes: result.minutes });
+  switch (result.reason) {
+    case 'wait':
+      return t('wait', { seconds: result.seconds });
+    case 'tooMany':
+      return t('tooMany', { minutes: result.minutes });
+    case 'tooManyToday':
+      return t('tooManyToday', { hours: result.hours });
+    case 'busy':
+      return t('busy');
+  }
 }
 
 /** Step 1: the mobile number. Sends a code and moves on to the code page. */

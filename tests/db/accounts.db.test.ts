@@ -131,6 +131,78 @@ describe('sign-in codes', () => {
     });
     expect(await requestSignInCode({ mobile: newMobile(), address, locale: 'ar' })).toMatchObject({ ok: false, reason: 'tooMany' });
   });
+
+  it('gives one address its last code of the hour once, however quickly two requests come', async () => {
+    const address = `198.51.100.${randomInt(1, 254)}`;
+    const other = newMobile();
+    await db().signInCode.createMany({
+      data: Array.from({ length: SIGN_IN_CODE.perAddressPerHour - 1 }, () => ({
+        mobile: other,
+        codeHash: 'x',
+        addressHash: keyedHash('address', address),
+        createdAt: new Date(Date.now() - 10 * 60_000),
+        expiresAt: new Date(Date.now() - 5 * 60_000),
+      })),
+    });
+    const both = await Promise.all([newMobile(), newMobile()].map((mobile) => requestSignInCode({ mobile, address, locale: 'ar' })));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.filter((r) => !r.ok)).toEqual([expect.objectContaining({ reason: 'tooMany' })]);
+  });
+
+  /** Codes sent to a number hours ago, with wrong tries typed for each. */
+  async function earlierCodes(mobile: string, codes: { hoursAgo: number; wrong: number }[]) {
+    await db().signInCode.createMany({
+      data: codes.map((c) => ({
+        mobile,
+        codeHash: 'x',
+        attempts: c.wrong,
+        createdAt: new Date(Date.now() - c.hoursAgo * 3_600_000),
+        expiresAt: new Date(Date.now() - c.hoursAgo * 3_600_000 + 300_000),
+      })),
+    });
+  }
+
+  it('sends a number ten codes a day at most', async () => {
+    const mobile = newMobile();
+    await earlierCodes(mobile, Array.from({ length: SIGN_IN_CODE.perMobilePerDay }, (_, i) => ({ hoursAgo: 2 + i * 2, wrong: 0 })));
+    // The oldest of the ten was sent 20 hours ago: a day old in 4 hours.
+    expect(await requestSignInCode({ mobile, address: null, locale: 'ar' })).toEqual({ ok: false, reason: 'tooManyToday', hours: 4 });
+  });
+
+  it('after fifteen wrong codes in a day, sends the number no code and checks none of its codes', async () => {
+    const mobile = newMobile();
+    const sent = await requestSignInCode({ mobile, address: null, locale: 'ar' });
+    if (!sent.ok) throw new Error('not sent');
+    const code = codeIn(await lastText(mobile));
+    const wrong = code === '000000' ? '111111' : '000000';
+    await earlierCodes(mobile, [
+      { hoursAgo: 20, wrong: 5 },
+      { hoursAgo: 10, wrong: 5 },
+      { hoursAgo: 2, wrong: 3 },
+    ]);
+    // Thirteen wrong today: this code has two tries left, not five.
+    expect(await verifySignInCode(sent.codeId, wrong)).toEqual({ ok: false, reason: 'wrong', triesLeft: 1 });
+    expect(await verifySignInCode(sent.codeId, wrong)).toEqual({ ok: false, reason: 'locked' });
+    expect(await verifySignInCode(sent.codeId, code)).toEqual({ ok: false, reason: 'locked' });
+    expect((await db().signInCode.findUniqueOrThrow({ where: { id: sent.codeId } })).attempts).toBe(2);
+    // Without the five of 20 hours ago, ten are left: in 4 hours.
+    expect(await requestSignInCode({ mobile, address: null, locale: 'ar' })).toEqual({ ok: false, reason: 'tooManyToday', hours: 4 });
+  });
+
+  it('stops codes to numbers that never signed in after 200 in an hour, and never to people who have', async () => {
+    const known = await signIn(newMobile());
+    await asOwner((c) => c.query("UPDATE sign_in_codes SET created_at = created_at - interval '2 minutes' WHERE mobile = $1", [known.mobile]));
+    const flood = Array.from({ length: SIGN_IN_CODE.newNumbersPerHour }, () => newMobile());
+    await db().signInCode.createMany({
+      data: flood.map((mobile) => ({ mobile, codeHash: 'x', createdAt: new Date(Date.now() - 20 * 60_000), expiresAt: new Date(Date.now() - 15 * 60_000) })),
+    });
+    try {
+      expect(await requestSignInCode({ mobile: newMobile(), address: null, locale: 'ar' })).toEqual({ ok: false, reason: 'busy' });
+      expect(await requestSignInCode({ mobile: known.mobile, address: null, locale: 'ar' })).toMatchObject({ ok: true });
+    } finally {
+      await db().signInCode.deleteMany({ where: { mobile: { in: flood } } });
+    }
+  });
 });
 
 describe('sign-up', () => {
