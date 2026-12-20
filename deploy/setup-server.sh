@@ -4,9 +4,10 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/abadaoui18ba-cpu/SAUDISERV/main/deploy/setup-server.sh | bash -s -- example.com
 #
-# Optionally add the mobile number of someone from Khayt's team who may see the visits (pnpm admin add):
+# Optionally add the email address of someone from Khayt's team who may see the visits (pnpm admin add;
+# it prints a link to choose the account's password when the account is new):
 #
-#   curl -fsSL .../deploy/setup-server.sh | bash -s -- example.com 05XXXXXXXX
+#   curl -fsSL .../deploy/setup-server.sh | bash -s -- example.com you@example.com
 #
 # It installs Docker if it is missing, puts the code of the main branch in /srv/khayt, writes
 # /srv/khayt/.env with new random secrets the first time (and keeps it after), builds the images,
@@ -244,7 +245,7 @@ main() {
 
   if [ -n "$admin" ]; then
     say 'Admin for the visits'
-    docker compose run --rm -T tools pnpm -s admin add "$admin" < /dev/null || echo "Could not add $admin; try: cd $DIR && docker compose run --rm tools pnpm admin add 05XXXXXXXX"
+    docker compose run --rm -T tools pnpm -s admin add "$admin" < /dev/null || echo "Could not add $admin; try: cd $DIR && docker compose run --rm tools pnpm admin add you@example.com"
   fi
 
   local dns outbox reachable=no
@@ -268,11 +269,16 @@ EOF
   fi
   cat << EOF
 
-Sign-in codes: no SMS provider is connected yet, so they wait on this page (keep the address private):
+Shops sign up at https://$domain/sign-up with an email address and a password.
+An admin, who sees the visits:  cd $DIR && docker compose run --rm tools pnpm admin add you@example.com
+A forgotten password:           cd $DIR && docker compose run --rm tools pnpm account reset-link their@example.com
+"Continue with Google":         bash $DIR/deploy/set-google.sh
+Update to the latest version:   bash $DIR/deploy/setup-server.sh
+The app's log:                  cd $DIR && docker compose logs --tail 100 app
+Backups:                        $DIR/backups, every night, kept 30 days: copy them off this server too.
+Accounts made with a mobile number sign in at /sign-in/mobile; no SMS provider is connected yet,
+so their codes wait on this page (keep the address private):
   $outbox
-Update to the latest version:  bash $DIR/deploy/setup-server.sh
-The app's log:                 cd $DIR && docker compose logs --tail 100 app
-Backups:                       $DIR/backups, every night, kept 30 days: copy them off this server too.
 EOF
 }
 
