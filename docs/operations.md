@@ -192,7 +192,9 @@ pnpm admin remove you@example.com
 ```
 
 When no account has that address yet, `add` makes one, without a password, and prints a link to
-choose it (it works once, for an hour; `pnpm account reset-link` makes another). The person then
+choose it (it works once, for an hour; `pnpm account reset-link` makes another). Run it before the
+person signs up with that address: Khayt doesn't check addresses yet, so an account that already
+has it is added with a warning (whoever signed up first with the address may not own it). The person then
 signs in with that account as usual: a button on My account, and on the page for choosing a shop,
 opens the visits. Anyone else gets "not found" there. The nightly retention job
 deletes each page 13 months after it was opened. The privacy notice tells visitors what is recorded
