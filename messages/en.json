@@ -2631,5 +2631,264 @@
       "body": "The shop keeps your name, mobile number and role, and Khayt records what you do in it, with your name, so that the shop’s records say who did what. These are kept for as long as the shop uses Khayt."
     },
     "link": "Privacy notice"
+  },
+  "landing": {
+    "meta": {
+      "title": "Khayt · Runs men’s tailoring shops and their workshops",
+      "description": "Customers and measurements, design and customer approval, orders, the workshop, pickup, payments and tax invoices. One system for the counter, the owner’s phone and the workshop tablet. Arabic first."
+    },
+    "nav": {
+      "label": "Khayt",
+      "sections": "Sections of this page",
+      "why": "Why Khayt",
+      "thread": "The order’s path",
+      "screens": "Screens",
+      "approval": "Customer link",
+      "faq": "Questions"
+    },
+    "hero": {
+      "kicker": "Men’s tailoring shops · Saudi Arabia",
+      "title": "From the first measure to the last stitch, <em>one thread.</em>",
+      "lede": "Khayt runs the shop and its workshop: customers and measurements, design and customer approval, orders, production, pickup, payments and tax invoices. One system for the counter computer, the owner’s phone and the workshop tablet.",
+      "hint": "Or try it now: change the collar or the colour on the tag.",
+      "promises": {
+        "label": "In short",
+        "arabic": "Arabic first",
+        "noApp": "No app for your customers",
+        "devices": "Runs on the devices you already have",
+        "invoices": "Tax invoices with a QR code"
+      }
+    },
+    "stage": {
+      "figure": "The thobe on the tag",
+      "views": "View",
+      "front": "Front",
+      "back": "Back",
+      "play": "Play the show",
+      "pause": "Pause the show",
+      "said": "How the tailor says it"
+    },
+    "tag": {
+      "label": "Workshop tag",
+      "demo": "Workshop tag · demo shop",
+      "colour": "Colour",
+      "buttons": "Buttons",
+      "options": {
+        "collar": {
+          "saudi": "Qallab",
+          "stand": "Round stand",
+          "kuwaiti": "Kuwaiti",
+          "qatari": "Qatari",
+          "emirati": "Emirati",
+          "omani": "Omani"
+        },
+        "placket": {
+          "hidden": "Hidden placket",
+          "open": "Visible buttons",
+          "zip": "Hidden zipper"
+        },
+        "cuff": {
+          "kabak": "Cufflink",
+          "plain": "Plain",
+          "button": "One button"
+        },
+        "pocket": {
+          "point": "Pointed",
+          "square": "Square",
+          "none": "None"
+        }
+      },
+      "tassel": "With the Emirati or Omani collar there is no placket: the tassel takes its place."
+    },
+    "why": {
+      "label": "Why shops move to Khayt",
+      "title": "The notebook gets lost. The thread doesn’t.",
+      "lede": "If one of these sounds like your shop, Khayt was built for it.",
+      "today": "Today",
+      "with": "With Khayt",
+      "rows": {
+        "notebook": {
+          "before": "Measurements in a paper notebook",
+          "after": "Every customer’s measurements, and his sons’, open from his mobile number."
+        },
+        "calls": {
+          "before": "“Where is my thobe?” calls every day",
+          "after": "He follows his order from a link, and a message tells him when it is ready."
+        },
+        "collar": {
+          "before": "The wrong collar reaches the tailor",
+          "after": "The customer signs the design, and the workshop sees the same codes."
+        },
+        "eid": {
+          "before": "The Eid rush gets out of hand",
+          "after": "Promised dates follow the workshop’s load, and late pieces show first."
+        },
+        "deposits": {
+          "before": "Deposits and balances kept in your head",
+          "after": "Every payment is recorded against the order’s tax invoice, and the balance shows at handover."
+        }
+      }
+    },
+    "thread": {
+      "label": "The order’s path",
+      "title": "Every piece follows the same thread, and you can see where it is.",
+      "lede": "Eight stages, and at each one you can see who has the piece. Every change is logged: who, what and when.",
+      "auto": "Automatic message",
+      "stages": {
+        "new": "It starts with the mobile number. Khayt opens the customer, his family’s profiles and their measurements, or creates a new customer.",
+        "cut": "The workshop never cuts a design the customer has not approved.",
+        "sew": "Each tailor sees his next piece with every code and measurement, and one button when it is done.",
+        "emb": "This stage appears only when the order has embroidery or a monogram.",
+        "fin": "A late piece, or one due within {days, plural, one {# day} other {# days}} with {stages} stages or more ahead, shows up before the customer calls.",
+        "qc": "The inspector can send a piece back to an earlier stage. It counts as rework.",
+        "ready": "The customer gets a message with the pickup code and the balance due.",
+        "done": "Handover needs the pickup code. The balance is paid or recorded as owed, and the receipt goes to the customer’s phone."
+      }
+    },
+    "rail": "Finished thobes on a rail, each with its tag",
+    "screens": {
+      "label": "One system, three places",
+      "title": "The counter, your pocket and the workshop see the same order.",
+      "tabs": "Screens of the demo shop",
+      "chrome": "Al Noor Tailoring · demo shop",
+      "captions": {
+        "dashboard": "What needs you today: late, due and ready for pickup.",
+        "orders": "Every order with its stage, promised date and balance.",
+        "studio": "The thobe in front of the customer, with his measurements on it.",
+        "customers": "Measurements on the figure, kept by date for each person.",
+        "board": "Every piece in its stage, from order taken to ready.",
+        "station": "The worker sees his next piece with every code, and one button to finish."
+      },
+      "devices": {
+        "counter": {
+          "title": "Counter computer",
+          "body": "Customers, measurements on the figure, the design studio, orders, payments and the daily cash close."
+        },
+        "phone": {
+          "title": "Owner’s phone",
+          "body": "Installs like an app. Take an order in four steps, anywhere."
+        },
+        "tablet": {
+          "title": "Workshop tablet",
+          "body": "The shop signs the tablet in once. Each worker takes and finishes pieces with a {digits}-digit PIN."
+        }
+      },
+      "note": "These screens show the demo shop. Every name, order and number in them is sample data."
+    },
+    "band": {
+      "text": "Want to see these screens with your shop’s name on them?"
+    },
+    "approval": {
+      "label": "The customer installs nothing",
+      "title": "A private link. He sees his thobe, signs, and the workshop starts.",
+      "lede": "This is the thobe you designed above. Sign in the box and approve it, then go back and change the collar.",
+      "points": {
+        "locks": {
+          "title": "Approval locks the design",
+          "body": "Any edit starts a new version that needs approval again."
+        },
+        "change": {
+          "title": "Or he asks for a change",
+          "body": "With a note, and the counter sees it at once."
+        },
+        "private": {
+          "title": "The link shows only what is his",
+          "body": "No internal notes, worker names or costs. It works for {days, plural, one {# day} other {# days}}, and the shop can stop it."
+        }
+      },
+      "card": {
+        "label": "Sample approval link",
+        "sample": "Sample link · demo shop",
+        "version": "Version {version}",
+        "waiting": "The workshop does not cut before this signature.",
+        "changed": "The design changed after approval, so this is a new version. It needs a new signature.",
+        "locked": "Locked {time}, Riyadh time. Cutting can start. Change anything on the tag above and this becomes version {next}, waiting for approval again."
+      }
+    },
+    "messages": {
+      "label": "Messages that send themselves",
+      "title": "Your customer knows before he asks.",
+      "lede": "Confirmed, fitting reminder, delayed, ready, delivered. By WhatsApp or text message, in your wording, in Arabic or English. Offers go only to customers who agreed to receive them.",
+      "chat": "Sample messages from the demo shop",
+      "shop": "Al Noor Tailoring",
+      "initial": "A",
+      "branch": "Olaya showroom",
+      "link": "link"
+    },
+    "rules": {
+      "label": "Shop rules, built in",
+      "title": "What your best employee knows by heart, the system applies every time.",
+      "vat": {
+        "title": "Prices include {percent}% VAT",
+        "body": "Type any total. Khayt counts in halalas, so the VAT and the amount before it always add up to the total.",
+        "total": "Total with VAT, SAR",
+        "before": "Before VAT",
+        "formula": "VAT = total × {percent} ÷ {base}"
+      },
+      "search": {
+        "title": "Arabic search that understands Arabic",
+        "body": "Each group of letters below counts as one letter, and diacritics are ignored. Try typing a name without its hamza.",
+        "label": "Search the names",
+        "found": "{count, plural, =0 {No name matches.} one {# name matches.} other {# names match.}}",
+        "groups": "Letters that count as one"
+      },
+      "measures": {
+        "title": "Measurements go out of date",
+        "body": "After {adult, plural, one {# day} other {# days}} for adults and {child, plural, one {# day} other {# days}} for children, a quick check is needed before a new order."
+      },
+      "rush": {
+        "title": "Rush orders",
+        "body": "Cost {percent}% more and take about half the days, unless the shop sets its own. The promised date follows the workshop’s real load."
+      },
+      "saudi": {
+        "title": "Made for Saudi shops",
+        "body": "Simplified tax invoices with a QR code, the riyal, Riyadh time, a privacy notice and marketing consent under the Personal Data Protection Law."
+      }
+    },
+    "faq": {
+      "label": "Questions shop owners ask",
+      "title": "Before you start, the short answers.",
+      "items": {
+        "app": {
+          "q": "Do my customers need to install an app?",
+          "a": "No. They get private links for approving the design, following the order and the receipt. A customer without a phone collects with the printed receipt."
+        },
+        "start": {
+          "q": "How do I start?",
+          "a": "Enter your mobile number and the code we text you, then name your shop. Setup then takes you through your branches, staff, prices and messages."
+        },
+        "devices": {
+          "q": "Do I need new devices?",
+          "a": "No. Khayt is one web app: it runs on the counter computer, installs on your phone like an app, and opens on the workshop tablet."
+        },
+        "workers": {
+          "q": "My workers are not good with computers. Will they manage?",
+          "a": "The workshop screen shows each worker one thing: his next piece with its codes and measurements, and a button when it is done. He opens it with a {digits}-digit PIN."
+        },
+        "prices": {
+          "q": "Can I set my own prices and options?",
+          "a": "Yes. Each shop sets its own prices, switches off the options it doesn’t offer, and chooses its deposit and the wording of its messages."
+        },
+        "privacy": {
+          "q": "Who can see my customers and my numbers?",
+          "a": "Only your shop. Each shop’s data is kept apart from every other shop’s, and each employee sees only what their role allows."
+        }
+      }
+    },
+    "statement": "Khayt is sold to shops. It is not a marketplace. <muted>Your customers stay yours, and two shops’ data never mix.</muted>",
+    "start": {
+      "label": "Sign up",
+      "title": "Run your shop on Khayt.",
+      "lede": "Start with your mobile number: we text you a code, then you name your shop. If you already have a shop on Khayt, the same number signs you in.",
+      "steps": {
+        "label": "What happens next",
+        "code": "Your mobile number, and the code we text you",
+        "shop": "Your shop’s name, and yours",
+        "setup": "Setup: your branches, staff and prices"
+      }
+    },
+    "footer": {
+      "tagline": "Khayt · the system for men’s tailoring shops"
+    }
   }
 }

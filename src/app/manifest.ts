@@ -8,7 +8,10 @@ export default function manifest(): MetadataRoute.Manifest {
     description: 'نظام لمحلات وورش الخياطة',
     lang: 'ar',
     dir: 'rtl',
-    start_url: '/',
+    // The app opens on sign-in or the person's home, never on the landing page (src/app/page.tsx);
+    // the id keeps the identity installs had before start_url carried ?source.
+    id: '/',
+    start_url: '/?source=pwa',
     scope: '/',
     display: 'standalone',
     background_color: '#FBF9F4',

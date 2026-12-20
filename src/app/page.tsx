@@ -1,11 +1,27 @@
+import type { Metadata } from 'next';
+import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
+import { Landing } from '@/components/landing/Landing';
 import { homePath } from '@/components/shell/nav';
-import { getViewer, requireViewer } from '@/server/viewer';
+import { currentSession } from '@/server/auth/session';
+import { getViewer } from '@/server/viewer';
 import { currentDevice } from '@/server/workshop';
 
-/** Everyone starts on their role's home screen; a workshop tablet on the workshop screen; signed out, at sign-in. */
-export default async function Home() {
-  if (!(await getViewer()) && (await currentDevice())) redirect('/workshop');
-  const viewer = await requireViewer();
-  redirect(homePath(viewer.role));
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('landing.meta');
+  return { title: { absolute: t('title') }, description: t('description') };
+}
+
+/**
+ * The address everyone opens. Someone signed in goes to their role's home screen, a workshop
+ * tablet to the workshop screen, someone signed in without a shop to the choice of shops, and the
+ * installed app (it opens /?source=pwa) to sign-in. Everyone else sees the landing page.
+ */
+export default async function Home({ searchParams }: { searchParams: Promise<{ source?: string | string[] }> }) {
+  const viewer = await getViewer();
+  if (viewer) redirect(homePath(viewer.role));
+  if (await currentDevice()) redirect('/workshop');
+  if (await currentSession()) redirect('/sign-in/shop');
+  if ((await searchParams).source === 'pwa') redirect('/sign-in');
+  return <Landing />;
 }

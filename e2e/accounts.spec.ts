@@ -6,7 +6,8 @@ import { arabicDigits, expectNoSidewaysScroll, signInOnAnotherDevice, signInWith
 
 test.describe('signed out', () => {
   test('the back office and the shop logo ask for sign-in first', async ({ page, request }) => {
-    for (const path of ['/', '/dashboard', '/settings/team', '/account']) {
+    // The address everyone opens shows the landing page instead (landing.spec.ts).
+    for (const path of ['/dashboard', '/settings/team', '/account']) {
       await page.goto(path);
       await expect(page).toHaveURL(/\/sign-in$/);
     }
