@@ -31,6 +31,9 @@ the commands for one shop set the shop first and name it, which works either way
    - **A person who should no longer get in** (a lost phone, someone who left): the shop's owner
      deactivates them in Setup, Team. They are out at their next request. A workshop tablet: the
      owner signs it out from the workshop page.
+   - **A lost phone whose owner stays**: the person signs in on another device and uses "Sign out
+     the other devices" in My account, which ends every session of theirs but that one. If the
+     phone number went with it, they get the number back from their carrier first: codes go to it.
    - **Sign everyone out, in every shop** (sessions are not kept by shop):
 
      ```sql

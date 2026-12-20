@@ -48,6 +48,8 @@ Applied every night at 03:47 Riyadh time by the worker, shop by shop (`src/domai
   the shop uses Khayt, so its records say who did what.
 - **Already in place**: sign-in codes go after a day, ended sessions at once, the development outbox
   after a week; customer links expire (approval 14 days, receipt 90 days).
+- **The server's logs** can hold a customer's details when a query fails (`docs/security.md`), so
+  the host keeps them as privately as the database and for 30 days at most, like the backups.
 
 ## Open questions for the owner
 

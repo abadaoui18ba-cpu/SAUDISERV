@@ -11,7 +11,7 @@ import { env } from './env';
  * The browser runs no script of the document and sees none of this process's secrets (its
  * environment holds only what it needs to run and find fonts). Chromium's own sandbox is off:
  * it needs user namespaces, which containers usually refuse. What it renders is our escaped
- * HTML, our fonts, the shop's logo and pictures this server wrote itself (src/server/png.ts).
+ * HTML, our fonts, the QR codes it draws and pictures this server wrote itself (src/server/png.ts).
  *
  * CHROMIUM_PATH names a system Chromium (the Docker image installs one); without it, the browser
  * Playwright installed is used (`pnpm exec playwright install chromium`).
