@@ -6,7 +6,7 @@ import { db } from './db';
 import { smsTexts } from './i18n';
 import { isUuid } from './ids';
 import { linkHash, linkToken, linkUrl } from './link-tokens';
-import { providerFor, type SendOutcome } from './provider';
+import { providerFor, type MessageProvider, type SendOutcome } from './provider';
 import { jobQueue, MESSAGE_QUEUE, type MessageJob } from './queue';
 import { withTenant, type TenantDb } from './tenant';
 
@@ -126,9 +126,10 @@ export class MessageBusyError extends Error {
 /**
  * Sends one queued message (the worker's job): checks again that it should still go, claims it,
  * sends it through the shop's provider, and keeps the outcome. A passing failure waits and tries
- * again (retryDelay); a lasting one, or the last try, leaves it failed for the outbox.
+ * again (retryDelay); a lasting one, or the last try, leaves it failed for the outbox. Tests give
+ * a provider of their own, to see it fail.
  */
-export async function dispatchMessage(tenantId: string, messageId: string): Promise<DispatchResult> {
+export async function dispatchMessage(tenantId: string, messageId: string, through?: MessageProvider): Promise<DispatchResult> {
   if (!isUuid(tenantId) || !isUuid(messageId)) return 'skipped';
   const claimed = await withTenant(tenantId, async (tx) => {
     const now = new Date();
@@ -153,7 +154,7 @@ export async function dispatchMessage(tenantId: string, messageId: string): Prom
   });
   if (typeof claimed === 'string') return claimed;
 
-  const provider = providerFor(claimed.shop);
+  const provider = through ?? providerFor(claimed.shop);
   let outcome: SendOutcome;
   try {
     outcome = await provider.send({ to: claimed.to, channel: claimed.channel, body: claimed.text });

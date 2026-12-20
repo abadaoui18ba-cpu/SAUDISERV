@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { audit } from '@/server/audit';
 import { nextNumber } from '@/server/counters';
+import type { MessageProvider } from '@/server/provider';
 import { dispatchMessage, type DispatchResult } from '@/server/sending';
 import { withTenant } from '@/server/tenant';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
@@ -275,11 +276,11 @@ export async function tenantTables(): Promise<string[]> {
 
 /**
  * Sends the shop's queued messages, as the worker would (the tests run no worker), whatever their
- * time: a test that checks when a message goes reads its send_at.
+ * time: a test that checks when a message goes reads its send_at. A test may give the provider.
  */
-export async function sendQueued(tenantId: string): Promise<DispatchResult[]> {
+export async function sendQueued(tenantId: string, through?: MessageProvider): Promise<DispatchResult[]> {
   const queued = await withTenant(tenantId, (tx) => tx.outboundMessage.findMany({ where: { status: 'queued' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } }));
   const results: DispatchResult[] = [];
-  for (const m of queued) results.push(await dispatchMessage(tenantId, m.id));
+  for (const m of queued) results.push(await dispatchMessage(tenantId, m.id, through));
   return results;
 }
