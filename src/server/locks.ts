@@ -18,4 +18,10 @@ export const LOCK = {
   signInNumber: 2,
   /** One new shop at a time per person */
   signUp: 3,
+  /** One new password account at a time across Khayt (its limits count them all) */
+  newAccount: 4,
+  /** One password try at a time per network address (before the address's lock: always in that order) */
+  passwordAddress: 5,
+  /** One password try, or change, at a time per email address */
+  passwordEmail: 6,
 } as const;

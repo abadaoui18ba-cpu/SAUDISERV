@@ -1,0 +1,301 @@
+import 'server-only';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { passwordTryDecision, RESET_LINK_MINUTES, signUpDecision, type GoogleIdentity } from '@/domain/accounts';
+import { Prisma } from '@/generated/prisma/client';
+import { db } from '../db';
+import { env } from '../env';
+import { isUuid } from '../ids';
+import { LOCK } from '../locks';
+import { keyedHash } from './crypto';
+import { hashPassword, verifyNothing, verifyPassword } from './passwords';
+
+/*
+ * Accounts with an email address (decisions 254 to 265): making one with a password, signing in
+ * with it under the limits of src/domain/accounts.ts, changing or adding a password, Google's
+ * accounts, and the links Khayt's team makes to set a new password. The users table is global:
+ * only the auth module reads it.
+ */
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+const emailHashOf = (email: string) => keyedHash('email', email);
+const addressHashOf = (address: string | null) => (address ? keyedHash('address', address) : null);
+
+function isUniqueViolation(err: unknown): boolean {
+  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
+}
+
+/** The person's own account, for My account. */
+export interface AccountDetails {
+  name: string | null;
+  email: string | null;
+  mobile: string | null;
+  hasPassword: boolean;
+  google: boolean;
+}
+
+export async function accountDetails(userId: string): Promise<AccountDetails> {
+  const user = await db().user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true, mobile: true, passwordHash: true, googleSub: true } });
+  return { name: user.name, email: user.email, mobile: user.mobile, hasPassword: user.passwordHash !== null, google: user.googleSub !== null };
+}
+
+/** How the team page names a person's account: its email address, or its number. */
+export async function accountLabels(userIds: readonly string[]): Promise<Map<string, { email: string | null; mobile: string | null }>> {
+  const ids = userIds.filter(isUuid);
+  if (!ids.length) return new Map();
+  const users = await db().user.findMany({ where: { id: { in: ids } }, select: { id: true, email: true, mobile: true } });
+  return new Map(users.map((u) => [u.id, { email: u.email, mobile: u.mobile }]));
+}
+
+export type NewAccountResult =
+  | { ok: true; userId: string }
+  | { ok: false; reason: 'emailTaken' | 'busy' }
+  | { ok: false; reason: 'tooMany'; minutes: number };
+
+/**
+ * A new account with an email address and a password. One at a time across Khayt, so the limits
+ * (10 an hour from a network address, 100 across Khayt) count every one.
+ */
+export async function createPasswordAccount(input: { name: string; email: string; password: string; address: string | null }): Promise<NewAccountResult> {
+  const passwordHash = await hashPassword(input.password);
+  const addressHash = addressHashOf(input.address);
+  try {
+    return await db().$transaction(async (tx): Promise<NewAccountResult> => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.newAccount}::int, 0)`;
+      const now = new Date();
+      const since = new Date(now.getTime() - HOUR_MS);
+      const addressSignUps = addressHash
+        ? await tx.authAttempt.findMany({ where: { kind: 'sign_up', addressHash, createdAt: { gt: since } }, select: { createdAt: true } })
+        : [];
+      const signUpsInHour = await tx.authAttempt.count({ where: { kind: 'sign_up', createdAt: { gt: since } } });
+      const decision = signUpDecision({ now, addressSignUps: addressSignUps.map((r) => r.createdAt), signUpsInHour });
+      if (!decision.ok) {
+        if (decision.reason === 'busy') console.warn(`[sign-up] ${signUpsInHour} new accounts in the last hour: no more until it slows down`);
+        return decision;
+      }
+      // Counted even when the address is taken: asking which addresses have an account is limited like signing up.
+      await tx.authAttempt.create({ data: { kind: 'sign_up', addressHash } });
+      if (await tx.user.findUnique({ where: { email: input.email }, select: { id: true } })) return { ok: false, reason: 'emailTaken' };
+      const user = await tx.user.create({ data: { email: input.email, name: input.name, passwordHash, lastSignInAt: now }, select: { id: true } });
+      return { ok: true, userId: user.id };
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) return { ok: false, reason: 'emailTaken' };
+    throw err;
+  }
+}
+
+type TryStart = { ok: true; id: string } | { ok: false; minutes: number };
+
+/**
+ * Counts a password try against the email address and the network address before the password
+ * is checked: tries sent at once can't pass the limits together, and the slow check runs
+ * outside the locks. A right password then removes it (with the address's other wrong ones).
+ */
+async function startTry(emailHash: string, addressHash: string | null): Promise<TryStart> {
+  return db().$transaction(async (tx): Promise<TryStart> => {
+    if (addressHash) await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.passwordAddress}::int, hashtext(${addressHash}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.passwordEmail}::int, hashtext(${emailHash}))`;
+    const now = new Date();
+    const emailTries = await tx.authAttempt.findMany({
+      where: { kind: 'password', emailHash, createdAt: { gt: new Date(now.getTime() - DAY_MS) } },
+      select: { createdAt: true },
+    });
+    const addressTries = addressHash
+      ? await tx.authAttempt.findMany({ where: { kind: 'password', addressHash, createdAt: { gt: new Date(now.getTime() - HOUR_MS) } }, select: { createdAt: true } })
+      : [];
+    const decision = passwordTryDecision({ now, emailTries: emailTries.map((r) => r.createdAt), addressTries: addressTries.map((r) => r.createdAt) });
+    if (!decision.ok) return decision;
+    const attempt = await tx.authAttempt.create({ data: { kind: 'password', emailHash, addressHash }, select: { id: true } });
+    return { ok: true, id: attempt.id };
+  });
+}
+
+/** The address's password was right: its wrong tries are forgotten. */
+async function clearTries(emailHash: string): Promise<void> {
+  await db().authAttempt.deleteMany({ where: { kind: 'password', emailHash } });
+}
+
+export type PasswordSignIn = { ok: true; userId: string } | { ok: false; reason: 'wrong' } | { ok: false; reason: 'tooMany'; minutes: number };
+
+/**
+ * Signs in with an email address and a password. An address without an account, or an account
+ * without a password, is refused like a wrong password, after the same work.
+ */
+export async function signInWithPassword(input: { email: string; password: string; address: string | null }): Promise<PasswordSignIn> {
+  const emailHash = emailHashOf(input.email);
+  const tried = await startTry(emailHash, addressHashOf(input.address));
+  if (!tried.ok) return { ok: false, reason: 'tooMany', minutes: tried.minutes };
+
+  const user = await db().user.findUnique({ where: { email: input.email }, select: { id: true, passwordHash: true } });
+  const right = user?.passwordHash ? await verifyPassword(input.password, user.passwordHash) : await verifyNothing(input.password);
+  if (!user || !right) return { ok: false, reason: 'wrong' };
+
+  await clearTries(emailHash);
+  await db().user.update({ where: { id: user.id }, data: { lastSignInAt: new Date() } });
+  return { ok: true, userId: user.id };
+}
+
+/** A first password or a new email address needs a sign-in this recent. */
+export const FRESH_MINUTES = 15;
+
+export function isFresh(signedInAt: Date, now: Date = new Date()): boolean {
+  return now.getTime() - signedInAt.getTime() < FRESH_MINUTES * 60_000;
+}
+
+interface SignedIn {
+  /** The session that stays signed in */
+  id: string;
+  userId: string;
+  signedInAt: Date;
+}
+
+export type PasswordChange =
+  | { ok: true; signedOut: number }
+  | { ok: false; reason: 'wrong' | 'notFresh' | 'emailTaken' | 'hasPassword' | 'hasEmail' | 'noPassword' }
+  | { ok: false; reason: 'tooMany'; minutes: number };
+
+/** Sets the account's password and signs out every other browser and device. */
+async function setPassword(session: SignedIn, passwordHash: string, data: { email?: string } = {}): Promise<number> {
+  return db().$transaction(async (tx) => {
+    await tx.user.update({ where: { id: session.userId }, data: { passwordHash, ...data } });
+    return (await tx.session.deleteMany({ where: { userId: session.userId, id: { not: session.id } } })).count;
+  });
+}
+
+/** A new password, given the current one (counted as a try, like a sign-in). */
+export async function changePassword(session: SignedIn, input: { current: string; next: string; address: string | null }): Promise<PasswordChange> {
+  const user = await db().user.findUniqueOrThrow({ where: { id: session.userId }, select: { email: true, passwordHash: true } });
+  if (!user.passwordHash || !user.email) return { ok: false, reason: 'noPassword' };
+  const emailHash = emailHashOf(user.email);
+  const tried = await startTry(emailHash, addressHashOf(input.address));
+  if (!tried.ok) return { ok: false, reason: 'tooMany', minutes: tried.minutes };
+  if (!(await verifyPassword(input.current, user.passwordHash))) return { ok: false, reason: 'wrong' };
+  await clearTries(emailHash);
+  return { ok: true, signedOut: await setPassword(session, await hashPassword(input.next)) };
+}
+
+/** A first password, for an account with an email address and none yet (made with Google, or by Khayt's team). */
+export async function choosePassword(session: SignedIn, next: string): Promise<PasswordChange> {
+  if (!isFresh(session.signedInAt)) return { ok: false, reason: 'notFresh' };
+  const user = await db().user.findUniqueOrThrow({ where: { id: session.userId }, select: { email: true, passwordHash: true } });
+  if (user.passwordHash) return { ok: false, reason: 'hasPassword' };
+  if (!user.email) return { ok: false, reason: 'noPassword' };
+  return { ok: true, signedOut: await setPassword(session, await hashPassword(next)) };
+}
+
+/** An email address and a password for an account made with a mobile number, so it can sign in without a code. */
+export async function addEmailAndPassword(session: SignedIn, input: { email: string; password: string }): Promise<PasswordChange> {
+  if (!isFresh(session.signedInAt)) return { ok: false, reason: 'notFresh' };
+  const user = await db().user.findUniqueOrThrow({ where: { id: session.userId }, select: { email: true } });
+  if (user.email) return { ok: false, reason: 'hasEmail' };
+  if (await db().user.findUnique({ where: { email: input.email }, select: { id: true } })) return { ok: false, reason: 'emailTaken' };
+  try {
+    return { ok: true, signedOut: await setPassword(session, await hashPassword(input.password), { email: input.email }) };
+  } catch (err) {
+    if (isUniqueViolation(err)) return { ok: false, reason: 'emailTaken' };
+    throw err;
+  }
+}
+
+export type GoogleSignIn = { ok: true; userId: string; created: boolean } | { ok: false; reason: 'emailTaken' };
+
+/**
+ * Signs in with what Google said (its claims checked by src/domain/accounts.ts): the account with
+ * Google's id for the person, or a new one with the address Google verified. An address already
+ * used by another account is refused (decision 258): that account signs in with its password.
+ */
+export async function signInWithGoogle(identity: GoogleIdentity): Promise<GoogleSignIn> {
+  try {
+    return await db().$transaction(async (tx): Promise<GoogleSignIn> => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.passwordEmail}::int, hashtext(${emailHashOf(identity.email)}))`;
+      const now = new Date();
+      const known = await tx.user.findUnique({ where: { googleSub: identity.sub }, select: { id: true, name: true } });
+      if (known) {
+        await tx.user.update({ where: { id: known.id }, data: { lastSignInAt: now, ...(known.name ? {} : { name: identity.name }) } });
+        return { ok: true, userId: known.id, created: false };
+      }
+      if (await tx.user.findUnique({ where: { email: identity.email }, select: { id: true } })) return { ok: false, reason: 'emailTaken' };
+      const user = await tx.user.create({
+        data: { email: identity.email, name: identity.name, googleSub: identity.sub, emailVerifiedAt: now, lastSignInAt: now },
+        select: { id: true },
+      });
+      return { ok: true, userId: user.id, created: true };
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) return { ok: false, reason: 'emailTaken' };
+    throw err;
+  }
+}
+
+/*
+ * Links to set a new password (decision 265), made by Khayt's team (`pnpm account reset-link`,
+ * `pnpm admin add <email>`): the account's id, when the link ends, and an HMAC over both and the
+ * account's current password hash, in one base64url word. Setting a password changes the hash,
+ * which spends the link.
+ */
+
+const RESET_BYTES = 16 + 4 + 32;
+
+function resetMac(userId: string, endsAt: number, passwordHash: string | null): Buffer {
+  return createHmac('sha256', env().AUTH_SECRET).update(`password-reset\u0000${userId}\u0000${endsAt}\u0000${passwordHash ?? ''}`).digest();
+}
+
+/** The token of a link that works until `endsAt` (whole seconds). */
+export function resetToken(user: { id: string; passwordHash: string | null }, endsAt: Date): string {
+  const seconds = Math.floor(endsAt.getTime() / 1000);
+  const ends = Buffer.alloc(4);
+  ends.writeUInt32BE(seconds);
+  return Buffer.concat([Buffer.from(user.id.replace(/-/g, ''), 'hex'), ends, resetMac(user.id, seconds, user.passwordHash)]).toString('base64url');
+}
+
+/** The address of a new link for the account with this email address, or null when there is none. */
+export async function resetLinkFor(email: string, now: Date = new Date()): Promise<{ url: string; endsAt: Date } | null> {
+  const user = await db().user.findUnique({ where: { email }, select: { id: true, passwordHash: true } });
+  if (!user) return null;
+  const endsAt = new Date(now.getTime() + RESET_LINK_MINUTES * 60_000);
+  return { url: new URL(`/password/${resetToken(user, endsAt)}`, env().APP_URL).toString(), endsAt };
+}
+
+function readResetToken(token: string): { userId: string; endsAt: number; mac: Buffer } | null {
+  if (!/^[A-Za-z0-9_-]{60,80}$/.test(token)) return null;
+  const bytes = Buffer.from(token, 'base64url');
+  if (bytes.length !== RESET_BYTES) return null;
+  const hex = bytes.subarray(0, 16).toString('hex');
+  const userId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return { userId, endsAt: bytes.readUInt32BE(16), mac: bytes.subarray(20) };
+}
+
+/** The account a link sets a password for, while it works. */
+export async function resetAccount(token: string, now: Date = new Date()): Promise<{ userId: string; email: string | null; hasPassword: boolean } | null> {
+  const read = readResetToken(token);
+  if (!read || read.endsAt * 1000 <= now.getTime() || !isUuid(read.userId)) return null;
+  const user = await db().user.findUnique({ where: { id: read.userId }, select: { id: true, email: true, passwordHash: true } });
+  if (!user) return null;
+  const expected = resetMac(user.id, read.endsAt, user.passwordHash);
+  if (!timingSafeEqual(expected, read.mac)) return null;
+  return { userId: user.id, email: user.email, hasPassword: user.passwordHash !== null };
+}
+
+/**
+ * Sets the password a link was made for: the link is spent, every browser and device is signed
+ * out, and the account's wrong tries are forgotten. Null when the link no longer works.
+ */
+export async function resetPassword(token: string, password: string): Promise<{ userId: string } | null> {
+  const account = await resetAccount(token);
+  if (!account) return null;
+  const passwordHash = await hashPassword(password);
+  const done = await db().$transaction(async (tx) => {
+    // Checked again under the row's lock, so a link can't be used twice at once.
+    const rows = await tx.$queryRaw<{ password_hash: string | null }[]>`SELECT password_hash FROM users WHERE id = ${account.userId}::uuid FOR UPDATE`;
+    const read = readResetToken(token);
+    if (!rows[0] || !read || !timingSafeEqual(resetMac(account.userId, read.endsAt, rows[0].password_hash), read.mac)) return false;
+    await tx.user.update({ where: { id: account.userId }, data: { passwordHash, lastSignInAt: new Date() } });
+    await tx.session.deleteMany({ where: { userId: account.userId } });
+    return true;
+  });
+  if (!done) return null;
+  if (account.email) await clearTries(emailHashOf(account.email));
+  return { userId: account.userId };
+}

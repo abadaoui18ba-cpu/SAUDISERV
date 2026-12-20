@@ -21,8 +21,12 @@ const MAX_DAYS = 90;
 export interface CurrentSession {
   id: string;
   userId: string;
-  /** E.164, as verified at sign-in */
-  mobile: string;
+  /** E.164, proven by a code; none for an account made with an email address */
+  mobile: string | null;
+  /** Lowercase; none for an account made with a mobile number */
+  email: string | null;
+  /** When this browser signed in */
+  signedInAt: Date;
   activeTenantId: string | null;
   locale: Locale | null;
   theme: Theme | null;
@@ -32,8 +36,14 @@ function cookieOptions(maxAgeSeconds: number) {
   return { httpOnly: true, sameSite: 'lax' as const, secure: secureCookies(), path: '/', maxAge: maxAgeSeconds };
 }
 
-/** Starts a session for a verified account. Call from a server action. */
+/**
+ * Starts a session for a verified account, in place of this browser's session if it had one.
+ * Call from a server action or a route handler.
+ */
 export async function startSession(input: { userId: string; userAgent: string | null; activeTenantId?: string | null }): Promise<void> {
+  const jar = await cookies();
+  const previous = jar.get(SESSION_COOKIE)?.value;
+  if (previous) await db().session.deleteMany({ where: { tokenHash: tokenHash(previous) } });
   const token = newToken();
   await db().session.create({
     data: {
@@ -44,7 +54,6 @@ export async function startSession(input: { userId: string; userAgent: string | 
       userAgent: input.userAgent?.slice(0, 300) ?? null,
     },
   });
-  const jar = await cookies();
   jar.set(SESSION_COOKIE, token, cookieOptions(MAX_DAYS * 24 * 60 * 60));
   jar.delete(SIGN_IN_COOKIE);
 }
@@ -62,7 +71,7 @@ export const currentSession = cache(async (): Promise<CurrentSession | null> => 
       createdAt: true,
       lastSeenAt: true,
       expiresAt: true,
-      user: { select: { mobile: true, locale: true, theme: true } },
+      user: { select: { mobile: true, email: true, locale: true, theme: true } },
     },
   });
   const now = Date.now();
@@ -79,6 +88,8 @@ export const currentSession = cache(async (): Promise<CurrentSession | null> => 
     id: row.id,
     userId: row.userId,
     mobile: row.user.mobile,
+    email: row.user.email,
+    signedInAt: row.createdAt,
     activeTenantId: row.activeTenantId,
     locale: isLocale(row.user.locale) ? row.user.locale : null,
     theme: isTheme(row.user.theme) ? row.user.theme : null,

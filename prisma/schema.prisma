@@ -123,7 +123,7 @@ model Staff {
   branchId       String    @map("branch_id") @db.Uuid
   nameAr         String    @map("name_ar")
   nameEn         String?   @map("name_en")
-  /// E.164. Needed to sign in by SMS; workshop workers may have none.
+  /// E.164. The person's contact number; workshop workers may have none.
   mobile         String?
   role           StaffRole
   /// Piece rate in halalas, entered by the shop
@@ -141,8 +141,10 @@ model Staff {
   active         Boolean   @default(true)
   /// The account this person signs in with, once they have joined the shop
   userId         String?   @map("user_id") @db.Uuid
-  /// When the owner invited this person to sign in; cleared when they join or decline
-  invitedAt      DateTime? @map("invited_at") @db.Timestamptz(3)
+  /// When the owner made this person's invitation link; cleared when they join or it is cancelled
+  invitedAt       DateTime? @map("invited_at") @db.Timestamptz(3)
+  /// SHA-256 of the invitation link's token (src/server/team.ts); the link works once, for 7 days
+  inviteTokenHash String?   @unique @map("invite_token_hash")
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -1253,24 +1255,53 @@ model AuditLog {
 // their Staff row (staff.user_id).
 
 /// A person who signs in with their mobile number.
+/// A person who signs in: with an email address (and a password, or Google), or with a mobile number and a code.
 model User {
-  id           String    @id @default(uuid(7)) @db.Uuid
+  id              String    @id @default(uuid(7)) @db.Uuid
   /// E.164, proven by an SMS code
-  mobile       String    @unique
+  mobile          String?   @unique
+  /// Lowercase. Proven only when emailVerifiedAt is set (by Google): Khayt sends no emails yet.
+  email           String?   @unique
+  /// The person's full name, as they typed it or as Google gave it
+  name            String?
+  /// scrypt, with its parameters and salt (src/server/auth/passwords.ts); none for a Google or mobile account
+  passwordHash    String?   @map("password_hash")
+  /// Google's own id for the person (the ID token's sub)
+  googleSub       String?   @unique @map("google_sub")
+  /// When Google said the email address is the person's
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
   /// Interface language: ar or en
-  locale       String?
+  locale          String?
   /// light or dark; none follows the device
-  theme        String?
-  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
-  lastSignInAt DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
+  theme           String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  lastSignInAt    DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
 
   sessions  Session[]
   staff     Staff[]
   visitors  Visitor[]
   pageViews PageView[]
+  admin     Admin?
 
   @@map("users")
+}
+
+/// Wrong passwords and new accounts, for the limits of src/domain/accounts.ts. Keyed hashes only; kept a day.
+model AuthAttempt {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// password (a try, wrong until the password is found right) or sign_up
+  kind        String
+  /// Keyed hash of the email address tried (passwords)
+  emailHash   String?  @map("email_hash")
+  /// Keyed hash of the caller's network address
+  addressHash String?  @map("address_hash")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([emailHash, createdAt])
+  @@index([addressHash, kind, createdAt])
+  @@index([kind, createdAt])
+  @@map("auth_attempts")
 }
 
 /// A signed-in browser. Its cookie holds a random token; only the token's SHA-256 is stored.
@@ -1335,9 +1366,14 @@ model DevOutboxMessage {
 /// Khayt's own team, who may open the leads (/admin). The app only reads it: `pnpm admin` adds and
 /// removes people as the database owner.
 model Admin {
-  /// E.164
-  mobile    String   @id
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// E.164: whoever signs in with this number by code
+  mobile    String?  @unique
+  /// Or this account (pnpm admin add <email>)
+  userId    String?  @unique @map("user_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("admins")
 }

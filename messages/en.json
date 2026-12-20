@@ -77,7 +77,6 @@
   },
   "sms": {
     "signInCode": "Your Khayt sign-in code: {code}\nDo not share it with anyone.",
-    "invitation": "{shop} added you to their team on Khayt. Sign in with this mobile number at: {url}",
     "approval": "Your thobe design {no} is ready to review and approve: {link}",
     "optOut": "To stop offers: {link}"
   },
@@ -89,10 +88,30 @@
     },
     "signIn": {
       "title": "Sign in",
+      "lead": "Sign in with your email address and password.",
+      "invited": "Sign in to join the team that invited you.",
+      "email": "Email address",
+      "password": "Password",
+      "submit": "Sign in",
+      "forgot": "Forgot your password?",
+      "or": "or",
+      "newShop": "New shop?",
+      "signUp": "Create your shop’s account",
+      "withMobile": "Sign in with a mobile number"
+    },
+    "google": {
+      "button": "Continue with Google",
+      "failed": "Signing in with Google didn’t finish. Try again.",
+      "cancelled": "Signing in with Google was cancelled.",
+      "unverified": "Google hasn’t verified this account’s email address, so it can’t be used to sign in.",
+      "taken": "A Khayt account with a password already uses this email address. Sign in with the address and its password."
+    },
+    "mobile": {
+      "title": "Sign in with a mobile number",
       "lead": "Enter your mobile number and we’ll text you a code.",
       "mobile": "Mobile number",
       "submit": "Send the code",
-      "newShop": "New shop? Start the same way: enter your number, then create your shop."
+      "withEmail": "Sign in with an email address"
     },
     "code": {
       "title": "Enter the code",
@@ -105,26 +124,64 @@
     },
     "shops": {
       "title": "Choose a shop",
-      "lead": "You are signed in as {mobile}.",
+      "lead": "You are signed in as {account}.",
       "yours": "Your shops",
-      "invitations": "Invitations",
-      "invitedAs": "Invites you to join as: {role}",
       "open": "Open",
-      "join": "Join",
-      "decline": "Decline",
-      "joinFailed": "This invitation is no longer open.",
-      "none": "Your number isn’t linked to a shop yet. If you work at a shop, ask the owner to invite you.",
+      "none": "Your account isn’t on a shop’s team yet. If you work at a shop, ask its owner for an invitation link.",
       "create": "Create a new shop",
-      "notYou": "Not your number?"
+      "notYou": "Not your account?"
     },
     "signUp": {
+      "title": "Create your shop’s account",
+      "lead": "Your name, your shop’s and your email address. You add the commercial registration, VAT number, branches and team in Setup.",
+      "name": "Full name",
+      "shopName": "Shop name",
+      "email": "Email address",
+      "password": "Password",
+      "passwordHint": "At least {min, plural, one {# character} other {# characters}}.",
+      "submit": "Create the account",
+      "haveAccount": "Already have an account?",
+      "signIn": "Sign in"
+    },
+    "newShop": {
       "title": "Create your shop",
       "lead": "This is enough to start. You add the commercial registration, VAT number, branches and team in Setup.",
-      "shopNameAr": "Shop name in Arabic",
-      "shopNameEn": "Shop name in English",
-      "ownerName": "Your name",
       "submit": "Create the shop",
       "back": "Back to shops"
+    },
+    "forgot": {
+      "title": "Forgot your password",
+      "lead": "Khayt doesn’t send emails yet, so a new password comes with a link from Khayt’s team.",
+      "how": "Ask Khayt’s team for the link, with the email address of your account. The link works once, within {hours, plural, one {# hour} other {# hours}}.",
+      "write": "Write to us at:",
+      "staff": "If you work at a shop, its owner knows how to reach us.",
+      "google": "If you made your account with Google, use the Google button on the sign-in page.",
+      "back": "Back to sign in"
+    },
+    "join": {
+      "title": "Join {shop}’s team",
+      "metaTitle": "Team invitation",
+      "lead": "{shop} invites you to work with them on Khayt as: {role}.",
+      "forName": "The invitation is for {name}.",
+      "signedInAs": "You are signed in as {account}.",
+      "join": "Join the team",
+      "notYou": "Not your account?",
+      "create": "Create your account to join",
+      "submit": "Create the account and join",
+      "haveAccount": "Already on Khayt?",
+      "signIn": "Sign in to join",
+      "closedTitle": "This invitation link no longer works",
+      "closed": "An invitation link works once, within {days, plural, one {# day} other {# days}}. Ask the shop’s owner for a new one.",
+      "alreadyMember": "Your account is already on this shop’s team.",
+      "openShops": "Open your shops"
+    },
+    "reset": {
+      "title": "Choose a new password",
+      "lead": "For {account}. Once it is saved, every other device is signed out.",
+      "password": "New password",
+      "submit": "Save and sign in",
+      "closedTitle": "This password link no longer works",
+      "closed": "A password link works once, within {hours, plural, one {# hour} other {# hours}} of being made. Ask Khayt’s team for a new one."
     },
     "errors": {
       "mobileInvalid": "Type a Saudi mobile number: 10 digits starting with 05.",
@@ -138,7 +195,13 @@
       "tooMany": "Too many codes were asked for this number or from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "tooManyShops": "You have reached the limit of {max, plural, one {# shop} other {# shops}} per person.",
       "tooManyToday": "Too many codes or wrong codes for this number today. Try again in {hours, plural, one {# hour} other {# hours}}.",
-      "busy": "We can’t send codes to new numbers right now. Try again in a few minutes."
+      "busy": "We can’t send codes to new numbers right now. Try again in a few minutes.",
+      "emailTaken": "An account already uses this email address.",
+      "signInInstead": "Sign in with it",
+      "wrongPassword": "The email address or the password is wrong.",
+      "tooManyPasswords": "Too many wrong passwords. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "tooManyAccounts": "Too many accounts were made from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "busyAccounts": "New accounts can’t be made right now. Try again shortly."
     }
   },
   "forms": {
@@ -152,11 +215,19 @@
     "notAllowed": "You don’t have permission to do this.",
     "mobileInvalid": "A Saudi mobile number: 10 digits starting with 05.",
     "phoneInvalid": "A Saudi number: mobile, landline with area code, or unified number.",
+    "emailInvalid": "Type an email address, like name@example.com.",
     "crInvalid": "The commercial registration number has 10 digits.",
     "vatInvalid": "The VAT number has 15 digits and starts and ends with 3.",
     "wholeNumber": "A whole number from {min} to {max}.",
     "chooseFile": "Choose a file",
     "noFile": "No file chosen.",
+    "showPassword": "Show the password",
+    "password": {
+      "short": "Too short: at least {min, plural, one {# character} other {# characters}}.",
+      "long": "Too long: at most {max, plural, one {# character} other {# characters}}.",
+      "common": "This is one of the most used passwords, so it is easy to guess. Choose another.",
+      "email": "Don’t use your email address as the password."
+    },
     "webAddress": "Shop names go into text messages, so they can’t contain a web address."
   },
   "setup": {
@@ -194,8 +265,7 @@
       "nameAr": "Name in Arabic",
       "nameEn": "Name in English",
       "mobile": "Mobile number",
-      "mobileHint": "They sign in with it once you invite them.",
-      "mobileChange": "Changing the number ends their current sign-in; then invite the new number.",
+      "mobileHint": "To reach them, and to send their invitation link on WhatsApp.",
       "role": "Role",
       "branch": "Works at",
       "capacity": "Daily capacity in pieces",
@@ -205,12 +275,17 @@
     },
     "invite": {
       "title": "Access to the app",
-      "joined": "Signs in to the app with {mobile}.",
-      "invited": "Invited on {date}. They join when they sign in with their number.",
-      "none": "Not invited yet. The invitation is a text message with the sign-in link.",
-      "send": "Send an invitation",
-      "resend": "Send the invitation again",
-      "sent": "Invitation sent to {mobile}.",
+      "joined": "Signs in to the app as {account}.",
+      "invited": "Their invitation link works until {date}.",
+      "none": "No invitation yet. An invitation is a link you send them: they sign in with it, or create their account.",
+      "make": "Make an invitation link",
+      "remake": "Make a new link",
+      "made": "{name}’s invitation link is ready: it works once, until {date}, and is shown only this once. Any earlier link of theirs no longer works.",
+      "link": "Invitation link",
+      "copy": "Copy the link",
+      "copied": "Link copied.",
+      "whatsapp": "Send on WhatsApp",
+      "message": "{shop} invites you to their team on Khayt. Open the link to join: {url}",
       "remove": "Remove access",
       "cancel": "Cancel the invitation",
       "removed": "Access removed.",
@@ -222,9 +297,7 @@
       "keepOwner": "The shop needs at least one owner who works there and signs in.",
       "branchInactive": "Choose an open branch.",
       "inactive": "People who no longer work here can’t be invited.",
-      "noMobile": "Add their mobile number first.",
       "alreadyJoined": "This person has already joined.",
-      "tooSoon": "An invitation was just sent. Send it again in {minutes, plural, one {# minute} other {# minutes}}.",
       "dailyLimit": "The shop has reached today’s limit of invitations. Try again tomorrow."
     },
     "pin": {
@@ -328,9 +401,28 @@
   },
   "account": {
     "title": "My account",
-    "lead": "Your number, your language, the app’s look and the shops you work in.",
+    "lead": "Your account, your language, the app’s look and the shops you work in.",
+    "details": "Account",
+    "email": "Email address",
     "mobile": "Mobile number",
-    "mobileHint": "You sign in to Khayt with it, in every shop you work in.",
+    "google": "Google account",
+    "googleLinked": "Linked to your account",
+    "signInHint": "You sign in to Khayt with this account, in every shop you work in.",
+    "password": {
+      "title": "Password",
+      "current": "Current password",
+      "new": "New password",
+      "change": "Change the password",
+      "changed": "Password changed. The other devices are signed out.",
+      "chooseLead": "To sign in with your email address and a password too, not only with Google.",
+      "choose": "Save the password",
+      "chosen": "Password saved. The other devices are signed out.",
+      "addLead": "Add an email address and a password to sign in with them instead of a texted code.",
+      "add": "Add the email address and password",
+      "added": "Email address and password added. The other devices are signed out.",
+      "signInAgain": "To protect your account, a first password needs a recent sign-in. Sign out, sign in again, and come back here within {minutes, plural, one {# minute} other {# minutes}}.",
+      "wrongCurrent": "The current password is wrong."
+    },
     "language": "Language",
     "theme": "Appearance",
     "themes": {
@@ -347,7 +439,7 @@
       "none": "This account isn’t signed in anywhere else.",
       "count": "{count, plural, one {Also signed in on one other device.} other {Also signed in on # other devices.}} If a phone was lost or someone else used your account, sign them out.",
       "signOut": "Sign out the other devices",
-      "done": "Signed out of the other devices. Each needs a new code to sign in again."
+      "done": "Signed out of the other devices. Each needs to sign in again."
     }
   },
   "checklist": {
@@ -377,8 +469,8 @@
     },
     "invite": {
       "title": "Invitations",
-      "body": "Invite each person to sign in with their mobile number.",
-      "action": "Send invitations"
+      "body": "Make each person an invitation link to sign in to the app.",
+      "action": "Make invitations"
     }
   },
   "dev": {
@@ -2417,8 +2509,8 @@
         "updated": "{name}’s details changed",
         "roleChanged": "{name}’s role changed: {change}",
         "deactivated": "{name} no longer works at the shop",
-        "invited": "Invitation sent to {name}",
-        "joined": "{name} accepted the invitation",
+        "invited": "Invitation link made for {name}",
+        "joined": "{name} joined the team",
         "declined": "{name} turned down the invitation",
         "accessRemoved": "{name}’s sign-in removed",
         "pinSet": "Workshop PIN set for {name}",
@@ -2629,7 +2721,7 @@
     },
     "staff": {
       "title": "If you work at a shop",
-      "body": "The shop keeps your name, mobile number and role, and Khayt records what you do in it, with your name, so that the shop’s records say who did what. These are kept for as long as the shop uses Khayt. Khayt also records the pages you open in it, as the last section below says."
+      "body": "The shop keeps your name, mobile number and role. Khayt keeps your account: your name and email address, and your password changed into a form it can’t be read back from, or Google’s number for your account if you sign in with Google. Khayt records what you do in the shop, with your name, so that the shop’s records say who did what; these are kept for as long as the shop uses Khayt. Khayt also records the pages you open in it, as the last section below says."
     },
     "link": "Privacy notice",
     "visits": {
@@ -2873,7 +2965,7 @@
         },
         "start": {
           "q": "How do I start?",
-          "a": "Enter your mobile number and the code we text you, then name your shop. Setup then takes you through your branches, staff, prices and messages."
+          "a": "Create your shop’s account with your email address and a password. Setup then takes you through your branches, staff, prices and messages."
         },
         "devices": {
           "q": "Do I need new devices?",
@@ -2897,12 +2989,12 @@
     "start": {
       "label": "Sign up",
       "title": "Run your shop on Khayt.",
-      "lede": "Start with your mobile number: we text you a code, then you name your shop. If you already have a shop on Khayt, the same number signs you in.",
+      "lede": "Create your shop’s account with your name, your shop’s, your email address and a password. If you already have a shop on Khayt, sign in.",
       "steps": {
         "label": "What happens next",
-        "code": "Your mobile number, and the code we text you",
-        "shop": "Your shop’s name, and yours",
-        "setup": "Setup: your branches, staff and prices"
+        "shop": "Your shop opens on Khayt right away",
+        "setup": "Setup: your branches, prices and messages",
+        "team": "Invitation links for the people who work with you"
       }
     },
     "footer": {

@@ -19,7 +19,8 @@ export interface NewShopInput {
 /** A shop name that carries a web address (src/domain/shop.ts), and which of the two. */
 export type NameWithLink = { ok: false; reason: 'webAddress'; field: 'nameAr' | 'nameEn' };
 
-function webAddressIn(nameAr: string, nameEn: string | null): NameWithLink | null {
+/** Checked before an account is made with its shop, so a refused name doesn't leave an account without one. */
+export function webAddressIn(nameAr: string, nameEn: string | null): NameWithLink | null {
   if (hasWebAddress(nameAr)) return { ok: false, reason: 'webAddress', field: 'nameAr' };
   if (nameEn && hasWebAddress(nameEn)) return { ok: false, reason: 'webAddress', field: 'nameEn' };
   return null;
@@ -32,14 +33,14 @@ export type CreateShopResult = { ok: true; tenantId: string } | { ok: false; rea
  * `account` is the verified account from the session. One at a time per person: the lock is
  * held until the new shop is in, so a second sign-up at the same moment counts it.
  */
-export async function createShop(account: { userId: string; mobile: string }, input: NewShopInput): Promise<CreateShopResult> {
+export async function createShop(account: { userId: string; mobile: string | null }, input: NewShopInput): Promise<CreateShopResult> {
   const link = webAddressIn(input.shopNameAr, input.shopNameEn);
   if (link) return link;
   return db().$transaction(
     async (lock): Promise<CreateShopResult> => {
       await lock.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.signUp}::int, hashtext(${account.userId}))`;
       const memberships = await listMemberships(account);
-      const owned = memberships.filter((m) => m.status === 'member' && m.role === 'owner').length;
+      const owned = memberships.filter((m) => m.role === 'owner').length;
       if (owned >= MAX_SHOPS_PER_PERSON) return { ok: false, reason: 'tooManyShops' };
       return { ok: true, tenantId: await addShop(account, input) };
     },
@@ -47,7 +48,7 @@ export async function createShop(account: { userId: string; mobile: string }, in
   );
 }
 
-async function addShop(account: { userId: string; mobile: string }, input: NewShopInput): Promise<string> {
+async function addShop(account: { userId: string; mobile: string | null }, input: NewShopInput): Promise<string> {
   const tenantId = uuidv7();
   await withTenant(tenantId, async (tx) => {
     await tx.tenant.create({ data: { nameAr: input.shopNameAr, nameEn: input.shopNameEn } });

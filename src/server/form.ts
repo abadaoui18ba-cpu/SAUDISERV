@@ -1,6 +1,7 @@
 import 'server-only';
 import { getTranslations } from 'next-intl/server';
 import type { FormState } from '@/components/forms/state';
+import { normalizeEmail, PASSWORD, passwordProblem } from '@/domain/accounts';
 import { normalizeSaudiMobile, normalizeSaudiPhone } from '@/domain/phone';
 import { NAME_MAX } from '@/domain/shop';
 
@@ -66,6 +67,34 @@ export class FormReader {
     return mobile;
   }
 
+  /** An email address, in the form kept (lowercase); null when empty and optional. */
+  email(name: string, opts: { required?: boolean } = {}): string | null {
+    const value = this.raw(name).trim();
+    if (!value) {
+      if (opts.required) this.errors[name] = this.t('required');
+      return null;
+    }
+    const email = normalizeEmail(value);
+    if (!email) this.errors[name] = this.t('emailInvalid');
+    return email;
+  }
+
+  /** A password, as typed (spaces are part of it); required. */
+  password(name: string): string | null {
+    const value = this.raw(name);
+    if (value) return value;
+    this.errors[name] = this.t('required');
+    return null;
+  }
+
+  /** A new password, which must meet Khayt's rules (src/domain/accounts.ts). `email`: the account's address. */
+  newPassword(name: string, email: string | null): string | null {
+    const value = this.password(name);
+    const problem = value === null ? null : passwordProblem(value, email);
+    if (problem) this.errors[name] = this.t(`password.${problem}`, { min: PASSWORD.min, max: PASSWORD.max });
+    return value;
+  }
+
   /** A Saudi phone number of any kind (mobile, landline, unified), in E.164. */
   phone(name: string): string | null {
     const value = this.raw(name).trim();
@@ -112,10 +141,11 @@ export class FormReader {
     return { status: 'error', errors: this.errors, values: this.values(), message: message ?? this.t('invalid') };
   }
 
+  /** What was typed, to show again; never a password, which goes back to the browser only when typed again. */
   values(): Record<string, string> {
     const values: Record<string, string> = {};
     for (const [key, value] of this.data.entries()) {
-      if (typeof value === 'string' && !key.startsWith('$ACTION')) values[key] = value;
+      if (typeof value === 'string' && !key.startsWith('$ACTION') && !/password/i.test(key)) values[key] = value;
     }
     return values;
   }

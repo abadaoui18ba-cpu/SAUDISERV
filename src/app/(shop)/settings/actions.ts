@@ -7,12 +7,12 @@ import type { FormState } from '@/components/forms/state';
 import { WEEK } from '@/domain/calendar';
 import type { OptionGroup } from '@/domain/catalog';
 import { LOGO } from '@/domain/image';
-import { formatSaudiMobile } from '@/domain/phone';
 import { DEVICE_NAME_MAX } from '@/domain/production';
 import { can, canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
 import { PERCENT_LIMITS, PERCENT_SETTINGS, type PercentSetting } from '@/domain/settings';
 import { normalizeCrNumber, normalizeVatNumber } from '@/domain/shop';
-import { isolate, localName, ltr } from '@/i18n/text';
+import { formatDate } from '@/i18n/format';
+import { isolate, localName } from '@/i18n/text';
 import { endSession } from '@/server/auth/session';
 import { saveBranch, type BranchKind } from '@/server/branches';
 import {
@@ -88,8 +88,9 @@ export async function savePersonAction(id: string | null, _: FormState, formData
 const ACCESS_INTENTS = ['invite', 'cancel', 'remove'] as const;
 
 /**
- * The "Access to the app" card: send (or send again) the invitation text message, cancel the
- * invitation, or disconnect the person's account. One form, so its message sits under both buttons.
+ * The "Access to the app" card: make (or make again) the person's invitation link, shown once to
+ * copy or send on WhatsApp (decision 257); cancel the invitation; or disconnect the person's
+ * account. One form, so its message sits under every button.
  */
 export async function accessAction(id: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await owner();
@@ -101,12 +102,16 @@ export async function accessAction(id: string, _: FormState, formData: FormData)
   if (intent === 'invite') {
     const result = await inviteStaff(viewer, id);
     revalidatePath('/', 'layout');
-    if (result.ok) {
-      return { status: 'success', message: t('team.invite.sent', { mobile: ltr(formatSaudiMobile(result.mobile)) }) };
-    }
+    if (!result.ok) return { status: 'error', message: t(`team.errors.${result.reason}`) };
+    const locale = await getLocale();
+    const person = await getTeamMember(viewer, id);
+    const text = t('team.invite.message', { shop: localName(locale, viewer.shopNameAr, viewer.shopNameEn), url: result.url });
+    // To the person's number when it is known; otherwise WhatsApp asks whom to send it to.
+    const to = person?.mobile ? person.mobile.replace(/^\+/, '') : '';
     return {
-      status: 'error',
-      message: result.reason === 'tooSoon' ? t('team.errors.tooSoon', { minutes: result.minutes }) : t(`team.errors.${result.reason}`),
+      status: 'success',
+      message: t('team.invite.made', { name: person ? localName(locale, person.nameAr, person.nameEn) : '', date: formatDate(result.endsAt, locale) }),
+      share: { url: result.url, whatsapp: `https://wa.me/${to}?text=${encodeURIComponent(text)}` },
     };
   }
 

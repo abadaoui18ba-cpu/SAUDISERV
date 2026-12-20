@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { signOutAction, signOutOthersAction } from '@/app/(auth)/actions';
 import { savePreferencesAction } from '@/app/actions/preferences';
 import { RadioCards, SubmitButton } from '@/components/forms/fields';
+import { PasswordCard } from './PasswordCard';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
@@ -14,6 +15,7 @@ import { formatSaudiMobile } from '@/domain/phone';
 import { isTheme, THEME_COOKIE } from '@/i18n/config';
 import { localName, ltr } from '@/i18n/text';
 import { currentAdmin } from '@/server/admins';
+import { accountDetails, isFresh } from '@/server/auth/accounts';
 import { currentSession, otherSessionCount } from '@/server/auth/session';
 import { requireViewer } from '@/server/viewer';
 
@@ -21,21 +23,32 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('account'))('title') };
 }
 
-/** The person's own account: number, language and theme, shops, sign out here or on the other devices. */
+/** The person's own account: how they sign in and their password, language and theme, shops, sign out here or on the other devices. */
 export default async function AccountPage({ searchParams }: { searchParams: Promise<{ others?: string | string[] }> }) {
   const viewer = await requireViewer();
   const [t, locale, jar, session, search] = await Promise.all([getTranslations(), getLocale(), cookies(), currentSession(), searchParams]);
   const themeCookie = jar.get(THEME_COOKIE)?.value;
   const theme = isTheme(themeCookie) ? themeCookie : 'system';
-  const [others, admin] = await Promise.all([session ? otherSessionCount(session) : 0, currentAdmin()]);
+  const [others, admin, account] = await Promise.all([session ? otherSessionCount(session) : 0, currentAdmin(), accountDetails(viewer.userId)]);
 
   return (
     <>
       <PageHeader title={t('account.title')} subtitle={t('account.lead')} />
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))] items-start gap-4">
-        <Card title={t('account.mobile')}>
-          <p className="m-0 text-[18px] font-semibold [font-variant-numeric:tabular-nums]">{ltr(formatSaudiMobile(viewer.mobile))}</p>
-          <p className="m-0 text-[12.5px] text-muted">{t('account.mobileHint')}</p>
+        <Card title={t('account.details')} titleId="account-details">
+          <DefinitionList
+            items={[
+              ...(account.name ? [{ key: 'name', term: t('team.name'), value: account.name }] : []),
+              ...(account.email ? [{ key: 'email', term: t('account.email'), value: <bdi dir="ltr">{account.email}</bdi> }] : []),
+              ...(account.mobile ? [{ key: 'mobile', term: t('account.mobile'), value: ltr(formatSaudiMobile(account.mobile)) }] : []),
+              ...(account.google ? [{ key: 'google', term: t('account.google'), value: t('account.googleLinked') }] : []),
+            ]}
+          />
+          <p className="m-0 text-[12.5px] text-muted">{t('account.signInHint')}</p>
+        </Card>
+
+        <Card title={t('account.password.title')} titleId="password">
+          <PasswordCard account={account} fresh={session ? isFresh(session.signedInAt) : false} />
         </Card>
 
         <Card title={t('account.shops')}>

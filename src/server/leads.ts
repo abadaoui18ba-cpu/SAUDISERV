@@ -130,7 +130,7 @@ export type LeadRow = {
   landingPage: string | null;
   device: string | null;
   /** The account first signed in on this browser */
-  account: { id: string; mobile: string; createdAt: Date } | null;
+  account: { id: string; email: string | null; mobile: string | null; createdAt: Date } | null;
   shops: LeadShop[];
   /** Since it was first seen: pages opened, visits, and their time on screen */
   pages: number;
@@ -158,6 +158,7 @@ export async function leadList(since: Date, filter: LeadFilter, page: number): P
       landing_page: string | null;
       device: string | null;
       user_id: string | null;
+      email: string | null;
       mobile: string | null;
       account_at: Date | null;
       pages: number;
@@ -172,7 +173,7 @@ export async function leadList(since: Date, filter: LeadFilter, page: number): P
        LIMIT ${LEADS_PAGE_SIZE + 1} OFFSET ${offset}
     )
     SELECT l.id, l.first_seen_at, l.last_seen_at, l.referrer, l.utm_source, l.utm_campaign, l.landing_page, l.device,
-           l.user_id, u.mobile, u.created_at AS account_at, s.pages, s.visits, s.seconds
+           l.user_id, u.email, u.mobile, u.created_at AS account_at, s.pages, s.visits, s.seconds
       FROM listed l
       LEFT JOIN users u ON u.id = l.user_id
       CROSS JOIN LATERAL (
@@ -198,7 +199,7 @@ export async function leadList(since: Date, filter: LeadFilter, page: number): P
       utmCampaign: r.utm_campaign,
       landingPage: r.landing_page,
       device: r.device,
-      account: r.user_id && r.mobile && r.account_at ? { id: r.user_id, mobile: r.mobile, createdAt: r.account_at } : null,
+      account: r.user_id && r.account_at ? { id: r.user_id, email: r.email, mobile: r.mobile, createdAt: r.account_at } : null,
       shops: r.user_id ? shops.filter((s) => s.userId === r.user_id) : [],
       pages: r.pages,
       visits: r.visits,
@@ -234,10 +235,10 @@ export type LeadDetail = {
   campaign: { source: string | null; medium: string | null; campaign: string | null; term: string | null; content: string | null };
   landingPage: string | null;
   device: string | null;
-  account: { id: string; mobile: string; createdAt: Date } | null;
+  account: { id: string; email: string | null; mobile: string | null; createdAt: Date } | null;
   shops: LeadShop[];
   /** Every account signed in on this browser, by id */
-  accounts: Map<string, string>;
+  accounts: Map<string, { email: string | null; mobile: string | null }>;
   /** The latest pages, newest first (LEAD_PAGE_VIEWS at most), and how many there are in all */
   views: LeadView[];
   totalViews: number;
@@ -264,7 +265,7 @@ export async function leadDetail(visitorId: string): Promise<LeadDetail | null> 
       utmContent: true,
       landingPage: true,
       device: true,
-      user: { select: { id: true, mobile: true, createdAt: true } },
+      user: { select: { id: true, email: true, mobile: true, createdAt: true } },
     },
   });
   if (!v) return null;
@@ -280,7 +281,7 @@ export async function leadDetail(visitorId: string): Promise<LeadDetail | null> 
   ]);
   const accountIds = signedIn.flatMap((r) => (r.userId ? [r.userId] : []));
   const [users, shops, names, otherBrowsers] = await Promise.all([
-    accountIds.length ? db().user.findMany({ where: { id: { in: accountIds } }, select: { id: true, mobile: true } }) : Promise.resolve([]),
+    accountIds.length ? db().user.findMany({ where: { id: { in: accountIds } }, select: { id: true, email: true, mobile: true } }) : Promise.resolve([]),
     leadShops(v.user ? [v.user.id] : []),
     shopNames(views.map((view) => view.shopId)),
     v.user
@@ -303,7 +304,7 @@ export async function leadDetail(visitorId: string): Promise<LeadDetail | null> 
     device: v.device,
     account: v.user,
     shops,
-    accounts: new Map(users.map((u) => [u.id, u.mobile])),
+    accounts: new Map(users.map((u) => [u.id, { email: u.email, mobile: u.mobile }])),
     views,
     totalViews: totals._count,
     totalSeconds: totals._sum.seconds ?? 0,
@@ -325,6 +326,7 @@ export type VisitExportRow = {
   utmMedium: string | null;
   utmCampaign: string | null;
   device: string | null;
+  email: string | null;
   mobile: string | null;
   shopId: string | null;
 };
@@ -347,12 +349,13 @@ export async function visitExport(since: Date): Promise<{ rows: VisitExportRow[]
       utm_medium: string | null;
       utm_campaign: string | null;
       device: string | null;
+      email: string | null;
       mobile: string | null;
       shop_id: string | null;
     }[]
   >`
     SELECT p.started_at, p.visitor_id, p.page, p.language, p.seconds, p.scrolled, p.referrer, p.utm_source, p.utm_medium, p.utm_campaign,
-           v.device, u.mobile, p.shop_id
+           v.device, u.email, u.mobile, p.shop_id
       FROM page_views p
       JOIN visitors v ON v.id = p.visitor_id
       LEFT JOIN users u ON u.id = p.user_id
@@ -373,6 +376,7 @@ export async function visitExport(since: Date): Promise<{ rows: VisitExportRow[]
       utmMedium: r.utm_medium,
       utmCampaign: r.utm_campaign,
       device: r.device,
+      email: r.email,
       mobile: r.mobile,
       shopId: r.shop_id,
     })),

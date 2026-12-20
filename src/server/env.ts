@@ -27,11 +27,25 @@ const schema = z.object({
   TRUSTED_PROXY_HOPS: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(1).max(5).default(1)),
   /** The worker answers GET /health on this port once it runs jobs (the browser tests wait for it). Unset: no health port. */
   WORKER_HEALTH_PORT: optional(z.coerce.number().int().min(1).max(65535)),
+  /**
+   * Signing in with Google (src/server/auth/google.ts): the OAuth client made in Google Cloud for this
+   * site, whose redirect address is APP_URL/api/auth/google/callback. Both unset: no Google button.
+   */
+  GOOGLE_CLIENT_ID: optional(z.string().min(10)),
+  GOOGLE_CLIENT_SECRET: optional(z.string().min(10)),
+  /** Where people write to Khayt's team, shown on the forgot-password page. Unset: the page names no address. */
+  SUPPORT_EMAIL: optional(z.email()),
 }).superRefine((e, ctx) => {
+  if (!e.GOOGLE_CLIENT_ID !== !e.GOOGLE_CLIENT_SECRET) {
+    ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither.' });
+  }
   // A built app never runs on a value copied from .env.example: whoever read the file could make the hashes.
   if (e.NODE_ENV !== 'production') return;
   if (e.AUTH_SECRET.startsWith(EXAMPLE_PREFIX)) {
     ctx.addIssue({ code: 'custom', path: ['AUTH_SECRET'], message: 'AUTH_SECRET is the example from .env.example. Set a random value (for example: openssl rand -base64 48).' });
+  }
+  if (e.GOOGLE_CLIENT_SECRET?.startsWith(EXAMPLE_PREFIX)) {
+    ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'GOOGLE_CLIENT_SECRET is the example from .env.example. Set the client secret from Google Cloud, or leave both Google values unset.' });
   }
   if (e.DEV_OUTBOX_KEY?.startsWith(EXAMPLE_PREFIX)) {
     ctx.addIssue({ code: 'custom', path: ['DEV_OUTBOX_KEY'], message: 'DEV_OUTBOX_KEY is the example from .env.example. Set a random value, or leave it unset.' });

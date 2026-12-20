@@ -3,10 +3,9 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { Fragment, type ReactNode } from 'react';
-import { requestCodeAction } from '@/app/(auth)/actions';
 import { Wordmark } from '@/components/brand/Wordmark';
-import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
-import { SubmitButton, TextField } from '@/components/forms/fields';
+import { GoogleButton, OrLine } from '@/components/auth/GoogleButton';
+import { SignUpForm } from '@/components/auth/SignUpForm';
 import { LanguageSwitch } from '@/components/shell/LanguageSwitch';
 import { addWorkDays, riyadhDay, type Day } from '@/domain/calendar';
 import { APPROVAL_LINK_DAYS } from '@/domain/design';
@@ -17,6 +16,7 @@ import { PIN_LENGTH } from '@/domain/production';
 import { DEFAULT_SETTINGS } from '@/domain/settings';
 import { isLocale } from '@/i18n/config';
 import { formatDay, formatMoney, formatTime } from '@/i18n/format';
+import { googleConfigured } from '@/server/auth/google';
 import { ApprovalDemo } from './ApprovalDemo';
 import { SAMPLE_ORDER, STAGE_OWNER, TAG_COLOURS, TAG_GROUPS, TAG_OPTIONS } from './content';
 import { DesignProvider } from './DesignContext';
@@ -47,14 +47,15 @@ const SAMPLES: readonly { key: ServiceKey; marked?: boolean }[] = [{ key: 'confi
 /**
  * The page that presents Khayt to a shop owner who isn't signed in (the approved landing design).
  * Everything on it is the product's: its rules, wording and numbers come from the code, its
- * screens are captures of the demo shop, and signing up is the product's own sign-in by mobile
- * number. Things the product doesn't do yet are not on it.
+ * screens are captures of the demo shop, and signing up is the product's own sign-up form (and
+ * Google, when it is set up). Things the product doesn't do yet are not on it.
  */
 export async function Landing() {
   const requested = await getLocale();
   const locale = isLocale(requested) ? requested : 'ar';
   const [t, ta, messages] = await Promise.all([getTranslations('landing'), getTranslations('auth'), getMessages()]);
   const tr = await getTranslations();
+  const google = googleConfigured();
 
   const brand = t('nav.label');
   const shop = t('messages.shop');
@@ -373,19 +374,21 @@ export async function Landing() {
                     <p className={s.lede}>{t('start.lede')}</p>
                   </div>
                   <div className={`${s.formCard} ${s.paper}`}>
-                    <ActionForm action={requestCodeAction} className={s.form}>
-                      <TextField name="mobile" label={ta('signIn.mobile')} type="tel" inputMode="tel" autoComplete="tel" dir="ltr" placeholder="05X XXX XXXX" />
-                      <FormMessage />
-                      <SubmitButton className="justify-self-start">{ta('signIn.submit')}</SubmitButton>
-                    </ActionForm>
+                    <SignUpForm className={s.form} />
+                    {google ? (
+                      <div className={s.form}>
+                        <OrLine label={ta('signIn.or')} />
+                        <GoogleButton label={ta('google.button')} />
+                      </div>
+                    ) : null}
                     <div className={s.stepsBox}>
                       <p id="start-steps" className={s.stepsName}>
                         {t('start.steps.label')}
                       </p>
                       <ol className={s.steps} aria-labelledby="start-steps">
-                        <li>{t('start.steps.code')}</li>
                         <li>{t('start.steps.shop')}</li>
                         <li>{t('start.steps.setup')}</li>
+                        <li>{t('start.steps.team')}</li>
                       </ol>
                     </div>
                   </div>

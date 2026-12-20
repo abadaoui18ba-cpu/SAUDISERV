@@ -8,7 +8,7 @@ import { Chip } from '@/components/ui/Chip';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegLinks } from '@/components/ui/SegLinks';
-import { formatSaudiMobile } from '@/domain/phone';
+import { accountName } from '@/domain/accounts';
 import { clockTime, LEAD_FILTERS, LEAD_PERIODS, leadFilterOf, leadPeriodOf, type LeadFilter, type LeadPeriod } from '@/domain/tracking';
 import { formatDateTime } from '@/i18n/format';
 import { localName, ltr } from '@/i18n/text';
@@ -210,7 +210,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
                     <td className="max-w-[260px]">
                       {row.account ? (
                         <span className="flex flex-col">
-                          <span className="whitespace-nowrap [font-variant-numeric:tabular-nums]">{ltr(formatSaudiMobile(row.account.mobile))}</span>
+                          <span className="whitespace-nowrap [font-variant-numeric:tabular-nums]">{ltr(accountName(row.account))}</span>
                           {row.shops.map((shop) => (
                             <span key={shop.shopId} className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
                               <bdi>{localName(locale, shop.nameAr, shop.nameEn)}</bdi>

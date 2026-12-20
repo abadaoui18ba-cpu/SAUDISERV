@@ -10,8 +10,9 @@ import { canManageShop, type Role } from '@/domain/roles';
 export interface Viewer {
   userId: string;
   sessionId: string;
-  /** E.164 */
-  mobile: string;
+  /** The account's number (E.164) and email address: either may be missing */
+  mobile: string | null;
+  email: string | null;
   tenantId: string;
   staffId: string;
   role: Role;

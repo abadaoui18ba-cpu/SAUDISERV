@@ -34,6 +34,7 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
     userId: session.userId,
     sessionId: session.id,
     mobile: session.mobile,
+    email: session.email,
     tenantId,
     staffId: seat.id,
     role: seat.role,

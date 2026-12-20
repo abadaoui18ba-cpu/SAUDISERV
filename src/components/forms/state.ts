@@ -11,6 +11,8 @@ export interface FormState {
   values?: Record<string, string>;
   /** A way on from the message, e.g. to the customer who already has a number. */
   link?: { href: string; label: string };
+  /** A private link shown once, to copy or to send on WhatsApp (a team invitation). */
+  share?: { url: string; whatsapp: string };
 }
 
 export const IDLE: FormState = { status: 'idle' };

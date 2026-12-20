@@ -5,7 +5,7 @@
 #   docker compose run --rm tools pnpm db:seed       demo shop "Al Noor Tailoring" (optional)
 #   docker compose --profile app up -d               the app on http://localhost:3000 and the job worker
 #   docker compose run --rm -v ./backups:/app/backups tools pnpm backup   back up everything (docs/operations.md)
-#   docker compose run --rm tools pnpm admin add 05XXXXXXXX               let someone from Khayt's team see the visits
+#   docker compose run --rm tools pnpm admin add you@example.com          let someone from Khayt's team see the visits
 # On a server, deploy/setup-server.sh does all of this and puts Caddy (profile "public") in front for HTTPS
 # (docs/operations.md, "The server").
 name: khayt
@@ -28,6 +28,10 @@ x-app-env: &app-env
   TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
   SMS_DRIVER: ${SMS_DRIVER:-dev}
   DEV_OUTBOX_KEY: ${DEV_OUTBOX_KEY:-}
+  # Signing in with Google, and the address on the forgot-password page: both optional (.env.example).
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
 
 services:
   db:

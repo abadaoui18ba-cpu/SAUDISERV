@@ -69,6 +69,7 @@ async function viewerAs(s: TestShop, role: Role, dailyCapacity: number | null = 
     userId: randomUUID(),
     sessionId: 'test',
     mobile: '+966500000000',
+    email: null,
     tenantId: s.tenantId,
     staffId: staff.id,
     role,

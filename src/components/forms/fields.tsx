@@ -83,6 +83,59 @@ export function TextField({ name, label, hint, optional, defaultValue, className
   );
 }
 
+/**
+ * A password, with a button that shows what was typed (easy to mistype on a phone). The server
+ * never sends a password back, so a refused form shows this field empty.
+ */
+export function PasswordField({
+  name,
+  label,
+  hint,
+  autoComplete,
+  className,
+  ...input
+}: { name: string; label: ReactNode; hint?: ReactNode; autoComplete: 'current-password' | 'new-password'; className?: string } & Omit<
+  ComponentProps<'input'>,
+  'name' | 'type' | 'defaultValue' | 'value' | 'className' | 'id' | 'autoComplete'
+>) {
+  const t = useTranslations('forms');
+  const f = useField(name);
+  const [shown, setShown] = useState(false);
+  return (
+    <div className={`flex flex-col gap-1 ${className ?? ''}`}>
+      <Label htmlFor={f.id} label={label} />
+      {/* Typed left to right, like the email address above it; the button sits at the field's end. */}
+      <div className="relative" dir="ltr">
+        <input
+          id={f.id}
+          name={name}
+          type={shown ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-invalid={f.error ? true : undefined}
+          aria-describedby={describedBy(f, hint)}
+          className={`${INPUT} pe-11`}
+          {...input}
+        />
+        <button
+          type="button"
+          onClick={() => setShown((s) => !s)}
+          aria-pressed={shown}
+          aria-controls={f.id}
+          title={t('showPassword')}
+          className="absolute inset-y-0 end-0 grid w-11 cursor-pointer place-items-center rounded-e-lg text-muted hover:text-ink"
+        >
+          <Icon name={shown ? 'eyeOff' : 'eye'} />
+          <span className="sr-only">{t('showPassword')}</span>
+        </button>
+      </div>
+      <Help hint={hint} hintId={f.hintId} error={f.error} errorId={f.errorId} />
+    </div>
+  );
+}
+
 export function TextArea({
   name,
   label,

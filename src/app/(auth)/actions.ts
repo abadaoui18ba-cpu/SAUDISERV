@@ -3,23 +3,155 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
+import { INVITE_DAYS, PASSWORD, RESET_LINK_MINUTES, safeNext } from '@/domain/accounts';
 import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
-import { MAX_SHOPS_PER_PERSON } from '@/domain/shop';
+import { MAX_SHOPS_PER_PERSON, NAME_MAX } from '@/domain/shop';
 import { cleanCode, SIGN_IN_CODE } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
+import { createPasswordAccount, resetAccount, resetPassword, signInWithPassword, type NewAccountResult } from '@/server/auth/accounts';
 import { pendingCodeMobile, requestSignInCode, verifySignInCode, type RequestCodeResult } from '@/server/auth/codes';
-import { acceptInvitation, declineInvitation, listMemberships } from '@/server/auth/memberships';
+import { listMemberships } from '@/server/auth/memberships';
 import { currentSession, endOtherSessions, endSession, rememberSentCode, sentCodeId, setActiveShop, startSession } from '@/server/auth/session';
 import { FormReader } from '@/server/form';
-import { isUuid } from '@/server/ids';
 import { syncPreferencesAtSignIn } from '@/server/preferences';
 import { clientAddress, userAgent } from '@/server/request';
-import { createShop } from '@/server/shops';
+import { createShop, webAddressIn } from '@/server/shops';
+import { invitationByToken, joinWithInvitation } from '@/server/team';
 
 async function locale() {
   const l = await getLocale();
   return isLocale(l) ? l : 'ar';
 }
+
+/**
+ * Signs this browser in to a verified account, then opens: the invitation page it came from, the
+ * shop it just made or joined, its only shop, or the choice of shops.
+ */
+async function enter(userId: string, to: { next?: string | null; tenantId?: string | null } = {}): Promise<never> {
+  let tenantId = to.tenantId ?? null;
+  if (!tenantId && !to.next) {
+    const memberships = await listMemberships({ userId });
+    tenantId = memberships.length === 1 ? (memberships[0]?.tenantId ?? null) : null;
+  }
+  await startSession({ userId, userAgent: await userAgent(), activeTenantId: tenantId });
+  await syncPreferencesAtSignIn(userId);
+  redirect(to.next ?? (tenantId ? '/' : '/sign-in/shop'));
+}
+
+/* ---------------------------------------------------------------- Email address and password */
+
+/** Why a new account wasn't made, on the form. `signIn`: where the person signs in instead. */
+async function refusedAccount(form: FormReader, result: Exclude<NewAccountResult, { ok: true }>, signIn: string): Promise<FormState> {
+  const t = await getTranslations('auth.errors');
+  switch (result.reason) {
+    case 'emailTaken':
+      form.fail('email', t('emailTaken'));
+      return { ...form.refused(t('emailTaken')), link: { href: signIn, label: t('signInInstead') } };
+    case 'tooMany':
+      return form.refused(t('tooManyAccounts', { minutes: result.minutes }));
+    case 'busy':
+      return form.refused(t('busyAccounts'));
+  }
+}
+
+/**
+ * Sign-up (decision 254): the owner's full name, the shop's name, an email address and a
+ * password make the account, the shop with its first branch, and the owner's place in it.
+ */
+export async function signUpAction(_: FormState, formData: FormData): Promise<FormState> {
+  if (await currentSession()) redirect('/sign-up');
+  const form = await FormReader.from(formData);
+  const name = form.text('name', { required: true, max: NAME_MAX });
+  const shopName = form.text('shopName', { required: true });
+  const email = form.email('email', { required: true });
+  const password = form.newPassword('password', email);
+  // Checked before the account is made, so a refused name doesn't leave an account without a shop.
+  if (shopName && webAddressIn(shopName, null)) form.fail('shopName', (await getTranslations('forms'))('webAddress'));
+  if (!form.ok || !name || !shopName || !email || !password) return form.refused();
+
+  const created = await createPasswordAccount({ name, email, password, address: await clientAddress() });
+  if (!created.ok) return refusedAccount(form, created, '/sign-in');
+  const shop = await createShop({ userId: created.userId, mobile: null }, { shopNameAr: shopName, shopNameEn: null, ownerNameAr: name });
+  return enter(created.userId, { tenantId: shop.ok ? shop.tenantId : null });
+}
+
+/** Sign-in with an email address and a password. `next`: the invitation page that asked for it. */
+export async function signInAction(_: FormState, formData: FormData): Promise<FormState> {
+  const t = await getTranslations('auth.errors');
+  const form = await FormReader.from(formData);
+  const next = safeNext(form.raw('next'));
+  const email = form.email('email', { required: true });
+  const password = form.password('password');
+  if (!form.ok || !email || !password) return form.refused();
+  // Longer than any password Khayt accepts: wrong, without the work of checking it.
+  if (password.length > PASSWORD.max * 4) return form.refused(t('wrongPassword'));
+
+  const result = await signInWithPassword({ email, password, address: await clientAddress() });
+  if (!result.ok) return form.refused(result.reason === 'tooMany' ? t('tooManyPasswords', { minutes: result.minutes }) : t('wrongPassword'));
+  return enter(result.userId, { next });
+}
+
+/** The invitation page a form names, when its token has the right form. */
+function joinPage(formData: FormData): { token: string; page: string } | null {
+  const token = String(formData.get('token') ?? '');
+  const page = safeNext(`/join/${token}`);
+  return page ? { token, page } : null;
+}
+
+/** Joins the shop an invitation link invites to, with the account signed in. */
+export async function joinAction(_: FormState, formData: FormData): Promise<FormState> {
+  const t = await getTranslations('auth.join');
+  const link = joinPage(formData);
+  if (!link) return { status: 'error', message: t('closed', { days: INVITE_DAYS }) };
+  const session = await currentSession();
+  if (!session) redirect(link.page);
+
+  const joined = await joinWithInvitation(link.token, session.userId);
+  if (!joined.ok) {
+    return joined.reason === 'alreadyMember'
+      ? { status: 'error', message: t('alreadyMember'), link: { href: '/sign-in/shop', label: t('openShops') } }
+      : { status: 'error', message: t('closed', { days: INVITE_DAYS }) };
+  }
+  await setActiveShop(session.id, joined.tenantId);
+  redirect('/');
+}
+
+/** An invitation's page, signed out: a new account (name, email address, password) that joins the shop. */
+export async function joinSignUpAction(_: FormState, formData: FormData): Promise<FormState> {
+  const t = await getTranslations('auth.join');
+  const form = await FormReader.from(formData);
+  const link = joinPage(formData);
+  if (!link) return form.refused(t('closed', { days: INVITE_DAYS }));
+  if (await currentSession()) redirect(link.page);
+  const name = form.text('name', { required: true, max: NAME_MAX });
+  const email = form.email('email', { required: true });
+  const password = form.newPassword('password', email);
+  if (!form.ok || !name || !email || !password) return form.refused();
+  // A link that closed while the form was open doesn't leave an account behind.
+  if (!(await invitationByToken(link.token))) return form.refused(t('closed', { days: INVITE_DAYS }));
+
+  const created = await createPasswordAccount({ name, email, password, address: await clientAddress() });
+  if (!created.ok) return refusedAccount(form, created, `/sign-in?${new URLSearchParams({ next: link.page }).toString()}`);
+  const joined = await joinWithInvitation(link.token, created.userId);
+  return enter(created.userId, { tenantId: joined.ok ? joined.tenantId : null });
+}
+
+/** A new password from a link Khayt's team made (decision 259): it signs in, and every other device out. */
+export async function resetPasswordAction(_: FormState, formData: FormData): Promise<FormState> {
+  const t = await getTranslations('auth.reset');
+  const form = await FormReader.from(formData);
+  const token = form.raw('token');
+  const account = await resetAccount(token);
+  if (!account) return form.refused(t('closed', { hours: RESET_LINK_MINUTES / 60 }));
+  const password = form.newPassword('password', account.email);
+  if (!form.ok || !password) return form.refused();
+
+  const done = await resetPassword(token, password);
+  if (!done) return form.refused(t('closed', { hours: RESET_LINK_MINUTES / 60 }));
+  return enter(done.userId);
+}
+
+/* ---------------------------------------------------------------- Mobile number and code */
 
 async function refusedCode(result: Exclude<RequestCodeResult, { ok: true }>): Promise<string> {
   const t = await getTranslations('auth.errors');
@@ -74,13 +206,7 @@ export async function verifyCodeAction(_: FormState, formData: FormData): Promis
           : t(result.reason);
     return { status: 'error', errors: { code: error } };
   }
-
-  const memberships = await listMemberships({ userId: result.userId, mobile: result.mobile });
-  const members = memberships.filter((m) => m.status === 'member');
-  const only = members.length === 1 && memberships.length === 1 ? members[0]?.tenantId : undefined;
-  await startSession({ userId: result.userId, userAgent: await userAgent(), activeTenantId: only ?? null });
-  await syncPreferencesAtSignIn(result.userId);
-  redirect(only ? '/' : '/sign-in/shop');
+  return enter(result.userId);
 }
 
 /** "Send a new code", from the code page. */
@@ -96,6 +222,8 @@ export async function resendCodeAction(_: FormState): Promise<FormState> {
   return { status: 'success', message: t('code.resent') };
 }
 
+/* ---------------------------------------------------------------- Shops and signing out */
+
 async function signedIn() {
   const session = await currentSession();
   if (!session) redirect('/sign-in');
@@ -106,46 +234,28 @@ async function signedIn() {
 export async function chooseShopAction(formData: FormData): Promise<void> {
   const session = await signedIn();
   const tenantId = formData.get('tenantId');
-  const memberships = await listMemberships({ userId: session.userId, mobile: session.mobile });
-  const chosen = memberships.find((m) => m.status === 'member' && m.tenantId === tenantId);
+  const memberships = await listMemberships({ userId: session.userId });
+  const chosen = memberships.find((m) => m.tenantId === tenantId);
   if (!chosen) redirect('/sign-in/shop');
   await setActiveShop(session.id, chosen.tenantId);
   redirect('/');
 }
 
-export async function acceptInvitationAction(_: FormState, formData: FormData): Promise<FormState> {
-  const session = await signedIn();
-  const tenantId = String(formData.get('tenantId') ?? '');
-  const staffId = String(formData.get('staffId') ?? '');
-  const joined = await acceptInvitation({ userId: session.userId, mobile: session.mobile }, tenantId, staffId);
-  if (!joined) return { status: 'error', message: (await getTranslations('auth.shops'))('joinFailed') };
-  await setActiveShop(session.id, tenantId);
-  redirect('/');
-}
-
-export async function declineInvitationAction(formData: FormData): Promise<void> {
-  const session = await signedIn();
-  const tenantId = String(formData.get('tenantId') ?? '');
-  const staffId = String(formData.get('staffId') ?? '');
-  if (isUuid(tenantId) && isUuid(staffId)) {
-    await declineInvitation({ userId: session.userId, mobile: session.mobile }, tenantId, staffId);
-  }
-  redirect('/sign-in/shop');
-}
-
-/** Sign-up: the shop, its first branch and the person as owner. */
+/**
+ * A shop for an account that is signed in (one made with Google, or a person adding a shop): its
+ * name, its first branch, and the person as its owner. The English name waits in Setup.
+ */
 export async function createShopAction(_: FormState, formData: FormData): Promise<FormState> {
   const session = await signedIn();
   const form = await FormReader.from(formData);
-  const shopNameAr = form.text('shopNameAr', { required: true });
-  const shopNameEn = form.text('shopNameEn');
-  const ownerNameAr = form.text('ownerName', { required: true });
-  if (!form.ok || !shopNameAr || !ownerNameAr) return form.refused();
+  const shopName = form.text('shopName', { required: true });
+  const name = form.text('name', { required: true, max: NAME_MAX });
+  if (!form.ok || !shopName || !name) return form.refused();
 
-  const created = await createShop({ userId: session.userId, mobile: session.mobile }, { shopNameAr, shopNameEn, ownerNameAr });
+  const created = await createShop({ userId: session.userId, mobile: session.mobile }, { shopNameAr: shopName, shopNameEn: null, ownerNameAr: name });
   if (!created.ok) {
     if (created.reason === 'webAddress') {
-      form.fail(created.field === 'nameAr' ? 'shopNameAr' : 'shopNameEn', (await getTranslations('forms'))('webAddress'));
+      form.fail('shopName', (await getTranslations('forms'))('webAddress'));
       return form.refused();
     }
     return form.refused((await getTranslations('auth.errors'))('tooManyShops', { max: MAX_SHOPS_PER_PERSON }));
@@ -154,10 +264,10 @@ export async function createShopAction(_: FormState, formData: FormData): Promis
   redirect('/');
 }
 
-/** Signs this device out. */
-export async function signOutAction(): Promise<void> {
+/** Signs this device out, then opens the sign-in page, or the invitation page it was on. */
+export async function signOutAction(formData?: FormData): Promise<void> {
   await endSession();
-  redirect('/sign-in');
+  redirect(safeNext(formData?.get('next')) ?? '/sign-in');
 }
 
 /** Signs the account out on every other browser and device (a lost or shared phone); this one stays signed in. */

@@ -7,8 +7,8 @@ import { BackLink } from '@/components/ui/BackLink';
 import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { accountName } from '@/domain/accounts';
 import { riyadhTime } from '@/domain/calendar';
-import { formatSaudiMobile } from '@/domain/phone';
 import { clockTime, visitsOf } from '@/domain/tracking';
 import { formatDate, formatDateTime, formatTime } from '@/i18n/format';
 import { localName, ltr } from '@/i18n/text';
@@ -66,7 +66,7 @@ export default async function LeadPage({ params }: { params: Promise<{ visitor: 
             <>
               <DefinitionList
                 items={[
-                  { key: 'mobile', term: t('detail.account'), value: ltr(formatSaudiMobile(lead.account.mobile)) },
+                  { key: 'mobile', term: t('detail.account'), value: ltr(accountName(lead.account)) },
                   { key: 'made', term: t('detail.accountMade'), value: formatDateTime(lead.account.createdAt, locale) },
                   ...(lead.linkedAt ? [{ key: 'linked', term: t('detail.linked'), value: formatDateTime(lead.linkedAt, locale) }] : []),
                 ]}
@@ -98,9 +98,9 @@ export default async function LeadPage({ params }: { params: Promise<{ visitor: 
             <>
               <h3 className="m-0 text-[13px] font-bold text-muted">{t('detail.accounts')}</h3>
               <ul className="m-0 flex list-none flex-col gap-1 p-0">
-                {otherAccounts.map(([id, mobile]) => (
+                {otherAccounts.map(([id, account]) => (
                   <li key={id} className="[font-variant-numeric:tabular-nums]">
-                    {ltr(formatSaudiMobile(mobile))}
+                    {ltr(accountName(account))}
                   </li>
                 ))}
               </ul>

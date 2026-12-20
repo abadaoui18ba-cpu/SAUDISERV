@@ -44,12 +44,13 @@ export const TENANT_MODELS = [
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**
- * Models shared by all shops, with no tenant_id: accounts, sessions, sign-in codes and the
- * development SMS outbox, which only src/server/auth (and the outbox, src/server/sms.ts) reads and
+ * Models shared by all shops, with no tenant_id: accounts, sessions, sign-in codes, the counted
+ * password tries and sign-ups, and the development SMS outbox, which only src/server/auth (and the
+ * outbox, src/server/sms.ts) reads and
  * writes through db(); the Hijri months, which src/server/seasons.ts only reads; and Khayt's own
  * visits data (admins, visitors, page views), which only src/server/tracking.ts and leads.ts use.
  */
-export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'DevOutboxMessage', 'HijriMonth', 'Admin', 'Visitor', 'PageView'] as const satisfies readonly Prisma.ModelName[];
+export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'AuthAttempt', 'DevOutboxMessage', 'HijriMonth', 'Admin', 'Visitor', 'PageView'] as const satisfies readonly Prisma.ModelName[];
 
 const TENANT_MODEL_SET = new Set<string>(TENANT_MODELS);
 

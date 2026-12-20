@@ -1,20 +1,25 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { AUTH_LINK } from '@/components/auth/links';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton, TextField } from '@/components/forms/fields';
 import { Panel } from '@/components/ui/Panel';
 import { currentSession } from '@/server/auth/session';
-import { requestCodeAction } from '../actions';
+import { requestCodeAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
-  return { title: (await getTranslations('auth.signIn'))('title') };
+  return { title: (await getTranslations('auth.mobile'))('title') };
 }
 
-/** Sign-in and sign-up both start with the mobile number. */
-export default async function SignInPage() {
+/**
+ * Signing in with a mobile number and a texted code, for the accounts made that way (decision
+ * 256). Linked from the sign-in page in development only, where the outbox is the phone.
+ */
+export default async function MobileSignInPage() {
   if (await currentSession()) redirect('/');
-  const t = await getTranslations('auth.signIn');
+  const t = await getTranslations('auth.mobile');
   return (
     <Panel title={t('title')} lead={t('lead')}>
       <ActionForm action={requestCodeAction} className="flex flex-col gap-4">
@@ -31,7 +36,11 @@ export default async function SignInPage() {
         <FormMessage />
         <SubmitButton className="self-start">{t('submit')}</SubmitButton>
       </ActionForm>
-      <p className="m-0 border-t border-line pt-4 text-[12.5px] text-muted">{t('newShop')}</p>
+      <div className="border-t border-line pt-4">
+        <Link href="/sign-in" className={AUTH_LINK}>
+          {t('withEmail')}
+        </Link>
+      </div>
     </Panel>
   );
 }

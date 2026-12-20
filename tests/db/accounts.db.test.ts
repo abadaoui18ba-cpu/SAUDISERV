@@ -1,28 +1,42 @@
 /**
- * Accounts and shop setup through the server services, on the app's database role:
- * sign-in codes and their limits, sign-up, invitations, the owner rule, branches and the
- * nightly clean-up. Text messages go to the development outbox, where the tests read them.
+ * Accounts and shop setup through the server services, on the app's database role: sign-in
+ * codes and their limits, accounts with an email address (passwords, their limits, Google, reset
+ * links), sign-up, invitation links, the owner rule, branches and the nightly clean-up. Text
+ * messages go to the development outbox, where the tests read them.
  */
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
+import { ACCOUNT_LIMITS, INVITE_DAYS, RESET_LINK_MINUTES } from '@/domain/accounts';
 import { MAX_SHOPS_PER_PERSON } from '@/domain/shop';
 import { SIGN_IN_CODE } from '@/domain/signin';
+import {
+  addEmailAndPassword,
+  changePassword,
+  choosePassword,
+  createPasswordAccount,
+  FRESH_MINUTES,
+  resetAccount,
+  resetLinkFor,
+  resetPassword,
+  signInWithGoogle,
+  signInWithPassword,
+} from '@/server/auth/accounts';
 import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { requestSignInCode, pendingCodeMobile, verifySignInCode } from '@/server/auth/codes';
-import { keyedHash } from '@/server/auth/crypto';
-import { acceptInvitation, declineInvitation, listMemberships } from '@/server/auth/memberships';
+import { keyedHash, tokenHash } from '@/server/auth/crypto';
+import { listMemberships } from '@/server/auth/memberships';
 import { endOtherSessions, otherSessionCount } from '@/server/auth/session';
 import { listBranches, saveBranch } from '@/server/branches';
 import { saveGarments } from '@/server/catalog';
 import { db } from '@/server/db';
 import { createShop, getShopProfile, hideChecklist, setupProgress, updateShopProfile } from '@/server/shops';
-import { inviteStaff, listTeam, removeAccess, saveStaff, type StaffInput } from '@/server/team';
+import { invitationByToken, inviteStaff, joinWithInvitation, listTeam, removeAccess, saveStaff, type StaffInput } from '@/server/team';
 import { withTenant } from '@/server/tenant';
-import { PermissionError } from '@/server/viewer';
+import { PermissionError, type Viewer } from '@/server/viewer';
 import { asOwner, dropShops } from './helpers';
 import { codeIn, testPeople } from './people';
 
-const { newMobile, lastText, signIn, viewerOf, newShop, cleanup } = testPeople();
+const { newMobile, newEmail, newAddress, lastText, signIn, signUp, viewerOf, newShop, cleanup } = testPeople();
 
 /** Moves a code's creation time back, as if it had been sent earlier. */
 async function age(codeId: string, seconds: number) {
@@ -206,6 +220,229 @@ describe('sign-in codes', () => {
   });
 });
 
+describe('accounts with an email address', () => {
+  /** A live session of the account, signed in `minutesAgo`. */
+  async function sessionOf(userId: string, minutesAgo = 0) {
+    const created = await db().session.create({
+      data: {
+        userId,
+        tokenHash: `test-${randomBytes(12).toString('hex')}`,
+        createdAt: new Date(Date.now() - minutesAgo * 60_000),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+      },
+    });
+    return { id: created.id, userId, signedInAt: created.createdAt };
+  }
+
+  const live = async (id: string) => (await db().session.findUnique({ where: { id } })) !== null;
+
+  it('makes an account with a password, keeps only its hash, and signs in with it', async () => {
+    const account = await signUp('سالم');
+    const user = await db().user.findUniqueOrThrow({ where: { id: account.userId } });
+    expect(user).toMatchObject({ email: account.email, name: 'سالم', mobile: null, googleSub: null, emailVerifiedAt: null });
+    expect(user.passwordHash).toMatch(/^scrypt\$15\$8\$3\$[\w-]+\$[\w-]+$/);
+    expect(user.passwordHash).not.toContain(account.password);
+
+    const address = newAddress();
+    expect(await signInWithPassword({ email: account.email, password: account.password, address })).toEqual({ ok: true, userId: account.userId });
+    expect(await signInWithPassword({ email: account.email, password: `${account.password}x`, address })).toEqual({ ok: false, reason: 'wrong' });
+    // An address without an account gets the same answer as a wrong password.
+    expect(await signInWithPassword({ email: newEmail(), password: account.password, address })).toEqual({ ok: false, reason: 'wrong' });
+    // One address, one account.
+    expect(await createPasswordAccount({ name: 'آخر', email: account.email, password: 'another password', address: newAddress() })).toEqual({
+      ok: false,
+      reason: 'emailTaken',
+    });
+  });
+
+  it('reads a password the same whichever keyboard typed it', async () => {
+    const email = newEmail();
+    const made = await createPasswordAccount({ name: 'منيرة', email, password: 'cafe\u0301 au lait', address: newAddress() });
+    if (!made.ok) throw new Error(made.reason);
+    expect(await signInWithPassword({ email, password: 'caf\u00e9 au lait', address: newAddress() })).toEqual({ ok: true, userId: made.userId });
+  });
+
+  it('limits wrong passwords for an address; a right one forgets them', async () => {
+    const account = await signUp();
+    const address = newAddress();
+    const wrong = () => signInWithPassword({ email: account.email, password: 'not the password', address });
+    for (let i = 0; i < ACCOUNT_LIMITS.passwordPerEmail - 1; i++) expect(await wrong()).toEqual({ ok: false, reason: 'wrong' });
+    expect(await signInWithPassword({ email: account.email, password: account.password, address })).toMatchObject({ ok: true });
+    for (let i = 0; i < ACCOUNT_LIMITS.passwordPerEmail; i++) expect(await wrong()).toEqual({ ok: false, reason: 'wrong' });
+    // Now even the right password waits.
+    expect(await signInWithPassword({ email: account.email, password: account.password, address })).toEqual({
+      ok: false,
+      reason: 'tooMany',
+      minutes: ACCOUNT_LIMITS.passwordPerEmailMinutes,
+    });
+  });
+
+  it('counts tries sent at once before checking any of them', async () => {
+    const account = await signUp();
+    const address = newAddress();
+    const tries = await Promise.all(
+      Array.from({ length: ACCOUNT_LIMITS.passwordPerEmail + 2 }, () => signInWithPassword({ email: account.email, password: 'not the password', address })),
+    );
+    expect(tries.filter((r) => !r.ok && r.reason === 'wrong')).toHaveLength(ACCOUNT_LIMITS.passwordPerEmail);
+    expect(tries.filter((r) => !r.ok && r.reason === 'tooMany')).toHaveLength(2);
+  });
+
+  it('limits wrong passwords from one network address, whichever addresses they try', async () => {
+    const address = newAddress();
+    await db().authAttempt.createMany({
+      data: Array.from({ length: ACCOUNT_LIMITS.passwordPerAddressHour }, () => ({
+        kind: 'password',
+        emailHash: keyedHash('email', newEmail()),
+        addressHash: keyedHash('address', address),
+        createdAt: new Date(Date.now() - 30 * 60_000),
+      })),
+    });
+    const account = await signUp();
+    expect(await signInWithPassword({ email: account.email, password: account.password, address })).toEqual({ ok: false, reason: 'tooMany', minutes: 30 });
+    // From elsewhere, the account signs in.
+    expect(await signInWithPassword({ email: account.email, password: account.password, address: newAddress() })).toMatchObject({ ok: true });
+  });
+
+  it('limits new accounts from one network address, an address already taken counting too', async () => {
+    const taken = await signUp();
+    const address = newAddress();
+    const make = (email: string) => createPasswordAccount({ name: 'زائر', email, password: 'a long password', address });
+    for (let i = 0; i < ACCOUNT_LIMITS.signUpPerAddressHour - 1; i++) expect(await make(taken.email)).toEqual({ ok: false, reason: 'emailTaken' });
+    expect(await make(newEmail())).toMatchObject({ ok: true });
+    const refused = await make(newEmail());
+    expect(refused).toMatchObject({ ok: false, reason: 'tooMany' });
+    expect(!refused.ok && refused.reason === 'tooMany' && refused.minutes).toBeGreaterThanOrEqual(59);
+  });
+
+  it(`stops new accounts across Khayt after ${ACCOUNT_LIMITS.signUpPerHour} in an hour`, async () => {
+    const flood = `flood-${randomBytes(8).toString('hex')}`;
+    await db().authAttempt.createMany({
+      data: Array.from({ length: ACCOUNT_LIMITS.signUpPerHour }, () => ({ kind: 'sign_up', addressHash: flood, createdAt: new Date(Date.now() - 30 * 60_000) })),
+    });
+    try {
+      expect(await createPasswordAccount({ name: 'زائر', email: newEmail(), password: 'a long password', address: newAddress() })).toEqual({
+        ok: false,
+        reason: 'busy',
+      });
+    } finally {
+      await db().authAttempt.deleteMany({ where: { addressHash: flood } });
+    }
+  });
+
+  it('changes a password given the current one, and signs out every other browser', async () => {
+    const account = await signUp();
+    const here = await sessionOf(account.userId, 600);
+    const phone = await sessionOf(account.userId);
+    const change = (current: string) => changePassword(here, { current, next: 'a new long password', address: newAddress() });
+
+    expect(await change('not the password')).toEqual({ ok: false, reason: 'wrong' });
+    expect(await live(phone.id)).toBe(true);
+    // Not a first password: an old sign-in is enough when the current password is given.
+    expect(await change(account.password)).toEqual({ ok: true, signedOut: 1 });
+    expect(await live(phone.id)).toBe(false);
+    expect(await live(here.id)).toBe(true);
+    expect(await signInWithPassword({ email: account.email, password: account.password, address: newAddress() })).toEqual({ ok: false, reason: 'wrong' });
+    expect(await signInWithPassword({ email: account.email, password: 'a new long password', address: newAddress() })).toMatchObject({ ok: true });
+  });
+
+  it('gives an account made with Google its first password only after a recent sign-in', async () => {
+    const email = newEmail();
+    const google = await signInWithGoogle({ sub: `g-${randomBytes(8).toString('hex')}`, email, name: 'نورة' });
+    if (!google.ok) throw new Error(google.reason);
+
+    expect(await changePassword(await sessionOf(google.userId), { current: 'x', next: 'a new long password', address: null })).toEqual({
+      ok: false,
+      reason: 'noPassword',
+    });
+    expect(await choosePassword(await sessionOf(google.userId, FRESH_MINUTES + 1), 'a new long password')).toEqual({ ok: false, reason: 'notFresh' });
+    expect(await choosePassword(await sessionOf(google.userId), 'a new long password')).toMatchObject({ ok: true });
+    expect(await choosePassword(await sessionOf(google.userId), 'another long password')).toEqual({ ok: false, reason: 'hasPassword' });
+    expect(await signInWithPassword({ email, password: 'a new long password', address: newAddress() })).toEqual({ ok: true, userId: google.userId });
+  });
+
+  it('adds an email address and a password to an account made with a number', async () => {
+    const byNumber = await signIn(newMobile());
+    const email = newEmail();
+    expect(await addEmailAndPassword(await sessionOf(byNumber.userId, FRESH_MINUTES + 1), { email, password: 'a new long password' })).toEqual({
+      ok: false,
+      reason: 'notFresh',
+    });
+    const taken = await signUp();
+    expect(await addEmailAndPassword(await sessionOf(byNumber.userId), { email: taken.email, password: 'a new long password' })).toEqual({
+      ok: false,
+      reason: 'emailTaken',
+    });
+    expect(await addEmailAndPassword(await sessionOf(byNumber.userId), { email, password: 'a new long password' })).toMatchObject({ ok: true });
+    expect(await addEmailAndPassword(await sessionOf(byNumber.userId), { email: newEmail(), password: 'a new long password' })).toEqual({
+      ok: false,
+      reason: 'hasEmail',
+    });
+    expect(await signInWithPassword({ email, password: 'a new long password', address: newAddress() })).toEqual({ ok: true, userId: byNumber.userId });
+    expect(await db().user.findUniqueOrThrow({ where: { id: byNumber.userId } })).toMatchObject({ mobile: byNumber.mobile, email });
+  });
+
+  it('signs in with Google: a new account with the address Google verified, found again by Google’s id', async () => {
+    const sub = `g-${randomBytes(8).toString('hex')}`;
+    const email = newEmail();
+    const first = await signInWithGoogle({ sub, email, name: 'نورة' });
+    expect(first).toMatchObject({ ok: true, created: true });
+    if (!first.ok) return;
+    const user = await db().user.findUniqueOrThrow({ where: { id: first.userId } });
+    expect(user).toMatchObject({ email, name: 'نورة', googleSub: sub, passwordHash: null, mobile: null });
+    expect(user.emailVerifiedAt).not.toBeNull();
+    // Next time too, even after the person changed their address at Google.
+    expect(await signInWithGoogle({ sub, email: newEmail(), name: null })).toEqual({ ok: true, userId: first.userId, created: false });
+  });
+
+  it('never lets Google take an account it didn’t make (decision 258)', async () => {
+    const account = await signUp();
+    expect(await signInWithGoogle({ sub: `g-${randomBytes(8).toString('hex')}`, email: account.email, name: null })).toEqual({ ok: false, reason: 'emailTaken' });
+    expect((await db().user.findUniqueOrThrow({ where: { id: account.userId } })).googleSub).toBeNull();
+  });
+
+  it('sets a new password with a link Khayt’s team made: once, within the hour, signing out everywhere', async () => {
+    const account = await signUp();
+    const phone = await sessionOf(account.userId);
+    expect(await resetLinkFor(newEmail())).toBeNull();
+    const link = await resetLinkFor(account.email);
+    if (!link) throw new Error('no link');
+    expect(link.url).toMatch(/^https?:\/\/[^/]+\/password\/[\w-]{60,80}$/);
+    expect(link.endsAt.getTime() - Date.now()).toBeGreaterThan((RESET_LINK_MINUTES - 1) * 60_000);
+    const token = link.url.split('/').pop() ?? '';
+
+    expect(await resetAccount(token)).toEqual({ userId: account.userId, email: account.email, hasPassword: true });
+    expect(await resetAccount(token, new Date(Date.now() + (RESET_LINK_MINUTES + 1) * 60_000))).toBeNull();
+    // One character of its signature changed.
+    const changed = `${token.slice(0, 50)}${token[50] === 'A' ? 'B' : 'A'}${token.slice(51)}`;
+    expect(await resetAccount(changed)).toBeNull();
+    expect(await resetPassword(changed, 'a new long password')).toBeNull();
+
+    expect(await resetPassword(token, 'a new long password')).toEqual({ userId: account.userId });
+    expect(await live(phone.id)).toBe(false);
+    // Spent: the password it was made for has changed.
+    expect(await resetAccount(token)).toBeNull();
+    expect(await resetPassword(token, 'another long password')).toBeNull();
+    expect(await signInWithPassword({ email: account.email, password: 'a new long password', address: newAddress() })).toMatchObject({ ok: true });
+  });
+
+  it('lets a link set the first password of an account made by Khayt’s team, and forgets the address’s wrong tries', async () => {
+    const email = newEmail();
+    const made = await asOwner((c) =>
+      c.query<{ id: string }>('INSERT INTO users (id, email, updated_at) VALUES (gen_random_uuid(), $1, now()) RETURNING id', [email]),
+    );
+    const userId = made.rows[0]?.id ?? '';
+    const address = newAddress();
+    for (let i = 0; i < ACCOUNT_LIMITS.passwordPerEmail; i++) {
+      expect(await signInWithPassword({ email, password: 'a guess', address })).toEqual({ ok: false, reason: 'wrong' });
+    }
+    const link = await resetLinkFor(email);
+    const token = link?.url.split('/').pop() ?? '';
+    expect(await resetAccount(token)).toEqual({ userId, email, hasPassword: false });
+    expect(await resetPassword(token, 'a new long password')).toEqual({ userId });
+    expect(await signInWithPassword({ email, password: 'a new long password', address })).toEqual({ ok: true, userId });
+  });
+});
+
 describe('sign-up', () => {
   it('creates a shop with a first branch and the person as its joined owner', async () => {
     const owner = await signIn(newMobile());
@@ -213,13 +450,23 @@ describe('sign-up', () => {
 
     const memberships = await listMemberships(owner);
     expect(memberships).toEqual([
-      { tenantId, staffId: expect.any(String), role: 'owner', status: 'member', shopNameAr: 'خياط النخبة', shopNameEn: 'Test shop', isDemo: false },
+      { tenantId, staffId: expect.any(String), role: 'owner', shopNameAr: 'خياط النخبة', shopNameEn: 'Test shop', isDemo: false },
     ]);
     const viewer = await viewerOf(owner, tenantId);
     const branches = await listBranches(viewer);
     expect(branches).toMatchObject([{ nameAr: 'الفرع الرئيسي', nameEn: 'Main branch', kind: 'showroom', active: true, people: 1 }]);
     const audit = await withTenant(tenantId, (tx) => tx.auditLog.findMany({ select: { action: true } }));
     expect(audit.map((a) => a.action)).toEqual(['shop.created']);
+  });
+
+  it('makes a shop for an account with an email address: its owner has no number until one is added', async () => {
+    const owner = await signUp('سالم');
+    const tenantId = await newShop(owner, 'خياط سالم');
+    const viewer = await viewerOf(owner, tenantId);
+    expect(await listMemberships(owner)).toMatchObject([{ tenantId, role: 'owner' }]);
+    expect(await listTeam(viewer)).toMatchObject([
+      { id: viewer.staffId, nameAr: 'المالك', mobile: null, role: 'owner', access: 'joined', account: { email: owner.email, mobile: null } },
+    ]);
   });
 
   it('creates one shop at a time per person: two at once can’t pass the limit', async () => {
@@ -264,61 +511,139 @@ describe('team and invitations', () => {
     ...over,
   });
 
-  it('invites a person by text message; only that number can join', async () => {
+  const tokenOf = (url: string) => url.split('/').pop() ?? '';
+
+  /** Makes a person's invitation link, as the owner does on the team page, and returns its token. */
+  async function linkFor(viewer: Viewer, staffId: string): Promise<string> {
+    const made = await inviteStaff(viewer, staffId);
+    if (!made.ok) throw new Error(made.reason);
+    return tokenOf(made.url);
+  }
+
+  it('invites a person with a link that works once, for 7 days, keeping only its hash', async () => {
     const owner = await signIn(newMobile());
     const tenantId = await newShop(owner, 'محل الدعوات');
     const viewer = await viewerOf(owner, tenantId);
-    const staffMobile = newMobile();
-
-    const added = await saveStaff(viewer, null, person({ branchId: viewer.branchId, mobile: staffMobile }));
+    const added = await saveStaff(viewer, null, person({ branchId: viewer.branchId }));
     if (!added.ok) throw new Error(added.reason);
-    expect((await listTeam(viewer)).find((p) => p.id === added.id)?.access).toBe('none');
+    expect((await listTeam(viewer)).find((p) => p.id === added.id)).toMatchObject({ access: 'none', inviteEndsAt: null, account: null });
 
-    expect(await inviteStaff(viewer, added.id)).toEqual({ ok: true, mobile: staffMobile });
-    const text = await lastText(staffMobile);
-    expect(text).toContain('محل الدعوات');
-    expect(text).toContain('/sign-in');
-    expect(text).toContain('Test shop added you');
-    expect((await listTeam(viewer)).find((p) => p.id === added.id)?.access).toBe('invited');
-    expect(await inviteStaff(viewer, added.id)).toMatchObject({ ok: false, reason: 'tooSoon' });
+    const made = await inviteStaff(viewer, added.id);
+    if (!made.ok) throw new Error(made.reason);
+    expect(made.url).toMatch(/^https?:\/\/[^/]+\/join\/[\w-]{43}$/);
+    expect(made.endsAt.getTime() - Date.now()).toBeGreaterThan((INVITE_DAYS * 24 * 60 - 1) * 60_000);
+    const token = tokenOf(made.url);
+    const row = await withTenant(tenantId, (tx) => tx.staff.findUniqueOrThrow({ where: { id: added.id }, select: { inviteTokenHash: true } }));
+    expect(row.inviteTokenHash).toBe(tokenHash(token));
+    expect((await listTeam(viewer)).find((p) => p.id === added.id)).toMatchObject({ access: 'invited', inviteEndsAt: made.endsAt });
+    expect(await invitationByToken(token)).toEqual({
+      tenantId,
+      staffId: added.id,
+      role: 'reception',
+      nameAr: 'ليلى',
+      nameEn: null,
+      shopNameAr: 'محل الدعوات',
+      shopNameEn: 'Test shop',
+    });
 
-    // Another number can't take the invitation.
-    const stranger = await signIn(newMobile());
-    expect(await listMemberships(stranger)).toEqual([]);
-    expect(await acceptInvitation(stranger, tenantId, added.id)).toBe(false);
-
-    const staff = await signIn(staffMobile);
-    expect(await listMemberships(staff)).toMatchObject([{ tenantId, staffId: added.id, role: 'reception', status: 'invited' }]);
-    expect(await acceptInvitation(staff, tenantId, added.id)).toBe(true);
-    expect(await listMemberships(staff)).toMatchObject([{ tenantId, status: 'member' }]);
-    expect((await listTeam(viewer)).find((p) => p.id === added.id)?.access).toBe('joined');
-    expect(await inviteStaff(viewer, added.id)).toEqual({ ok: false, reason: 'alreadyJoined' });
-
-    // Changing the number disconnects the account; the new number must be invited.
-    const changed = await saveStaff(viewer, added.id, person({ branchId: viewer.branchId, mobile: newMobile() }));
-    expect(changed.ok).toBe(true);
-    expect((await listTeam(viewer)).find((p) => p.id === added.id)?.access).toBe('none');
+    const staff = await signUp('ليلى');
     expect(await listMemberships(staff)).toEqual([]);
+    expect(await joinWithInvitation(token, staff.userId)).toEqual({ ok: true, tenantId });
+    expect(await listMemberships(staff)).toMatchObject([{ tenantId, staffId: added.id, role: 'reception' }]);
+    expect((await listTeam(viewer)).find((p) => p.id === added.id)).toMatchObject({
+      access: 'joined',
+      inviteEndsAt: null,
+      account: { email: staff.email, mobile: null },
+    });
+
+    // Spent: nobody else can use it.
+    expect(await invitationByToken(token)).toBeNull();
+    const stranger = await signUp();
+    expect(await joinWithInvitation(token, stranger.userId)).toEqual({ ok: false, reason: 'invalid' });
+    expect(await listMemberships(stranger)).toEqual([]);
+    expect(await inviteStaff(viewer, added.id)).toEqual({ ok: false, reason: 'alreadyJoined' });
+    const audit = await withTenant(tenantId, (tx) => tx.auditLog.findMany({ where: { entityId: added.id }, select: { action: true } }));
+    expect(audit.map((a) => a.action).sort()).toEqual(['staff.created', 'staff.invited', 'staff.joined']);
   });
 
-  it('lets a person decline, and the owner remove access', async () => {
+  it('replaces a person’s earlier link with a new one, and ends a link after 7 days', async () => {
     const owner = await signIn(newMobile());
     const tenantId = await newShop(owner);
     const viewer = await viewerOf(owner, tenantId);
-    const staffMobile = newMobile();
-    const added = await saveStaff(viewer, null, person({ branchId: viewer.branchId, mobile: staffMobile }));
+    const added = await saveStaff(viewer, null, person({ branchId: viewer.branchId }));
     if (!added.ok) throw new Error(added.reason);
-    const staff = await signIn(staffMobile);
+    const first = await linkFor(viewer, added.id);
+    const second = await linkFor(viewer, added.id);
+    expect(await invitationByToken(first)).toBeNull();
+    expect(await invitationByToken(second)).toMatchObject({ staffId: added.id });
 
-    await inviteStaff(viewer, added.id);
-    expect(await declineInvitation(staff, tenantId, added.id)).toBe(true);
-    expect(await listMemberships(staff)).toEqual([]);
+    await asOwner((c) =>
+      c.query(`UPDATE staff SET invited_at = now() - make_interval(days => $2) - interval '1 minute' WHERE id = $1`, [added.id, INVITE_DAYS]),
+    );
+    expect(await invitationByToken(second)).toBeNull();
+    const late = await signUp();
+    expect(await joinWithInvitation(second, late.userId)).toEqual({ ok: false, reason: 'invalid' });
+    expect((await listTeam(viewer)).find((p) => p.id === added.id)?.access).toBe('none');
+  });
 
-    await asOwner((c) => c.query(`UPDATE staff SET invited_at = now() - interval '1 hour' WHERE id = $1`, [added.id]));
-    await inviteStaff(viewer, added.id);
-    expect(await acceptInvitation(staff, tenantId, added.id)).toBe(true);
+  it('ends a link when the person leaves the team or the owner cancels it, and opens nothing with a made-up one', async () => {
+    const owner = await signIn(newMobile());
+    const tenantId = await newShop(owner);
+    const viewer = await viewerOf(owner, tenantId);
+    const leila = person({ branchId: viewer.branchId });
+    const added = await saveStaff(viewer, null, leila);
+    if (!added.ok) throw new Error(added.reason);
+
+    const beforeLeaving = await linkFor(viewer, added.id);
+    expect(await saveStaff(viewer, added.id, { ...leila, active: false })).toEqual({ ok: true, id: added.id });
+    expect(await invitationByToken(beforeLeaving)).toBeNull();
+    expect(await inviteStaff(viewer, added.id)).toEqual({ ok: false, reason: 'inactive' });
+
+    expect(await saveStaff(viewer, added.id, leila)).toEqual({ ok: true, id: added.id });
+    const cancelled = await linkFor(viewer, added.id);
     expect(await removeAccess(viewer, added.id)).toEqual({ ok: true });
+    expect(await invitationByToken(cancelled)).toBeNull();
+    expect((await listTeam(viewer)).find((p) => p.id === added.id)?.access).toBe('none');
+
+    for (const madeUp of ['', 'short', 'x'.repeat(43), randomBytes(32).toString('base64url'), `${'a'.repeat(42)}/`]) {
+      expect(await invitationByToken(madeUp), madeUp).toBeNull();
+    }
+    expect(await joinWithInvitation(randomBytes(32).toString('base64url'), owner.userId)).toEqual({ ok: false, reason: 'invalid' });
+  });
+
+  it('joins an account to one place per shop, and keeps it joined when the person’s number changes (decision 257)', async () => {
+    const owner = await signIn(newMobile());
+    const tenantId = await newShop(owner);
+    const viewer = await viewerOf(owner, tenantId);
+    const leila = person({ branchId: viewer.branchId, mobile: newMobile() });
+    const first = await saveStaff(viewer, null, leila);
+    const second = await saveStaff(viewer, null, person({ branchId: viewer.branchId, nameAr: 'هند' }));
+    if (!first.ok || !second.ok) throw new Error('not saved');
+    const staff = await signUp();
+    expect(await joinWithInvitation(await linkFor(viewer, first.id), staff.userId)).toEqual({ ok: true, tenantId });
+
+    // The same account can't take a second place in the shop, nor can the owner, who has one.
+    const secondLink = await linkFor(viewer, second.id);
+    expect(await joinWithInvitation(secondLink, staff.userId)).toEqual({ ok: false, reason: 'alreadyMember' });
+    expect(await joinWithInvitation(secondLink, owner.userId)).toEqual({ ok: false, reason: 'alreadyMember' });
+    expect(await invitationByToken(secondLink)).toMatchObject({ staffId: second.id });
+
+    expect(await saveStaff(viewer, first.id, { ...leila, mobile: newMobile() })).toEqual({ ok: true, id: first.id });
+    expect((await listTeam(viewer)).find((p) => p.id === first.id)?.access).toBe('joined');
+    expect(await listMemberships(staff)).toMatchObject([{ tenantId, staffId: first.id }]);
+
+    expect(await removeAccess(viewer, first.id)).toEqual({ ok: true });
     expect(await listMemberships(staff)).toEqual([]);
+  });
+
+  it('makes 30 invitation links a day per shop at most', async () => {
+    const owner = await signIn(newMobile());
+    const tenantId = await newShop(owner);
+    const viewer = await viewerOf(owner, tenantId);
+    const added = await saveStaff(viewer, null, person({ branchId: viewer.branchId }));
+    if (!added.ok) throw new Error(added.reason);
+    for (let i = 0; i < 30; i++) expect(await inviteStaff(viewer, added.id)).toMatchObject({ ok: true });
+    expect(await inviteStaff(viewer, added.id)).toEqual({ ok: false, reason: 'dailyLimit' });
   });
 
   it('keeps an active owner who signs in', async () => {
@@ -329,8 +654,10 @@ describe('team and invitations', () => {
 
     expect(await saveStaff(viewer, viewer.staffId, { ...self, role: 'reception' })).toEqual({ ok: false, reason: 'keepOwner' });
     expect(await saveStaff(viewer, viewer.staffId, { ...self, active: false })).toEqual({ ok: false, reason: 'keepOwner' });
-    expect(await saveStaff(viewer, viewer.staffId, { ...self, mobile: newMobile() })).toEqual({ ok: false, reason: 'keepOwner' });
     expect(await removeAccess(viewer, viewer.staffId)).toEqual({ ok: false, reason: 'keepOwner' });
+    // A new number is the person's contact only: the owner stays signed in to the shop.
+    expect(await saveStaff(viewer, viewer.staffId, { ...self, mobile: newMobile() })).toEqual({ ok: true, id: viewer.staffId });
+    expect(await listMemberships(owner)).toMatchObject([{ tenantId, role: 'owner' }]);
     // An unchanged save is fine.
     expect(await saveStaff(viewer, viewer.staffId, self)).toEqual({ ok: true, id: viewer.staffId });
   });
@@ -339,12 +666,11 @@ describe('team and invitations', () => {
     const first = await signIn(newMobile());
     const tenantId = await newShop(first);
     const firstView = await viewerOf(first, tenantId);
-    const second = await signIn(newMobile());
-    const partner = person({ branchId: firstView.branchId, nameAr: 'الشريك', mobile: second.mobile, role: 'owner' });
+    const second = await signUp();
+    const partner = person({ branchId: firstView.branchId, nameAr: 'الشريك', role: 'owner' });
     const added = await saveStaff(firstView, null, partner);
     if (!added.ok) throw new Error(added.reason);
-    expect(await inviteStaff(firstView, added.id)).toMatchObject({ ok: true });
-    expect(await acceptInvitation(second, tenantId, added.id)).toBe(true);
+    expect(await joinWithInvitation(await linkFor(firstView, added.id), second.userId)).toEqual({ ok: true, tenantId });
     const secondView = await viewerOf(second, tenantId);
 
     const both = await Promise.all([
@@ -375,12 +701,10 @@ describe('team and invitations', () => {
     const owner = await signIn(newMobile());
     const tenantId = await newShop(owner);
     const ownerView = await viewerOf(owner, tenantId);
-    const deskMobile = newMobile();
-    const desk = await saveStaff(ownerView, null, person({ branchId: ownerView.branchId, mobile: deskMobile }));
+    const desk = await saveStaff(ownerView, null, person({ branchId: ownerView.branchId }));
     if (!desk.ok) throw new Error(desk.reason);
-    await inviteStaff(ownerView, desk.id);
-    const deskAccount = await signIn(deskMobile);
-    await acceptInvitation(deskAccount, tenantId, desk.id);
+    const deskAccount = await signUp();
+    await joinWithInvitation(await linkFor(ownerView, desk.id), deskAccount.userId);
     const deskView = await viewerOf(deskAccount, tenantId);
 
     await expect(listTeam(deskView)).rejects.toThrow(PermissionError);
@@ -407,7 +731,6 @@ describe('team and invitations', () => {
     expect(await removeAccess(viewerA, viewerB.staffId)).toEqual({ ok: false, reason: 'notFound' });
     expect(await saveStaff(viewerA, viewerB.staffId, person({ branchId: viewerA.branchId }))).toEqual({ ok: false, reason: 'notFound' });
     expect(await saveStaff(viewerA, null, person({ branchId: viewerB.branchId }))).toEqual({ ok: false, reason: 'branchInactive' });
-    expect(await acceptInvitation(a, shopB, viewerB.staffId)).toBe(false);
     expect((await listTeam(viewerA)).map((p) => p.id)).toEqual([viewerA.staffId]);
   });
 });
@@ -496,7 +819,7 @@ describe('signed in elsewhere', () => {
 });
 
 describe('nightly clean-up', () => {
-  it('deletes old codes, ended sessions and old outbox messages, and keeps the rest', async () => {
+  it('deletes old codes, ended sessions, old outbox messages and day-old tries, and keeps the rest', async () => {
     const mobile = newMobile();
     const account = await signIn(mobile);
     const day = 24 * 60 * 60_000;
@@ -510,9 +833,16 @@ describe('nightly clean-up', () => {
       data: { userId: account.userId, tokenHash: `live-${mobile}`, expiresAt: new Date(Date.now() + day) },
     });
     const oldText = await db().devOutboxMessage.create({ data: { to: mobile, body: 'old', createdAt: new Date(Date.now() - 8 * day) } });
+    const marker = `clean-up-${randomBytes(8).toString('hex')}`;
+    const oldTry = await db().authAttempt.create({ data: { kind: 'password', emailHash: marker, createdAt: new Date(Date.now() - day - 60_000) } });
+    const newTry = await db().authAttempt.create({ data: { kind: 'password', emailHash: marker, createdAt: new Date(Date.now() - 60_000) } });
 
     const deleted = await deleteExpiredAuthData();
     expect(deleted.codes).toBeGreaterThanOrEqual(1);
+    expect(deleted.attempts).toBeGreaterThanOrEqual(1);
+    expect(await db().authAttempt.findUnique({ where: { id: oldTry.id } })).toBeNull();
+    expect(await db().authAttempt.findUnique({ where: { id: newTry.id } })).not.toBeNull();
+    await db().authAttempt.delete({ where: { id: newTry.id } });
     expect(await db().signInCode.findUnique({ where: { id: old.id } })).toBeNull();
     expect(await db().session.findUnique({ where: { id: ended.id } })).toBeNull();
     expect(await db().session.findUnique({ where: { id: live.id } })).not.toBeNull();
