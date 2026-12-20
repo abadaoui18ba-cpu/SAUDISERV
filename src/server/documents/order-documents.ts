@@ -4,7 +4,7 @@ import { orderNumber } from '@/domain/order';
 import { localName } from '@/i18n/text';
 import { invoiceDocument } from '../invoices';
 import { approvedPictures, getOrder, type OrderView } from '../orders';
-import { renderPdf, type Paper } from '../pdf';
+import { PrinterBusy, renderPdf, type Paper } from '../pdf';
 import { measurementUnit } from '../preferences';
 import { getViewer, type Viewer } from '../viewer';
 import { canPrint, type OrderDocument } from './access';
@@ -60,7 +60,8 @@ export async function orderDocumentResponse(document: OrderDocument, segment: st
       headers: { 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${file}"`, 'Cache-Control': 'private, no-store' },
     });
   } catch (error) {
-    console.error(`Printing ${file} failed`, error);
+    if (error instanceof PrinterBusy) console.warn(`Printing ${file}: the printer is busy`);
+    else console.error(`Printing ${file} failed`, error);
     return new Response(null, { status: 303, headers: { Location: `/orders/${order.number}?print=failed`, 'Cache-Control': 'no-store' } });
   }
 }
