@@ -11,9 +11,10 @@ import pg from 'pg';
 /**
  * Tables the app may read and insert into, but never change or delete from. Measurement sets,
  * a design's timeline and its approved versions go when their customer is deleted, by the
- * foreign key's cascade, which runs as the owner. An order's timeline and its payments stay.
+ * foreign key's cascade, which runs as the owner. An order's timeline and its payments stay, and
+ * so does every cash close.
  */
-const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments'];
+const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'cash_closes', 'cash_close_payments'];
 /** Tables the app may change but never delete from: an order is cancelled, never removed. */
 const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items'];
 /** Tables the app has no business reading. */

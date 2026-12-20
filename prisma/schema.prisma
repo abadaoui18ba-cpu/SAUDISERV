@@ -37,29 +37,31 @@ model Tenant {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  branches         Branch[]
-  staff            Staff[]
-  garmentTypes     GarmentType[]
-  addOns           AddOn[]
-  messageTemplates MessageTemplate[]
-  counters         Counter[]
-  auditLogs        AuditLog[]
-  sessions         Session[]
-  customers        Customer[]
-  profiles         CustomerProfile[]
-  measurementSets  MeasurementSet[]
-  accessLogs       AccessLog[]
-  catalogChoices   CatalogChoice[]
-  designs          Design[]
-  designEvents     DesignEvent[]
-  designApprovals  DesignApproval[]
-  designLinks      DesignLink[]
-  orders           Order[]
-  orderItems       OrderItem[]
-  orderEvents      OrderEvent[]
-  payments         Payment[]
-  fittings         Fitting[]
-  workshopDevices  WorkshopDevice[]
+  branches          Branch[]
+  staff             Staff[]
+  garmentTypes      GarmentType[]
+  addOns            AddOn[]
+  messageTemplates  MessageTemplate[]
+  counters          Counter[]
+  auditLogs         AuditLog[]
+  sessions          Session[]
+  customers         Customer[]
+  profiles          CustomerProfile[]
+  measurementSets   MeasurementSet[]
+  accessLogs        AccessLog[]
+  catalogChoices    CatalogChoice[]
+  designs           Design[]
+  designEvents      DesignEvent[]
+  designApprovals   DesignApproval[]
+  designLinks       DesignLink[]
+  orders            Order[]
+  orderItems        OrderItem[]
+  orderEvents       OrderEvent[]
+  payments          Payment[]
+  fittings          Fitting[]
+  workshopDevices   WorkshopDevice[]
+  cashCloses        CashClose[]
+  cashClosePayments CashClosePayment[]
 
   @@map("tenants")
 }
@@ -85,11 +87,12 @@ model Branch {
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant    Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  staff     Staff[]
-  customers Customer[]
-  orders    Order[]
-  payments  Payment[]
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff      Staff[]
+  customers  Customer[]
+  orders     Order[]
+  payments   Payment[]
+  cashCloses CashClose[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -145,6 +148,7 @@ model Staff {
   designLinks     DesignLink[]
   orders          Order[]
   payments        Payment[]
+  cashCloses      CashClose[]
   cutting         OrderItem[]      @relation("ItemCutter")
   sewing          OrderItem[]      @relation("ItemTailor")
   embroidering    OrderItem[]      @relation("ItemEmbroiderer")
@@ -633,6 +637,8 @@ model Order {
   updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
   cancelledAt  DateTime?  @map("cancelled_at") @db.Timestamptz(3)
   cancelReason String?    @map("cancel_reason")
+  /// Handed over to the customer (rule 9)
+  deliveredAt  DateTime?  @map("delivered_at") @db.Timestamptz(3)
 
   tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customer  Customer        @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction)
@@ -713,6 +719,10 @@ enum OrderEventKind {
   created_from_design
   /// A deposit was paid (data: amount, method)
   deposit
+  /// A payment after the deposit (data: amount, method)
+  paid
+  /// Handed over to the customer (data: owed: what the customer still owes; delivery: by the shop's driver)
+  handed_over
   /// The promised date moved (data: from, to)
   promised_changed
   /// data: at
@@ -810,15 +820,72 @@ model Payment {
   amount   Int
   staffId  String        @map("staff_id") @db.Uuid
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
-  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
-  staff  Staff  @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  tenant Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  Order              @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  branch Branch             @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff              @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  closes CashClosePayment[]
 
   @@unique([tenantId, id])
   @@index([tenantId, orderId])
   @@index([tenantId, branchId, at])
   @@map("payments")
+}
+
+/// A showroom's drawer counted and closed for the day (the prototype's cash close): the payments
+/// it covers (those no earlier close covered), what that left expected in the drawer, what was
+/// counted, the difference with its reason, and what stayed in the drawer for the next day.
+/// Append-only: a close is never changed.
+model CashClose {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  branchId     String   @map("branch_id") @db.Uuid
+  /// The day closed, in Riyadh: one close a day per showroom
+  day          DateTime @db.Date
+  at           DateTime @default(now()) @db.Timestamptz(3)
+  /// Halalas, all of them: the cash left in the drawer at the close before
+  openingFloat Int      @map("opening_float")
+  /// Cash taken, and cash given back (positive)
+  cashIn       Int      @map("cash_in")
+  cashOut      Int      @map("cash_out")
+  /// Paid by mada card and by bank transfer, refunds taken off: not in the drawer
+  mada         Int
+  bank         Int
+  /// openingFloat + cashIn − cashOut
+  expected     Int
+  counted      Int
+  /// counted − expected
+  difference   Int
+  /// Left in the drawer for the next day's change
+  kept         Int
+  /// Why the count differs from what was expected
+  reason       String?
+  staffId      String   @map("staff_id") @db.Uuid
+
+  tenant   Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch   Branch             @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff    Staff              @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  payments CashClosePayment[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, branchId, day])
+  @@index([tenantId, branchId, at])
+  @@map("cash_closes")
+}
+
+/// Which payments a close covered: each payment is closed once, by the first close after it.
+model CashClosePayment {
+  tenantId  String @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  closeId   String @map("close_id") @db.Uuid
+  paymentId String @map("payment_id") @db.Uuid
+
+  tenant  Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  close   CashClose @relation(fields: [tenantId, closeId], references: [tenantId, id], onDelete: NoAction)
+  payment Payment   @relation(fields: [tenantId, paymentId], references: [tenantId, id], onDelete: NoAction)
+
+  @@id([tenantId, paymentId])
+  @@index([tenantId, closeId])
+  @@map("cash_close_payments")
 }
 
 enum FittingStatus {

@@ -22,6 +22,7 @@ export interface TestShop {
   orderId: string;
   orderItemId: string;
   paymentId: string;
+  cashCloseId: string;
   fittingId: string;
   /** The workshop tablet's cookie token (only its hash is stored). */
   deviceToken: string;
@@ -118,6 +119,23 @@ export async function createShop(label: string): Promise<TestShop> {
     const payment = await tx.payment.create({
       data: { orderId: order.id, branchId: branch.id, kind: 'deposit', method: 'cash', amount: 14_000, staffId: staff.id },
     });
+    const cashClose = await tx.cashClose.create({
+      data: {
+        branchId: branch.id,
+        day: new Date(new Date().toISOString().slice(0, 10)),
+        openingFloat: 0,
+        cashIn: 14_000,
+        cashOut: 0,
+        mada: 0,
+        bank: 0,
+        expected: 14_000,
+        counted: 14_000,
+        difference: 0,
+        kept: 0,
+        staffId: staff.id,
+      },
+    });
+    await tx.cashClosePayment.create({ data: { closeId: cashClose.id, paymentId: payment.id } });
     const fitting = await tx.fitting.create({ data: { orderId: order.id, at: new Date(Date.now() + 3 * 86_400_000) } });
     const deviceToken = randomBytes(32).toString('base64url');
     const device = await tx.workshopDevice.create({
@@ -146,6 +164,7 @@ export async function createShop(label: string): Promise<TestShop> {
       orderId: order.id,
       orderItemId: item.id,
       paymentId: payment.id,
+      cashCloseId: cashClose.id,
       fittingId: fitting.id,
       deviceToken,
       deviceId: device.id,

@@ -45,6 +45,8 @@ describe('scoped layer: shop A cannot read shop B', () => {
         tx.orderEvent.findMany(),
         tx.payment.findMany(),
         tx.fitting.findMany(),
+        tx.cashClose.findMany(),
+        tx.cashClosePayment.findMany(),
       ]);
       expect(lists[0].map((t) => t.id)).toEqual([a.tenantId]);
       for (const rows of lists.slice(1)) {
@@ -72,6 +74,8 @@ describe('scoped layer: shop A cannot read shop B', () => {
       expect(await tx.orderItem.findUnique({ where: { id: b.orderItemId } })).toBeNull();
       expect(await tx.payment.findUnique({ where: { id: b.paymentId } })).toBeNull();
       expect(await tx.fitting.findUnique({ where: { id: b.fittingId } })).toBeNull();
+      expect(await tx.cashClose.findUnique({ where: { id: b.cashCloseId } })).toBeNull();
+      expect(await tx.cashClosePayment.findMany({ where: { paymentId: b.paymentId } })).toEqual([]);
       // An explicit filter on the other shop does not widen the scope.
       expect(await tx.staff.findMany({ where: { tenantId: b.tenantId } })).toEqual([]);
     });

@@ -89,7 +89,7 @@ type LatestSet = ProfileRow['measurementSets'][number];
 const frozenSet = (set: LatestSet): FrozenMeasurements => ({ setId: set.id, takenAt: set.takenAt.toISOString(), source: set.source, mm: measuresOf(set) });
 
 /** Holds the order's row until the transaction ends, so two people can't change it at once. */
-async function lockOrder(tx: TenantDb, id: string): Promise<void> {
+export async function lockOrder(tx: TenantDb, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id}::uuid FOR UPDATE`;
 }
 
@@ -103,14 +103,14 @@ export async function loadWorkload(tx: TenantDb): Promise<Workload> {
   return { queuedPieces: queued._sum.quantity ?? 0, tailorPiecesPerDay: tailors._sum.dailyCapacity ?? 0 };
 }
 
-interface BranchOption {
+export interface BranchOption {
   id: string;
   nameAr: string;
   nameEn: string | null;
 }
 
 /** Orders are taken and collected at the shop's active showrooms. */
-async function showrooms(tx: TenantDb): Promise<BranchOption[]> {
+export async function showrooms(tx: TenantDb): Promise<BranchOption[]> {
   return tx.branch.findMany({ where: { kind: 'showroom', active: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true } });
 }
 
@@ -784,8 +784,9 @@ const SORT_SQL: Record<OrderSort, Prisma.Sql> = {
   balance: Prisma.sql`balance DESC, o.promised_on ASC, o.number ASC`,
 };
 
-async function selectOrders(tx: TenantDb, where: Prisma.Sql[], sort: OrderSort, limit: number, today: Day): Promise<OrderListItem[]> {
-  const rows = await tx.$queryRaw<ListRow[]>`${LIST_SQL} WHERE o.tenant_id = app_current_tenant() AND ${Prisma.join(where, ' AND ')} ORDER BY ${SORT_SQL[sort]} LIMIT ${limit}`;
+async function selectOrders(tx: TenantDb, where: Prisma.Sql[], sort: OrderSort | Prisma.Sql, limit: number, today: Day): Promise<OrderListItem[]> {
+  const order = typeof sort === 'string' ? SORT_SQL[sort] : sort;
+  const rows = await tx.$queryRaw<ListRow[]>`${LIST_SQL} WHERE o.tenant_id = app_current_tenant() AND ${Prisma.join(where, ' AND ')} ORDER BY ${order} LIMIT ${limit}`;
   return rows.map((r) => listItem(r, today));
 }
 
@@ -831,6 +832,50 @@ export async function listOrders(viewer: Viewer, query: OrderListQuery): Promise
       items: items.slice(0, ORDER_LIST_LIMIT),
       more: items.length > ORDER_LIST_LIMIT,
       counts: c ?? { open: 0, late: 0, ready: 0, delivered: 0, all: 0 },
+      branches,
+    };
+  });
+}
+
+/** Money still to pay on an order that isn't cancelled (the list's balance). */
+const OWES_SQL = Prisma.sql`o.cancelled_at IS NULL AND o.total > pay.paid`;
+
+export interface OpenBalances {
+  today: Day;
+  /** Delivered orders the customer still owes on first (decision 1), then the open ones by promised date */
+  items: OrderListItem[];
+  more: boolean;
+  /** Delivered and still owed: how many, and how much */
+  owed: { count: number; amount: number };
+  /** Not delivered yet, with a balance due at pickup */
+  due: { count: number; amount: number };
+  branches: BranchOption[];
+}
+
+/**
+ * Finance's open balances (the prototype's receivables, without the ageing, which is outside
+ * release 1): every order with money still to pay, those already handed over first.
+ */
+export async function openBalances(viewer: Viewer, branchId: string | null): Promise<OpenBalances> {
+  if (!canOpen(viewer.role, 'finance')) throw new PermissionError('This role does not open finance');
+  const today = riyadhDay(new Date());
+  return withTenant(viewer.tenantId, async (tx) => {
+    const branches = await showrooms(tx);
+    const id = branchId && isUuid(branchId) ? branchId : null;
+    const branch = id ? Prisma.sql`o.branch_id = ${id}::uuid` : Prisma.sql`TRUE`;
+    const items = await selectOrders(tx, [branch, OWES_SQL], Prisma.sql`(o.stage = 'done') DESC, o.promised_on ASC, o.number ASC`, ORDER_LIST_LIMIT + 1, today);
+    const [sums] = await tx.$queryRaw<{ owedCount: number; owed: number; dueCount: number; due: number }[]>`
+      SELECT count(*) FILTER (WHERE o.stage = 'done')::int AS "owedCount", COALESCE(sum(o.total - pay.paid) FILTER (WHERE o.stage = 'done'), 0)::int AS owed,
+             count(*) FILTER (WHERE o.stage <> 'done')::int AS "dueCount", COALESCE(sum(o.total - pay.paid) FILTER (WHERE o.stage <> 'done'), 0)::int AS due
+        FROM orders o
+        CROSS JOIN LATERAL (SELECT COALESCE(sum(y.amount), 0)::int AS paid FROM payments y WHERE y.tenant_id = o.tenant_id AND y.order_id = o.id) pay
+       WHERE o.tenant_id = app_current_tenant() AND ${branch} AND ${OWES_SQL}`;
+    return {
+      today,
+      items: items.slice(0, ORDER_LIST_LIMIT),
+      more: items.length > ORDER_LIST_LIMIT,
+      owed: { count: sums?.owedCount ?? 0, amount: sums?.owed ?? 0 },
+      due: { count: sums?.dueCount ?? 0, amount: sums?.due ?? 0 },
       branches,
     };
   });
@@ -883,6 +928,8 @@ export type OrderEventKind =
   | 'created'
   | 'created_from_design'
   | 'deposit'
+  | 'paid'
+  | 'handed_over'
   | 'promised_changed'
   | 'fitting_booked'
   | 'fitting_moved'
@@ -908,7 +955,8 @@ export interface NamedPerson {
 export type OrderEventDetail =
   | { kind: 'created' }
   | { kind: 'created_from_design'; design: number | null; version: number | null }
-  | { kind: 'deposit' | 'refunded'; amount: number | null; method: PaymentMethod | null }
+  | { kind: 'deposit' | 'paid' | 'refunded'; amount: number | null; method: PaymentMethod | null }
+  | { kind: 'handed_over'; owed: number; delivery: boolean }
   | { kind: 'promised_changed'; from: Day | null; to: Day | null }
   | { kind: 'fitting_booked' | 'fitting_cancelled' | 'fitting_done'; at: string | null }
   | { kind: 'fitting_moved'; from: string | null; to: string | null }
@@ -944,8 +992,11 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
     case 'created_from_design':
       return { kind, design: num(d.design), version: num(d.version) };
     case 'deposit':
+    case 'paid':
     case 'refunded':
       return { kind, amount: num(d.amount), method: isPaymentMethod(d.method) ? d.method : null };
+    case 'handed_over':
+      return { kind, owed: num(d.owed) ?? 0, delivery: d.delivery === true };
     case 'promised_changed':
       return { kind, from: str(d.from), to: str(d.to) };
     case 'fitting_booked':
@@ -1039,6 +1090,8 @@ export interface OrderView {
   createdByEn: string | null;
   cancelledAt: Date | null;
   cancelReason: string | null;
+  /** Handed over to the customer */
+  deliveredAt: Date | null;
   branch: BranchOption;
   /** notes: the customer's preferences, for those who open customers */
   customer: { id: string; name: string; mobile: string | null; channel: Channel; notes: string | null };
@@ -1054,6 +1107,9 @@ export interface OrderView {
   reworks: { number: number }[];
   /** Whether the viewer may change it (take orders) */
   canEdit: boolean;
+  /** Whether the viewer takes payments, and hands orders over */
+  canTakePayment: boolean;
+  canHandOver: boolean;
   /** Nothing cut yet: it can still be cancelled, if nothing was paid */
   cancellable: boolean;
   /** Pieces delivered: one can be made again at no charge */
@@ -1074,6 +1130,7 @@ const ORDER_SELECT = {
   createdAt: true,
   cancelledAt: true,
   cancelReason: true,
+  deliveredAt: true,
   customer: { select: { id: true, name: true, mobile: true, channel: true, notes: true } },
   profile: { select: { id: true, name: true, relation: true } },
   branch: { select: { id: true, nameAr: true, nameEn: true } },
@@ -1184,6 +1241,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       createdByEn: o.createdBy.nameEn,
       cancelledAt: o.cancelledAt,
       cancelReason: o.cancelReason,
+      deliveredAt: o.deliveredAt,
       branch: o.branch,
       customer: { ...o.customer, notes: showMeasurements ? o.customer.notes : null },
       profile: o.profile,
@@ -1206,6 +1264,8 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       reworkOf: o.reworkOf,
       reworks: o.reworks,
       canEdit: can(viewer.role, 'takeOrders'),
+      canTakePayment: can(viewer.role, 'takePayment'),
+      canHandOver: can(viewer.role, 'handOver'),
       cancellable: pieces.length > 0 && canCancel({ cancelled, items: pieces }),
       reworkable: !cancelled && o.items.some((i) => i.stage === 'done'),
     };
