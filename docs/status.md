@@ -53,7 +53,7 @@ The owner's design (December 2026), as the page a visitor gets at Khayt's own ad
 - The approval card works as a customer's link does: approving asks for a signature, then locks version 1 with the time in Riyadh; a change after that makes version 2, which needs a new signature. It says it is a sample, and nothing leaves the page.
 - The messages are the shop's default templates with sample values; the rules work: the VAT inside a total, and the Arabic name search however the hamza is typed.
 - "Create your shop" goes to the page's own form, which is sign-in's: the mobile number, then the texted code, then the shop's name. "Sign in" opens the sign-in page.
-- Left out, because Khayt doesn't do them (decision 224): the design's 3-day free trial with its countdown, the shop locked after it and paying by bank transfer, and signing up with Google or an email and password.
+- Left out, because Khayt doesn't do them (decision 224): the design's 3-day free trial with its countdown, the shop locked after it and paying by bank transfer, and signing up with Google or an email and password. The owner decided to keep them out for now.
 
 **Checked**
 - Lint and typecheck clean. Unit tests: 36 files, 467 tests (new: the tag offers only the catalog's codes and draws what the studio would; every stage names who has the piece; the search finds names however they are typed). Database tests: 20 files, 238 tests, with the demo shop's seed changed.
