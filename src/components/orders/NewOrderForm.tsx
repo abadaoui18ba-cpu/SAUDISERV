@@ -3,6 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import { ActionForm, FormMessage, useActionForm } from '@/components/forms/ActionForm';
+import { COVER, FOCUS } from '@/components/forms/cover';
 import { SubmitButton } from '@/components/forms/fields';
 import type { FormAction } from '@/components/forms/state';
 import { Icon } from '@/components/ui/Icon';
@@ -54,7 +55,6 @@ export interface NewOrderFormProps {
 
 const INPUT =
   'min-h-10 w-full rounded-lg border border-line bg-surface px-2.5 text-ink placeholder:text-muted aria-invalid:border-bad max-wide:min-h-11 max-wide:text-base';
-const FOCUS = 'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-tape has-[:focus-visible]:outline-dashed';
 
 /**
  * The last step of a new order (the prototype wizard's "Price and date"): quantity, add-ons and
@@ -202,7 +202,7 @@ function Fields({ today, settings, workload, piece, addOns, forWhom, branches, b
             {depositChoices.map((c) => (
               <label
                 key={c.value}
-                className={`inline-flex min-h-[34px] cursor-pointer items-center rounded-full px-3 font-semibold text-muted has-checked:bg-surface has-checked:text-ink has-checked:shadow-[0_1px_2px_rgba(0,0,0,.12)] max-wide:min-h-11 ${FOCUS}`}
+                className={`relative inline-flex min-h-[34px] cursor-pointer items-center rounded-full px-3 font-semibold text-muted has-checked:bg-surface has-checked:text-ink has-checked:shadow-[0_1px_2px_rgba(0,0,0,.12)] max-wide:min-h-11 ${FOCUS}`}
               >
                 <input
                   type="radio"
@@ -213,7 +213,7 @@ function Fields({ today, settings, workload, piece, addOns, forWhom, branches, b
                     setDeposit(c.value);
                     setAmountTyped(null);
                   }}
-                  className="sr-only"
+                  className={COVER}
                 />
                 {c.label}
               </label>
@@ -408,9 +408,9 @@ function ErrorText({ id, error }: { id: string; error?: string }) {
 function Toggle({ name, checked, onChange, children }: { name: string; checked: boolean; onChange: (on: boolean) => void; children: ReactNode }) {
   return (
     <label
-      className={`inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-3 font-semibold has-checked:border-ink has-checked:bg-ink has-checked:text-bg max-wide:min-h-11 ${FOCUS}`}
+      className={`relative inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-3 font-semibold has-checked:border-ink has-checked:bg-ink has-checked:text-bg max-wide:min-h-11 ${FOCUS}`}
     >
-      <input type="checkbox" name={name} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} className="sr-only" />
+      <input type="checkbox" name={name} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} className={COVER} />
       {checked ? <Icon name="check" size={16} /> : null}
       {children}
     </label>

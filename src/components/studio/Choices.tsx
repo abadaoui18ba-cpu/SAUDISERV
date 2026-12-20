@@ -1,12 +1,8 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { COVER, FOCUS } from '@/components/forms/cover';
 
-/** The radio itself, invisible over its whole pill or swatch: the pill is what shows, the radio what is clicked. */
-export const COVER = 'absolute inset-0 m-0 size-full cursor-pointer appearance-none rounded-full opacity-0';
-
-/** A keyboard focus ring on the label of a hidden radio. */
-export const FOCUS = 'has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-tape has-[:focus-visible]:outline-dashed';
 
 /** A group of choices (the prototype's `.stg`): a small title and its choices. */
 export function ChoiceGroup({ title, error, errorId, children }: { title: ReactNode; error?: string; errorId?: string; children: ReactNode }) {

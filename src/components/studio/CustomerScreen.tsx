@@ -3,6 +3,7 @@
 import { NextIntlClientProvider, useLocale, useTranslations, type AbstractIntlMessages } from 'next-intl';
 import { startTransition, useActionState, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Wordmark } from '@/components/brand/Wordmark';
+import { COVER, FOCUS } from '@/components/forms/cover';
 import { IDLE } from '@/components/forms/state';
 import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
@@ -29,7 +30,6 @@ import type { Measurements } from '@/domain/measurements';
 import { directionOf, type Locale } from '@/i18n/config';
 import { formatMoney } from '@/i18n/format';
 import { isolate } from '@/i18n/text';
-import { COVER, FOCUS } from './Choices';
 import type { ScreenStep } from './context';
 import { designPicture } from './picture';
 import { SignaturePad, type SignaturePadHandle } from './SignaturePad';
