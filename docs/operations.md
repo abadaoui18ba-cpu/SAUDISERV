@@ -43,6 +43,25 @@ UPDATE hijri_months SET starts_on = '2027-02-09' WHERE year = 1448 AND month = 9
 Eid al-Fitr is the first day of month 10 (Shawwal). Before 1461 AH ends, add the next years' rows
 the same way (`INSERT INTO hijri_months (year, month, starts_on) VALUES (...)`), one per month.
 
+## Khayt's admins and the visits
+
+Khayt records the pages each browser opens and how long each stays on screen (decisions 232 to
+244). Only Khayt's admins see them, at `/admin/leads`: the visitors, where they came from, who made
+an account and a shop, each browser's pages, and a CSV export. An admin is a mobile number on a
+list that only these commands change (the app can read the list, never change it):
+
+```bash
+pnpm admin add 05XXXXXXXX       # with Docker: docker compose run --rm tools pnpm admin add 05XXXXXXXX
+pnpm admin list
+pnpm admin remove 05XXXXXXXX
+```
+
+The person then signs in with that number as usual: a button on My account, and on the page for
+choosing a shop, opens the visits. Anyone else gets "not found" there. The nightly retention job
+deletes each page 13 months after it was opened. The privacy notice tells visitors what is recorded
+and lets each browser stop it; requests about this record need a contact address, which Khayt
+doesn't publish yet.
+
 ## Backups
 
 `pnpm backup [folder]` makes one new folder (default `backups/<time>/`) with the whole system: the

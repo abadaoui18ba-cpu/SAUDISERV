@@ -5,6 +5,7 @@
 #   docker compose run --rm tools pnpm db:seed       demo shop "Al Noor Tailoring" (optional)
 #   docker compose --profile app up -d               the app on http://localhost:3000 and the job worker
 #   docker compose run --rm -v ./backups:/app/backups tools pnpm backup   back up everything (docs/operations.md)
+#   docker compose run --rm tools pnpm admin add 05XXXXXXXX               let someone from Khayt's team see the visits
 name: khayt
 
 x-app-env: &app-env

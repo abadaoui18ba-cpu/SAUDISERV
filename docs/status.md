@@ -15,6 +15,30 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M8 Phone flow | Done |
 | M9 Dashboard and hardening | Done |
 | Landing page (after release 1’s milestones) | Done |
+| Visits and leads (the owner’s request, after the landing page) | Done |
+
+## Visits and leads
+
+The owner's request (December 2026): record each visit to Khayt, every page opened before and after signing in and the time spent on each, to study the leads later. Decisions 232 to 244.
+
+**Works**
+- Every page of Khayt that a person opens is recorded, before and after signing in: the page's name (its ids replaced, so `/customers/[id]`), when it opened, how many seconds it stayed on screen (only while the tab is visible), how far down it was scrolled, the language, and the account and shop at the time. Each browser keeps where it first came from (the other site, or the campaign tags of the link, `utm_source` and the rest), its first page, and whether it is a phone, a tablet or a computer. The first account signed in on a browser makes it that account's lead.
+- Not recorded: the customers' private links, the admin screens, what is on a page or typed into it, network addresses; browsers that ask not to be followed (Global Privacy Control, Do Not Track), robots, and the browser tests' own browsers.
+- The privacy notice has a new last section: what is recorded and why, the cookie, what is never recorded, and whether this browser is recorded, with a button to stop (which deletes at once what was recorded on it) and one to start again. "How long they are kept" says 13 months.
+- Khayt's admins (`pnpm admin add <mobile>`, docs/operations.md) open "Visits and leads" from My account or the page for choosing a shop. For the last 7, 30, 90 or 365 days: visitors, new visitors, how many made an account and a shop, the landing page's median time on screen, where new visitors came from, the pages opened most with their median time, and every browser with where it came from, its pages, visits, time on screen, account and shops. A browser's page shows its visits page by page. The period's pages download as a CSV file. Arabic and English, computer and phone. Anyone else gets "not found".
+- A page whose time never came (the browser closed too soon) shows "—", not 0:00, and is left out of the medians.
+- The nightly retention job deletes pages 13 months after they were opened, and browsers 13 months after their last page.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 37 files, 483 tests (new: the rules for pages, sites, campaigns, robots, devices, the limit per browser, visits and times). Database tests: 21 files, 252 tests (new, 14: recording what the endpoint receives and refusing everything else, linking a browser to its first account and each page to whoever was signed in, the time only growing and never past the time since the page opened, a browser saying no, the 13 months, the admins list the app can't change, the shops' names across shops, and the leads figures).
+- Browser flows: 108 (54 on desktop 1440 px, 54 on phone 390 px), 104 passed and 4 skipped as before, against the development server and the worker. New (10): a person's pages and their time recorded, including the time of a page left by loading another, and linked at sign-in; the admin screens closed to others, then open to an admin, in Arabic and English, with the export; the privacy notice's stop and start again; Global Privacy Control; the other tests' browsers not recorded.
+- The leads, a browser's page, the privacy notice's new section and My account's button looked at in Arabic and English, at 1440 px and on a 390 px phone: no sideways scroll, and the Arabic line with the English names of the settings reads in the right order.
+- Found and fixed while testing: starting again on the privacy notice showed "not recorded" until the next page (decision 243); a campaign's name broke at its hyphen on the phone.
+
+**Not checked yet**
+- A real phone, and Safari on an iPhone.
+- The figures with real traffic: so far only test visits. The screens and the export with many thousands of browsers.
+- Whether Saudi law asks for consent before the cookie, and the contact address for requests about this record: for the owner's lawyer (decision 236).
 
 ## Landing page
 
