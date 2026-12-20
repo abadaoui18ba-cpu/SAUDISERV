@@ -14,6 +14,33 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M7 Messages | Done |
 | M8 Phone flow | Done |
 | M9 Dashboard and hardening | Done |
+| Landing page (after release 1’s milestones) | Done |
+
+## Landing page
+
+The owner's design (December 2026), as the page a visitor gets at Khayt's own address. Decisions 223 to 231.
+
+**Works**
+- `/` shows the landing page to anyone who isn't signed in, in Arabic (right to left) by default and in English with the language switch, on a computer and on a phone. Someone signed in goes to their home screen as before, a workshop tablet to the workshop screen, and the installed app opens on sign-in.
+- Its sections, in the design's order and look: the hero with the workshop tag and the thobe on its stage, tilting with the pointer and turning to show its back; the gold tape; why Khayt; the order's thread through the eight stages, with who has the piece at each; the screens; the customer's approval; the messages; the rules; the questions; and starting.
+- The workshop tag is live: style, collar, placket, cuffs, pocket and colour are the catalog's codes, and the thobe is the app's own figure, front and back, drawn as the studio draws it. Until the visitor picks something, the hero turns through eight designs made of the tag's choices; with less motion asked for, it stands still.
+- The screens are pictures of the demo shop in each language (the dashboard, orders, the design studio, a customer, the production board, the workshop station, and the phone's home), chosen by tabs, and said to be demo data. `pnpm landing:shots` takes them again from the running app after `pnpm db:seed`.
+- The approval card works as a customer's link does: approving asks for a signature, then locks version 1 with the time in Riyadh; a change after that makes version 2, which needs a new signature. It says it is a sample, and nothing leaves the page.
+- The messages are the shop's default templates with sample values; the rules work: the VAT inside a total, and the Arabic name search however the hamza is typed.
+- "Create your shop" goes to the page's own form, which is sign-in's: the mobile number, then the texted code, then the shop's name. "Sign in" opens the sign-in page.
+- Left out, because Khayt doesn't do them (decision 224): the design's 3-day free trial with its countdown, the shop locked after it and paying by bank transfer, and signing up with Google or an email and password.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 36 files, 467 tests (new: the tag offers only the catalog's codes and draws what the studio would; every stage names who has the piece; the search finds names however they are typed). Database tests: 20 files, 238 tests, with the demo shop's seed changed.
+- Browser flows: 98 (49 on desktop 1440 px, 49 on phone 390 px), 94 run and 4 skipped as before, against the development server and the worker. In the whole run one of the full day's tests failed once on the phone, its dashboard taking 4.7 s to load under the run's load against a 5 s wait; it passed run again with the landing tests. The landing tests ran three times over without a failure, and once against the production build with the security tests. New: the landing page in Arabic then English, with the demo shop's pictures by tab and the tab kept across the switch; the tag (styles, the placket a tassel collar doesn't take, a colour) and the thobe's name and views; the approval card's signature, lock and new version; the VAT and the search; "Create your shop" reaching the form, and a number the server refuses; someone signed in and the installed app skipping the page. No sideways scroll in either language, and nothing refused by the Content-Security-Policy on any page the tests open.
+- The page looked at in Arabic and English, on a 390 px phone and at 1440 px, with and without reduced motion. Amounts and times in Arabic read in the right order (the digits before "ر.س" and "م").
+- What the built page downloads: about 650 KB when it opens (half of it the app's own fonts) and about 1 MB scrolled to the end, with the photographs.
+
+**Not checked yet**
+- A real phone, and the page with a screen reader.
+- How fast the page loads on a slow connection: only its weight was measured. A phone gets the same pictures as a computer.
+- Whether Khayt may use the design's three photographs commercially: the owner's to confirm (decision 226).
+- Search engines: the page has its title and description, but no sitemap or social preview picture yet.
 
 ## M9 Dashboard and hardening
 

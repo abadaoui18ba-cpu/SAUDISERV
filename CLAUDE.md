@@ -48,6 +48,7 @@ pnpm db:seed                      # demo shop "Al Noor Tailoring" (replaces only
 pnpm dev                          # app on http://localhost:3000
 pnpm worker                       # job worker (messages, reminders)
 pnpm backup [folder]              # whole system into <folder>/<time>/; pnpm restore <that folder> into a new database (docs/operations.md)
+pnpm landing:shots [address]      # the landing page's pictures of the demo shop, from the running app, after pnpm db:seed
 ```
 
 Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health`.
