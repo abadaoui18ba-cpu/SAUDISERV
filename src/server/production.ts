@@ -36,6 +36,7 @@ import {
 } from '@/domain/production';
 import { canOpen, type Role } from '@/domain/roles';
 import { isUuid } from './ids';
+import { orderMessage, stopOrderMessages } from './messages';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError } from './viewer';
 
@@ -84,10 +85,20 @@ async function lockOrderOf(tx: TenantDb, itemId: string): Promise<string | null>
   return rows[0]?.id ?? null;
 }
 
-/** The order's stage is where its piece furthest behind is. */
-async function syncOrderStage(tx: TenantDb, orderId: string): Promise<void> {
+/**
+ * The order's stage is where its piece furthest behind is. When that makes the order ready, the
+ * customer is told, with the pickup code and the balance (rule 9); when a piece leaves ready
+ * again, a ready message still waiting is stopped.
+ */
+async function syncOrderStage(tx: TenantDb, actor: ProductionActor, orderId: string): Promise<void> {
   const items = await tx.orderItem.findMany({ where: { orderId }, select: { stage: true, needsEmbroidery: true } });
-  if (items.length) await tx.order.update({ where: { id: orderId }, data: { stage: furthestBehind(items).stage } });
+  if (!items.length) return;
+  const stage = furthestBehind(items).stage;
+  const before = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { stage: true, cancelledAt: true } });
+  if (before.stage === stage) return;
+  await tx.order.update({ where: { id: orderId }, data: { stage } });
+  if (stage === 'ready' && !before.cancelledAt) await orderMessage(tx, actor.tenantId, 'ready', orderId, { actorId: actor.staffId, now: new Date() });
+  else if (before.stage === 'ready') await stopOrderMessages(tx, orderId, ['ready']);
 }
 
 /* ---------- workers ---------- */
@@ -647,7 +658,7 @@ export async function advancePiece(actor: ProductionActor, itemId: string, from:
     await tx.orderEvent.create({
       data: { orderId: row.orderId, itemId, kind: before > 0 ? 'stage_redone' : 'stage_done', stage: from, workerId: worker, staffId: actor.staffId, data: { to } },
     });
-    await syncOrderStage(tx, row.orderId);
+    await syncOrderStage(tx, actor, row.orderId);
     return { ...done(row, to), counted: before === 0 && worker !== null && worker === actor.staffId ? row.quantity : 0 };
   });
 }
@@ -660,7 +671,7 @@ export async function movePieceBack(actor: ProductionActor, itemId: string, from
     if (!to) return { ok: false, reason: 'notAllowed' };
     await tx.orderItem.update({ where: { id: itemId }, data: { stage: to, problem: null } });
     await tx.orderEvent.create({ data: { orderId: row.orderId, itemId, kind: 'stage_back', stage: to, staffId: actor.staffId, data: { from } } });
-    await syncOrderStage(tx, row.orderId);
+    await syncOrderStage(tx, actor, row.orderId);
     return done(row, to);
   });
 }
@@ -681,7 +692,7 @@ export async function sendBackForRework(actor: ProductionActor, itemId: string, 
     await tx.orderEvent.create({
       data: { orderId: row.orderId, itemId, kind: 'rework', stage: target, workerId: piece.assignees[target] ?? null, staffId: actor.staffId, note: reason, data: { from: 'qc' } },
     });
-    await syncOrderStage(tx, row.orderId);
+    await syncOrderStage(tx, actor, row.orderId);
     return done(row, target);
   });
 }

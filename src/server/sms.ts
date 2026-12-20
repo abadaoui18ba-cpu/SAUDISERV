@@ -1,10 +1,12 @@
 import 'server-only';
 import { db } from './db';
 import { env } from './env';
+import { messageProvider } from './provider';
 
 /**
- * SMS through a provider adapter (brief section 8). Until the owner chooses a provider, the
- * development adapter keeps each message in the dev_outbox table, shown on /dev/outbox.
+ * Text messages that aren't a shop's customer messages: sign-in codes and team invitations. They
+ * go at once, through the provider adapter (src/server/provider.ts), and never appear in a shop's
+ * outbox. Customer messages go through the queue (src/server/messages.ts).
  */
 export interface SmsMessage {
   /** E.164 */
@@ -16,17 +18,15 @@ export interface SmsProvider {
   send(message: SmsMessage): Promise<void>;
 }
 
-const devProvider: SmsProvider = {
-  async send({ to, body }) {
-    await db().devOutboxMessage.create({ data: { to, body } });
-  },
-};
-
+/** Throws when the message could not be sent. */
 export function smsProvider(): SmsProvider {
-  switch (env().SMS_DRIVER) {
-    case 'dev':
-      return devProvider;
-  }
+  const provider = messageProvider();
+  return {
+    async send({ to, body }) {
+      const sent = await provider.send({ to, channel: 'sms', body });
+      if (!sent.ok) throw new Error(`SMS not sent (${provider.name}): ${sent.error}`);
+    },
+  };
 }
 
 /**

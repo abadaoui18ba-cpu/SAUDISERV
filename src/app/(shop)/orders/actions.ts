@@ -23,7 +23,8 @@ import {
   type OrderSourceInput,
 } from '@/server/orders';
 import { handOver, recordPayment } from '@/server/payments';
-import { sendReceipt, stopReceipt } from '@/server/receipts';
+import { sendOrderLink } from '@/server/messages';
+import { stopReceipt } from '@/server/receipts';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
 /**
@@ -411,19 +412,19 @@ export async function issueInvoiceAction(orderId: string, _: FormState): Promise
   return { status: 'success', message: t('page.invoice.issuedNow', { number: invoiceNumber('invoice', result.number) }) };
 }
 
-/** A new receipt link by text message, for a handed-over order. */
+/** The customer's link again, in a new message with a new link: the confirmation, or the thank-you once handed over. */
 export async function sendReceiptAction(orderId: string, _: FormState): Promise<FormState> {
   const viewer = await mayDo('handOver');
   if (!isViewer(viewer)) return viewer;
   const t = await getTranslations('orders');
-  const result = await sendReceipt(viewer, orderId);
+  const result = await sendOrderLink(viewer, orderId);
   ordersChanged();
   if (!result.ok) {
     if (result.reason === 'notFound') return { status: 'error', message: t('page.changes.notFound') };
     if (result.reason === 'tooSoon') return { status: 'error', message: t('page.receipt.errors.tooSoon', { seconds: result.seconds }) };
     return { status: 'error', message: t(`page.receipt.errors.${result.reason}`) };
   }
-  return result.delivered ? { status: 'success', message: t('page.receipt.sentNow') } : { status: 'error', message: t('page.receipt.errors.notSent') };
+  return { status: 'success', message: t('page.receipt.sentNow') };
 }
 
 /** Stops the receipt link, e.g. sent to the wrong number. */

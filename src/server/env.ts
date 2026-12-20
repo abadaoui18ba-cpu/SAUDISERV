@@ -17,6 +17,8 @@ const schema = z.object({
   DEV_OUTBOX_KEY: optional(z.string().min(16, 'DEV_OUTBOX_KEY must be at least 16 characters.')),
   /** The Chromium that prints documents (src/server/pdf.ts). Unset: the browser Playwright installed. */
   CHROMIUM_PATH: optional(z.string().min(1)),
+  /** The worker answers GET /health on this port once it runs jobs (the browser tests wait for it). Unset: no health port. */
+  WORKER_HEALTH_PORT: optional(z.coerce.number().int().min(1).max(65535)),
 });
 
 export type Env = z.infer<typeof schema>;

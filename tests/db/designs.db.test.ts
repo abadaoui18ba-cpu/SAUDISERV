@@ -27,7 +27,7 @@ import { getFile } from '@/server/storage';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
 import { designPng, signaturePng } from './drawn';
-import { asAppRole, asOwner, createShop, dropShops, TEST_SPEC, type TestShop } from './helpers';
+import { asAppRole, asOwner, createShop, dropShops, sendQueued, TEST_SPEC, type TestShop } from './helpers';
 
 let shop: TestShop;
 let other: TestShop;
@@ -279,16 +279,22 @@ describe('sending for approval', () => {
     expect(await sendDesign(reception, receipt.id, 1)).toEqual({ ok: false, reason: 'noMessages' });
   });
 
-  it('sends one text in Arabic and English with the private link, and not twice in a row', async () => {
+  it('sends a message in the customer’s language with the private link, and not twice in a row', async () => {
     const { id } = await newDesign();
     const d = await designOf(id);
     const sent = await sendDesign(reception, id, d.revision);
-    expect(sent).toMatchObject({ ok: true, mobile: d.person.mobile, delivered: true });
-    const message = await asOwner(async (client) => (await client.query('SELECT body FROM dev_outbox WHERE to_number = $1 ORDER BY created_at DESC LIMIT 1', [d.person.mobile])).rows[0]);
+    expect(sent).toMatchObject({ ok: true, mobile: d.person.mobile });
+    // The message waits in the shop's outbox with its link left out, until it goes.
+    const queued = await withTenant(shop.tenantId, (tx) => tx.outboundMessage.findFirstOrThrow({ where: { designId: id }, select: { kind: true, status: true, body: true, channel: true } }));
+    expect(queued).toMatchObject({ kind: 'approval', status: 'queued', channel: 'whatsapp' });
+    expect(queued.body).toContain('{link}');
+    expect(await sendQueued(shop.tenantId)).toContain('sent');
+    const message = await asOwner(async (client) => (await client.query('SELECT body, channel FROM dev_outbox WHERE to_number = $1 ORDER BY created_at DESC LIMIT 1', [d.person.mobile])).rows[0]);
     expect(message.body).toContain(`D-${d.number}`);
-    expect(message.body).toMatch(/تصميم ثوبك/);
-    expect(message.body).toMatch(/your thobe design/);
+    expect(message.body).toMatch(/^محل D1: تصميم ثوبك/);
+    expect(message.body).not.toMatch(/your thobe design/);
     expect(message.body).toContain(sent.ok ? sent.url : 'none');
+    expect(message.channel).toBe('whatsapp');
 
     expect(await sendDesign(reception, id, d.revision)).toEqual({ ok: false, reason: 'stale' });
     const again = await sendDesign(reception, id, (await designOf(id)).revision);

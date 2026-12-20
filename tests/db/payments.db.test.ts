@@ -166,18 +166,22 @@ describe('handing an order over (rule 9)', () => {
 
     // The code as an Arabic keyboard types it.
     const arabic = o.pickupCode.replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)] ?? d);
-    expect(await handOver(reception, o.id, hand(arabic, { paid: ABAYA - 10_000, method: 'mada' }))).toEqual({ ok: true, number: o.number, owed: 0, receipt: 'sent' });
+    expect(await handOver(reception, o.id, hand(arabic, { paid: ABAYA - 10_000, method: 'mada' }))).toEqual({ ok: true, number: o.number, owed: 0, receipt: 'queued' });
 
     const view = await getOrder(owner, String(o.number));
     expect(view).toMatchObject({ state: 'delivered', stage: 'done', balance: 0, paid: ABAYA });
     expect(view?.deliveredAt).toBeInstanceOf(Date);
     expect(view?.items.every((i) => i.stage === 'done')).toBe(true);
-    // Then the receipt link went to the customer by text message.
     const events = await eventsOf(o.id);
-    expect(events.slice(-3)).toEqual([
+    expect(events.slice(-2)).toEqual([
       { kind: 'paid', data: { amount: ABAYA - 10_000, method: 'mada' }, staffId: reception.staffId },
       { kind: 'handed_over', data: { owed: 0, delivery: false }, staffId: reception.staffId },
-      { kind: 'receipt_sent', data: { delivered: true }, staffId: reception.staffId },
+    ]);
+    // The thank-you with the receipt link waits in the outbox for the worker; what was still
+    // waiting from before the handover no longer applies.
+    expect(view?.messages.map((m) => [m.kind, m.status, m.note])).toEqual([
+      ['delivered', 'queued', null],
+      ['confirmed', 'cancelled', 'outdated'],
     ]);
     expect((await auditOf(o.id)).at(-1)).toMatchObject({ action: 'order.handed_over', actorId: reception.staffId, after: { number: o.number, owed: 0, delivery: false } });
 
@@ -191,7 +195,7 @@ describe('handing an order over (rule 9)', () => {
     expect(await handOver(reception, o.id, hand(o.pickupCode))).toEqual({ ok: false, reason: 'owe' });
     expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).toEqual({ ok: false, reason: 'tooMuch' });
     expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cheque', owe: true }))).toEqual({ ok: false, reason: 'method' });
-    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cash', owe: true }))).toEqual({ ok: true, number: o.number, owed: ABAYA - 16_000, receipt: 'sent' });
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cash', owe: true }))).toEqual({ ok: true, number: o.number, owed: ABAYA - 16_000, receipt: 'queued' });
 
     const view = await getOrder(owner, String(o.number));
     expect(view).toMatchObject({ state: 'delivered', paid: 16_000, balance: ABAYA - 16_000 });

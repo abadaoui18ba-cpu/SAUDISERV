@@ -5,7 +5,8 @@ import { isChild } from '@/domain/measurements';
 import { riyadhYear } from '@/i18n/format';
 import { loadCatalog } from './catalog';
 import { db } from './db';
-import { approveDesign, hashLinkToken, type ApprovalFiles, type ApproveResult } from './designs';
+import { approveDesign, type ApprovalFiles, type ApproveResult } from './designs';
+import { LINK_TOKEN, linkHash } from './link-tokens';
 import { getFile, type StoredFile } from './storage';
 import { withTenant } from './tenant';
 
@@ -15,9 +16,6 @@ import { withTenant } from './tenant';
  * no costs). The page knows only the token: the database lets this module read the one link
  * row whose hash it names (policy link_by_token), which says which shop to work in.
  */
-
-/** 32 random bytes in base64url (src/server/designs.ts newLinkToken). */
-const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
 interface FoundLink {
   tenantId: string;
@@ -29,8 +27,8 @@ interface FoundLink {
 }
 
 async function findLink(token: string): Promise<FoundLink | null> {
-  if (!TOKEN.test(token)) return null;
-  const hash = hashLinkToken(token);
+  if (!LINK_TOKEN.test(token)) return null;
+  const hash = linkHash(token);
   return db().$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.link_token_hash', ${hash}, true)`;
     return tx.designLink.findUnique({

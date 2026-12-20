@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { audit } from '@/server/audit';
 import { nextNumber } from '@/server/counters';
+import { dispatchMessage, type DispatchResult } from '@/server/sending';
 import { withTenant } from '@/server/tenant';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
 
@@ -31,6 +32,8 @@ export interface TestShop {
   /** The workshop tablet's cookie token (only its hash is stored). */
   deviceToken: string;
   deviceId: string;
+  /** The order's ready message, sent. */
+  messageId: string;
 }
 
 /** A design's choices as the studio saves them (src/domain/catalog.ts DesignSpec). */
@@ -177,6 +180,24 @@ export async function createShop(label: string): Promise<TestShop> {
         workerUntil: new Date(Date.now() + 5 * 60_000),
       },
     });
+    const message = await tx.outboundMessage.create({
+      data: {
+        kind: 'ready',
+        customerId: customer.id,
+        orderId: order.id,
+        channel: 'sms',
+        to: customer.mobile ?? '+966500000000',
+        language: 'ar',
+        body: `محل ${label}: طلبك جاهز.`,
+        status: 'sent',
+        sendAt: new Date(),
+        attempts: 1,
+        provider: 'test',
+        providerRef: randomUUID(),
+        sentAt: new Date(),
+        createdById: staff.id,
+      },
+    });
     return {
       tenantId,
       branchId: branch.id,
@@ -200,6 +221,7 @@ export async function createShop(label: string): Promise<TestShop> {
       fittingId: fitting.id,
       deviceToken,
       deviceId: device.id,
+      messageId: message.id,
     };
   });
 }
@@ -249,4 +271,15 @@ export async function tenantTables(): Promise<string[]> {
     );
     return res.rows.map((r) => r.table_name);
   });
+}
+
+/**
+ * Sends the shop's queued messages, as the worker would (the tests run no worker), whatever their
+ * time: a test that checks when a message goes reads its send_at.
+ */
+export async function sendQueued(tenantId: string): Promise<DispatchResult[]> {
+  const queued = await withTenant(tenantId, (tx) => tx.outboundMessage.findMany({ where: { status: 'queued' }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true } }));
+  const results: DispatchResult[] = [];
+  for (const m of queued) results.push(await dispatchMessage(tenantId, m.id));
+  return results;
 }

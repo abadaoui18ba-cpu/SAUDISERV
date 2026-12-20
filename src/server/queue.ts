@@ -20,3 +20,55 @@ export function createQueue(): PgBoss {
     createSchema: false,
   });
 }
+
+/** Customer messages: one job for each message, which carries the shop's id and the message's. */
+export const MESSAGE_QUEUE = 'messages.send';
+
+/**
+ * The sender tries a message again itself, after a wait, when the provider fails
+ * (src/server/messages.ts). The queue tries a job again only when its handler stopped: the
+ * database was out of reach, or the worker stopped while sending.
+ */
+export const MESSAGE_QUEUE_OPTIONS = { notify: true, retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 300 } as const;
+
+export interface MessageJob {
+  tenantId: string;
+  messageId: string;
+}
+
+const globalForQueue = globalThis as typeof globalThis & { __khaytJobQueue?: Promise<PgBoss> };
+
+/**
+ * The app's client, started once in each process. It only adds jobs, in the transaction of the
+ * change that makes them, so it neither looks after the queue nor runs schedules: the worker does.
+ */
+export function jobQueue(): Promise<PgBoss> {
+  globalForQueue.__khaytJobQueue ??= startSender().catch((err: unknown) => {
+    globalForQueue.__khaytJobQueue = undefined;
+    throw err;
+  });
+  return globalForQueue.__khaytJobQueue;
+}
+
+async function startSender(): Promise<PgBoss> {
+  const boss = new PgBoss({
+    connectionString: env().DATABASE_URL,
+    schema: QUEUE_SCHEMA,
+    createSchema: false,
+    supervise: false,
+    schedule: false,
+    max: 2,
+    application_name: 'khayt-app-queue',
+  });
+  boss.on('error', (err) => console.error('[queue] error', err));
+  await boss.start();
+  await boss.createQueue(MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS);
+  return boss;
+}
+
+/** Stops the app's client, if it started (tests and scripts, so their process can end). */
+export async function stopJobQueue(): Promise<void> {
+  const started = globalForQueue.__khaytJobQueue;
+  globalForQueue.__khaytJobQueue = undefined;
+  if (started) await (await started.catch(() => null))?.stop({ graceful: false });
+}

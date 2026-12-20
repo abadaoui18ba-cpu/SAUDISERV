@@ -40,6 +40,7 @@ export const TENANT_MODELS = [
   'CashClosePayment',
   'Invoice',
   'OrderLink',
+  'OutboundMessage',
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**

@@ -114,13 +114,8 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         <Note tone={order.balance > 0 ? 'late' : 'good'} icon="check">
           <span role="status">
             {handedText(order, locale, t)}
-            {query.receipt === 'sent' ? ` ${t('page.receipt.sentAtHandover')}` : null}
+            {query.receipt === 'queued' ? ` ${t('page.receipt.sentAtHandover')}` : null}
           </span>
-        </Note>
-      ) : null}
-      {query.done === 'handed' && query.receipt === 'failed' ? (
-        <Note tone="bad" icon="alert">
-          <span role="alert">{t('page.receipt.failedAtHandover')}</span>
         </Note>
       ) : null}
       {order.cancelledAt ? (
@@ -682,6 +677,7 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
       case 'credited':
         return t('page.timeline.credited', { number: docNumber('credit_note', d.number), invoice: docNumber('invoice', d.invoice) });
       case 'receipt_sent':
+        if (d.message) return t('page.timeline.link_sent');
         return t(d.delivered ? 'page.timeline.receipt_sent' : 'page.timeline.receipt_failed');
       case 'receipt_stopped':
         return t('page.timeline.receipt_stopped');

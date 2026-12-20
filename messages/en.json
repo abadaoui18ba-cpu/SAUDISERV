@@ -93,8 +93,8 @@
   "sms": {
     "signInCode": "Your Khayt sign-in code: {code}\nDo not share it with anyone.",
     "invitation": "{shop} added you to their team on Khayt. Sign in with this mobile number at: {url}",
-    "designApproval": "{shop}: your thobe design {no} is ready to review and approve.",
-    "receipt": "{shop}: thank you. The receipt for your order {no}:"
+    "approval": "Your thobe design {no} is ready to review and approve: {link}",
+    "optOut": "To stop offers: {link}"
   },
   "auth": {
     "hero": {
@@ -851,9 +851,8 @@
       "counter": "Approve at the counter"
     },
     "send": {
-      "sent": "Approval link sent. The customer sees the design on their phone.",
-      "sentTo": "Text message to {mobile}.",
-      "notDelivered": "The text message could not be sent. Copy the link and send it another way.",
+      "sent": "The approval link is on its way. The customer sees the design on their phone.",
+      "sentTo": "To {mobile}.",
       "link": "Approval link",
       "copyLink": "Copy link",
       "linkCopied": "Link copied.",
@@ -1368,7 +1367,8 @@
         "credited": "Credit note {number} issued for invoice {invoice}",
         "receipt_sent": "Receipt link sent to the customer",
         "receipt_failed": "Receipt link made; the message could not be sent",
-        "receipt_stopped": "Receipt link stopped"
+        "receipt_stopped": "Customer link stopped",
+        "link_sent": "Sent the customer’s link again"
       },
       "changes": {
         "title": "Changes",
@@ -1451,29 +1451,27 @@
         }
       },
       "receipt": {
-        "title": "Receipt link",
-        "none": "No receipt link sent yet.",
+        "title": "Customer link",
+        "none": "No link sent yet.",
         "open": "Sent on {date}. It opens until {until}.",
         "opened": "The customer opened it on {date}.",
         "stopped": "The link is stopped: the customer can no longer open it.",
         "expired": "The link expired on {date}.",
-        "noMobile": "The customer has no mobile number: they keep the printed receipt.",
-        "noMessages": "The customer takes the printed receipt only.",
-        "send": "Send the receipt link",
+        "noMobile": "The customer has no mobile number, so gets no messages.",
+        "noMessages": "The customer takes the printed receipt only, so gets no messages.",
+        "send": "Send the link",
         "sendAgain": "Send a new link",
         "stop": "Stop the link",
-        "sentNow": "A new receipt link went to the customer. The one before no longer opens.",
+        "sentNow": "A new link is on its way to the customer. The one before no longer opens.",
         "stoppedNow": "Link stopped.",
-        "sentAtHandover": "The receipt link went to the customer by text message.",
-        "failedAtHandover": "The receipt link couldn’t be sent. Send it again from the Payments tab.",
+        "sentAtHandover": "The thank-you with the receipt link is on its way to the customer.",
         "errors": {
-          "notDelivered": "The receipt link goes once the order is handed over.",
           "noMobile": "The customer has no mobile number.",
           "noMessages": "The customer takes the printed receipt only.",
-          "dailyLimit": "The shop has sent as many receipt links as it may today. Try again tomorrow.",
+          "dailyLimit": "The shop has sent as many links as it may today. Try again tomorrow.",
           "tooSoon": "Wait {seconds, plural, one {# second} other {# seconds}} before sending another link.",
-          "notSent": "The new link was made, but the message couldn’t be sent. Try again in a minute.",
-          "noLink": "There is no open link to stop."
+          "noLink": "There is no open link to stop.",
+          "cancelled": "The order is cancelled."
         }
       },
       "deletedCustomer": "Deleted customer"

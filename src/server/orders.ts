@@ -37,7 +37,8 @@ import {
   type Stage,
   type Workload,
 } from '@/domain/order';
-import type { InvoiceGap, InvoiceKind } from '@/domain/invoice';
+import { orderLinkExpiry, type InvoiceGap, type InvoiceKind } from '@/domain/invoice';
+import { isDelay } from '@/domain/messages';
 import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot } from '@/domain/order-item';
 import { can, canOpen } from '@/domain/roles';
 import { parseCustomerQuery } from '@/domain/search';
@@ -49,6 +50,7 @@ import { CUSTOMER_SELECT, personOf, PROFILE_SELECT, type ApprovalSnapshot, type 
 import { isUuid } from './ids';
 import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type InvoiceSummary, type IssueResult } from './invoices';
 import { lockOrder } from './locks';
+import { fittingReminder, orderMessage, orderMessagesOf, stopOrderMessages, type MessageRowView } from './messages';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { loadSettings } from './settings';
 import { getFile } from './storage';
@@ -632,6 +634,9 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise
     // (the order page then says what), or the order costs nothing.
     await issueInvoiceTx(tx, order.id, viewer.staffId, now);
     await tx.customer.update({ where: { id: customer.id }, data: { updatedAt: now } });
+    // The customer's confirmation with the order's link, and the fitting's reminder (M7).
+    await orderMessage(tx, viewer.tenantId, 'confirmed', order.id, { actorId: viewer.staffId, now });
+    if (input.fitting) await fittingReminder(tx, viewer.tenantId, order.id, { actorId: viewer.staffId, now });
     return { ok: true, id: order.id, number };
   });
 }
@@ -970,7 +975,8 @@ export type OrderEventDetail =
   | { kind: 'cancelled'; reason: string | null }
   | { kind: 'invoiced'; number: number | null; invoiceKind: InvoiceKind | null }
   | { kind: 'credited'; number: number | null; invoice: number | null }
-  | { kind: 'receipt_sent'; delivered: boolean }
+  /** message: the customer's link sent again from the order page (M7); before it, delivered: whether the text went */
+  | { kind: 'receipt_sent'; delivered: boolean; message: 'confirmed' | 'delivered' | null }
   | { kind: 'receipt_stopped' }
   | { kind: 'stage_done' | 'stage_redone'; stage: Stage | null; worker: NamedPerson | null; piece: number | null }
   | { kind: 'stage_back'; stage: Stage | null; piece: number | null }
@@ -1024,7 +1030,7 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
     case 'credited':
       return { kind, number: num(d.number), invoice: num(d.invoice) };
     case 'receipt_sent':
-      return { kind, delivered: d.delivered !== false };
+      return { kind, delivered: d.delivered !== false, message: d.message === 'confirmed' || d.message === 'delivered' ? d.message : null };
     case 'receipt_stopped':
       return { kind };
     case 'stage_done':
@@ -1137,7 +1143,10 @@ export interface OrderView {
   /** What stops its invoice, when one is due and it has none (empty: it can be issued now); else null */
   invoiceGaps: InvoiceGap[] | null;
   /** The latest receipt link */
+  /** The customer's link: the order's status, then its receipt */
   receiptLink: ReceiptLinkInfo | null;
+  /** The order's messages to the customer, newest first */
+  messages: MessageRowView[];
 }
 
 const ORDER_SELECT = {
@@ -1305,6 +1314,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       invoices,
       invoiceGaps,
       receiptLink: await receiptLinkOf(tx, o.id, now),
+      messages: await orderMessagesOf(tx, o.id),
     };
   });
 }
@@ -1359,6 +1369,12 @@ export async function changePromisedDate(viewer: Viewer, orderId: string, day: s
     if (booked && riyadhDay(booked.at) > day) return { ok: false, reason: 'fittingAfter' };
     await tx.order.update({ where: { id: o.id }, data: { promisedOn: dateOf(day) } });
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'promised_changed', staffId: viewer.staffId, data: { from, to: day } } });
+    // A later date is a delay, which the customer is told about (the prototype's "Delayed"); a
+    // delay message still waiting no longer says the right date. The order's link lasts past the new date.
+    await stopOrderMessages(tx, o.id, ['delayed']);
+    if (isDelay(from, day)) await orderMessage(tx, viewer.tenantId, 'delayed', o.id, { actorId: viewer.staffId, now });
+    const until = orderLinkExpiry(now, day);
+    await tx.orderLink.updateMany({ where: { orderId: o.id, revokedAt: null, expiresAt: { gt: now, lt: until } }, data: { expiresAt: until } });
     return { ok: true };
   });
 }
@@ -1389,6 +1405,7 @@ export async function bookFitting(viewer: Viewer, orderId: string, day: string, 
       await tx.fitting.create({ data: { orderId: o.id, at } });
       await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'fitting_booked', staffId: viewer.staffId, data: { at: at.toISOString() } } });
     }
+    await fittingReminder(tx, viewer.tenantId, o.id, { actorId: viewer.staffId, now });
     return { ok: true };
   });
 }
@@ -1410,6 +1427,7 @@ export async function closeFitting(viewer: Viewer, orderId: string, outcome: 'do
     await tx.orderEvent.create({
       data: { orderId: o.id, at: now, kind: outcome === 'done' ? 'fitting_done' : 'fitting_cancelled', staffId: viewer.staffId, data: { at: booked.at.toISOString() } },
     });
+    await stopOrderMessages(tx, o.id, ['fitting_reminder']);
     return { ok: true };
   });
 }
@@ -1479,6 +1497,7 @@ export async function cancelOrder(viewer: Viewer, orderId: string, input: Cancel
     const credit = await creditInvoiceTx(tx, o.id, reason, viewer.staffId, now);
     await tx.order.update({ where: { id: o.id }, data: { cancelledAt: now, cancelReason: reason } });
     await tx.fitting.updateMany({ where: { orderId: o.id, status: 'booked' }, data: { status: 'cancelled' } });
+    await stopOrderMessages(tx, o.id, null);
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'cancelled', staffId: viewer.staffId, note: reason } });
     await audit(tx, { actorId: viewer.staffId, action: 'order.cancelled', entity: 'order', entityId: o.id, after: { number: o.number, reason } });
     return { ok: true, refunded: Math.max(0, paid), creditNote: credit?.number ?? null };

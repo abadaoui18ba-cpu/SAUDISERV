@@ -33,9 +33,9 @@ test.describe('in the demo shop', () => {
     await expect(page).toHaveURL(/\/studio\/[0-9a-f-]{36}\?saved=new$/);
     await expect(page.getByText('حُفظ التصميم.')).toBeVisible();
 
-    // Sent: the link goes by text message, and the studio shows it once.
+    // Sent: the link goes in a message (the worker sends it), and the studio shows it once.
     await page.getByRole('button', { name: 'إرسال للاعتماد' }).click();
-    await expect(page.getByText('أُرسل رابط الاعتماد. يرى العميل التصميم على جواله.')).toBeVisible();
+    await expect(page.getByText('رابط الاعتماد في طريقه إلى العميل. يرى العميل التصميم على جواله.')).toBeVisible();
     const url = await page.getByRole('textbox', { name: 'رابط الاعتماد' }).inputValue();
     expect(await lastText(mobile.e164)).toContain(url);
     const link = new URL(url).pathname;

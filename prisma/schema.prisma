@@ -64,6 +64,7 @@ model Tenant {
   cashClosePayments CashClosePayment[]
   invoices          Invoice[]
   orderLinks        OrderLink[]
+  outboundMessages  OutboundMessage[]
 
   @@map("tenants")
 }
@@ -142,9 +143,9 @@ model Staff {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant          Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch          Branch           @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
-  user            User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  tenant          Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch          Branch            @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: Restrict)
+  user            User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
   measurementSets MeasurementSet[]
   accessLogs      AccessLog[]
   designs         Design[]
@@ -154,14 +155,15 @@ model Staff {
   cashCloses      CashClose[]
   invoices        Invoice[]
   orderLinks      OrderLink[]
-  cutting         OrderItem[]      @relation("ItemCutter")
-  sewing          OrderItem[]      @relation("ItemTailor")
-  embroidering    OrderItem[]      @relation("ItemEmbroiderer")
-  finishing       OrderItem[]      @relation("ItemFinisher")
-  inspecting      OrderItem[]      @relation("ItemInspector")
-  orderEvents     OrderEvent[]     @relation("EventWorker")
-  devicesSetUp    WorkshopDevice[] @relation("DeviceSetUpBy")
-  devicesUsed     WorkshopDevice[] @relation("DeviceWorker")
+  cutting         OrderItem[]       @relation("ItemCutter")
+  sewing          OrderItem[]       @relation("ItemTailor")
+  embroidering    OrderItem[]       @relation("ItemEmbroiderer")
+  finishing       OrderItem[]       @relation("ItemFinisher")
+  inspecting      OrderItem[]       @relation("ItemInspector")
+  orderEvents     OrderEvent[]      @relation("EventWorker")
+  devicesSetUp    WorkshopDevice[]  @relation("DeviceSetUpBy")
+  devicesUsed     WorkshopDevice[]  @relation("DeviceWorker")
+  messages        OutboundMessage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -263,6 +265,8 @@ model Customer {
   homeBranchId       String          @map("home_branch_id") @db.Uuid
   vip                Boolean         @default(false)
   channel            CustomerChannel @default(whatsapp)
+  /// The language of the messages the customer gets
+  language           Language        @default(ar)
   /// Agreed to marketing messages
   marketingConsent   Boolean         @default(false) @map("marketing_consent")
   /// When consent was last given or withdrawn
@@ -287,6 +291,7 @@ model Customer {
   profiles   CustomerProfile[]
   designs    Design[]
   orders     Order[]
+  messages   OutboundMessage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -448,14 +453,15 @@ model Design {
   createdAt   DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt   DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customer   Customer         @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
-  profile    CustomerProfile  @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
-  createdBy  Staff            @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer   Customer          @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  profile    CustomerProfile   @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
+  createdBy  Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
   events     DesignEvent[]
   approvals  DesignApproval[]
   links      DesignLink[]
   orderItems OrderItem[]
+  messages   OutboundMessage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -569,9 +575,10 @@ model DesignLink {
   /// When the customer last opened it
   openedAt    DateTime? @map("opened_at") @db.Timestamptz(3)
 
-  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  design    Design @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
-  createdBy Staff  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  design    Design            @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
+  createdBy Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  messages  OutboundMessage[]
 
   @@unique([tenantId, id])
   @@index([tenantId, designId])
@@ -650,19 +657,20 @@ model Order {
   /// Handed over to the customer (rule 9)
   deliveredAt  DateTime?  @map("delivered_at") @db.Timestamptz(3)
 
-  tenant    Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  customer  Customer        @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction)
-  profile   CustomerProfile @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
-  branch    Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
-  createdBy Staff           @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
-  reworkOf  Order?          @relation("Rework", fields: [tenantId, reworkOfId], references: [tenantId, id], onDelete: NoAction)
-  reworks   Order[]         @relation("Rework")
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer  Customer          @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction)
+  profile   CustomerProfile   @relation(fields: [tenantId, profileId], references: [tenantId, id], onDelete: NoAction)
+  branch    Branch            @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  createdBy Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  reworkOf  Order?            @relation("Rework", fields: [tenantId, reworkOfId], references: [tenantId, id], onDelete: NoAction)
+  reworks   Order[]           @relation("Rework")
   items     OrderItem[]
   events    OrderEvent[]
   payments  Payment[]
   fittings  Fitting[]
   invoices  Invoice[]
   links     OrderLink[]
+  messages  OutboundMessage[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -753,9 +761,10 @@ enum OrderEventKind {
   invoiced
   /// A credit note issued for the order's invoice (data: number, invoice)
   credited
-  /// The receipt link sent to the customer (data: delivered: whether the message went)
+  /// The customer's link sent again from the order page (data: message: confirmed or delivered;
+  /// before customer messages: delivered, whether the text went)
   receipt_sent
-  /// The receipt link stopped
+  /// The customer's link stopped
   receipt_stopped
   /// A piece's stage finished and passed on (stage: the one finished; worker: whose stage it was)
   stage_done
@@ -990,9 +999,10 @@ model OrderLink {
   /// When the customer last opened it
   openedAt    DateTime? @map("opened_at") @db.Timestamptz(3)
 
-  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order     Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
-  createdBy Staff  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order     Order             @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  createdBy Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+  messages  OutboundMessage[]
 
   @@unique([tenantId, id])
   @@index([tenantId, orderId])
@@ -1018,8 +1028,9 @@ model Fitting {
   createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  tenant   Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order    Order             @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: Cascade)
+  messages OutboundMessage[]
 
   @@unique([tenantId, id])
   @@index([tenantId, status, at])
@@ -1088,6 +1099,111 @@ model MessageTemplate {
   @@unique([tenantId, id])
   @@unique([tenantId, key])
   @@map("message_templates")
+}
+
+enum Language {
+  ar
+  en
+
+  @@map("language")
+}
+
+/// What a customer message is (src/domain/messages.ts).
+enum MessageKind {
+  confirmed
+  fitting_reminder
+  delayed
+  ready
+  delivered
+  /// The design's approval link (M3)
+  approval
+  marketing
+
+  @@map("message_kind")
+}
+
+enum MessageChannel {
+  whatsapp
+  sms
+
+  @@map("message_channel")
+}
+
+enum MessageStatus {
+  /// Waiting to go, from send_at
+  queued
+  /// With the provider right now
+  sending
+  /// The provider took it
+  sent
+  /// The provider reported it reached the phone
+  delivered
+  failed
+  /// Not sent after all: replaced, no longer true, or the customer said stop
+  cancelled
+
+  @@map("message_status")
+}
+
+/// A message to a customer (brief M7: the outbox, with its delivery status). The text is kept as
+/// it went, but for the customer's link, which is put in only when it goes, so no stored message
+/// holds a link. Job data carries only the shop's and the message's ids (src/server/messages.ts).
+model OutboundMessage {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  tenantId     String         @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  kind         MessageKind
+  customerId   String         @map("customer_id") @db.Uuid
+  orderId      String?        @map("order_id") @db.Uuid
+  fittingId    String?        @map("fitting_id") @db.Uuid
+  designId     String?        @map("design_id") @db.Uuid
+  /// The link the text carries, put in when it goes
+  orderLinkId  String?        @map("order_link_id") @db.Uuid
+  designLinkId String?        @map("design_link_id") @db.Uuid
+  /// The marketing message it was made from (it may since have been deleted)
+  templateId   String?        @map("template_id") @db.Uuid
+  /// Marketing sent together, in one go
+  batchId      String?        @map("batch_id") @db.Uuid
+  /// Marketing: the SHA-256 of the token of its link that stops offers
+  optOutHash   String?        @unique @map("opt_out_hash")
+  channel      MessageChannel
+  /// E.164
+  to           String         @map("to_number")
+  language     Language
+  /// The text, with {link} where the customer's link goes
+  body         String
+  status       MessageStatus  @default(queued)
+  /// Not before then
+  sendAt       DateTime       @map("send_at") @db.Timestamptz(3)
+  attempts     Int            @default(0)
+  /// Why it failed or wasn't sent: a reason code, or the provider's words
+  note         String?
+  provider     String?
+  /// The provider's id for it, which its delivery reports name
+  providerRef  String?        @map("provider_ref")
+  sentAt       DateTime?      @map("sent_at") @db.Timestamptz(3)
+  deliveredAt  DateTime?      @map("delivered_at") @db.Timestamptz(3)
+  /// Who caused it: none for a reminder
+  createdById  String?        @map("created_by_id") @db.Uuid
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer   Customer    @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  order      Order?      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  fitting    Fitting?    @relation(fields: [tenantId, fittingId], references: [tenantId, id], onDelete: Cascade)
+  design     Design?     @relation(fields: [tenantId, designId], references: [tenantId, id], onDelete: Cascade)
+  orderLink  OrderLink?  @relation(fields: [tenantId, orderLinkId], references: [tenantId, id], onDelete: Cascade)
+  designLink DesignLink? @relation(fields: [tenantId, designLinkId], references: [tenantId, id], onDelete: Cascade)
+  createdBy  Staff?      @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([provider, providerRef])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, status, sendAt])
+  @@index([tenantId, orderId])
+  @@index([tenantId, customerId])
+  @@index([tenantId, batchId])
+  @@map("outbound_messages")
 }
 
 // ---------------------------------------------------------------------------
@@ -1196,6 +1312,8 @@ model DevOutboxMessage {
   id        String   @id @default(uuid(7)) @db.Uuid
   /// E.164
   to        String   @map("to_number")
+  /// sms or whatsapp
+  channel   String   @default("sms")
   body      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

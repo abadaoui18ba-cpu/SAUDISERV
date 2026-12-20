@@ -2,6 +2,8 @@ import { defineConfig, devices } from '@playwright/test';
 
 const port = Number(process.env.E2E_PORT ?? 3100);
 const baseURL = `http://localhost:${port}`;
+/** The job worker's health port: the tests wait for it, as messages go only through it. */
+const workerPort = Number(process.env.E2E_WORKER_PORT ?? 3199);
 
 export default defineConfig({
   testDir: 'e2e',
@@ -25,11 +27,21 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     },
   ],
-  webServer: {
-    // CI builds first and serves the production build; locally the dev server is enough.
-    command: process.env.CI ? `pnpm start -p ${port}` : `pnpm dev -p ${port}`,
-    url: baseURL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 180_000,
-  },
+  webServer: [
+    {
+      // CI builds first and serves the production build; locally the dev server is enough.
+      command: process.env.CI ? `pnpm start -p ${port}` : `pnpm dev -p ${port}`,
+      url: baseURL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 180_000,
+    },
+    {
+      // The worker sends the customer messages the tests read in the development outbox.
+      command: 'pnpm worker',
+      url: `http://localhost:${workerPort}/health`,
+      env: { WORKER_HEALTH_PORT: String(workerPort) },
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+  ],
 });

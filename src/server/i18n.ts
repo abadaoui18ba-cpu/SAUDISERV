@@ -1,5 +1,6 @@
 import 'server-only';
-import { createTranslator, type AbstractIntlMessages } from 'next-intl';
+// The core of next-intl's own translator, without React, so the worker can load it too.
+import { createTranslator, type AbstractIntlMessages } from 'use-intl/core';
 import type { Locale } from '@/i18n/config';
 import ar from '../../messages/ar.json';
 import en from '../../messages/en.json';

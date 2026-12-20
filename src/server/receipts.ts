@@ -1,138 +1,32 @@
 import 'server-only';
-import { createHash, randomBytes } from 'node:crypto';
-import { invoiceNumber, parseInvoiceNumber, receiptLinkExpiry, receiptLinkState, type ReceiptLinkState } from '@/domain/invoice';
-import { orderNumber, type PaymentMethod } from '@/domain/order';
+import { invoiceNumber, parseInvoiceNumber, receiptLinkState, type ReceiptLinkState } from '@/domain/invoice';
+import { riyadhDay, type Day } from '@/domain/calendar';
+import type { PaymentMethod, Stage } from '@/domain/order';
 import { parseItemSnapshot } from '@/domain/order-item';
 import { can, canOpen } from '@/domain/roles';
 import { db } from './db';
-import { env } from './env';
-import { smsTexts } from './i18n';
 import { isUuid } from './ids';
 import { orderDocuments, type InvoiceDocumentData } from './invoices';
+import { LINK_TOKEN, linkHash } from './link-tokens';
 import { lockOrder } from './locks';
-import { smsProvider } from './sms';
 import { getFile, type StoredFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './viewer';
 
 /**
- * The customer's receipt link (brief rule 11; the prototype's "Delivered" message, "Thank you.
- * Your receipt: {link}"): sent by text message when the order is handed over, and again from the
- * order page. No sign-in: an unguessable token, of which only the SHA-256 is kept, that expires
- * after 90 days and that the shop can stop. The page shows the order's pieces, money and invoice,
- * never internal notes, staff names, costs or margins.
+ * The customer's order link (brief rule 11; the prototype's order tracking): the order's status
+ * while it is made, then its receipt. It goes in the confirmation when the order is taken, in the
+ * thank-you when it is handed over, and again from the order page (src/server/messages.ts). No
+ * sign-in: an unguessable token, of which only the SHA-256 is kept, that expires and that the shop
+ * can stop. The page shows the order's progress, pieces, money and invoice, never internal notes,
+ * staff names, costs or margins.
  */
-
-/** Receipt links a shop may send in a day, and the wait before the same order's next one. */
-export const RECEIPTS_PER_DAY = 300;
-export const RESEND_AFTER_SECONDS = 60;
-
-/** 32 random bytes in base64url, as the approval link's. */
-const TOKEN = /^[A-Za-z0-9_-]{43}$/;
-
-const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
-
-export function receiptUrl(token: string): string {
-  return new URL(`/r/${token}`, env().APP_URL).toString();
-}
 
 function assertHandOver(viewer: Viewer): void {
   if (!canOpen(viewer.role, 'orders') || !can(viewer.role, 'handOver')) throw new PermissionError('This role does not hand orders over');
 }
 
-/** The order's new link, stopping the one before; in a transaction that holds the order's lock. */
-async function makeLink(tx: TenantDb, orderId: string, staffId: string, now: Date): Promise<string> {
-  await tx.orderLink.updateMany({ where: { orderId, revokedAt: null }, data: { revokedAt: now } });
-  const token = randomBytes(32).toString('base64url');
-  await tx.orderLink.create({ data: { tokenHash: hashToken(token), orderId, createdById: staffId, createdAt: now, expiresAt: receiptLinkExpiry(now) } });
-  return token;
-}
-
-interface Recipient {
-  mobile: string;
-  shop: { nameAr: string; nameEn: string | null };
-  number: number;
-}
-
-/** The text message, in Arabic and English like the approval link's. False when it could not go. */
-async function sendText(to: Recipient, token: string): Promise<boolean> {
-  const no = orderNumber(to.number);
-  const body = [smsTexts('ar')('receipt', { shop: to.shop.nameAr, no }), smsTexts('en')('receipt', { shop: to.shop.nameEn ?? to.shop.nameAr, no }), receiptUrl(token)].join('\n');
-  try {
-    await smsProvider().send({ to: to.mobile, body });
-    return true;
-  } catch (err) {
-    console.error('[sms] receipt link not sent', err);
-    return false;
-  }
-}
-
-async function noteSent(tenantId: string, orderId: string, staffId: string, delivered: boolean, at: Date): Promise<void> {
-  await withTenant(tenantId, (tx) => tx.orderEvent.create({ data: { orderId, at, kind: 'receipt_sent', staffId, data: { delivered } } }));
-}
-
-const RECIPIENT_SELECT = {
-  number: true,
-  cancelledAt: true,
-  deliveredAt: true,
-  customer: { select: { mobile: true, channel: true } },
-  tenant: { select: { nameAr: true, nameEn: true } },
-} as const;
-
-/** none: the customer has no mobile number, or takes the printed receipt only. */
-export type ReceiptSending = 'sent' | 'failed' | 'none';
-
-/**
- * At the handover, after its transaction: the receipt link by text message to a customer who has
- * a mobile number and gets messages. A message that fails leaves the handover done; the order page
- * can send the link again.
- */
-export async function sendReceiptAtHandover(tenantId: string, orderId: string, staffId: string): Promise<ReceiptSending> {
-  const now = new Date();
-  const made = await withTenant(tenantId, async (tx) => {
-    await lockOrder(tx, orderId);
-    const o = await tx.order.findUnique({ where: { id: orderId }, select: RECIPIENT_SELECT });
-    if (!o || !o.deliveredAt || !o.customer.mobile || o.customer.channel === 'receipt') return null;
-    return { token: await makeLink(tx, orderId, staffId, now), to: { mobile: o.customer.mobile, shop: o.tenant, number: o.number } };
-  });
-  if (!made) return 'none';
-  const delivered = await sendText(made.to, made.token);
-  await noteSent(tenantId, orderId, staffId, delivered, now);
-  return delivered ? 'sent' : 'failed';
-}
-
-export type SendReceiptResult =
-  | { ok: true; delivered: boolean }
-  | { ok: false; reason: 'notFound' | 'notDelivered' | 'noMobile' | 'noMessages' | 'dailyLimit' }
-  | { ok: false; reason: 'tooSoon'; seconds: number };
-
-/** From the order page: a new receipt link for a handed-over order, replacing the one before. */
-export async function sendReceipt(viewer: Viewer, orderId: string): Promise<SendReceiptResult> {
-  assertHandOver(viewer);
-  if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
-  const now = new Date();
-  const made = await withTenant(viewer.tenantId, async (tx) => {
-    await lockOrder(tx, orderId);
-    const o = await tx.order.findUnique({ where: { id: orderId }, select: RECIPIENT_SELECT });
-    if (!o) return { ok: false as const, reason: 'notFound' as const };
-    if (!o.deliveredAt || o.cancelledAt) return { ok: false as const, reason: 'notDelivered' as const };
-    if (!o.customer.mobile) return { ok: false as const, reason: 'noMobile' as const };
-    if (o.customer.channel === 'receipt') return { ok: false as const, reason: 'noMessages' as const };
-    const last = await tx.orderLink.findFirst({ where: { orderId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
-    const waitMs = last ? last.createdAt.getTime() + RESEND_AFTER_SECONDS * 1000 - now.getTime() : 0;
-    if (waitMs > 0) return { ok: false as const, reason: 'tooSoon' as const, seconds: Math.ceil(waitMs / 1000) };
-    if ((await tx.orderLink.count({ where: { createdAt: { gt: new Date(now.getTime() - 86_400_000) } } })) >= RECEIPTS_PER_DAY) {
-      return { ok: false as const, reason: 'dailyLimit' as const };
-    }
-    return { ok: true as const, token: await makeLink(tx, orderId, viewer.staffId, now), to: { mobile: o.customer.mobile, shop: o.tenant, number: o.number } };
-  });
-  if (!made.ok) return made;
-  const delivered = await sendText(made.to, made.token);
-  await noteSent(viewer.tenantId, orderId, viewer.staffId, delivered, now);
-  return { ok: true, delivered };
-}
-
-/** Stops the order's receipt link, e.g. sent to the wrong number. */
+/** Stops the order's link, e.g. sent to the wrong number. */
 export async function stopReceipt(viewer: Viewer, orderId: string): Promise<{ ok: true } | { ok: false; reason: 'notFound' | 'noLink' }> {
   assertHandOver(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
@@ -147,7 +41,7 @@ export async function stopReceipt(viewer: Viewer, orderId: string): Promise<{ ok
   });
 }
 
-/** The order page's view of its receipt link: the latest one. */
+/** The order page's view of its link: the latest one. */
 export interface ReceiptLinkInfo {
   createdAt: Date;
   expiresAt: Date;
@@ -172,8 +66,8 @@ interface FoundLink {
 
 /** The link row of a token, read before the shop is known (policy order_link_by_token). */
 async function findLink(token: string): Promise<FoundLink | null> {
-  if (!TOKEN.test(token)) return null;
-  const hash = hashToken(token);
+  if (!LINK_TOKEN.test(token)) return null;
+  const hash = linkHash(token);
   return db().$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.link_token_hash', ${hash}, true)`;
     return tx.orderLink.findUnique({ where: { tokenHash: hash }, select: { tenantId: true, id: true, orderId: true, expiresAt: true, revokedAt: true } });
@@ -189,6 +83,13 @@ export interface ReceiptPage {
     createdAt: Date;
     deliveredAt: Date | null;
     cancelledAt: Date | null;
+    /** Where the order is: its piece furthest behind */
+    stage: Stage;
+    promisedOn: Day;
+    /** Past the promised day and not handed over */
+    late: boolean;
+    /** Only once it is ready to collect (rule 9) */
+    pickupCode: string | null;
     branch: { nameAr: string; nameEn: string | null; phone: string | null; address: string | null };
     items: { quantity: number; nameAr: string; nameEn: string | null; unitPrice: number; total: number }[];
     total: number;
@@ -215,6 +116,9 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         createdAt: true,
         deliveredAt: true,
         cancelledAt: true,
+        stage: true,
+        promisedOn: true,
+        pickupCode: true,
         tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true } },
         branch: { select: { nameAr: true, nameEn: true, phone: true, address: true } },
         items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
@@ -227,6 +131,8 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
     if (state !== 'open') return { state, shop, order: null, expiresAt: link.expiresAt };
     await tx.orderLink.update({ where: { id: link.id }, data: { openedAt: now } });
     const paid = o.payments.reduce((sum, p) => sum + p.amount, 0);
+    const promisedOn = o.promisedOn.toISOString().slice(0, 10);
+    const open = !o.deliveredAt && !o.cancelledAt;
     return {
       state,
       shop,
@@ -236,6 +142,10 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         createdAt: o.createdAt,
         deliveredAt: o.deliveredAt,
         cancelledAt: o.cancelledAt,
+        stage: o.stage,
+        promisedOn,
+        late: open && promisedOn < riyadhDay(now),
+        pickupCode: open && o.stage === 'ready' ? o.pickupCode : null,
         branch: o.branch,
         items: o.items.map((i) => {
           const names = parseItemSnapshot(i.snapshot)?.garment ?? i.garmentType;

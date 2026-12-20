@@ -17,10 +17,11 @@ import { db } from '@/server/db';
 import { invoiceDocument, invoiceMonth, monthDocuments } from '@/server/invoices';
 import { cancelOrder, createOrder, getOrder, issueOrderInvoice, type NewOrderInput } from '@/server/orders';
 import { handOver, recordPayment, type HandOverInput } from '@/server/payments';
-import { linkDocument, openReceipt, sendReceipt, stopReceipt } from '@/server/receipts';
+import { sendOrderLink } from '@/server/messages';
+import { linkDocument, openReceipt, stopReceipt } from '@/server/receipts';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
-import { createShop, dropShops, type TestShop } from './helpers';
+import { createShop, dropShops, sendQueued, type TestShop } from './helpers';
 
 let shop: TestShop;
 let other: TestShop;
@@ -116,7 +117,7 @@ const hand = (code: string, over: Partial<HandOverInput> = {}): HandOverInput =>
 
 const numberIn = (typed: string | undefined) => Number(/-(\d+)$/.exec(typed ?? '')?.[1] ?? Number.NaN);
 
-/** The receipt link's token, from the last text message to the customer (the development outbox). */
+/** The order link's token, from the last message to the customer (the development outbox). */
 async function tokenSentTo(mobile: string | null): Promise<string> {
   const message = await db().devOutboxMessage.findFirst({ where: { to: mobile ?? '' }, orderBy: { createdAt: 'desc' } });
   const token = /\/r\/([A-Za-z0-9_-]{43})$/.exec(message?.body ?? '')?.[1];
@@ -353,17 +354,26 @@ describe('the month’s invoices in Finance', () => {
   });
 });
 
-describe('the receipt link (rule 11)', () => {
-  it('goes by text message at the handover, and opens without signing in, never with staff names or notes', async () => {
+describe('the customer’s link (rule 11)', () => {
+  it('goes with the confirmation, then with the thank-you at the handover, and opens without signing in, never with staff names or notes', async () => {
     const person = await newCustomer();
     const o = await abayaOrder(person);
-    expect(await sendReceipt(reception, o.id)).toEqual({ ok: false, reason: 'notDelivered' });
-    await ready(o.id);
-    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA - 10_000, method: 'cash' }))).toMatchObject({ ok: true, receipt: 'sent' });
+    // The confirmation carries the order's link: where the order is while it is made.
+    expect(await sendQueued(shop.tenantId)).toContain('sent');
     const token = await tokenSentTo(person.mobile);
+    const promised = await openReceipt(token);
+    expect(promised).toMatchObject({ state: 'open', order: { number: o.number, stage: 'new', late: false, pickupCode: null, balance: ABAYA - 10_000, promisedOn: o.promisedOn } });
+    // It lasts 90 days past the promised day.
+    expect(promised?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 96 * DAY_MS);
+    await ready(o.id);
+    expect(await openReceipt(token)).toMatchObject({ order: { stage: 'ready', pickupCode: o.pickupCode } });
 
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA - 10_000, method: 'cash' }))).toMatchObject({ ok: true, receipt: 'queued' });
+    expect(await sendQueued(shop.tenantId)).toEqual(['sent']);
+    // The thank-you carries the same link, the receipt now, for 90 days from the handover.
+    expect(await tokenSentTo(person.mobile)).toBe(token);
     const page = await openReceipt(token);
-    expect(page).toMatchObject({ state: 'open', shop: { nameAr: 'محل INV1', isDemo: false }, order: { number: o.number, total: ABAYA, paid: ABAYA, balance: 0 } });
+    expect(page).toMatchObject({ state: 'open', shop: { nameAr: 'محل INV1', isDemo: false }, order: { number: o.number, total: ABAYA, paid: ABAYA, balance: 0, stage: 'done', pickupCode: null } });
     expect(page?.expiresAt.getTime()).toBeGreaterThan(Date.now() + 89 * DAY_MS);
     expect(page?.order?.documents.map((d) => d.number)).toEqual(o.invoices.map((i) => i.number));
     expect(page?.order?.payments.map((p) => [p.kind, p.amount])).toEqual([
@@ -372,8 +382,13 @@ describe('the receipt link (rule 11)', () => {
     ]);
     const shown = JSON.stringify(page);
     for (const hidden of ['موظف', 'تضييق الأكمام', 'staff']) expect(shown).not.toContain(hidden);
-    // The order page sees that it was opened.
-    expect((await getOrder(owner, String(o.number)))?.receiptLink).toMatchObject({ state: 'open', openedAt: expect.any(Date) });
+    // The order page sees that it was opened, and both messages.
+    const view = await getOrder(owner, String(o.number));
+    expect(view?.receiptLink).toMatchObject({ state: 'open', openedAt: expect.any(Date) });
+    expect(view?.messages.map((m) => [m.kind, m.status])).toEqual([
+      ['delivered', 'sent'],
+      ['confirmed', 'sent'],
+    ]);
 
     // Its documents open by their number: only this order's.
     expect((await linkDocument(token, o.invoices[0]?.number ?? ''))?.order.number).toBe(o.number);
@@ -381,12 +396,13 @@ describe('the receipt link (rule 11)', () => {
     expect(await openReceipt('x'.repeat(43))).toBeNull();
     expect(await openReceipt('short')).toBeNull();
 
-    // Sent again, once a minute has passed: a new link, and the one before stops.
-    expect(await sendReceipt(reception, o.id)).toMatchObject({ ok: false, reason: 'tooSoon', seconds: expect.any(Number) });
+    // Sent again from the order page, once a minute has passed: a new link, and the one before stops.
+    expect(await sendOrderLink(reception, o.id)).toMatchObject({ ok: false, reason: 'tooSoon', seconds: expect.any(Number) });
     await withTenant(shop.tenantId, (tx) => tx.orderLink.updateMany({ where: { orderId: o.id }, data: { createdAt: new Date(Date.now() - 2 * 60_000) } }));
-    await expect(sendReceipt(tailor, o.id)).rejects.toBeInstanceOf(PermissionError);
-    expect(await sendReceipt(foreign, o.id)).toEqual({ ok: false, reason: 'notFound' });
-    expect(await sendReceipt(driver, o.id)).toEqual({ ok: true, delivered: true });
+    await expect(sendOrderLink(tailor, o.id)).rejects.toBeInstanceOf(PermissionError);
+    expect(await sendOrderLink(foreign, o.id)).toEqual({ ok: false, reason: 'notFound' });
+    expect(await sendOrderLink(driver, o.id)).toEqual({ ok: true, kind: 'delivered' });
+    expect(await sendQueued(shop.tenantId)).toEqual(['sent']);
     const fresh = await tokenSentTo(person.mobile);
     expect(fresh).not.toBe(token);
     expect(await openReceipt(token)).toMatchObject({ state: 'stopped', order: null });
@@ -397,7 +413,7 @@ describe('the receipt link (rule 11)', () => {
     expect(await openReceipt(fresh)).toMatchObject({ state: 'stopped', order: null });
     expect(await stopReceipt(reception, o.id)).toEqual({ ok: false, reason: 'noLink' });
     const kinds = (await getOrder(owner, String(o.number)))?.events.map((e) => e.detail.kind) ?? [];
-    expect(kinds.filter((k) => k === 'receipt_sent')).toHaveLength(2);
+    expect(kinds.filter((k) => k === 'receipt_sent')).toHaveLength(1);
     expect(kinds).toContain('receipt_stopped');
   });
 
@@ -405,7 +421,8 @@ describe('the receipt link (rule 11)', () => {
     const person = await newCustomer();
     const o = await abayaOrder(person, { amount: ABAYA, method: 'mada' });
     await ready(o.id);
-    expect(await handOver(reception, o.id, hand(o.pickupCode))).toMatchObject({ ok: true, owed: 0, receipt: 'sent' });
+    expect(await handOver(reception, o.id, hand(o.pickupCode))).toMatchObject({ ok: true, owed: 0, receipt: 'queued' });
+    await sendQueued(shop.tenantId);
     const token = await tokenSentTo(person.mobile);
     await withTenant(shop.tenantId, (tx) =>
       tx.orderLink.updateMany({ where: { orderId: o.id }, data: { createdAt: new Date(Date.now() - 91 * DAY_MS), expiresAt: new Date(Date.now() - DAY_MS) } }),
@@ -423,8 +440,10 @@ describe('the receipt link (rule 11)', () => {
       const o = await abayaOrder(await newCustomer(over));
       await ready(o.id);
       expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA - 10_000, method: 'cash' }))).toMatchObject({ ok: true, receipt: 'none' });
-      expect(await sendReceipt(reception, o.id)).toEqual({ ok: false, reason });
-      expect((await getOrder(owner, String(o.number)))?.receiptLink).toBeNull();
+      expect(await sendOrderLink(reception, o.id)).toEqual({ ok: false, reason });
+      const view = await getOrder(owner, String(o.number));
+      expect(view?.receiptLink).toBeNull();
+      expect(view?.messages).toEqual([]);
     }
   });
 });
@@ -440,7 +459,8 @@ describe('deleting a customer who has orders', () => {
     // One cancelled, its deposit given back; the other handed over with a balance owed.
     expect(await cancelOrder(reception, first.id, { reason: 'ألغت الشركة الطلب', refund: { amount: 10_000, method: 'bank_transfer' } })).toMatchObject({ ok: true });
     await ready(second.id);
-    expect(await handOver(reception, second.id, hand(second.pickupCode, { paid: 6_000, method: 'cash', owe: true }))).toMatchObject({ ok: true, receipt: 'sent' });
+    expect(await handOver(reception, second.id, hand(second.pickupCode, { paid: 6_000, method: 'cash', owe: true }))).toMatchObject({ ok: true, receipt: 'queued' });
+    await sendQueued(shop.tenantId);
     const token = await tokenSentTo(company.mobile);
     expect(await customerDeletion(owner, company.customerId)).toEqual({ orders: 2, open: 0, owed: ABAYA - 6_000 });
     expect(await deleteCustomer(owner, company.customerId)).toEqual({ ok: false, reason: 'owed', amount: ABAYA - 6_000 });

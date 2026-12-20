@@ -20,7 +20,7 @@ import { audit } from './audit';
 import { isUuid } from './ids';
 import { lockOrder } from './locks';
 import { showrooms, type BranchOption } from './orders';
-import { sendReceiptAtHandover, type ReceiptSending } from './receipts';
+import { orderMessage, stopOrderMessages } from './messages';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './viewer';
 
@@ -111,8 +111,8 @@ export interface HandOverInput {
 }
 
 export type HandOverResult =
-  /** receipt: whether the receipt link went to the customer by text message */
-  | { ok: true; number: number; owed: number; receipt: ReceiptSending }
+  /** receipt: queued when the thank-you with the receipt link is on its way; none when the customer gets no messages */
+  | { ok: true; number: number; owed: number; receipt: 'queued' | 'none' }
   | { ok: false; reason: 'notFound' | 'cancelled' | 'delivered' | 'notReady' | 'code' | 'amount' | 'tooMuch' | 'owe' | 'method' };
 
 /**
@@ -164,17 +164,13 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
       entityId: o.id,
       after: { number: o.number, owed: settled.owed, delivery: o.delivery },
     });
-    return { ok: true as const, number: o.number, owed: settled.owed };
+    // The customer has it: what was still waiting to go no longer applies. The thank-you carries
+    // the receipt link (the prototype's "Delivered" message).
+    await stopOrderMessages(tx, o.id, null);
+    const message = await orderMessage(tx, viewer.tenantId, 'delivered', o.id, { actorId: viewer.staffId, now });
+    return { ok: true as const, number: o.number, owed: settled.owed, receipt: message.ok ? ('queued' as const) : ('none' as const) };
   });
-  if (!done.ok) return done;
-  // The receipt link goes after the handover is saved: a message that fails doesn't undo it.
-  let receipt: ReceiptSending = 'failed';
-  try {
-    receipt = await sendReceiptAtHandover(viewer.tenantId, orderId, viewer.staffId);
-  } catch (err) {
-    console.error('[receipt] not sent at the handover', err);
-  }
-  return { ...done, receipt };
+  return done;
 }
 
 /* ---------- cash close ---------- */

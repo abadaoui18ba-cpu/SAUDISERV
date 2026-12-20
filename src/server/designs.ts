@@ -1,5 +1,4 @@
 import 'server-only';
-import { createHash, randomBytes } from 'node:crypto';
 import type { Prisma } from '@/generated/prisma/client';
 import {
   checkSpec,
@@ -23,11 +22,10 @@ import { riyadhYear } from '@/i18n/format';
 import { logAccess } from './access-log';
 import { loadCatalog } from './catalog';
 import { nextNumber } from './counters';
-import { env } from './env';
-import { smsTexts } from './i18n';
-import { isUuid } from './ids';
+import { isUuid, uuidv7 } from './ids';
+import { linkHashFor, linkToken, linkUrl } from './link-tokens';
+import { approvalMessage } from './messages';
 import { pngInkPixels } from './png';
-import { smsProvider } from './sms';
 import { deleteFile, newShopFileKey, putFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './viewer';
@@ -507,20 +505,6 @@ export async function copyDesign(viewer: Viewer, id: string): Promise<CopyDesign
 
 /* ---------- the approval link ---------- */
 
-/** A new link token (256 random bits, in the address) and its hash (the only thing stored). */
-export function newLinkToken(): { token: string; hash: string } {
-  const token = randomBytes(32).toString('base64url');
-  return { token, hash: hashLinkToken(token) };
-}
-
-export function hashLinkToken(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
-
-export function linkUrl(token: string): string {
-  return new URL(`/l/${token}`, env().APP_URL).toString();
-}
-
 /** Why a design can't be shown to the customer as it stands. */
 type PriceProblem = 'noPrice' | 'notOffered';
 
@@ -532,21 +516,20 @@ function priceNow(spec: DesignSpec, catalog: ShopCatalog, child: boolean): { ok:
 }
 
 export type SendDesignResult =
-  /** delivered: false when the message could not be sent; the link works and can be copied */
-  | { ok: true; url: string; mobile: string; delivered: boolean }
+  /** The link, which can also be copied; its message is on its way */
+  | { ok: true; url: string; mobile: string }
   | { ok: false; reason: 'notFound' | 'stale' | 'approved' | 'noMobile' | 'noMessages' | 'dailyLimit' | PriceProblem }
   | { ok: false; reason: 'tooSoon'; seconds: number };
 
 /**
- * Sends the design for approval: a private link, in a text message in Arabic and English.
- * A newer link replaces the one before. Until a provider is chosen, messages go to the
- * development outbox, and a customer who prefers WhatsApp gets the text message too.
+ * Sends the design for approval: a private link, in a message in the customer's language on the
+ * channel they chose (src/server/messages.ts). A newer link replaces the one before.
  */
 export async function sendDesign(viewer: Viewer, id: string, revision: number): Promise<SendDesignResult> {
   assertStudio(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
   const now = new Date();
-  const { token, hash } = newLinkToken();
+  const linkId = uuidv7();
 
   const result = await withTenant(viewer.tenantId, async (tx) => {
     await lockDesign(tx, id);
@@ -560,7 +543,6 @@ export async function sendDesign(viewer: Viewer, id: string, revision: number): 
         spec: true,
         customer: { select: { mobile: true, channel: true } },
         profile: { select: { birthYear: true } },
-        tenant: { select: { nameAr: true, nameEn: true } },
       },
     });
     const spec = d ? parseSpec(d.spec) : null;
@@ -582,28 +564,15 @@ export async function sendDesign(viewer: Viewer, id: string, revision: number): 
 
     await tx.designLink.updateMany({ where: { designId: id, revokedAt: null }, data: { revokedAt: now } });
     await tx.designLink.create({
-      data: { tokenHash: hash, designId: id, version: d.version, createdById: viewer.staffId, createdAt: now, expiresAt: linkExpiry(now) },
+      data: { id: linkId, tokenHash: linkHashFor('design', linkId), designId: id, version: d.version, createdById: viewer.staffId, createdAt: now, expiresAt: linkExpiry(now) },
     });
     await tx.design.update({ where: { id }, data: { status: 'sent', revision: d.revision + 1, changeNote: null } });
-    await tx.designEvent.create({ data: { designId: id, version: d.version, kind: 'sent', staffId: viewer.staffId, channel: 'sms', at: now } });
-    return { ok: true as const, mobile: d.customer.mobile, number: designNumber(d.number), shop: d.tenant };
+    await tx.designEvent.create({ data: { designId: id, version: d.version, kind: 'sent', staffId: viewer.staffId, channel: d.customer.channel, at: now } });
+    await approvalMessage(tx, viewer.tenantId, { designId: id, designLinkId: linkId, designNumber: designNumber(d.number), actorId: viewer.staffId, now });
+    return { ok: true as const, mobile: d.customer.mobile };
   });
   if (!result.ok) return result;
-
-  const url = linkUrl(token);
-  const body = [
-    smsTexts('ar')('designApproval', { shop: result.shop.nameAr, no: result.number }),
-    smsTexts('en')('designApproval', { shop: result.shop.nameEn ?? result.shop.nameAr, no: result.number }),
-    url,
-  ].join('\n');
-  let delivered = true;
-  try {
-    await smsProvider().send({ to: result.mobile, body });
-  } catch (err) {
-    console.error('[sms] approval link not sent', err);
-    delivered = false;
-  }
-  return { ok: true, url, mobile: result.mobile, delivered };
+  return { ok: true, url: linkUrl('design', linkToken('design', linkId)), mobile: result.mobile };
 }
 
 export type StopLinkResult = { ok: true } | { ok: false; reason: 'notFound' | 'noLink' };

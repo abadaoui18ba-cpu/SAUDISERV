@@ -92,7 +92,7 @@ export async function copyDesignAction(id: string, _: FormState): Promise<FormSt
   redirect(`/studio/${result.id}?saved=copy`);
 }
 
-/** Sends the saved version for approval: a private link by text message. */
+/** Sends the saved version for approval: a private link in a message to the customer. */
 export async function sendDesignAction(id: string, _: SendState, formData: FormData): Promise<SendState> {
   const viewer = await studioViewer();
   if (!isViewer(viewer)) return viewer;
@@ -117,11 +117,7 @@ export async function sendDesignAction(id: string, _: SendState, formData: FormD
   revalidatePath('/customers', 'layout');
   const tail = mobileTail(result.mobile);
   const sentTo = tail ? t('send.sentTo', { mobile: maskedMobile(tail) }) : '';
-  return {
-    status: result.delivered ? 'success' : 'error',
-    message: result.delivered ? `${t('send.sent')} ${sentTo}`.trim() : t('send.notDelivered'),
-    url: result.url,
-  };
+  return { status: 'success', message: `${t('send.sent')} ${sentTo}`.trim(), url: result.url };
 }
 
 /** Stops the approval link, e.g. sent to the wrong number. */

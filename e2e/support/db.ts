@@ -52,16 +52,19 @@ export function testMobile(workerIndex: number): TestMobile {
   return { local: `0509${digits}`, e164: `${TEST_MOBILE_PREFIX}${digits}` };
 }
 
-/** The last text message kept for a number by the development SMS driver. */
-export async function lastText(e164: string): Promise<string> {
-  for (let attempt = 0; attempt < 20; attempt++) {
+/**
+ * The last message kept for a number by the development provider. Customer messages go through
+ * the worker, so it waits for one (up to 10 seconds); with `containing`, for one that says it.
+ */
+export async function lastText(e164: string, containing?: string): Promise<string> {
+  for (let attempt = 0; attempt < 40; attempt++) {
     const { rows } = await asOwner((c) =>
       c.query<{ body: string }>('SELECT body FROM dev_outbox WHERE to_number = $1 ORDER BY created_at DESC LIMIT 1', [e164]),
     );
-    if (rows[0]) return rows[0].body;
+    if (rows[0] && (!containing || rows[0].body.includes(containing))) return rows[0].body;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
-  throw new Error(`No text message to ${e164}`);
+  throw new Error(`No text message to ${e164}${containing ? ` containing ${containing}` : ''}`);
 }
 
 /** The sign-in code in a text message. */
