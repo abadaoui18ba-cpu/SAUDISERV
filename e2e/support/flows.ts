@@ -3,7 +3,7 @@
  * and the checks every screen gets.
  */
 import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { codeIn, demoOwnerSession, lastText, sessionFor, type TestMobile } from './db';
+import { codeIn, demoOwnerSession, lastText, newAccountSession, sessionFor, type TestMobile } from './db';
 
 async function addSession(context: BrowserContext, baseURL: string | undefined, token: string): Promise<void> {
   if (!baseURL) throw new Error('baseURL is not set in playwright.config.ts');
@@ -18,6 +18,11 @@ export async function signInAsDemoOwner(context: BrowserContext, baseURL: string
 /** Opens a test account's first shop on another device, without the code screens (see sessionFor). */
 export async function signInOnAnotherDevice(context: BrowserContext, baseURL: string | undefined, mobile: TestMobile): Promise<void> {
   await addSession(context, baseURL, await sessionFor(mobile.e164));
+}
+
+/** A new account for this number, signed in on this device without the code screens (see newAccountSession). */
+export async function signInAsNewAccount(context: BrowserContext, baseURL: string | undefined, mobile: TestMobile): Promise<void> {
+  await addSession(context, baseURL, await newAccountSession(mobile.e164));
 }
 
 /** Number, then the code from the text message, as a person does it. Ends after the code is accepted. */

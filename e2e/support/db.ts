@@ -120,6 +120,18 @@ export async function demoOwnerSession(): Promise<string> {
 }
 
 /**
+ * A new account for this number, signed in, written straight into the database as if the person
+ * had just typed the code: for tests that start a shop but aren't about signing in (the code
+ * screens have their own tests, and codes per network address are limited). Returns the cookie's value.
+ */
+export async function newAccountSession(e164: string): Promise<string> {
+  await asOwner((c) =>
+    c.query('INSERT INTO users (id, mobile, created_at, updated_at, last_sign_in_at) VALUES (gen_random_uuid(), $1, now(), now(), now())', [e164]),
+  );
+  return sessionFor(e164);
+}
+
+/**
  * A session for the account with this number, written straight into the database, as on a
  * second device of theirs (a text message would wait a minute after the last one). It opens
  * `tenantId`, or the first shop they work at. Returns the cookie's value.
