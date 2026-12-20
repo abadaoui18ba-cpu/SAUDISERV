@@ -8,12 +8,40 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | M1 Accounts and shop | Done |
 | M2 Customers and measurements | Done |
 | M3 Design studio and approval | Done |
-| M4 Orders | Next |
-| M5 Production | Not started |
+| M4 Orders | Done |
+| M5 Production | Next |
 | M6 Pickup, payments and invoices | Not started |
 | M7 Messages | Not started |
 | M8 Phone flow | Not started |
 | M9 Dashboard and hardening | Not started |
+
+## M4 Orders
+
+**Works**
+- A new order in the prototype's three steps: the customer (search, or "New order for …" on the customer's page), what is ordered, then the price and the date. What is ordered: an approved design (also from the studio's "Create order from design", and again later at its approved price), another garment or an alteration from the shop's list, or a delivered piece made again as rework at no charge.
+- The price step: quantity (20 or more is a bulk order), add-ons for garments without a design, rush (+30%, about half the days), the note for the workshop (required for alterations and rework), the line with its VAT and the total; the deposit (none, 30%, 50%, the shop's share or all, an amount and how it was paid); the promised date suggested from the garment's days and the workshop's load, which the counter can change; a fitting; delivery by the shop's driver; the showroom.
+- Out-of-date measurements block an order from a design or of another garment until the quick check is saved (rule 3); missing or estimated measurements until they are taken. The server checks it again, and every rule of the form.
+- Each order gets its number in the A-1049 style, a four-digit pickup code, and a snapshot of what was ordered: the approved design version and its price, the garment and add-ons, and the measurements.
+- The orders list: open, late, ready, delivered and all, with counts; sorted by promised date, newest or balance; search by number, name or mobile; a showroom filter; a table on computers and cards on phones.
+- The order's page: number, state (not started, in production, at risk, late, ready, delivered, cancelled), rush and type, the progress tape; overview, production stages, measurements, payments and the timeline of every change. While it is open, the counter changes the promised date, books, moves, marks done or cancels the fitting, changes pickup or delivery, and cancels before cutting when nothing was paid, with a reason.
+- Printing: the order tag (80 mm receipt roll, no prices or pickup code) and the workshop sheet (A4, a page per piece, with the approved front view, every choice and code, the measurements, the notes and a stage checklist), as PDFs in Arabic or English.
+- The fittings page: the next seven days, days off marked, each fitting with its order and stage, opened or marked done there; the orders in production without a fitting, with a button that books the next working day.
+- Setup: the order rules (deposit share, rush extra and days, workload weight, working week) in "Branches and rules"; other garments, alterations and add-ons with their prices in "Catalog and prices".
+- The customer's page lists their orders; a customer with orders can't be deleted yet (M6), and their download includes the orders. The studio lists the orders made from each design.
+- The demo shop has the prototype's orders A-1027 to A-1048 (rush, bulk, alterations, rework, late and at-risk orders, fittings and deposits).
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 20 files, 233 tests (now also the order type, prices with add-ons and rush, VAT, the deposit, the suggested working days and dates on the shop's week, fittings, the pickup code, stages and states, filters, cancelling, order numbers typed in Arabic digits, the HTML escaping of the printed documents, and who may print what). Database tests: 12 files, 135 tests (now also taking orders from designs and directly, the price check, rule 3, rework, bulk, every form check at once, the list's filters, counts, search and sort, the driver's view without measurements and the access log, isolation and row-level security on the five new tables, promised date and fitting changes, cancelling, permissions, customer deletion and download with orders, the order settings and direct garments).
+- Browser flows: 46 (23 on desktop 1440 px, 23 on phone 390 px), passed against the development server and the production build. New in M4: an alteration from the customer's page with no deposit, refused without saying what to change; its tag and sheet fetched as PDFs (no picture on the sheet); the promised date changed, a fitting after it refused, then booked, found on the fittings page and marked done there; every change in the timeline; the order found in the list by the customer's number; cancelled with a reason, after which it prints nothing (404) and leaves the open list but stays under All; the customer's page showing it cancelled and refusing deletion. A design approved at the counter, its order blocked by out-of-date measurements, the quick check, then two pieces, rush and a 50% deposit by mada: the payment and timeline checked, cancelling refused because something was paid, the workshop sheet carrying the approved picture, and the studio listing the order. A new shop setting a 30% deposit and adding an alteration at 30 riyals, and the counter offering 30% (9 riyals) and recording it.
+- The PDFs looked at as images, in Arabic and English: letters joined correctly, right to left in Arabic, the tag 80 mm wide, the sheet one A4 page with and without the picture. The standalone server the Docker image runs printed both.
+- Screens looked at in Arabic and English, desktop and 390 px: the new order's steps (with an out-of-date customer, a design, another garment, an alteration), the list, the order's page and its tabs (rush, bulk, rework), the fittings page, Setup's rules and catalog, the customer's page and the studio.
+- Fixed on the way: the order form's deposit and toggle pills now lay their input over the whole pill, like the studio's, so a tap anywhere on the pill reaches it (decision 115); the browser tests' clean-up removes the orders of the demo shop's test customers.
+
+**Not checked yet**
+- Printing on real printers: a thermal receipt printer for the 80 mm tag and an office printer for the sheet (checked as PDFs only).
+- Chromium inside the Docker image prints in CI; the image's own print routes run only in the standalone build here, since Docker images can't be built in this environment.
+- No messages yet: the order confirmation, fitting reminder, delay and ready messages come with M7.
+- The suggested date and the list with thousands of orders; with a screen reader.
 
 ## M3 Design studio and approval
 

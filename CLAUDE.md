@@ -35,6 +35,8 @@ Conventions for a new tenant table (`tests/db/rls-coverage.db.test.ts` fails whe
 
 Money is integer halalas; dates Gregorian; digits Latin in both languages; time zone Asia/Riyadh. Job data carries ids only; a handler loads what it needs inside `withTenant()`.
 
+Printed documents (order tag, workshop sheet) are HTML templates in `src/server/documents`, written with the escaping `html` tag (Next.js refuses `react-dom/server` in route handlers), and printed to PDF by `src/server/pdf.ts` with headless Chromium. Link to a PDF route with a plain `<a>`, never `next/link`, whose prefetch would make the document.
+
 ## Run, test, seed
 
 ```bash
@@ -49,7 +51,9 @@ pnpm worker                       # job worker (messages, reminders)
 
 Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health`.
 
-Signing in locally: every SMS goes to `/dev/outbox` (`SMS_DRIVER=dev`); the demo shop's owner is `DEMO_OWNER_MOBILE`. The browser tests need the demo shop seeded with that number; they create shops, and customers in the demo shop, under made-up 0509 numbers and remove them (with their stored files) at the start of the next run, so never point them at a database with real shops.
+Printing locally uses the Chromium Playwright installs (`pnpm exec playwright install chromium`), or the one `CHROMIUM_PATH` names.
+
+Signing in locally: every SMS goes to `/dev/outbox` (`SMS_DRIVER=dev`); the demo shop's owner is `DEMO_OWNER_MOBILE`. The browser tests need the demo shop seeded with that number; they create shops, and customers in the demo shop (with their designs and orders), under made-up 0509 numbers and remove them (with their stored files) at the start of the next run, so never point them at a database with real shops.
 
 Checks: `pnpm lint` · `pnpm typecheck` · `pnpm test` (Vitest: `test:unit`, and `test:db` which needs the database) · `pnpm test:e2e` (Playwright, desktop and 390 px phone; starts `pnpm dev` on port 3100 unless `E2E_PORT` names a running server) · `pnpm check` runs lint, typecheck and unit tests. CI (`.github/workflows/ci.yml`) runs all of them and builds and smoke-tests both Docker images.
 
