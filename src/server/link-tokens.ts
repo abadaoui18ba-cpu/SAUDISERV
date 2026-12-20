@@ -9,9 +9,9 @@ import { env } from './env';
  * A token is made from the link's id with a key that comes from AUTH_SECRET, so it can't be
  * guessed, and it can be made again: a message waiting in the queue doesn't keep its link, the
  * sender makes it when the message goes. The database keeps only each token's SHA-256, so the
- * database alone opens no link. A new AUTH_SECRET stops every link made before (as it signs
- * everyone out). Links made before customer messages (M3, M6) have random tokens of the same
- * shape and keep working: a link is found by its hash, however its token was made.
+ * database alone opens no link. A new AUTH_SECRET stops every link made before. Links made before
+ * customer messages (M3, M6) have random tokens of the same shape and keep working: a link is
+ * found by its hash, however its token was made.
  */
 export type LinkKind = 'order' | 'design' | 'optOut';
 

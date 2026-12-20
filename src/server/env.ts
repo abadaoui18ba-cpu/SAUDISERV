@@ -3,6 +3,9 @@ import { z } from 'zod';
 /** docker-compose passes unset optional variables as empty strings. */
 const optional = <T extends z.ZodType>(type: T) => z.preprocess((v) => (v === '' ? undefined : v), type.optional());
 
+/** How the example values in .env.example begin. */
+const EXAMPLE_PREFIX = 'change-me';
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   /** The restricted app role; row-level security always applies to it. */
@@ -24,15 +27,29 @@ const schema = z.object({
   TRUSTED_PROXY_HOPS: z.preprocess((v) => (v === '' ? undefined : v), z.coerce.number().int().min(1).max(5).default(1)),
   /** The worker answers GET /health on this port once it runs jobs (the browser tests wait for it). Unset: no health port. */
   WORKER_HEALTH_PORT: optional(z.coerce.number().int().min(1).max(65535)),
+}).superRefine((e, ctx) => {
+  // A built app never runs on a value copied from .env.example: whoever read the file could make the hashes.
+  if (e.NODE_ENV !== 'production') return;
+  if (e.AUTH_SECRET.startsWith(EXAMPLE_PREFIX)) {
+    ctx.addIssue({ code: 'custom', path: ['AUTH_SECRET'], message: 'AUTH_SECRET is the example from .env.example. Set a random value (for example: openssl rand -base64 48).' });
+  }
+  if (e.DEV_OUTBOX_KEY?.startsWith(EXAMPLE_PREFIX)) {
+    ctx.addIssue({ code: 'custom', path: ['DEV_OUTBOX_KEY'], message: 'DEV_OUTBOX_KEY is the example from .env.example. Set a random value, or leave it unset.' });
+  }
 });
 
 export type Env = z.infer<typeof schema>;
+
+/** Reads and checks the settings; throws with what is wrong. */
+export function parseEnv(source: Record<string, string | undefined>): Env {
+  return schema.parse(source);
+}
 
 let cached: Env | undefined;
 
 /** Server environment, validated on first use (not at import, so builds work without it). */
 export function env(): Env {
-  cached ??= schema.parse(process.env);
+  cached ??= parseEnv(process.env);
   return cached;
 }
 

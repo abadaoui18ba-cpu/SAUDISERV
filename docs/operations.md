@@ -17,6 +17,16 @@ certificate), and must be reachable only through it:
   like the first proxy and they share one limit; too few, and a caller can write their own address
   before the proxy's and escape the limit.
 
+## Settings
+
+`.env.example` lists every setting. Each deployment has its own `AUTH_SECRET`, random and at least
+32 characters (`openssl rand -base64 48`), kept as secret as the database password: it makes the
+customers' private links (whoever has it and a link's id can make that link) and keys the hashes of
+sign-in codes, PINs and network addresses. The built app refuses to work with the example value,
+and with the example `DEV_OUTBOX_KEY`. Changing `AUTH_SECRET` later stops every customer link sent
+before, makes every worker's PIN stop matching (the owner sets new ones) and ends the sign-in codes
+waiting to be typed; nobody is signed out and no data is lost.
+
 ## The Hijri months
 
 The dashboard's Ramadan and Eid notices (decision 196) read `hijri_months`: the first day of each
