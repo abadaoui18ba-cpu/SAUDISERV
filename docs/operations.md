@@ -13,11 +13,11 @@ storage and the app listen on the server itself only. Every container starts aga
 ### Putting it on a new server
 
 On a new Ubuntu server (24.04 or 26.04, the plain system, without a web panel, which would hold ports
-80 and 443), in its terminal (in Hostinger: VPS, Manage, Web console), as root, with the domain name and, optionally, the mobile number of someone
-from Khayt's team who may see the visits:
+80 and 443), in its terminal (in Hostinger: VPS, Manage, Web console), as root, with the domain name and, optionally, the email address of someone
+from Khayt's team who may see the visits ("Khayt's admins and the visits"):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/abadaoui18ba-cpu/SAUDISERV/main/deploy/setup-server.sh | bash -s -- usekhayt.com 05XXXXXXXX
+curl -fsSL https://raw.githubusercontent.com/abadaoui18ba-cpu/SAUDISERV/main/deploy/setup-server.sh | bash -s -- usekhayt.com you@example.com
 ```
 
 `deploy/setup-server.sh` installs Docker if it is missing (from Docker's own apt repository), adds
@@ -37,8 +37,9 @@ elsewhere). Caddy gets the certificate from Let's Encrypt by itself once they po
 ### The server's secrets
 
 `/srv/khayt/.env` holds them: the database owner's and the app's passwords, the storage key,
-`AUTH_SECRET` and `DEV_OUTBOX_KEY`. They are made on the server (`openssl rand`), the file is
-readable by root only, and they go nowhere else: not into the repository, not into a chat. Keep a
+`AUTH_SECRET` and `DEV_OUTBOX_KEY`, and Google's client secret once Google sign-in is on. They are
+made on the server (`openssl rand`, or typed into `deploy/set-google.sh`), the file is readable by
+root only, and they go nowhere else: not into the repository, not into a chat. Keep a
 copy of the file somewhere safe: a backup restored with another `AUTH_SECRET` loses the customers'
 links and the workers' PINs ("Settings"). The script never changes an existing `.env`, except the
 domain when it is given a different one.
@@ -58,16 +59,18 @@ a few seconds while the app restarts. Changes made to the code on the server are
 From `/srv/khayt`:
 
 ```bash
-docker compose ps                                       # what runs
-docker compose logs --tail 100 app                      # the app's log (also worker, proxy, db, storage)
-docker compose run --rm tools pnpm admin add 05XXXXXXXX # an admin for the visits (also list, remove)
-grep DEV_OUTBOX_KEY .env                                # the key of /dev/outbox, while no SMS provider is connected
+docker compose ps                                                        # what runs
+docker compose logs --tail 100 app                                       # the app's log (also worker, proxy, db, storage)
+docker compose run --rm tools pnpm admin add you@example.com             # an admin for the visits (also list, remove)
+docker compose run --rm tools pnpm account reset-link their@example.com  # a new password for someone who forgot theirs
+grep DEV_OUTBOX_KEY .env                                                 # the key of /dev/outbox
 ```
 
-Until an SMS provider is chosen (decision 8), sign-in codes go to `/dev/outbox`, which opens only
-as `https://<domain>/dev/outbox?key=<DEV_OUTBOX_KEY>`: whoever has the key can sign in with any
-number, so it stays with the people who run Khayt. Shops that find the site can't finish signing up
-until then (decision 246).
+Shops sign up with an email address and a password, or with Google ("Accounts and signing in").
+Accounts made earlier with a mobile number sign in at `/sign-in/mobile`; until an SMS provider is
+chosen (decision 8), their codes go to `/dev/outbox`, which opens only as
+`https://<domain>/dev/outbox?key=<DEV_OUTBOX_KEY>`: whoever has the key can sign in with any
+number, so it stays with the people who run Khayt.
 
 The demo shop, for showing Khayt, is optional on the server; it replaces only that shop:
 `docker compose run --rm -e DEMO_OWNER_MOBILE=05XXXXXXXX tools pnpm db:seed` (the number signs in
@@ -103,6 +106,61 @@ and with the example `DEV_OUTBOX_KEY`. Changing `AUTH_SECRET` later stops every 
 before, makes every worker's PIN stop matching (the owner sets new ones) and ends the sign-in codes
 waiting to be typed; nobody is signed out and no data is lost.
 
+## Accounts and signing in
+
+A shop signs up at `/sign-up` with the owner's full name, the shop's name, an email address and a
+password, or with "Continue with Google" when it is on (below), and signs in at `/sign-in` the same
+way (decisions 254 to 265). The owner adds their team from Setup, Team: each person's page makes an
+invitation link, which the owner sends (copied, or on WhatsApp); it works once, for 7 days.
+
+Khayt sends no emails yet, so an address typed at sign-up isn't checked, and nothing is given on
+the strength of an address alone: a new password, and an admin, go through the people who run
+Khayt (below).
+
+### A forgotten password
+
+The page "Forgot your password?" tells the person to write to Khayt's team, at `SUPPORT_EMAIL`
+when it is set. Once you know it is the account's owner who asks (call the shop's number, for
+example), make them a link and send it to them yourself:
+
+```bash
+docker compose run --rm tools pnpm account reset-link their@example.com
+```
+
+The link sets a new password; it works once, for an hour, and signs the account out on every
+device. To show the address on that page, put it in `.env` and restart the app:
+
+```bash
+cd /srv/khayt && sed -i '/^SUPPORT_EMAIL=/d' .env && echo 'SUPPORT_EMAIL=help@example.com' >> .env && docker compose up -d app
+```
+
+### Signing in with Google
+
+Optional: without it, the pages show no Google button. It needs an OAuth client in Google Cloud,
+made once with a Google account of Khayt's:
+
+1. At https://console.cloud.google.com, make a project (for example "Khayt").
+2. Google Auth Platform (or APIs & Services, OAuth consent screen): the app's name (Khayt), a
+   support email, Audience "External", the authorized domain (`usekhayt.com`) and the privacy
+   notice's address (`https://usekhayt.com/privacy`). Then publish the app ("In production"):
+   while it is "Testing", only the test users listed there can sign in. Khayt asks only for the
+   person's name and email address (`openid`, `email`, `profile`), which Google doesn't review.
+3. Clients (or APIs & Services, Credentials), "Create client": type "Web application",
+   Authorized JavaScript origins `https://usekhayt.com`, Authorized redirect URIs
+   `https://usekhayt.com/api/auth/google/callback`. Keep the window with the client ID and secret
+   open.
+4. On the server, run this and paste the ID, then the secret, when it asks (the secret isn't shown,
+   and goes only into `/srv/khayt/.env`):
+
+```bash
+bash /srv/khayt/deploy/set-google.sh
+```
+
+It restarts the app; the sign-in and sign-up pages then show "Continue with Google". Run it again
+to change them; leave both empty to turn it off. Google makes a new account for a new address; an
+address that already has an account (made with a password) is refused there, and the person signs
+in with that account's password (decision 258).
+
 ## The Hijri months
 
 The dashboard's Ramadan and Eid notices (decision 196) read `hijri_months`: the first day of each
@@ -123,17 +181,20 @@ the same way (`INSERT INTO hijri_months (year, month, starts_on) VALUES (...)`),
 
 Khayt records the pages each browser opens and how long each stays on screen (decisions 232 to
 244). Only Khayt's admins see them, at `/admin/leads`: the visitors, where they came from, who made
-an account and a shop, each browser's pages, and a CSV export. An admin is a mobile number on a
-list that only these commands change (the app can read the list, never change it):
+an account and a shop, each browser's pages, and a CSV export. An admin is an account, named by its
+email address (or by its mobile number, for an account made with a sign-in code), on a list that
+only these commands change (the app can read the list, never change it; decision 260):
 
 ```bash
-pnpm admin add 05XXXXXXXX       # with Docker: docker compose run --rm tools pnpm admin add 05XXXXXXXX
+pnpm admin add you@example.com     # with Docker: docker compose run --rm tools pnpm admin add you@example.com
 pnpm admin list
-pnpm admin remove 05XXXXXXXX
+pnpm admin remove you@example.com
 ```
 
-The person then signs in with that number as usual: a button on My account, and on the page for
-choosing a shop, opens the visits. Anyone else gets "not found" there. The nightly retention job
+When no account has that address yet, `add` makes one, without a password, and prints a link to
+choose it (it works once, for an hour; `pnpm account reset-link` makes another). The person then
+signs in with that account as usual: a button on My account, and on the page for choosing a shop,
+opens the visits. Anyone else gets "not found" there. The nightly retention job
 deletes each page 13 months after it was opened. The privacy notice tells visitors what is recorded
 and lets each browser stop it; requests about this record need a contact address, which Khayt
 doesn't publish yet.

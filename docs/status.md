@@ -17,6 +17,35 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Landing page (after release 1’s milestones) | Done |
 | Visits and leads (the owner’s request, after the landing page) | Done |
 | The server (Hostinger VPS, usekhayt.com) | Live at https://usekhayt.com |
+| Email and Google sign-up (the owner's request, after the server) | Done; live after the server's next update |
+
+## Email and Google sign-up
+
+The owner's request (December 2026): a shop signs up with a full name, the shop's name, an email address and a password, or with Google, and signs in the same way; and the owner's own account is an admin. Decisions 254 to 265 (254 reverses 224).
+
+**Works**
+- `/sign-up`: the full name, the shop's name, an email address and a password make the account and the shop in one step and open the shop's dashboard. "Continue with Google" makes the account from Google (the name, and the address Google has verified), then asks for the shop's name. The landing page's start section has the same form.
+- `/sign-in`: the email address and the password, or Google. A wrong address and a wrong password get the same answer. Too many tries make it wait: 5 wrong passwords for an address in 15 minutes (20 in a day), or 30 from one network address in an hour. New accounts: 10 an hour from one network address, 100 an hour across Khayt.
+- Passwords: 8 to 128 characters, not one of the most used, not the email address; kept as scrypt hashes, never sent back to the page; a button shows what was typed.
+- My account shows the email address and changes the password, given the current one (the other devices are signed out). A Google account can add a password, and an account made with a mobile number an email address and a password, within 15 minutes of signing in.
+- Forgot your password: Khayt sends no emails yet, so the page says to write to Khayt's team (at `SUPPORT_EMAIL`, when set), and `pnpm account reset-link <email>` prints a link that sets a new password, once, within an hour, and signs the account out everywhere.
+- The team: the owner makes an invitation link on the person's page in Setup, Team, and sends it (copied, or on WhatsApp from their own phone). It works once, within 7 days; a new link replaces the old one. Its page shows the shop and the role, and joins the account signed in, or one made there (name, email and password, or Google). Changing a person's number no longer disconnects their account.
+- Google never takes over an account made with a password: an address that already has one is refused on the Google side, and its owner signs in with the password (decision 258).
+- Accounts made with a mobile number sign in with a code at `/sign-in/mobile` (the sign-in page links to it only in development).
+- Admins are accounts: `pnpm admin add <email>` makes that account an admin, making it first (without a password) when there is none, and prints the link to choose its password. `setup-server.sh <domain> <email>` does the same.
+- Google sign-in is on once a Google Cloud OAuth client exists and `deploy/set-google.sh` has put its ID and secret on the server (docs/operations.md, "Signing in with Google"); until then no Google button shows.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 38 files, 501 tests (new: the email and password rules). Database tests: 21 files, 271 tests (new or rewritten: email accounts, from signing up to the limits, tries sent at once, a password changed or chosen, Google's new account and its refusal, reset links; invitation links, used once, within 7 days, replaced, cancelled, 30 a day, a number changed; the invitation token's policy; admins by account).
+- Browser flows: 118 (59 at 1440 px, 59 on a 390 px phone), 114 passed and 4 skipped as before, against the production build. New or rewritten: the sign-up form (the fields asked for, a wrong address, a common password, showing the password, an address already used), a wrong then the right password, the forgot page; a reset link (too short, used once, the other device signed out); a code sign-in then a new shop; an invitation link made, copied and sent on WhatsApp, a new account joining with it and seeing only its sections, and the link closed after; an account signing in on the link's page and joining; a password changed; Google's redirect (state, nonce, PKCE, its cookie), an answer cancelled and one that isn't this browser's.
+- Looked at in Arabic and English, at 1440 px and on a 390 px phone: sign-up (empty and with errors), sign-in (with a wrong password), forgot password (with a support address), sign-in by mobile, the new shop's panel, My account, a team member's page with a new link, the invitation's page (signed out, signed in, and spent), the new password's page, and the landing page's start. No sideways scroll, the right direction, no console errors.
+- Found and fixed while testing: the link box showed its labels' keys; the password's "too short" error read exactly as the field's hint.
+
+**Not checked yet**
+- Google with a real Google client: the tests stand in for Google's page; Khayt's side (the redirect, the answer's checks) is tested. The button shows once the owner makes the client and runs `deploy/set-google.sh`.
+- Addresses aren't checked and a forgotten password goes through Khayt's team, until Khayt sends emails (an email provider is the owner's choice).
+- On the live server, until its next update (`bash /srv/khayt/deploy/setup-server.sh`) and `pnpm admin add` with the owner's address.
+- A real phone, and Safari on an iPhone.
 
 ## The server
 
@@ -38,9 +67,9 @@ The owner's request (December 2026): everything on `main`, deployed to the Hosti
 
 **Not checked yet**
 - From this session: its network doesn't reach usekhayt.com, so the site was checked from the owner's Chrome only.
-- No admin for the visits yet: the set-up ran without a mobile number. The owner adds theirs with `pnpm admin add` in the server's Web console (docs/operations.md).
+- No admin for the visits yet: the set-up ran without one. The owner adds their account with `pnpm admin add <email>` in the server's Web console (docs/operations.md).
 - The first nightly backup (01:30 server time).
-- Sign-up by text message for shops that find the site (no SMS provider yet, decision 246); backups kept away from the server (decision 251).
+- Backups kept away from the server (decision 251). Shops that find the site sign up with an email address since decision 254; codes by text message wait for an SMS provider (decision 246).
 
 ## Visits and leads
 
@@ -77,7 +106,7 @@ The owner's design (December 2026), as the page a visitor gets at Khayt's own ad
 - The screens are pictures of the demo shop in each language (the dashboard, orders, the design studio, a customer, the production board, the workshop station, and the phone's home), chosen by tabs, and said to be demo data. `pnpm landing:shots` takes them again from the running app after `pnpm db:seed`.
 - The approval card works as a customer's link does: approving asks for a signature, then locks version 1 with the time in Riyadh; a change after that makes version 2, which needs a new signature. It says it is a sample, and nothing leaves the page.
 - The messages are the shop's default templates with sample values; the rules work: the VAT inside a total, and the Arabic name search however the hamza is typed.
-- "Create your shop" goes to the page's own form, which is sign-in's: the mobile number, then the texted code, then the shop's name. "Sign in" opens the sign-in page.
+- "Create your shop" goes to the page's own form, which is sign-in's: the mobile number, then the texted code, then the shop's name. "Sign in" opens the sign-in page. (Since decision 254, the form is the sign-up form: "Email and Google sign-up".)
 - Left out, because Khayt doesn't do them (decision 224): the design's 3-day free trial with its countdown, the shop locked after it and paying by bank transfer, and signing up with Google or an email and password. The owner decided to keep them out for now.
 
 **Checked**

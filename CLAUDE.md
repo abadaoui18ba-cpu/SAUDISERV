@@ -24,7 +24,7 @@ There is no formatter: keep the code's style (single quotes, lines up to about 1
 
 Layout: `src/domain` pure business rules (unit-tested) · `src/server` data layer, auth and services (all tenant access goes through the scoped layer; Postgres row-level security is the second guard) · `src/app` routes and server actions · `src/components` UI · `src/worker` job worker · `e2e` Playwright flows.
 
-Multi-tenancy: every tenant-owned table has `tenant_id`, row-level security is enabled and forced, and the app connects as a role without BYPASSRLS. Use `withTenant()` for tenant data; global tables (users, sessions, sign-in codes, the dev outbox) are only read by the auth module, and the visits tables (visitors, page_views, admins: Khayt's own record, decisions 232 to 244) only by `src/server/tracking.ts`, `src/server/leads.ts` and `src/server/admins.ts`. A customer link page knows only its token: `src/server/links.ts` reads that one link row through the `link_by_token` policy, then works in the shop with `withTenant()`.
+Multi-tenancy: every tenant-owned table has `tenant_id`, row-level security is enabled and forced, and the app connects as a role without BYPASSRLS. Use `withTenant()` for tenant data; global tables (users, sessions, sign-in codes, the counted password tries and sign-ups, the dev outbox) are only read by the auth module, and the visits tables (visitors, page_views, admins: Khayt's own record, decisions 232 to 244) only by `src/server/tracking.ts`, `src/server/leads.ts` and `src/server/admins.ts`. A customer link page knows only its token: `src/server/links.ts` reads that one link row through the `link_by_token` policy, then works in the shop with `withTenant()`.
 
 Conventions for a new tenant table (`tests/db/rls-coverage.db.test.ts` fails when one of the first three is missing):
 - `tenantId String @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid`, `@@unique([tenantId, id])`, and every reference to another tenant table is composite: `fields: [tenantId, xId], references: [tenantId, id]`.
@@ -48,7 +48,8 @@ pnpm db:seed                      # demo shop "Al Noor Tailoring" (replaces only
 pnpm dev                          # app on http://localhost:3000
 pnpm worker                       # job worker (messages, reminders)
 pnpm backup [folder]              # whole system into <folder>/<time>/; pnpm restore <that folder> into a new database (docs/operations.md)
-pnpm admin add <mobile>           # Khayt's admins, who see the visits at /admin/leads (also list, remove)
+pnpm admin add <email>            # Khayt's admins, who see the visits at /admin/leads (also list, remove; a mobile number works too)
+pnpm account reset-link <email>   # a link that sets a new password, for someone who forgot theirs (Khayt sends no emails yet)
 pnpm landing:shots [address]      # the landing page's pictures of the demo shop, from the running app, after pnpm db:seed
 ```
 
@@ -60,7 +61,7 @@ The workshop tablet: on the device, the owner uses Setup, Team, "Set up this dev
 
 Printing locally uses the Chromium Playwright installs (`pnpm exec playwright install chromium`), or the one `CHROMIUM_PATH` names.
 
-Signing in locally: every SMS goes to `/dev/outbox` (`SMS_DRIVER=dev`); the demo shop's owner is `DEMO_OWNER_MOBILE`. The browser tests' browsers say "Playwright" in their description, so their pages aren't recorded as visits (e2e/tracking.spec.ts uses a person's). The browser tests need the demo shop seeded with that number; they create shops, and customers in the demo shop (with their designs and orders), under made-up 0509 numbers and remove them (with their stored files) at the start of the next run, so never point them at a database with real shops.
+Signing in locally: a shop signs up at `/sign-up` with an email address and a password, and signs in at `/sign-in`; the demo shop's owner, `DEMO_OWNER_MOBILE`, signs in at `/sign-in/mobile` with a code, and every SMS goes to `/dev/outbox` (`SMS_DRIVER=dev`). "Continue with Google" shows only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set; the browser tests give the app made-up ones and stand in for Google's page. The browser tests' browsers say "Playwright" in their description, so their pages aren't recorded as visits (e2e/tracking.spec.ts uses a person's). The browser tests need the demo shop seeded with that number; they create shops, and customers in the demo shop (with their designs and orders), under made-up 0509 numbers and `e2e-…@example.com` addresses, and remove them (with their stored files, and the password tries and sign-ups counted for the test browsers' network addresses) at the start of the next run, so never point them at a database with real shops.
 
 Checks: `pnpm lint` · `pnpm typecheck` · `pnpm test` (Vitest: `test:unit`, and `test:db` which needs the database) · `pnpm test:e2e` (Playwright, desktop and 390 px phone; starts `pnpm dev` on port 3100 unless `E2E_PORT` names a running server) · `pnpm check` runs lint, typecheck and unit tests. CI (`.github/workflows/ci.yml`) runs all of them and builds and smoke-tests both Docker images.
 
