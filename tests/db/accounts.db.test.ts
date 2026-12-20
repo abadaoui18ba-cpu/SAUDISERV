@@ -18,7 +18,7 @@ import { createShop, getShopProfile, hideChecklist, setupProgress, updateShopPro
 import { inviteStaff, listTeam, removeAccess, saveStaff, type StaffInput } from '@/server/team';
 import { withTenant } from '@/server/tenant';
 import { PermissionError } from '@/server/viewer';
-import { asOwner } from './helpers';
+import { asOwner, dropShops } from './helpers';
 import { codeIn, testPeople } from './people';
 
 const { newMobile, lastText, signIn, viewerOf, newShop, cleanup } = testPeople();
@@ -221,6 +221,27 @@ describe('sign-up', () => {
     expect(audit.map((a) => a.action)).toEqual(['shop.created']);
   });
 
+  it('creates one shop at a time per person: two at once can’t pass the limit', async () => {
+    const owner = await signIn(newMobile());
+    for (let i = 0; i < MAX_SHOPS_PER_PERSON - 1; i++) await newShop(owner, `محل ${i}`);
+    const both = await Promise.all([1, 2].map((n) => createShop(owner, { shopNameAr: `محل أخير ${n}`, shopNameEn: null, ownerNameAr: 'المالك' })));
+    await dropShops(both.flatMap((r) => (r.ok ? [r.tenantId] : [])));
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'tooManyShops' }]);
+  });
+
+  it('refuses a web address in a shop’s name, which goes into text messages', async () => {
+    const owner = await signIn(newMobile());
+    const named = (shopNameAr: string, shopNameEn: string | null) => createShop(owner, { shopNameAr, shopNameEn, ownerNameAr: 'المالك' });
+    expect(await named('خياط النور www.example.com', null)).toEqual({ ok: false, reason: 'webAddress', field: 'nameAr' });
+    expect(await named('خياط النور', 'Noor tailors.example')).toEqual({ ok: false, reason: 'webAddress', field: 'nameEn' });
+    const viewer = await viewerOf(owner, await newShop(owner, 'خياط النور'));
+    const profile = { nameAr: 'خياط النور', crNumber: null, vatNumber: null };
+    expect(await updateShopProfile(viewer, { ...profile, nameEn: 'Visit https://x.co' })).toEqual({ ok: false, reason: 'webAddress', field: 'nameEn' });
+    expect((await getShopProfile(viewer)).nameEn).toBe('Test shop');
+    expect(await updateShopProfile(viewer, { ...profile, nameEn: 'Al Noor Tailoring Co.' })).toEqual({ ok: true });
+  });
+
   it(`stops at ${MAX_SHOPS_PER_PERSON} shops per person`, async () => {
     const owner = await signIn(newMobile());
     for (let i = 0; i < MAX_SHOPS_PER_PERSON; i++) await newShop(owner, `محل ${i}`);
@@ -311,6 +332,27 @@ describe('team and invitations', () => {
     expect(await removeAccess(viewer, viewer.staffId)).toEqual({ ok: false, reason: 'keepOwner' });
     // An unchanged save is fine.
     expect(await saveStaff(viewer, viewer.staffId, self)).toEqual({ ok: true, id: viewer.staffId });
+  });
+
+  it('keeps an owner when two owners take away each other’s role at once', async () => {
+    const first = await signIn(newMobile());
+    const tenantId = await newShop(first);
+    const firstView = await viewerOf(first, tenantId);
+    const second = await signIn(newMobile());
+    const partner = person({ branchId: firstView.branchId, nameAr: 'الشريك', mobile: second.mobile, role: 'owner' });
+    const added = await saveStaff(firstView, null, partner);
+    if (!added.ok) throw new Error(added.reason);
+    expect(await inviteStaff(firstView, added.id)).toMatchObject({ ok: true });
+    expect(await acceptInvitation(second, tenantId, added.id)).toBe(true);
+    const secondView = await viewerOf(second, tenantId);
+
+    const both = await Promise.all([
+      saveStaff(firstView, added.id, { ...partner, role: 'reception' }),
+      saveStaff(secondView, firstView.staffId, person({ branchId: firstView.branchId, nameAr: 'المالك', mobile: first.mobile, role: 'reception' })),
+    ]);
+    expect(both.filter((r) => r.ok)).toHaveLength(1);
+    expect(both.filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'keepOwner' }]);
+    expect((await listTeam(firstView)).filter((p) => p.role === 'owner')).toHaveLength(1);
   });
 
   it('refuses a number already on the team, and keeps capacity for workshop roles only', async () => {

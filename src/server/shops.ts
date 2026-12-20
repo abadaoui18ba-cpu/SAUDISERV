@@ -1,9 +1,11 @@
 import 'server-only';
 import { checkLogo, IMAGE_EXTENSION, IMAGE_MIME, type LogoCheck } from '@/domain/image';
-import { FIRST_BRANCH, MAX_SHOPS_PER_PERSON } from '@/domain/shop';
+import { FIRST_BRANCH, hasWebAddress, MAX_SHOPS_PER_PERSON } from '@/domain/shop';
 import { audit } from './audit';
 import { listMemberships } from './auth/memberships';
+import { db } from './db';
 import { uuidv7 } from './ids';
+import { LOCK } from './locks';
 import { deleteFile, getFile, newShopFileKey, putFile, type StoredFile } from './storage';
 import { withTenant } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
@@ -14,17 +16,38 @@ export interface NewShopInput {
   ownerNameAr: string;
 }
 
-export type CreateShopResult = { ok: true; tenantId: string } | { ok: false; reason: 'tooManyShops' };
+/** A shop name that carries a web address (src/domain/shop.ts), and which of the two. */
+export type NameWithLink = { ok: false; reason: 'webAddress'; field: 'nameAr' | 'nameEn' };
+
+function webAddressIn(nameAr: string, nameEn: string | null): NameWithLink | null {
+  if (hasWebAddress(nameAr)) return { ok: false, reason: 'webAddress', field: 'nameAr' };
+  if (nameEn && hasWebAddress(nameEn)) return { ok: false, reason: 'webAddress', field: 'nameEn' };
+  return null;
+}
+
+export type CreateShopResult = { ok: true; tenantId: string } | { ok: false; reason: 'tooManyShops' } | NameWithLink;
 
 /**
  * Sign-up: a new shop with its first branch (a showroom) and the person as its owner.
- * `account` is the verified account from the session.
+ * `account` is the verified account from the session. One at a time per person: the lock is
+ * held until the new shop is in, so a second sign-up at the same moment counts it.
  */
 export async function createShop(account: { userId: string; mobile: string }, input: NewShopInput): Promise<CreateShopResult> {
-  const memberships = await listMemberships(account);
-  const owned = memberships.filter((m) => m.status === 'member' && m.role === 'owner').length;
-  if (owned >= MAX_SHOPS_PER_PERSON) return { ok: false, reason: 'tooManyShops' };
+  const link = webAddressIn(input.shopNameAr, input.shopNameEn);
+  if (link) return link;
+  return db().$transaction(
+    async (lock): Promise<CreateShopResult> => {
+      await lock.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.signUp}::int, hashtext(${account.userId}))`;
+      const memberships = await listMemberships(account);
+      const owned = memberships.filter((m) => m.status === 'member' && m.role === 'owner').length;
+      if (owned >= MAX_SHOPS_PER_PERSON) return { ok: false, reason: 'tooManyShops' };
+      return { ok: true, tenantId: await addShop(account, input) };
+    },
+    { timeout: 20_000 },
+  );
+}
 
+async function addShop(account: { userId: string; mobile: string }, input: NewShopInput): Promise<string> {
   const tenantId = uuidv7();
   await withTenant(tenantId, async (tx) => {
     await tx.tenant.create({ data: { nameAr: input.shopNameAr, nameEn: input.shopNameEn } });
@@ -40,7 +63,7 @@ export async function createShop(account: { userId: string; mobile: string }, in
       after: { nameAr: input.shopNameAr, nameEn: input.shopNameEn },
     });
   });
-  return { ok: true, tenantId };
+  return tenantId;
 }
 
 export interface ShopProfile {
@@ -69,8 +92,10 @@ export interface ShopProfileInput {
   vatNumber: string | null;
 }
 
-export async function updateShopProfile(viewer: Viewer, input: ShopProfileInput): Promise<void> {
+export async function updateShopProfile(viewer: Viewer, input: ShopProfileInput): Promise<{ ok: true } | NameWithLink> {
   assertCanManageShop(viewer);
+  const link = webAddressIn(input.nameAr, input.nameEn);
+  if (link) return link;
   await withTenant(viewer.tenantId, async (tx) => {
     const before = await tx.tenant.findUniqueOrThrow({
       where: { id: viewer.tenantId },
@@ -79,6 +104,7 @@ export async function updateShopProfile(viewer: Viewer, input: ShopProfileInput)
     await tx.tenant.update({ where: { id: viewer.tenantId }, data: input });
     await audit(tx, { actorId: viewer.staffId, action: 'shop.updated', entity: 'tenant', entityId: viewer.tenantId, before, after: { ...input } });
   });
+  return { ok: true };
 }
 
 export type LogoResult = { ok: true } | { ok: false; reason: Extract<LogoCheck, { ok: false }>['reason'] | 'storage' };

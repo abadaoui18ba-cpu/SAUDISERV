@@ -482,17 +482,19 @@ export type SendMarketingResult =
 
 /**
  * Sends a marketing message to every customer who agreed to offers (rule 12), in their language,
- * each with the link that stops them. It goes in the day (MARKETING_HOURS) and only once a day.
+ * each with the link that stops them. It goes in the day (MARKETING_HOURS), and the shop sends
+ * one offer a day at most, whichever it is: a customer gets no more than one a day.
  */
 export async function sendMarketing(viewer: Viewer, templateId: string): Promise<SendMarketingResult> {
   assertCanManageShop(viewer);
   if (!isUuid(templateId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx): Promise<SendMarketingResult> => {
-    await tx.$queryRaw`SELECT id FROM message_templates WHERE id = ${templateId}::uuid FOR UPDATE`;
+    // One send at a time per shop, so two offers sent at once can't both pass the day's limit.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`marketing:${viewer.tenantId}`}))`;
     const template = await tx.messageTemplate.findFirst({ where: { id: templateId, purpose: 'marketing' }, select: TEMPLATE_SELECT });
     if (!template) return { ok: false, reason: 'notFound' };
-    const last = await tx.outboundMessage.findFirst({ where: { templateId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    const last = await tx.outboundMessage.findFirst({ where: { kind: 'marketing' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
     const waitMs = last ? last.createdAt.getTime() + MARKETING_RESEND_HOURS * 3_600_000 - now.getTime() : 0;
     if (waitMs > 0) return { ok: false, reason: 'tooSoon', hours: Math.ceil(waitMs / 3_600_000) };
     const customers = await tx.customer.findMany({ where: AUDIENCE, select: CUSTOMER, take: MARKETING_MAX + 1 });

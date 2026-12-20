@@ -155,7 +155,11 @@ export async function saveShopAction(_: FormState, formData: FormData): Promise<
   if (vatInput && !vatNumber) form.fail('vatNumber', t('vatInvalid'));
   if (!form.ok || !nameAr) return form.refused();
 
-  await updateShopProfile(viewer, { nameAr, nameEn, crNumber, vatNumber });
+  const result = await updateShopProfile(viewer, { nameAr, nameEn, crNumber, vatNumber });
+  if (!result.ok) {
+    form.fail(result.field, t('webAddress'));
+    return form.refused();
+  }
   return saved();
 }
 

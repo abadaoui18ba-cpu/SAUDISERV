@@ -542,6 +542,11 @@ describe('marketing (rule 12)', () => {
       expect(m.optOutHash).toBe(linkHashFor('optOut', m.id));
     }
     expect(await sendMarketing(marketOwner, eid)).toEqual({ ok: false, reason: 'tooSoon', hours: 24 });
+    // One offer a day for the shop, whichever offer it is.
+    const other = await saveMarketingTemplate(marketOwner, null, { ...EID, nameAr: 'عرض آخر', nameEn: 'Another offer' });
+    if (!other.ok || !('id' in other)) throw new Error('not saved');
+    expect(await sendMarketing(marketOwner, other.id)).toEqual({ ok: false, reason: 'tooSoon', hours: 24 });
+    expect(await deleteMarketingTemplate(marketOwner, other.id)).toEqual({ ok: true });
     const [audit] = await withTenant(market.tenantId, (tx) => tx.auditLog.findMany({ where: { action: 'marketing.sent' } }));
     expect(audit).toMatchObject({ actorId: marketOwner.staffId, entityId: eid, after: { batchId: rows[0]?.batchId, count: 2 } });
     expect((await getMessageSetup(marketOwner)).marketing[0]?.lastSent).toEqual({ at: rows.at(-1)?.createdAt, count: 2 });
@@ -562,7 +567,8 @@ describe('marketing (rule 12)', () => {
     const consent = () => withTenant(market.tenantId, (tx) => tx.customer.findUniqueOrThrow({ where: { id: fanAr.customerId }, select: { marketingConsent: true, marketingConsentAt: true } }));
     expect((await consent()).marketingConsent).toBe(true);
 
-    // A second offer, waiting for both.
+    // A day later, a second offer, waiting for both.
+    await asOwner((c) => c.query("UPDATE outbound_messages SET created_at = created_at - interval '25 hours' WHERE tenant_id = $1 AND kind = 'marketing'", [market.tenantId]));
     const next = await saveMarketingTemplate(marketOwner, null, { nameAr: 'عرض الصيف', nameEn: '', bodyAr: 'أقمشة الصيف وصلت.', bodyEn: 'Summer cloth is in.' });
     if (!next.ok || !('id' in next)) throw new Error(JSON.stringify(next));
     expect(await sendMarketing(marketOwner, next.id)).toMatchObject({ ok: true, count: 2 });

@@ -5,21 +5,16 @@ import type { Prisma } from '@/generated/prisma/client';
 import { db } from '../db';
 import { smsTexts } from '../i18n';
 import { isUuid } from '../ids';
+import { LOCK } from '../locks';
 import { smsProvider } from '../sms';
 import { keyedHash, newNumericCode, sameHash } from './crypto';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-/**
- * Advisory locks of sign-in, in their own key space (two keys: a class, then the hash): one
- * request at a time per network address and per number, always taken in that order.
- */
-const ADDRESS_LOCK = 1;
-const NUMBER_LOCK = 2;
-
+/** One request at a time per number (after the address's lock, when there is one: always in that order). */
 async function lockNumber(tx: Prisma.TransactionClient, mobile: string): Promise<void> {
-  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${NUMBER_LOCK}::int, hashtext(${mobile}))`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.signInNumber}::int, hashtext(${mobile}))`;
 }
 
 /** The codes sent to a number in the last 24 hours, with the wrong codes typed for each. */
@@ -43,7 +38,7 @@ export async function requestSignInCode(input: { mobile: string; address: string
 
   const result = await db().$transaction(async (tx): Promise<RequestCodeResult> => {
     // One request at a time per address and per number, so quick requests can't pass the limits together.
-    if (addressHash) await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADDRESS_LOCK}::int, hashtext(${addressHash}))`;
+    if (addressHash) await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.signInAddress}::int, hashtext(${addressHash}))`;
     await lockNumber(tx, mobile);
     const now = new Date();
     const since = new Date(now.getTime() - HOUR_MS);

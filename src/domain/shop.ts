@@ -20,6 +20,15 @@ export function normalizeVatNumber(input: string): string | null {
 /** Longest shop, branch or person name we accept. */
 export const NAME_MAX = 80;
 
+/**
+ * Whether a name holds a web address (http://, www, or a word, a dot and two letters or more,
+ * like example.com, in any script). A shop's name goes into text messages, invitations to any
+ * number among them, so it may not carry a link.
+ */
+export function hasWebAddress(name: string): boolean {
+  return /:\/\/|www\.|[\p{L}\p{N}-]\.\p{L}{2,}/iu.test(name);
+}
+
 /** Shops one person may create: enough for a group of shops, and a brake on abuse. */
 export const MAX_SHOPS_PER_PERSON = 5;
 

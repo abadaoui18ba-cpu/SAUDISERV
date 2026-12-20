@@ -144,6 +144,10 @@ export async function createShopAction(_: FormState, formData: FormData): Promis
 
   const created = await createShop({ userId: session.userId, mobile: session.mobile }, { shopNameAr, shopNameEn, ownerNameAr });
   if (!created.ok) {
+    if (created.reason === 'webAddress') {
+      form.fail(created.field === 'nameAr' ? 'shopNameAr' : 'shopNameEn', (await getTranslations('forms'))('webAddress'));
+      return form.refused();
+    }
     return form.refused((await getTranslations('auth.errors'))('tooManyShops', { max: MAX_SHOPS_PER_PERSON }));
   }
   await setActiveShop(session.id, created.tenantId);

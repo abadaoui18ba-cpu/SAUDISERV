@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeCrNumber, normalizeVatNumber } from './shop';
+import { hasWebAddress, normalizeCrNumber, normalizeVatNumber } from './shop';
 
 describe('commercial registration number', () => {
   it('takes 10 digits, Arabic digits and spaces included', () => {
@@ -24,5 +24,16 @@ describe('VAT registration number', () => {
     expect(normalizeVatNumber('100000000000003')).toBeNull();
     expect(normalizeVatNumber('300000000000001')).toBeNull();
     expect(normalizeVatNumber('30000000000003')).toBeNull();
+  });
+});
+
+describe('a web address in a shop name', () => {
+  it('is found as a link, www, or a dotted domain in any script', () => {
+    for (const name of ['https://x.co', 'Visit www.noor', 'noor.com', 'خياط النور example.sa', 'محل.السعودية', 'NOOR.COM', 'shop.example.co'])
+      expect(hasWebAddress(name), name).toBe(true);
+  });
+
+  it('leaves ordinary names alone, with an abbreviation or initials', () => {
+    for (const name of ['خياط النور', 'Al Noor Tailoring Co.', 'A.B Tailors', 'Noor & Sons', 'خياط 2000', 'St. Thobe']) expect(hasWebAddress(name), name).toBe(false);
   });
 });

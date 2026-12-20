@@ -156,7 +156,8 @@
     "vatInvalid": "The VAT number has 15 digits and starts and ends with 3.",
     "wholeNumber": "A whole number from {min} to {max}.",
     "chooseFile": "Choose a file",
-    "noFile": "No file chosen."
+    "noFile": "No file chosen.",
+    "webAddress": "Shop names go into text messages, so they can’t contain a web address."
   },
   "setup": {
     "title": "Setup",
@@ -2043,7 +2044,7 @@
         "notFound": "This offer no longer exists.",
         "nobody": "No customer has agreed to receive offers yet.",
         "tooMany": "An offer can go to at most {max} customers at once.",
-        "tooSoon": "This offer went out less than a day ago. It can go again in {hours, plural, one {one hour} other {# hours}}."
+        "tooSoon": "An offer went out less than a day ago, and one a day is the most. The next can go in {hours, plural, one {one hour} other {# hours}}."
       }
     },
     "kinds": {
