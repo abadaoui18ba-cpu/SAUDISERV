@@ -188,8 +188,14 @@ export const CATALOG_SECTIONS = {
 } as const satisfies Record<string, readonly CatalogList[]>;
 export type CatalogSection = keyof typeof CATALOG_SECTIONS | 'monogram' | 'presets';
 
+/** A section the settings page has: the page binds it into its forms, so a changed request could send another. */
+export function isCatalogSection(value: unknown): value is CatalogSection {
+  return value === 'monogram' || value === 'presets' || (typeof value === 'string' && Object.hasOwn(CATALOG_SECTIONS, value));
+}
+
 /** The keys a section of the settings saves. */
 export function sectionKeys(section: CatalogSection): string[] {
+  if (!isCatalogSection(section)) return [];
   if (section === 'monogram') return ['monogram'];
   if (section === 'presets') return SWITCHABLE_KEYS.filter((k) => k.startsWith('preset.'));
   return CATALOG_SECTIONS[section].flatMap((list) => SWITCHABLE_KEYS.filter((k) => k.startsWith(`${list}.`)));
@@ -204,6 +210,8 @@ export interface ChoicesInput {
 
 export type SaveChoicesResult =
   | { ok: true; changed: number }
+  /** Not a section of the settings. */
+  | { ok: false; reason: 'section' }
   | { ok: false; reason: 'invalid'; problems: Record<string, 'price'> }
   /** Switching these off would leave nothing to choose in a list. */
   | { ok: false; reason: 'emptyList'; lists: CatalogList[] };
@@ -211,6 +219,7 @@ export type SaveChoicesResult =
 /** Saves one section of the catalog settings: extra charges and what is offered. */
 export async function saveChoices(viewer: Viewer, section: CatalogSection, input: ChoicesInput): Promise<SaveChoicesResult> {
   assertEditPrices(viewer);
+  if (!isCatalogSection(section)) return { ok: false, reason: 'section' };
   const keys = sectionKeys(section);
   const problems: Record<string, 'price'> = {};
   const wanted = new Map<string, { price: number; offered: boolean }>();

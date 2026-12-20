@@ -170,7 +170,7 @@ async function upsertService(tx: TenantDb, key: ServiceKey, data: { bodyAr?: str
  */
 export async function setTemplateEnabled(viewer: Viewer, key: string, enabled: boolean): Promise<{ ok: true; changed: boolean; stopped: number } | { ok: false; reason: 'notFound' }> {
   assertCanManageShop(viewer);
-  if (!isServiceKey(key)) return { ok: false, reason: 'notFound' };
+  if (!isServiceKey(key) || typeof enabled !== 'boolean') return { ok: false, reason: 'notFound' };
   return withTenant(viewer.tenantId, async (tx) => {
     const before = await serviceTemplate(tx, key);
     if (before.enabled === enabled) return { ok: true, changed: false, stopped: 0 };

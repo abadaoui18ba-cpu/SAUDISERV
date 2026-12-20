@@ -284,6 +284,7 @@ describe('the shop’s templates (Setup)', () => {
     const waiting = await takeOrder(await newCustomer(shop));
     const confirmation = await theMessage(waiting.orderId, 'confirmed');
     expect(await setTemplateEnabled(owner, 'nope', false)).toEqual({ ok: false, reason: 'notFound' });
+    expect(await setTemplateEnabled(owner, 'confirmed', 'false' as unknown as boolean)).toEqual({ ok: false, reason: 'notFound' });
     await expect(setTemplateEnabled(reception, 'confirmed', false)).rejects.toThrow(PermissionError);
 
     const off = await setTemplateEnabled(owner, 'confirmed', false);

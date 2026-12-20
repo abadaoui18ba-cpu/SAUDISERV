@@ -10,7 +10,7 @@ import { maskedMobile, mobileTail } from '@/domain/customer';
 import { designNumber } from '@/domain/design';
 import { DESIGN_IMAGE, SIGNATURE } from '@/domain/image';
 import { canDesign } from '@/domain/roles';
-import { approveAtCounter, copyDesign, createDesign, LINKS_PER_DAY, saveDesign, sendDesign, stopLink, type SaveDesignResult, type SpecInput } from '@/server/designs';
+import { approveAtCounter, copyDesign, createDesign, isCounterTarget, LINKS_PER_DAY, saveDesign, sendDesign, stopLink, type SaveDesignResult, type SpecInput } from '@/server/designs';
 import { drawnFile, FormReader } from '@/server/form';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
@@ -131,7 +131,6 @@ export async function stopLinkAction(id: string, _: FormState): Promise<FormStat
   return { status: 'success', message: t('link.stoppedDone') };
 }
 
-/** A drawn picture posted with the form, read only when it is small enough to be one. */
 /**
  * The customer approves on the shop's screen, with a signature: the choices as the screen
  * showed them are saved (starting the next version if the customer had seen this one, or
@@ -145,6 +144,7 @@ export async function approveAtCounterAction(
   const viewer = await studioViewer();
   if (!isViewer(viewer)) return viewer;
   const t = await getTranslations('studio.screen.errors');
+  if (!isCounterTarget(target)) return { status: 'error', message: t('notFound') };
   const form = await FormReader.from(formData);
   const [signature, image] = await Promise.all([drawnFile(formData.get('signature'), SIGNATURE.maxBytes), drawnFile(formData.get('image'), DESIGN_IMAGE.maxBytes)]);
   if (!signature) return { status: 'error', message: t('signature') };

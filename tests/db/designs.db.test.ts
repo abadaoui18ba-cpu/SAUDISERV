@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { designPrice, specFields, type DesignSpec } from '@/domain/catalog';
 import { CHANGE_REQUESTS_PER_LINK } from '@/domain/design';
 import type { Role } from '@/domain/roles';
-import { getCatalogSettings, getShopCatalog, saveChoices, saveGarments, sectionKeys } from '@/server/catalog';
+import { getCatalogSettings, getShopCatalog, saveChoices, saveGarments, sectionKeys, type CatalogSection } from '@/server/catalog';
 import { deleteCustomer, exportCustomer, removeProfile } from '@/server/customers';
 import {
   approveAtCounter,
@@ -22,6 +22,7 @@ import {
   sendDesign,
   stopLink,
   studioLists,
+  type CounterApproval,
 } from '@/server/designs';
 import { approveByLink, openLink, requestChange } from '@/server/links';
 import { readPng, writePng } from '@/server/png';
@@ -200,6 +201,11 @@ describe("the shop's catalog", () => {
       changed: 6,
     });
     expect(await saveChoices(owner, 'monogram', { prices: { monogram: '20' }, offered: new Set(['monogram']) })).toEqual({ ok: true, changed: 1 });
+    // The section comes bound into the page's form: one the page doesn't have is refused.
+    for (const section of ['constructor', 'toString', '__proto__', 'garments']) {
+      expect(sectionKeys(section as CatalogSection)).toEqual([]);
+      expect(await saveChoices(owner, section as CatalogSection, { prices: {}, offered: new Set() })).toEqual({ ok: false, reason: 'section' });
+    }
     expect((await getShopCatalog(reception)).off).toEqual(expect.arrayContaining(['cloth.sat', 'cloth.wl', 'cloth.ln', 'pattern.stripe', 'pattern.twill']));
   });
 
@@ -528,6 +534,10 @@ describe('approval at the counter', () => {
     const { id } = await newDesign();
     const d = await designOf(id);
     expect(await approveAtCounter(reception, { id, revision: d.revision + 1 }, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'stale' });
+    // What the page binds into its form is checked as sent.
+    for (const target of [null, 'design', [id], { revision: d.revision }, { customerId: id }]) {
+      expect(await approveAtCounter(reception, target as unknown as CounterApproval, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'notFound' });
+    }
     expect(await approveAtCounter(reception, { id, revision: d.revision }, d.price?.total ?? 0, files())).toMatchObject({ ok: true, id });
     expect(await designOf(id)).toMatchObject({ status: 'approved', approval: { channel: 'counter', staffNameAr: reception.nameAr } });
     expect(await approveAtCounter(reception, { id, revision: d.revision + 1 }, d.price?.total ?? 0, files())).toEqual({ ok: false, reason: 'approved' });

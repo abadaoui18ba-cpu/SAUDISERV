@@ -476,6 +476,8 @@ describe('changing an order', () => {
     expect(await bookFitting(reception, id, addDays(today(), 4), '18:30')).toEqual({ ok: true });
     const week = await fittingsWeek(reception, null);
     expect(week.days[4]?.fittings.find((f) => f.number === number)).toMatchObject({ time: '18:30', status: 'booked' });
+    // The outcome comes bound into the page's form: a changed request is refused, not stored.
+    expect(await closeFitting(reception, id, 'booked' as 'done')).toEqual({ ok: false, reason: 'notFound' });
     expect(await closeFitting(reception, id, 'done')).toEqual({ ok: true });
     expect((await getOrder(reception, String(number)))?.fitting).toMatchObject({ status: 'done' });
     expect((await eventsOf(id)).map((e) => e.kind)).toEqual(['created_from_design', 'fitting_booked', 'fitting_moved', 'fitting_done']);

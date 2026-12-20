@@ -810,6 +810,12 @@ export async function freezeApproval(
  */
 export type CounterApproval = { id: string; revision: number; input?: SpecInput } | { customerId: string; profileId: string; input: SpecInput };
 
+/** The design, or the customer and profile, a counter approval is for: bound into the page's form, so checked as sent. */
+export function isCounterTarget(target: unknown): target is { id: string } | { customerId: string; profileId: string } {
+  if (typeof target !== 'object' || target === null) return false;
+  return 'id' in target ? isUuid(target.id) : 'customerId' in target && 'profileId' in target && isUuid(target.customerId) && isUuid(target.profileId);
+}
+
 export type CounterApproveResult =
   | { ok: true; id: string; number: number; version: number }
   | { ok: false; reason: ApproveProblem }
@@ -821,7 +827,7 @@ export type CounterApproveResult =
  */
 export async function approveAtCounter(viewer: Viewer, target: CounterApproval, shownTotal: number, files: ApprovalFiles): Promise<CounterApproveResult> {
   assertStudio(viewer);
-  if ('id' in target ? !isUuid(target.id) : !isUuid(target.customerId) || !isUuid(target.profileId)) return { ok: false, reason: 'notFound' };
+  if (!isCounterTarget(target)) return { ok: false, reason: 'notFound' };
   return withApprovalFiles(viewer.tenantId, files, async (tx, keys): Promise<CounterApproveResult> => {
     const refuse = (result: Exclude<SaveDesignResult, { ok: true }>): never => {
       // "unchanged" is not a refusal here (the choices are approved as saved); it can't reach this.

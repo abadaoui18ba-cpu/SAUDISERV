@@ -263,6 +263,7 @@ export async function saveChoicesAction(section: CatalogSection, _: FormState, f
     if (result.reason === 'invalid') {
       return { status: 'error', errors: Object.fromEntries(Object.keys(result.problems).map((k) => [`price:${k}`, t('errors.extra')])), values };
     }
+    if (result.reason === 'section') return { status: 'error', message: t('errors.section') };
     const tc = await getTranslations('catalog');
     const lists = result.lists.map((list) => (list in CATALOG_LIST_NAMES ? t(`lists.${list as keyof typeof CATALOG_LIST_NAMES}`) : tc(`groups.${list as OptionGroup}`)));
     const named = new Intl.ListFormat(await getLocale(), { type: 'conjunction' }).format(lists);

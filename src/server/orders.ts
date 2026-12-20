@@ -1422,7 +1422,8 @@ export type FittingDoneResult = { ok: true } | { ok: false; reason: 'notFound' |
 /** The fitting took place (done) or won't (cancelled). */
 export async function closeFitting(viewer: Viewer, orderId: string, outcome: 'done' | 'cancelled'): Promise<FittingDoneResult> {
   assertTakeOrders(viewer);
-  if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
+  // The outcome is bound into the page's form, so a changed request could send anything.
+  if (!isUuid(orderId) || (outcome !== 'done' && outcome !== 'cancelled')) return { ok: false, reason: 'notFound' };
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx): Promise<FittingDoneResult> => {
     const o = await lockedOrder(tx, orderId);

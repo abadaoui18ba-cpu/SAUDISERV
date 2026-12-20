@@ -1048,7 +1048,8 @@
       "extra": "An amount up to 100,000 SAR, with up to two decimals.",
       "workDays": "A whole number of days, from 1 to {max}.",
       "both": "Give the price and the working days, or leave both empty.",
-      "emptyList": "Keep at least one choice on offer in: {lists}."
+      "emptyList": "Keep at least one choice on offer in: {lists}.",
+      "section": "This part of the settings has changed. Reload the page and try again."
     }
   },
   "orders": {
