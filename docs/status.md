@@ -36,6 +36,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 - The PDFs looked at as images, in Arabic and English: letters joined correctly, right to left in Arabic, the tag 80 mm wide, the sheet one A4 page with and without the picture. The standalone server the Docker image runs printed both.
 - Screens looked at in Arabic and English, desktop and 390 px: the new order's steps (with an out-of-date customer, a design, another garment, an alteration), the list, the order's page and its tabs (rush, bulk, rework), the fittings page, Setup's rules and catalog, the customer's page and the studio.
 - Fixed on the way: the order form's deposit and toggle pills now lay their input over the whole pill, like the studio's, so a tap anywhere on the pill reaches it (decision 115); the browser tests' clean-up removes the orders of the demo shop's test customers.
+- CI on GitHub passed all three jobs: lint, types and unit tests; the database tests and browser flows against the production build; both Docker images built and started, and the app image's Chromium printed an Arabic PDF.
 
 **Not checked yet**
 - Printing on real printers: a thermal receipt printer for the 80 mm tag and an office printer for the sheet (checked as PDFs only).
