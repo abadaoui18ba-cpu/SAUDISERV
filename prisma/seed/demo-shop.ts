@@ -689,7 +689,11 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       // The tenant context makes the run independent of whether the owner bypasses row-level security.
       await tx.$executeRaw`SELECT set_config('app.tenant_id', ${DEMO_TENANT_ID}, true)`;
       await tx.tenant.deleteMany({ where: { id: DEMO_TENANT_ID } });
-      await tx.tenant.create({ data: { id: DEMO_TENANT_ID, ...demoShop, crNumber: DEMO_CR_NUMBER, vatNumber: DEMO_VAT_NUMBER, isDemo: true } });
+      // A shop in full swing, as in the prototype: its first-run checklist is put away (its workers
+      // use the tablet's PIN, so the invitations step would stay open for good).
+      await tx.tenant.create({
+        data: { id: DEMO_TENANT_ID, ...demoShop, crNumber: DEMO_CR_NUMBER, vatNumber: DEMO_VAT_NUMBER, isDemo: true, settings: { checklistHidden: true } },
+      });
 
       const branchIds = new Map<string, string>();
       for (const [i, b] of demoBranches.entries()) {
