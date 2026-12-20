@@ -197,6 +197,8 @@ export interface BoardColumn {
 export interface WorkerLoad extends StaffName {
   role: Role;
   stage: WorkStage;
+  /** Still on the team: someone who left shows while pieces are still on their name */
+  active: boolean;
   pieces: number;
   capacity: number | null;
   level: LoadLevel | null;
@@ -297,6 +299,7 @@ export async function productionBoard(actor: ProductionActor): Promise<Board> {
         nameEn: w.nameEn,
         role: STAGE_ROLE[stage],
         stage,
+        active: w.active,
         pieces: w.pieces,
         capacity: w.capacity,
         level: w.capacity ? loadLevel(w.pieces, w.capacity) : null,

@@ -155,6 +155,37 @@ export async function customerDesigns(viewer: Viewer, customerId: string): Promi
   return rows.map(listItem);
 }
 
+/** Designs with the customer (sent, or sent back with a change), the latest change first: the home's "Designs waiting" (mbHome). */
+export async function designsWaiting(tx: TenantDb, limit: number): Promise<DesignListItem[]> {
+  const rows = await tx.design.findMany({ where: { status: { in: ['sent', 'changes'] } }, orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }], take: limit, select: LIST_SELECT });
+  return rows.map(listItem);
+}
+
+/** Designs sent for approval with no answer since a link went before `sentBefore`, and the one waiting longest. */
+export async function unanswered(tx: TenantDb, sentBefore: Date): Promise<{ count: number; oldest: { id: string; personName: string } | null }> {
+  const where = { status: 'sent' as const, links: { some: {}, none: { createdAt: { gt: sentBefore } } } };
+  const count = await tx.design.count({ where });
+  const oldest = count ? await tx.design.findFirst({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], select: { id: true, profile: { select: { name: true } } } }) : null;
+  return { count, oldest: oldest ? { id: oldest.id, personName: oldest.profile.name } : null };
+}
+
+/**
+ * Designs changed since `changedSince` and not approved yet whose person's measurements would stop
+ * the order (rule 3: out of date, estimated or none), the latest change first.
+ */
+export async function designsToMeasure(tx: TenantDb, changedSince: Date, now: Date): Promise<{ id: string; personName: string; freshness: 'stale' | 'estimated' | 'none' }[]> {
+  const rows = await tx.design.findMany({
+    where: { status: { not: 'approved' }, updatedAt: { gte: changedSince } },
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+    take: DESIGN_LIST_LIMIT,
+    select: { id: true, customer: { select: CUSTOMER_SELECT }, profile: { select: PROFILE_SELECT } },
+  });
+  return rows.flatMap((r) => {
+    const { freshness } = personOf(r.customer, r.profile, now);
+    return freshness.state === 'valid' ? [] : [{ id: r.id, personName: r.profile.name, freshness: freshness.state }];
+  });
+}
+
 /** The person's latest design that is not approved yet: an order on the phone continues it (M8). */
 export async function openDesignId(viewer: Viewer, customerId: string, profileId: string): Promise<string | null> {
   assertStudio(viewer);

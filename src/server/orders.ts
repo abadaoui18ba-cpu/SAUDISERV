@@ -797,6 +797,14 @@ async function selectOrders(tx: TenantDb, where: Prisma.Sql[], sort: OrderSort |
   return rows.map((r) => listItem(r, today));
 }
 
+/** Open orders the dashboard counts at most: far more than a shop has at once. */
+export const OPEN_ORDERS_MAX = 2000;
+
+/** Every order not cancelled and not handed over, the earliest promised first: the dashboard counts them (rule 7 for late and at risk). */
+export async function openOrders(tx: TenantDb, today: Day): Promise<OrderListItem[]> {
+  return selectOrders(tx, [filterSql('open', today)], 'promised', OPEN_ORDERS_MAX, today);
+}
+
 /** Orders a list shows at most; more means searching or filtering. */
 export const ORDER_LIST_LIMIT = 100;
 
@@ -1573,6 +1581,31 @@ const CARD_ORDER_SELECT = {
 type CardOrder = Prisma.OrderGetPayload<{ select: typeof CARD_ORDER_SELECT }>;
 const cardItems = (o: CardOrder) => o.items.map((i) => ({ quantity: i.quantity, ...frozenNames(i.snapshot, i.garmentType) }));
 
+function fittingCard(f: { at: Date; status: 'booked' | 'done' | 'cancelled'; order: CardOrder }): FittingCard {
+  return {
+    orderId: f.order.id,
+    number: f.order.number,
+    at: f.at,
+    time: riyadhTime(f.at),
+    status: f.status === 'done' ? 'done' : 'booked',
+    customerName: f.order.customer.name,
+    profileName: f.order.profile.relation === 'self' ? null : f.order.profile.name,
+    items: cardItems(f.order),
+    stage: f.order.stage,
+    branchId: f.order.branchId,
+  };
+}
+
+/** A day's fittings, booked or done, the earliest first (the dashboard's "Today's fittings"). */
+export async function fittingsOn(tx: TenantDb, day: Day): Promise<FittingCard[]> {
+  const rows = await tx.fitting.findMany({
+    where: { status: { in: ['booked', 'done'] }, at: { gte: riyadhMoment(day), lt: riyadhMoment(addDays(day, 1)) }, order: { cancelledAt: null } },
+    orderBy: [{ at: 'asc' }, { id: 'asc' }],
+    select: { at: true, status: true, order: { select: CARD_ORDER_SELECT } },
+  });
+  return rows.map(fittingCard);
+}
+
 /** The next seven days of fittings (the prototype's Fittings view), for one showroom or all. */
 export async function fittingsWeek(viewer: Viewer, branchId: string | null): Promise<FittingsWeek> {
   assertFittings(viewer);
@@ -1588,22 +1621,7 @@ export async function fittingsWeek(viewer: Viewer, branchId: string | null): Pro
     });
     const days = Array.from({ length: 7 }, (_, n) => {
       const day = addDays(today, n);
-      const fittings = rows
-        .filter((f) => riyadhDay(f.at) === day)
-        .map(
-          (f): FittingCard => ({
-            orderId: f.order.id,
-            number: f.order.number,
-            at: f.at,
-            time: riyadhTime(f.at),
-            status: f.status === 'done' ? 'done' : 'booked',
-            customerName: f.order.customer.name,
-            profileName: f.order.profile.relation === 'self' ? null : f.order.profile.name,
-            items: cardItems(f.order),
-            stage: f.order.stage,
-            branchId: f.order.branchId,
-          }),
-        );
+      const fittings = rows.filter((f) => riyadhDay(f.at) === day).map(fittingCard);
       return { day, working: settings.workDays.includes(weekdayOf(day)), fittings };
     });
 
