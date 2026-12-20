@@ -1,6 +1,7 @@
 /**
  * The worker: runs queued jobs outside web requests. It sends customer messages
- * (src/server/sending.ts) and, every night, deletes expired sign-in data.
+ * (src/server/sending.ts) and, every night, deletes expired sign-in data and applies the
+ * retention rule (src/server/retention.ts).
  * Start it with `pnpm worker`.
  */
 import 'dotenv/config';
@@ -9,10 +10,13 @@ import { PgBoss } from 'pg-boss';
 import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { env } from '@/server/env';
 import { MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS, QUEUE_SCHEMA, type MessageJob } from '@/server/queue';
+import { applyRetention } from '@/server/retention';
 import { dispatchMessage, MessageBusyError } from '@/server/sending';
 
 /** Every night at 03:17 Riyadh time. */
 const AUTH_CLEANUP = { queue: 'auth-cleanup', cron: '17 3 * * *', tz: 'Asia/Riyadh' } as const;
+/** Every night at 03:47 Riyadh time, when the shops are closed. */
+const RETENTION = { queue: 'retention', cron: '47 3 * * *', tz: 'Asia/Riyadh' } as const;
 
 /** Messages sent at once by this worker. */
 const MESSAGE_CONCURRENCY = 4;
@@ -27,6 +31,13 @@ async function main() {
   await boss.work(AUTH_CLEANUP.queue, async () => {
     const deleted = await deleteExpiredAuthData();
     console.log('[worker] auth cleanup', deleted);
+  });
+
+  await boss.createQueue(RETENTION.queue);
+  await boss.schedule(RETENTION.queue, RETENTION.cron, null, { tz: RETENTION.tz });
+  await boss.work(RETENTION.queue, async () => {
+    const run = await applyRetention();
+    console.log('[worker] retention', run);
   });
 
   await boss.createQueue(MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS);

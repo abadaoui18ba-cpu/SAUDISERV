@@ -30,7 +30,7 @@ import { customerMessagesForExport, stopCustomerMessages, type MessageExport } f
 import { customerOrdersForExport, hasOrders, type OrderExport } from './orders';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
-import { assertCanManageShop, PermissionError, type Viewer } from './viewer';
+import { assertCanManageShop, PermissionError, type Viewer } from './permissions';
 
 /**
  * Customers, the people they order for (profiles), and their measurements. The owner and the
@@ -775,38 +775,57 @@ export const DELETED_NAME = '—';
 export async function deleteCustomer(viewer: Viewer, id: string): Promise<DeleteCustomerResult> {
   assertCanManageShop(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
-  const now = new Date();
-  const deleted = await withTenant(viewer.tenantId, async (tx): Promise<{ ok: true; keys: string[]; kept: number } | Exclude<DeleteCustomerResult, { ok: true }>> => {
-    // Held until the end, so that no order is taken for them meanwhile.
-    const found = await tx.$queryRaw<{ id: string; home_branch_id: string }[]>`SELECT id, home_branch_id FROM customers WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
-    const customer = found[0];
-    if (!customer) return { ok: false, reason: 'notFound' };
-    const orders = await tx.order.findMany({
-      where: { customerId: id },
-      select: { id: true, total: true, cancelledAt: true, deliveredAt: true, payments: { select: { amount: true } } },
-    });
-    const open = orders.filter((o) => !o.cancelledAt && !o.deliveredAt).length;
-    if (open) return { ok: false, reason: 'openOrders', count: open };
-    const owed = orders.reduce((sum, o) => (o.cancelledAt ? sum : sum + Math.max(0, o.total - o.payments.reduce((paid, p) => paid + p.amount, 0))), 0);
-    if (owed > 0) return { ok: false, reason: 'owed', amount: owed };
-
-    const keys = await customerApprovalFiles(tx, id);
-    if (orders.length) {
-      const ids = orders.map((o) => o.id);
-      const keeper = await tx.customer.create({
-        data: { name: DELETED_NAME, nameKey: '', homeBranchId: customer.home_branch_id, channel: 'receipt', deletedAt: now },
-        select: { id: true },
-      });
-      const person = await tx.customerProfile.create({ data: { customerId: keeper.id, name: DELETED_NAME, relation: 'self' }, select: { id: true } });
-      await tx.$executeRaw`UPDATE order_items SET snapshot = snapshot - 'measurements', design_id = NULL, design_version = NULL, note = NULL WHERE order_id = ANY(${ids}::uuid[])`;
-      await tx.order.updateMany({ where: { id: { in: ids } }, data: { customerId: keeper.id, profileId: person.id, deliveryNote: null } });
-      await tx.orderLink.deleteMany({ where: { orderId: { in: ids } } });
-    }
-    await tx.customer.delete({ where: { id } });
-    await audit(tx, { actorId: viewer.staffId, action: 'customer.deleted', entity: 'customer', entityId: id, after: { ordersKept: orders.length } });
-    return { ok: true, keys, kept: orders.length };
-  });
-  if (!deleted.ok) return deleted;
+  const deleted = await withTenant(viewer.tenantId, (tx) => deleteCustomerTx(tx, id, { reason: 'request', actorId: viewer.staffId, now: new Date() }));
+  // "active" is the retention rule's alone.
+  if (!deleted.ok) return deleted.reason === 'active' ? { ok: false, reason: 'notFound' } : deleted;
   await deleteFiles(deleted.keys);
   return { ok: true, kept: deleted.kept };
+}
+
+/**
+ * Why a customer is deleted: the owner, on the customer's request, or the retention rule, which
+ * nobody of the shop runs. The rule's check is made again once the customer is locked: false keeps
+ * them (something happened since the job looked, such as an order taken meanwhile).
+ */
+export type DeletionCause =
+  | { reason: 'request'; actorId: string; now: Date }
+  | { reason: 'retention'; now: Date; years: number; stillDue: (tx: TenantDb) => Promise<boolean> };
+
+type DeletedInTx = { ok: true; keys: string[]; kept: number } | Exclude<DeleteCustomerResult, { ok: true }> | { ok: false; reason: 'active' };
+
+/**
+ * The deletion inside the shop's transaction (deleteCustomer). Returns the stored files to delete
+ * once it has committed.
+ */
+export async function deleteCustomerTx(tx: TenantDb, id: string, by: DeletionCause): Promise<DeletedInTx> {
+  // Held until the end, so that no order is taken for them meanwhile.
+  const found = await tx.$queryRaw<{ id: string; home_branch_id: string }[]>`SELECT id, home_branch_id FROM customers WHERE id = ${id}::uuid AND deleted_at IS NULL FOR UPDATE`;
+  const customer = found[0];
+  if (!customer) return { ok: false, reason: 'notFound' };
+  if (by.reason === 'retention' && !(await by.stillDue(tx))) return { ok: false, reason: 'active' };
+  const orders = await tx.order.findMany({
+    where: { customerId: id },
+    select: { id: true, total: true, cancelledAt: true, deliveredAt: true, payments: { select: { amount: true } } },
+  });
+  const open = orders.filter((o) => !o.cancelledAt && !o.deliveredAt).length;
+  if (open) return { ok: false, reason: 'openOrders', count: open };
+  const owed = orders.reduce((sum, o) => (o.cancelledAt ? sum : sum + Math.max(0, o.total - o.payments.reduce((paid, p) => paid + p.amount, 0))), 0);
+  if (owed > 0) return { ok: false, reason: 'owed', amount: owed };
+
+  const keys = await customerApprovalFiles(tx, id);
+  if (orders.length) {
+    const ids = orders.map((o) => o.id);
+    const keeper = await tx.customer.create({
+      data: { name: DELETED_NAME, nameKey: '', homeBranchId: customer.home_branch_id, channel: 'receipt', deletedAt: by.now },
+      select: { id: true },
+    });
+    const person = await tx.customerProfile.create({ data: { customerId: keeper.id, name: DELETED_NAME, relation: 'self' }, select: { id: true } });
+    await tx.$executeRaw`UPDATE order_items SET snapshot = snapshot - 'measurements', design_id = NULL, design_version = NULL, note = NULL WHERE order_id = ANY(${ids}::uuid[])`;
+    await tx.order.updateMany({ where: { id: { in: ids } }, data: { customerId: keeper.id, profileId: person.id, deliveryNote: null } });
+    await tx.orderLink.deleteMany({ where: { orderId: { in: ids } } });
+  }
+  await tx.customer.delete({ where: { id } });
+  const after = by.reason === 'retention' ? { ordersKept: orders.length, reason: by.reason, years: by.years } : { ordersKept: orders.length };
+  await audit(tx, { actorId: by.reason === 'request' ? by.actorId : null, action: 'customer.deleted', entity: 'customer', entityId: id, after });
+  return { ok: true, keys, kept: orders.length };
 }

@@ -262,6 +262,13 @@ describe('customers', () => {
     expect(en('customer.updated', { ...NAMES, customers: {} })).toMatchObject({ title: 'A deleted customer’s details changed', href: null });
   });
 
+  it('says when the retention rule deleted a customer, done by nobody of the shop', () => {
+    const quiet = entry('customer.deleted', 'customer', IDS.gone, { ordersKept: 0, reason: 'retention', years: 5 }, null, null);
+    const d = describeEntry(quiet, NAMES, EN);
+    expect({ ...d, title: plain(d.title) }).toEqual({ title: 'A customer’s data deleted after 5 years without activity', details: [], href: null, actor: 'Khayt' });
+    expect(plain(describeEntry(quiet, NAMES, AR).title)).toBe('حذف بيانات عميل بعد 5 سنوات بلا نشاط');
+  });
+
   it('names what changed, never the values', () => {
     expect(en('customer.created')).toMatchObject({ title: 'Company شركة الريان added', href: `/customers/${IDS.company}` });
     expect(en('customer.updated').details).toEqual(['Changed: mobile number and notes']);

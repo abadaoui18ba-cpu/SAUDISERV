@@ -21,6 +21,11 @@ const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items'];
 const READ_ONLY_TABLES = ['hijri_months'];
 /** Tables the app has no business reading. */
 const HIDDEN_TABLES = ['_prisma_migrations'];
+/**
+ * Functions that run as the owner, for the retention job (migration "retention"): the shops' ids,
+ * and deleting a shop's access-log entries once they are two years old.
+ */
+const APP_FUNCTIONS = ['app_shop_ids()', 'app_forget_old_access_logs()'];
 /** Schema owned by the app role, where pg-boss keeps its job queue. */
 const QUEUE_SCHEMA = 'pgboss';
 
@@ -77,6 +82,12 @@ async function main() {
     }
     for (const t of HIDDEN_TABLES.filter((x) => present.has(x))) {
       await client.query(`REVOKE ALL ON TABLE ${ident(t)} FROM ${role}`);
+    }
+
+    for (const fn of APP_FUNCTIONS) {
+      // Missing until the migrations have run (db:migrate runs this again after them).
+      const found = await client.query('SELECT to_regprocedure($1) IS NOT NULL AS ok', [fn]);
+      if (found.rows[0].ok) await client.query(`GRANT EXECUTE ON FUNCTION ${fn} TO ${role}`);
     }
 
     await client.query(`CREATE SCHEMA IF NOT EXISTS ${ident(QUEUE_SCHEMA)} AUTHORIZATION ${role}`);

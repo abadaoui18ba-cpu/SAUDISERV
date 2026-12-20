@@ -98,6 +98,18 @@ describe('app database role', () => {
     expect(role).toEqual({ rolsuper: false, rolbypassrls: false, rolcreaterole: false, rolcreatedb: false });
   });
 
+  it('can call only the functions that run as the owner on purpose: the two of the retention job', async () => {
+    const fns = await asOwner(async (client) => {
+      const res = await client.query<{ name: string }>(
+        `SELECT p.oid::regprocedure::text AS name FROM pg_proc p
+          WHERE p.pronamespace = 'public'::regnamespace AND p.prosecdef AND has_function_privilege($1, p.oid, 'EXECUTE')`,
+        [appRole],
+      );
+      return res.rows.map((r) => r.name).sort();
+    });
+    expect(fns).toEqual(['app_forget_old_access_logs()', 'app_shop_ids()']);
+  });
+
   it('can only add to the logs, measurement sets, design history, order timelines and payments, never change or delete them', async () => {
     const tables = ['access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments'];
     const can = await asOwner(async (client) => {

@@ -2382,7 +2382,8 @@
         "consentWithdrawn": "{customer} no longer agrees to receive offers",
         "marketingStopped": "{customer} stopped offers with the link in a message",
         "exported": "{customer}’s data exported",
-        "deleted": "A customer’s data deleted at their request"
+        "deleted": "A customer’s data deleted at their request",
+        "deletedQuiet": "A customer’s data deleted after {years, plural, one {# year} other {# years}} without activity"
       },
       "profile": {
         "created": "{person} added to {customer}’s profile",

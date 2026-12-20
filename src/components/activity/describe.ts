@@ -208,7 +208,9 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     }
     case 'customer.deleted': {
       const kept = num(after.ordersKept) ?? 0;
-      return done(t('entries.customer.deleted'), null, kept > 0 ? [t('details.ordersKept', { count: kept })] : []);
+      const years = after.reason === 'retention' ? num(after.years) : null;
+      const title = years ? t('entries.customer.deletedQuiet', { years }) : t('entries.customer.deleted');
+      return done(title, null, kept > 0 ? [t('details.ordersKept', { count: kept })] : []);
     }
     case 'profile.created':
     case 'profile.updated':

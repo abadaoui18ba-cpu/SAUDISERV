@@ -2382,7 +2382,8 @@
         "consentWithdrawn": "سحب موافقة {customer} على رسائل العروض",
         "marketingStopped": "إيقاف {customer} للعروض من الرابط في رسالة",
         "exported": "تصدير بيانات {customer}",
-        "deleted": "حذف بيانات عميل بطلب منه"
+        "deleted": "حذف بيانات عميل بطلب منه",
+        "deletedQuiet": "حذف بيانات عميل بعد {years, plural, one {سنة} two {سنتين} few {# سنوات} many {# سنة} other {# سنة}} بلا نشاط"
       },
       "profile": {
         "created": "إضافة {person} إلى ملف {customer}",
