@@ -10,7 +10,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
 import { addDays, riyadhDay, riyadhMoment } from '../../src/domain/calendar';
 import { DEFAULT_OPTIONS, designPrice, parseSpec, type DesignOptions, type DesignPrice, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
-import { linkExpiry } from '../../src/domain/design';
+import { designNumber, linkExpiry } from '../../src/domain/design';
+import { invoiceAmounts, invoiceKind, zatcaQr } from '../../src/domain/invoice';
 import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
 import { designNeedsEmbroidery, itemPrice, orderType, stagesFor, type Stage } from '../../src/domain/order';
 import { parseItemSnapshot, type FrozenMeasurements, type ItemSnapshot } from '../../src/domain/order-item';
@@ -20,6 +21,8 @@ import { DEFAULT_SETTINGS } from '../../src/domain/settings';
 import { searchKey } from '../../src/domain/search';
 import { riyadhYear } from '../../src/i18n/format';
 import { pinHash } from '../../src/server/auth/pin-hash';
+import { Prisma } from '../../src/generated/prisma/client';
+import type { InvoiceBuyer, InvoiceSeller } from '../../src/server/invoices';
 import type {
   BranchKind,
   CustomerChannel,
@@ -28,7 +31,6 @@ import type {
   GarmentKind,
   MeasurementSource,
   MessagePurpose,
-  Prisma,
   PrismaClient,
   ProfileRelation,
   StaffRole,
@@ -43,9 +45,18 @@ export const demoShop = {
   nameEn: 'Al Noor Tailoring',
 };
 
-export const demoBranches: { key: string; nameAr: string; nameEn: string; kind: BranchKind }[] = [
-  { key: 'olaya', nameAr: 'معرض العليا', nameEn: 'Olaya showroom', kind: 'showroom' },
-  { key: 'malqa', nameAr: 'معرض الملقا', nameEn: 'Al Malqa showroom', kind: 'showroom' },
+/**
+ * The demo shop's identity numbers, so that its orders have tax invoices to show. The prototype
+ * has none: these are plainly invented (zeros), and every document the demo shop prints says it
+ * is a demo and not a real tax invoice.
+ */
+export const DEMO_VAT_NUMBER = '300000000000003';
+export const DEMO_CR_NUMBER = '1010000000';
+
+/** The showrooms' addresses are only their districts: an invoice prints the address of the showroom that issued it. */
+export const demoBranches: { key: string; nameAr: string; nameEn: string; kind: BranchKind; address?: string }[] = [
+  { key: 'olaya', nameAr: 'معرض العليا', nameEn: 'Olaya showroom', kind: 'showroom', address: 'حي العليا، الرياض' },
+  { key: 'malqa', nameAr: 'معرض الملقا', nameEn: 'Al Malqa showroom', kind: 'showroom', address: 'حي الملقا، الرياض' },
   { key: 'workshop', nameAr: 'الورشة', nameEn: 'Workshop', kind: 'workshop' },
 ];
 
@@ -197,6 +208,8 @@ export const demoCustomers: {
   channel: CustomerChannel;
   notes: string;
   isCompany?: boolean;
+  /** A company's address, which its tax invoices carry */
+  address?: string;
   profiles: { name: string; relation: ProfileRelation; age?: number; sets: DemoSet[] }[];
 }[] = [
   {
@@ -264,6 +277,7 @@ export const demoCustomers: {
     channel: 'whatsapp',
     notes: 'حساب شركة. فاتورة شهرية ويلزم رقم أمر الشراء.',
     isCompany: true,
+    address: 'حي الملقا، الرياض',
     profiles: [
       { name: 'زي مقاس 10', relation: 'size', sets: [{ daysAgo: 60, by: 'ham', cm: [112, 34, 46, 76, 70, 78, 31, 18, 46] }] },
       { name: 'زي مقاس 12', relation: 'size', sets: [{ daysAgo: 60, by: 'ham', cm: [122, 37, 50, 82, 74, 84, 33, 19, 50] }] },
@@ -670,12 +684,12 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       // The tenant context makes the run independent of whether the owner bypasses row-level security.
       await tx.$executeRaw`SELECT set_config('app.tenant_id', ${DEMO_TENANT_ID}, true)`;
       await tx.tenant.deleteMany({ where: { id: DEMO_TENANT_ID } });
-      await tx.tenant.create({ data: { id: DEMO_TENANT_ID, ...demoShop, isDemo: true } });
+      await tx.tenant.create({ data: { id: DEMO_TENANT_ID, ...demoShop, crNumber: DEMO_CR_NUMBER, vatNumber: DEMO_VAT_NUMBER, isDemo: true } });
 
       const branchIds = new Map<string, string>();
       for (const [i, b] of demoBranches.entries()) {
         const row = await tx.branch.create({
-          data: { tenantId: DEMO_TENANT_ID, nameAr: b.nameAr, nameEn: b.nameEn, kind: b.kind, sortOrder: i },
+          data: { tenantId: DEMO_TENANT_ID, nameAr: b.nameAr, nameEn: b.nameEn, kind: b.kind, address: b.address ?? null, sortOrder: i },
         });
         branchIds.set(b.key, row.id);
       }
@@ -741,6 +755,7 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
             marketingConsentAt: c.marketingConsent ? since : null,
             notes: c.notes,
             isCompany: c.isCompany ?? false,
+            address: c.address ?? null,
             createdAt: since,
             updatedAt: new Date(now - lastSeen * DAY_MS),
           },
@@ -907,6 +922,9 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
   const garments = await tx.garmentType.findMany({ where: { tenantId: DEMO_TENANT_ID } });
   const addOns = await tx.addOn.findMany({ where: { tenantId: DEMO_TENANT_ID } });
   const settings = DEFAULT_SETTINGS.orders;
+  const shop = await tx.tenant.findUniqueOrThrow({ where: { id: DEMO_TENANT_ID }, select: { nameAr: true, nameEn: true, vatNumber: true, crNumber: true } });
+  const branches = new Map((await tx.branch.findMany({ where: { tenantId: DEMO_TENANT_ID } })).map((b) => [b.id, b]));
+  let invoices = 0;
   const taken = new Map<number, { orderId: string; snapshot: ItemSnapshot; needsEmbroidery: boolean; garmentTypeId: string; design: { id: string; version: number; number: number } | null }>();
   // Orders taken today were taken half an hour ago; earlier ones twenty minutes after their design was approved.
   const takenAt = (daysAgo: number) => new Date(now - daysAgo * DAY_MS + (daysAgo > 0 ? 20 : -30) * 60_000);
@@ -914,7 +932,7 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
   for (const o of [...demoOrders].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
     const customer = await tx.customer.findFirstOrThrow({
       where: { tenantId: DEMO_TENANT_ID, mobile: o.customer ? demoCustomerMobile(o.customer) : null },
-      select: { id: true, profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true } } },
+      select: { id: true, name: true, isCompany: true, vatNumber: true, address: true, poNumber: true, profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true } } },
     });
     const profile = customer.profiles[o.profile];
     if (!profile) throw new Error(`Demo order ${o.number}: no profile ${o.profile}`);
@@ -1054,6 +1072,54 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
         ...(piece.kind === 'design' && piece.design ? { data: { design: piece.design.number, version: piece.design.version } } : {}),
       },
     });
+    // Its tax invoice, issued as it was taken (rule 10), as the app issues it (src/server/invoices.ts).
+    const branch = branches.get(branchId);
+    if (price.total > 0 && branch?.address && shop.vatNumber) {
+      invoices += 1;
+      const kind = invoiceKind(customer.isCompany);
+      const amounts = invoiceAmounts([
+        {
+          nameAr: piece.snapshot.garment.nameAr,
+          nameEn: piece.snapshot.garment.nameEn,
+          design: piece.design ? designNumber(piece.design.number) : null,
+          rush: !!o.rush,
+          quantity: o.quantity,
+          unitPrice: price.unit,
+          total: price.total,
+        },
+      ]);
+      const seller: InvoiceSeller = {
+        nameAr: shop.nameAr,
+        nameEn: shop.nameEn,
+        vatNumber: shop.vatNumber,
+        crNumber: shop.crNumber,
+        address: branch.address,
+        branchAr: branch.nameAr,
+        branchEn: branch.nameEn,
+      };
+      const buyer: InvoiceBuyer | null =
+        kind === 'standard' ? { name: customer.name, vatNumber: customer.vatNumber, address: customer.address ?? '', poNumber: customer.poNumber } : null;
+      await tx.invoice.create({
+        data: {
+          tenantId: DEMO_TENANT_ID,
+          type: 'invoice',
+          kind,
+          number: invoices,
+          issuedAt: at,
+          orderId: order.id,
+          branchId,
+          net: amounts.net,
+          vat: amounts.vat,
+          total: amounts.total,
+          seller: { ...seller },
+          buyer: buyer ? { ...buyer } : Prisma.DbNull,
+          lines: amounts.lines.map((l) => ({ ...l })),
+          qr: zatcaQr({ sellerName: seller.nameAr, vatNumber: seller.vatNumber, issuedAt: at, total: amounts.total, vat: amounts.vat }),
+          staffId: by,
+        },
+      });
+      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'invoiced', staffId: by, data: { number: invoices, kind } } });
+    }
     if (o.paid > 0 && price.total > 0) {
       const amount = o.paid >= 1 ? price.total : Math.round((price.total * o.paid) / 100) * 100;
       const method = o.paid >= 1 ? 'mada' : 'cash';
@@ -1107,6 +1173,7 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
   }
   // The next order the shop takes follows the last one (A-1049).
   await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'order', value: Math.max(...demoOrders.map((o) => o.number)) } });
+  if (invoices) await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'invoice', value: invoices } });
   await seedCashCloses(tx, staffIds, branchIds, now);
 }
 
