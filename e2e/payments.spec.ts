@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
 import { asOwner, lastText, testMobile } from './support/db';
 import { createCustomer, expectNoSidewaysScroll, expectPdf, signUpNewShop, uniqueName } from './support/flows';
 
@@ -26,7 +27,7 @@ async function pickupCode(page: Page): Promise<string> {
   return code;
 }
 
-test('a payment, the handover with its code and the rest owed, collected from Finance, the first cash close, then the invoice', async ({ page, browser }, info) => {
+test('a payment, the handover with its code and the rest owed, collected from Finance, the first cash close, then the invoice', async ({ page, browser, csp }, info) => {
   test.slow();
   await signUpNewShop(page, testMobile(info.workerIndex), { nameAr: 'محل الصندوق', nameEn: 'Cash Shop', owner: 'المالك' });
 
@@ -96,6 +97,7 @@ test('a payment, the handover with its code and the rest owed, collected from Fi
   expect(thanks).toMatch(/^محل الصندوق: شكراً لك\. إيصالك: http\S+\/r\/[A-Za-z0-9_-]{43}$/);
   const link = /\/r\/[A-Za-z0-9_-]{43}$/.exec(thanks)?.[0];
   const customer = await browser.newPage();
+  csp.watch(customer.context());
   const opened = await customer.goto(link!);
   expect(opened?.headers()).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
   await expect(customer.getByRole('heading', { level: 1 })).toHaveText('تم الاستلام. شكراً لك.');

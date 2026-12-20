@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { codeIn, lastText, savedPreferences, testMobile } from './support/db';
 import { arabicDigits, expectNoSidewaysScroll, signInWithCode, signUpNewShop } from './support/flows';
 
@@ -72,7 +72,7 @@ test('a new shop signs up with a code sent by text message', async ({ page }, in
   await expect(page).toHaveURL(/\/sign-in$/);
 });
 
-test('the owner invites a person, who joins with their own number and sees only their sections', async ({ page, browser }, info) => {
+test('the owner invites a person, who joins with their own number and sees only their sections', async ({ page, browser, csp }, info) => {
   const owner = testMobile(info.workerIndex);
   const person = testMobile(info.workerIndex);
   await signUpNewShop(page, owner, { nameAr: 'محل الدعوات', nameEn: 'Invitations Shop', owner: 'المالك' });
@@ -101,6 +101,7 @@ test('the owner invites a person, who joins with their own number and sees only 
 
   // The person, on their own phone.
   const theirs = await browser.newPage();
+  csp.watch(theirs.context());
   await signInWithCode(theirs, person);
   await expect(theirs).toHaveURL(/\/sign-in\/shop$/);
   await expect(theirs.getByText('يدعوك للانضمام بدور: الاستقبال')).toBeVisible();

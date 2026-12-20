@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
 import { asOwner, lastText, messagesTo, optOutToken, testMobile, textsTo, type TestMobile } from './support/db';
 import { createCustomer, expectNoSidewaysScroll, signUpNewShop, uniqueName } from './support/flows';
 
@@ -154,7 +155,7 @@ async function createFan(page: Page, mobile: TestMobile, name: string): Promise<
   return new URL(page.url()).pathname.split('/')[2]!;
 }
 
-test('an offer goes only to customers who agreed, and its link stops offers', async ({ page, browser }, info) => {
+test('an offer goes only to customers who agreed, and its link stops offers', async ({ page, browser, csp }, info) => {
   test.slow();
   await signUpNewShop(page, testMobile(info.workerIndex), { nameAr: 'محل العروض', nameEn: 'Offers Shop', owner: 'المالك' });
   const offers = page.getByRole('region', { name: 'العروض', exact: true });
@@ -210,6 +211,7 @@ test('an offer goes only to customers who agreed, and its link stops offers', as
 
   // The customer's link: opening it changes nothing; the button stops offers.
   const customer = await browser.newPage();
+  csp.watch(customer.context());
   const opened = await customer.goto(`/o/${token}`);
   expect(opened?.headers()).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
   await expect(customer.getByRole('heading', { level: 1 })).toHaveText(`هل تريد إيقاف عروض ${iso('محل العروض')}؟`);

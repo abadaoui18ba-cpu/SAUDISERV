@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
 import { lastText, testMobile } from './support/db';
 import { createCustomer, drawSignature, expectNoSidewaysScroll, signInAsDemoOwner, signUpNewShop, uniqueName } from './support/flows';
 
@@ -16,7 +17,7 @@ const choices = (page: Page, group: string) => page.getByRole('group', { name: g
 test.describe('in the demo shop', () => {
   test.beforeEach(async ({ context, baseURL }) => signInAsDemoOwner(context, baseURL));
 
-  test('a design sent by text message: the customer asks for a change, then approves it with a signature, which locks it', async ({ page, browser }, info) => {
+  test('a design sent by text message: the customer asks for a change, then approves it with a signature, which locks it', async ({ page, browser, csp }, info) => {
     const mobile = testMobile(info.workerIndex);
     const name = uniqueName('بدر', mobile);
     await createCustomer(page, mobile, name);
@@ -42,6 +43,7 @@ test.describe('in the demo shop', () => {
 
     // The customer, on his own phone: no sign-in, Arabic first, kept out of search engines.
     const customer = await browser.newPage();
+    csp.watch(customer.context());
     const opened = await customer.goto(link);
     expect(opened?.headers()).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
     await expect(customer.getByRole('heading', { level: 1 })).toHaveText('تصميمك جاهز للمراجعة');

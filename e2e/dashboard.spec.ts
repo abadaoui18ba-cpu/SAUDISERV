@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { expectNoSidewaysScroll, signInAsDemoOwner } from './support/flows';
 
 // These tests only read the demo shop: its figures change with the other tests, so they check

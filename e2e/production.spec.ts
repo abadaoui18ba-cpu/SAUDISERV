@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test } from './support/test';
 import { testMobile, type TestMobile } from './support/db';
 import { createCustomer, expectNoSidewaysScroll, signInAsDemoOwner, signInOnAnotherDevice, signUpNewShop, uniqueName } from './support/flows';
 
@@ -121,6 +122,7 @@ test('a new shop’s workshop tablet: the owner sets a cutter’s PIN and the ta
   page,
   browser,
   baseURL,
+  csp,
 }, info) => {
   const owner = testMobile(info.workerIndex);
   await signUpNewShop(page, owner, { nameAr: 'محل الورشة', nameEn: 'Workshop Shop', owner: 'المالك' });
@@ -201,6 +203,7 @@ test('a new shop’s workshop tablet: the owner sets a cutter’s PIN and the ta
 
   // The owner, on their own phone: the tablet is listed, and signed out.
   const theirs = await browser.newContext();
+  csp.watch(theirs);
   await signInOnAnotherDevice(theirs, baseURL, owner);
   const phone = await theirs.newPage();
   await phone.goto('/settings/team');
