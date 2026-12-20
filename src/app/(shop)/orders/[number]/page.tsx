@@ -355,7 +355,7 @@ async function Production({ order, viewer, locale, t }: { order: OrderView; view
                           <div className="min-w-0 flex-1">
                             <PieceSelect
                               name="workerId"
-                              label={`${t('page.production.assignee')} ${stage(s.stage)}`}
+                              label={t('page.production.assignTo', { stage: stage(s.stage) })}
                               hideLabel
                               submitOnChange
                               defaultValue={s.assignee?.id ?? ''}
