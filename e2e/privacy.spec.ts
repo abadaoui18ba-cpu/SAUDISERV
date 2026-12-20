@@ -12,6 +12,7 @@ test.describe('the privacy notice', () => {
     await expect(howLong).toContainText('فإذا مضت 5 سنوات دون أي تعامل مع المحل');
     await expect(howLong).toContainText('تُحذف الرسائل بعد 12 شهراً من إرسالها.');
     await expect(howLong).toContainText('يُحذف سجل من فتح بياناتك بعد سنتين.');
+    await expect(howLong).toContainText('تُحذف النسخ الاحتياطية للنظام، المحفوظة للتعافي من الأعطال، بعد 30 يوماً');
     await expect(page.getByRole('region', { name: 'ما يحق لك أن تطلبه' })).toContainText('ويمنحه النظام 30 يوماً للرد.');
     await expectNoSidewaysScroll(page);
 
@@ -21,6 +22,7 @@ test.describe('the privacy notice', () => {
     await expect(kept).toContainText('After 5 years with nothing at the shop');
     await expect(kept).toContainText('Messages are deleted 12 months after they were sent.');
     await expect(kept).toContainText('The record of who opened your details is deleted after 2 years.');
+    await expect(kept).toContainText('Backup copies of the system, kept to recover from a failure, are deleted after 30 days');
     await expectNoSidewaysScroll(page);
   });
 });

@@ -3,6 +3,7 @@
 #   docker compose run --rm tools pnpm db:migrate    app database role and migrations (again after upgrades)
 #   docker compose run --rm tools pnpm db:seed       demo shop "Al Noor Tailoring" (optional)
 #   docker compose --profile app up -d               the app on http://localhost:3000 and the job worker
+#   docker compose run --rm -v ./backups:/app/backups tools pnpm backup   back up everything (docs/operations.md)
 name: khayt
 
 x-app-env: &app-env

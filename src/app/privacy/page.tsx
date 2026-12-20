@@ -14,7 +14,7 @@ const LISTS = {
   kept: ['contact', 'company', 'people', 'measurements', 'designs', 'orders', 'messages', 'offers', 'notes'],
   why: ['work', 'messages', 'invoices', 'offers'],
   seen: ['staff', 'logged', 'delivery', 'nobody'],
-  keep: ['customer', 'invoices', 'messages', 'accessLog'],
+  keep: ['customer', 'invoices', 'messages', 'accessLog', 'backups'],
   rights: ['know', 'copy', 'correct', 'delete', 'offers'],
   safe: ['signIn', 'apart', 'links', 'breach'],
 } as const;
@@ -31,7 +31,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function PrivacyPage() {
   const [locale, t, shell, root] = await Promise.all([getLocale(), getTranslations('privacy'), getTranslations('shell'), getTranslations()]);
-  const keepValues = { customer: { years: RETENTION.customerYears }, invoices: {}, messages: { months: RETENTION.messageMonths }, accessLog: { years: RETENTION.accessLogYears } };
+  const keepValues = { customer: { years: RETENTION.customerYears }, invoices: {}, messages: { months: RETENTION.messageMonths }, accessLog: { years: RETENTION.accessLogYears }, backups: { days: RETENTION.backupDays } };
   const heading = 'm-0 font-display text-xl leading-snug font-semibold';
   const list = 'm-0 flex list-disc flex-col gap-2 ps-5 leading-relaxed marker:text-muted';
   const section = 'flex flex-col gap-3 border-t border-line pt-5';
@@ -89,7 +89,7 @@ export default async function PrivacyPage() {
             <ul className={list}>
               {LISTS.keep.map((item) => (
                 <li key={item} className="max-w-[68ch]">
-                  {t(`keep.items.${item}`, keepValues[item] as { years: number; months: number })}
+                  {t(`keep.items.${item}`, keepValues[item] as { years: number; months: number; days: number })}
                 </li>
               ))}
             </ul>

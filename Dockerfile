@@ -1,6 +1,6 @@
 # Khayt images. Two targets:
 #   app    the web app (Next.js standalone server), port 3000
-#   tools  sources and every dependency: database setup, migrations, seed and the job worker
+#   tools  sources and every dependency: database setup, migrations, seed, backups and the job worker
 # docker-compose.yml builds both; see the commands at the top of that file.
 
 FROM node:22-bookworm-slim AS base
@@ -31,6 +31,20 @@ RUN pnpm build
 
 FROM base AS tools
 ENV NODE_ENV=production
+# PostgreSQL's client tools for backups (pnpm backup, pnpm restore), of the server's major version:
+# Debian's own are older, and pg_dump refuses a newer server. From PostgreSQL's apt repository.
+ARG PG_MAJOR=16
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && install -d /usr/share/postgresql-common/pgdg \
+    && curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}" \
+    && apt-get purge -y --auto-remove curl \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=deps --chown=node:node /app/src/generated ./src/generated
 COPY --chown=node:node . .

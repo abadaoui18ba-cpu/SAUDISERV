@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MESSAGE_STATUSES } from './messages';
-import { FINISHED_MESSAGE_STATUSES, monthsBefore, RETENTION, retentionCutoffs } from './retention';
+import { expiredBackups, FINISHED_MESSAGE_STATUSES, monthsBefore, RETENTION, retentionCutoffs } from './retention';
 
 const at = (iso: string) => new Date(iso);
 
@@ -19,7 +19,7 @@ describe('retention periods', () => {
   });
 
   it('deletes customers after five quiet years and messages after a year', () => {
-    expect(RETENTION).toEqual({ customerYears: 5, messageMonths: 12, accessLogYears: 2 });
+    expect(RETENTION).toEqual({ customerYears: 5, messageMonths: 12, accessLogYears: 2, backupDays: 30 });
     const cut = retentionCutoffs(at('2026-12-20T00:17:00Z'));
     expect(cut.customers.toISOString()).toBe('2021-12-20T00:17:00.000Z');
     expect(cut.messages.toISOString()).toBe('2025-12-20T00:17:00.000Z');
@@ -29,5 +29,18 @@ describe('retention periods', () => {
     expect(FINISHED_MESSAGE_STATUSES).not.toContain('queued');
     expect(FINISHED_MESSAGE_STATUSES).not.toContain('sending');
     expect([...FINISHED_MESSAGE_STATUSES, 'queued', 'sending'].sort()).toEqual([...MESSAGE_STATUSES].sort());
+  });
+
+  it('removes backups older than thirty days', () => {
+    const now = at('2026-12-20T03:00:00Z');
+    const backups = ['2026-12-20T02:00:00Z', '2026-11-21T02:00:00Z', '2026-11-20T03:00:00Z', '2026-11-20T02:59:59Z', '2026-10-01T02:00:00Z'].map((iso) => ({ name: iso, createdAt: at(iso) }));
+    expect(expiredBackups(backups, now).map((b) => b.name)).toEqual(['2026-11-20T02:59:59Z', '2026-10-01T02:00:00Z']);
+    expect(expiredBackups([], now)).toEqual([]);
+  });
+
+  it('never removes the newest backup, even an old one', () => {
+    const now = at('2026-12-20T03:00:00Z');
+    const backups = [{ createdAt: at('2026-09-01T00:00:00Z') }, { createdAt: at('2026-08-01T00:00:00Z') }];
+    expect(expiredBackups(backups, now)).toEqual([backups[1]]);
   });
 });

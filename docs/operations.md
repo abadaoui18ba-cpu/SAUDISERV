@@ -18,3 +18,110 @@ UPDATE hijri_months SET starts_on = '2027-02-09' WHERE year = 1448 AND month = 9
 
 Eid al-Fitr is the first day of month 10 (Shawwal). Before 1461 AH ends, add the next years' rows
 the same way (`INSERT INTO hijri_months (year, month, starts_on) VALUES (...)`), one per month.
+
+## Backups
+
+`pnpm backup [folder]` makes one new folder (default `backups/<time>/`) with the whole system: the
+database with every shop (without the job queue, which a restore rebuilds), every stored file (logos,
+signatures, design pictures) and `manifest.json`, which counts each table's rows and lists each
+file's checksum. It holds every shop's personal data.
+
+What it needs:
+
+- `DATABASE_OWNER_URL` naming a role that reads every shop: a superuser, or a role with BYPASSRLS
+  (row-level security is forced, so owning the tables isn't enough). It refuses to make a partial
+  backup.
+- PostgreSQL's `pg_dump` and `pg_restore` of the server's major version or newer. The tools image
+  has them for PostgreSQL 16; for another server, build it with `--build-arg PG_MAJOR=17`.
+- The storage settings in `.env` (`S3_*`), as the app has them.
+
+### Every night
+
+Run it after the night's jobs (the retention job runs at 03:47 Riyadh time), for example at 04:30
+Riyadh time (01:30 UTC) from cron on a machine that reaches the database and the storage:
+
+```cron
+30 1 * * * cd /srv/khayt && pnpm -s backup /var/backups/khayt >> /var/log/khayt-backup.log 2>&1
+```
+
+With Docker: `docker compose run --rm -v ./backups:/app/backups tools pnpm backup` (the container
+runs as uid 1000, which must be able to write to `./backups`).
+
+Then:
+
+- Copy each new backup off the server, encrypted (for example with `age` or `gpg`, or into an
+  encrypted bucket at another provider), readable only by the people who run Khayt.
+- Keep backups 30 days, as the privacy notice says (`RETENTION.backupDays`): what is deleted from
+  Khayt must be gone from every backup by then. `pnpm backup` removes the older backups in its own
+  folder; give copies kept elsewhere the same limit (a lifecycle rule on the bucket).
+- A managed database's own snapshots or point-in-time recovery are worth having too; set them to
+  keep 30 days or less.
+- Check the log: a failed backup prints why and exits with an error.
+
+### Restoring
+
+A restore goes into a new, empty database, never over the one in use.
+
+1. Stop the app and the worker.
+2. Make a new database on a PostgreSQL server of the same major version or newer, with an owner role
+   of the same name as before (`khayt`, unless you changed it: one policy names it). The app's role
+   is shared by the whole server and is set up again by the restore.
+3. Point `DATABASE_URL` and `DATABASE_OWNER_URL` at the new database (same users and passwords), and
+   the `S3_*` settings at the bucket to fill (the same one, or a new one).
+4. `pnpm restore <backup folder>`. It checks the backup's checksum, loads the database, gives the
+   app's role its grants and limits again, puts every file back, queues the messages still waiting
+   to go, and compares every table's row count with the backup's. It refuses a database that
+   already has tables.
+5. Move the numbering past what the shops gave out after the backup (next section), then start the
+   app and the worker, check `/api/health`, and open a shop's order with its design picture.
+
+With Docker, make the database and restore into it (then set `POSTGRES_DB=khayt_restored` in `.env`
+before `docker compose --profile app up -d`):
+
+```bash
+docker compose run --rm tools sh -c 'psql "$DATABASE_OWNER_URL" -c "CREATE DATABASE khayt_restored"'
+docker compose run --rm -v ./backups:/app/backups \
+  -e DATABASE_OWNER_URL=postgresql://khayt:OWNER_PASSWORD@db:5432/khayt_restored \
+  -e DATABASE_URL=postgresql://khayt_app:APP_PASSWORD@db:5432/khayt_restored \
+  tools pnpm restore backups/2026-12-20T01-30-00-000Z
+```
+
+### What a restore doesn't bring back
+
+Everything after the backup is missing: orders, payments, invoices, measurements and messages made
+since. Shops must re-enter what they need, and two things need care before they start again.
+
+**The numbering.** Order, invoice, credit note and design numbers would start again from the
+backup's, and an invoice number must never be given twice. If the old database can still be read,
+run this on it to get the statements to run on the restored one:
+
+```sql
+SELECT format('BEGIN; SELECT set_config(''app.tenant_id'', %1$L, true); '
+           || 'INSERT INTO counters (tenant_id, name, value, updated_at) VALUES (%1$L, %2$L, %3$s, now()) '
+           || 'ON CONFLICT (tenant_id, name) DO UPDATE SET value = greatest(counters.value, EXCLUDED.value), updated_at = now(); COMMIT;',
+           tenant_id, name, value)
+  FROM counters ORDER BY tenant_id, name;
+```
+
+If it can't, ask each shop for the last order and invoice numbers it gave out and write those
+statements by hand: the shop's id, the counter (`'order'`, `'invoice'`, `'credit_note'` or
+`'design'`) and the last number given out.
+
+**Customers deleted since.** A customer deleted at their request after the backup is back in the
+restored database, and must be deleted again (those the retention rule deleted go again on their own
+that night). If the old database can still be read, this lists them, after the backup's `createdAt`
+(in its `manifest.json`); give each shop's owner its list (the customer's page, Delete):
+
+```sql
+SELECT t.name_en AS shop, a.entity_id AS customer, a.at
+  FROM audit_logs a JOIN tenants t ON t.id = a.tenant_id
+ WHERE a.action = 'customer.deleted' AND a.after->>'reason' IS DISTINCT FROM 'retention'
+   AND a.at > '2026-12-20T01:30:00Z'
+ ORDER BY shop, a.at;
+```
+
+### The drill
+
+Every three months, and after upgrading PostgreSQL, restore the latest backup into a scratch
+database, as above, and check that `pnpm restore` ends with "every count as in the backup"; then drop
+the scratch database. The tests do the same for each change (`tests/db/backup.db.test.ts`).

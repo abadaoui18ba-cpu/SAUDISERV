@@ -19,7 +19,7 @@ privacy notice and this page.
 | The right to correct | The owner and the front desk change a customer's details; measurements get a new version, the old ones stay in the history. | Customer page |
 | The right to destruction | The owner deletes a customer for good: details, people, measurements, designs and the pictures and signatures of their approvals. Tax invoices and their orders stay, without the customer's name, number or measurements, as tax law asks. Not while an order is open or money is owed. | Customer page, "Delete" (decisions 59 and 147) |
 | Answering a request within 30 days | The notice tells customers to ask the shop, in person or by phone, and that the law gives it 30 days. Download and deletion take a minute. | `/privacy` |
-| Destroying data once its purpose has ended (PDPL article 18) | The retention rule, applied every night (below). | `src/domain/retention.ts`, `src/server/retention.ts` |
+| Destroying data once its purpose has ended (PDPL article 18) | The retention rule, applied every night (below), and backups kept 30 days. | `src/domain/retention.ts`, `src/server/retention.ts`, `scripts/backup.ts` |
 | Security: access only by those who need it | Staff sign in with a code sent to their own mobile, workshop workers with a PIN on the shop's own tablet; each role opens only its sections and every permission is checked on the server; each shop's data is kept apart by the database itself (row-level security), and tests check it; a customer's link can't be guessed, and approval and receipt links expire. | `docs/decisions.md`, `tests/db/rls-coverage.db.test.ts` |
 | A record of who accessed personal data | The access log records each opening of a customer (once per person every 10 minutes) and each download; the owner sees it on the customer page. The activity log (Setup) shows who changed what. | Decisions 58 and 202 |
 | Notifying SDAIA of a breach within 72 hours, and the people affected without undue delay when it may harm them (Implementing Regulations article 24) | The breach-response note: what the operator and the shop do, hour by hour, with the commands to contain it. | `docs/breach-response.md` |
@@ -38,6 +38,11 @@ Applied every night at 03:47 Riyadh time by the worker, shop by shop (`src/domai
   failed or were stopped.
 - **Access-log entries** are deleted after **2 years**. The app's own database role can't delete
   from the access log; one database function can, and only entries older than two years.
+- **Backups** are kept **30 days**, so whatever is deleted is gone from them too by then: `pnpm
+  backup` removes its own older backups, and the operator gives copies kept elsewhere, and a managed
+  database's snapshots, the same limit (`docs/operations.md`). They are encrypted and kept off the
+  server. A restore brings back customers deleted since the backup; the operator lists them and the
+  shop deletes them again.
 - **Kept on purpose**: tax invoices, credit notes, payments and their orders (VAT records), and the
   audit log, which holds ids and the names of fields, never a customer's details. Staff stay while
   the shop uses Khayt, so its records say who did what.

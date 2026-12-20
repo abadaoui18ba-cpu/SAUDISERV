@@ -22,6 +22,11 @@ export const RETENTION = {
    * function allowed to delete from the access log (app_forget_old_access_logs); this says it.
    */
   accessLogYears: 2,
+  /**
+   * Backups of the whole system (scripts/backup.ts removes its own older ones; docs/operations.md
+   * for copies kept elsewhere). What is deleted from the system is gone from every backup after this.
+   */
+  backupDays: 30,
 } as const;
 
 /** Messages that will not change again. A queued or sending message is never deleted. */
@@ -45,4 +50,11 @@ export type RetentionCutoffs = { customers: Date; messages: Date };
 
 export function retentionCutoffs(now: Date): RetentionCutoffs {
   return { customers: monthsBefore(now, RETENTION.customerYears * 12), messages: monthsBefore(now, RETENTION.messageMonths) };
+}
+
+/** The backups past RETENTION.backupDays, by when each was made; never the newest, whatever the clock says. */
+export function expiredBackups<T extends { createdAt: Date }>(backups: readonly T[], now: Date): T[] {
+  const cutoff = now.getTime() - RETENTION.backupDays * 86_400_000;
+  const newest = Math.max(...backups.map((b) => b.createdAt.getTime()));
+  return backups.filter((b) => b.createdAt.getTime() < cutoff && b.createdAt.getTime() !== newest);
 }

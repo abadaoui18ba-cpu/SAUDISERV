@@ -82,7 +82,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Database role and migrations
         run: pnpm db:migrate
-      - name: Database tests (tenant isolation, row-level security, accounts, files, queue)
+      - name: PostgreSQL client tools of the server's version (the backup test runs pg_dump and pg_restore)
+        run: |
+          pg_dump --version | grep -Eq ' (1[6-9]|[2-9][0-9])\.' || { sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client-16; }
+          pg_dump --version && pg_restore --version
+      - name: Database tests (tenant isolation, row-level security, accounts, files, queue, backups)
         run: pnpm test:db
       - name: Demo shop
         run: pnpm db:seed
@@ -131,6 +135,15 @@ jobs:
         run: |
           docker run --rm --network host -e DATABASE_OWNER_URL -e DATABASE_URL khayt-tools:ci pnpm db:migrate
           docker run --rm --network host -e DATABASE_OWNER_URL -e DATABASE_URL khayt-tools:ci pnpm db:seed
+      - name: Back up and restore into a new database with the tools image
+        run: |
+          mkdir -m 777 "$RUNNER_TEMP/backups"
+          docker run --rm --network host -e DATABASE_OWNER_URL -v "$RUNNER_TEMP/backups:/backups" khayt-tools:ci pnpm backup /backups
+          docker run --rm --network host -e DATABASE_OWNER_URL khayt-tools:ci sh -c 'psql "$DATABASE_OWNER_URL" -c "CREATE DATABASE khayt_restored"'
+          docker run --rm --network host -e AUTH_SECRET -v "$RUNNER_TEMP/backups:/backups" \
+            -e DATABASE_OWNER_URL=postgresql://khayt:ci-owner-password@127.0.0.1:5432/khayt_restored \
+            -e DATABASE_URL=postgresql://khayt_app:ci-app-password@127.0.0.1:5432/khayt_restored \
+            khayt-tools:ci sh -c 'pnpm restore /backups/*/'
       - name: Start the app image and check its health
         run: |
           docker run -d --name khayt-app --network host -e DATABASE_URL -e AUTH_SECRET khayt-app:ci

@@ -47,6 +47,7 @@ pnpm db:migrate                   # app database role, grants, migrations (pnpm 
 pnpm db:seed                      # demo shop "Al Noor Tailoring" (replaces only that shop, and its stored files)
 pnpm dev                          # app on http://localhost:3000
 pnpm worker                       # job worker (messages, reminders)
+pnpm backup [folder]              # whole system into <folder>/<time>/; pnpm restore <that folder> into a new database (docs/operations.md)
 ```
 
 Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health`.

@@ -85,9 +85,12 @@ async function main() {
     }
 
     for (const fn of APP_FUNCTIONS) {
-      // Missing until the migrations have run (db:migrate runs this again after them).
+      // Missing until the migrations have run (db:migrate runs this again after them). Only the app
+      // role may call them, also after a restore, which keeps no privileges.
       const found = await client.query('SELECT to_regprocedure($1) IS NOT NULL AS ok', [fn]);
-      if (found.rows[0].ok) await client.query(`GRANT EXECUTE ON FUNCTION ${fn} TO ${role}`);
+      if (!found.rows[0].ok) continue;
+      await client.query(`REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC`);
+      await client.query(`GRANT EXECUTE ON FUNCTION ${fn} TO ${role}`);
     }
 
     await client.query(`CREATE SCHEMA IF NOT EXISTS ${ident(QUEUE_SCHEMA)} AUTHORIZATION ${role}`);

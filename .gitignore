@@ -24,5 +24,8 @@ blob-report/
 
 # local storage driver and logs
 .data/
+
+# backups (pnpm backup): personal data, never in the repository
+/backups/
 *.log
 .DS_Store

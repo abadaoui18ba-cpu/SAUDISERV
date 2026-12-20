@@ -2586,7 +2586,8 @@
         "customer": "For as long as you are a customer. After {years, plural, one {# year} other {# years}} with nothing at the shop (no order, payment, design or measurement), your details, your people, their measurements and your designs are deleted.",
         "invoices": "Tax invoices and their orders are kept for as long as tax law requires, without your number or measurements. A company’s invoice keeps its name, VAT number and address.",
         "messages": "Messages are deleted {months, plural, one {# month} other {# months}} after they were sent.",
-        "accessLog": "The record of who opened your details is deleted after {years, plural, one {# year} other {# years}}."
+        "accessLog": "The record of who opened your details is deleted after {years, plural, one {# year} other {# years}}.",
+        "backups": "Backup copies of the system, kept to recover from a failure, are deleted after {days, plural, one {# day} other {# days}}, so whatever is deleted is gone from them too by then."
       }
     },
     "rights": {

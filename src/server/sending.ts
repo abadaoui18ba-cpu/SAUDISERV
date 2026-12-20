@@ -48,6 +48,26 @@ export async function enqueue(tx: TenantDb, tenantId: string, jobs: { messageId:
   }
 }
 
+/**
+ * Queues again every message still waiting to go, in every shop: those queued, and those caught
+ * while going (the sender then decides what became of them). For a restored database, whose backup
+ * holds the messages but not the queue (scripts/restore.ts). A message with two jobs goes once:
+ * the first takes it, the second finds it taken.
+ */
+export async function requeueWaitingMessages(): Promise<number> {
+  // The app role sees one shop at a time: this function gives the shops' ids (migration "retention").
+  const shops = await db().$queryRaw<{ id: string }[]>`SELECT app_shop_ids() AS id`;
+  let count = 0;
+  for (const { id } of shops) {
+    count += await withTenant(id, async (tx) => {
+      const waiting = await tx.outboundMessage.findMany({ where: { status: { in: ['queued', 'sending'] } }, select: { id: true, sendAt: true } });
+      await enqueue(tx, id, waiting.map((m) => ({ messageId: m.id, sendAt: m.sendAt })));
+      return waiting.length;
+    });
+  }
+  return count;
+}
+
 export const CUSTOMER = { id: true, mobile: true, channel: true, marketingConsent: true, deletedAt: true, language: true } as const satisfies Prisma.CustomerSelect;
 export type CustomerRow = Prisma.CustomerGetPayload<{ select: typeof CUSTOMER }>;
 
