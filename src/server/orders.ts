@@ -47,6 +47,7 @@ import { nextNumber } from './counters';
 import { CUSTOMER_SELECT, personOf, PROFILE_SELECT, type ApprovalSnapshot, type DesignPerson, type ProfileRow } from './designs';
 import { isUuid } from './ids';
 import { loadSettings } from './settings';
+import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './viewer';
 
@@ -1442,6 +1443,36 @@ export async function fittingsWeek(viewer: Viewer, branchId: string | null): Pro
 /** Whether a customer, or one of their people, has orders: those are kept (M6 decides how). */
 export async function hasOrders(tx: TenantDb, where: { customerId: string } | { profileId: string }): Promise<boolean> {
   return (await tx.order.count({ where })) > 0;
+}
+
+/** Picture types an approval's front view is stored as (src/server/designs.ts). */
+const PICTURE_TYPES = new Set(['image/png', 'image/webp']);
+
+/**
+ * The front view the customer approved, for each piece made from a design, as a data: address
+ * for the workshop sheet. Drawn to the person's measurements, so only for those who see them.
+ * The demo shop's approvals have none.
+ */
+export async function approvedPictures(viewer: Viewer, items: readonly Pick<OrderItemView, 'id' | 'design'>[]): Promise<Map<string, string>> {
+  assertOrders(viewer);
+  const out = new Map<string, string>();
+  const wanted = seesMeasurements(viewer) ? items.flatMap((i) => (i.design ? [{ id: i.id, designId: i.design.id, version: i.design.version }] : [])) : [];
+  if (!wanted.length) return out;
+  const rows = await withTenant(viewer.tenantId, (tx) =>
+    tx.designApproval.findMany({ where: { OR: wanted.map((w) => ({ designId: w.designId, version: w.version })) }, select: { designId: true, version: true, imageKey: true } }),
+  );
+  for (const w of wanted) {
+    const key = rows.find((r) => r.designId === w.designId && r.version === w.version)?.imageKey;
+    const file = key ? await getFile(key) : null;
+    if (!file) continue;
+    if (!file.contentType || !PICTURE_TYPES.has(file.contentType)) {
+      await file.body.cancel();
+      continue;
+    }
+    const bytes = Buffer.from(await new Response(file.body).arrayBuffer());
+    out.set(w.id, `data:${file.contentType};base64,${bytes.toString('base64')}`);
+  }
+  return out;
 }
 
 /** For the delete page, which says so before anything is ticked. */

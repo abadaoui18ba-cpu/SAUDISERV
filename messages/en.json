@@ -1292,6 +1292,23 @@
           "closed": "This order is already cancelled."
         }
       }
+    },
+    "print": {
+      "tag": "Order tag",
+      "sheet": "Workshop sheet",
+      "failed": "The document couldn’t be made. Try again in a minute.",
+      "promised": "Promised",
+      "pieces": "{count, plural, one {# piece} other {# pieces}}",
+      "position": "Piece {position} of {count}",
+      "approved": "{number} · v{version}, approved on {date}",
+      "picture": "The front view the customer approved",
+      "garment": "Garment",
+      "measurements": "Measurements, {unit}",
+      "stages": "Stages",
+      "stage": "Stage",
+      "doneBy": "Done by",
+      "date": "Date",
+      "printed": "Printed on {date} by {name}"
     }
   },
   "fittings": {

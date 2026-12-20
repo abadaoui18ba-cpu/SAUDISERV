@@ -14,6 +14,16 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   // The Docker image builds a standalone server; local runs and CI use `next start`.
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
+  // Read from disk at run time, so not traced on their own: the typefaces the printed documents
+  // embed (src/server/documents/fonts.ts) and the browser list of Playwright, which prints them.
+  outputFileTracingIncludes: {
+    '/orders/\\[number\\]/*': [
+      './node_modules/playwright-core/browsers.json',
+      './node_modules/@fontsource/inter/files/inter-latin-{400,700}-normal.woff2',
+      './node_modules/@fontsource/ibm-plex-sans-arabic/files/ibm-plex-sans-arabic-arabic-{400,700}-normal.woff2',
+      './node_modules/@fontsource/alexandria/files/alexandria-arabic-600-normal.woff2',
+    ],
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   // CLAUDE.md is the project's guide for coding agents; Next.js should not write its own.

@@ -15,6 +15,8 @@ const schema = z.object({
   SMS_DRIVER: z.enum(['dev']).default('dev'),
   /** Opens /dev/outbox on a production build (for a test deployment). Unset: development only. */
   DEV_OUTBOX_KEY: optional(z.string().min(16, 'DEV_OUTBOX_KEY must be at least 16 characters.')),
+  /** The Chromium that prints documents (src/server/pdf.ts). Unset: the browser Playwright installed. */
+  CHROMIUM_PATH: optional(z.string().min(1)),
 });
 
 export type Env = z.infer<typeof schema>;

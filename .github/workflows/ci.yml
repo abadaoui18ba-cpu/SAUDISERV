@@ -140,3 +140,17 @@ jobs:
           done
           docker logs khayt-app
           exit 1
+      - name: Print an Arabic PDF with the app image's Chromium
+        run: |
+          docker run --rm khayt-app:ci node -e "
+            const { chromium } = require('playwright-core');
+            (async () => {
+              const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--disable-dev-shm-usage'] });
+              const page = await browser.newPage();
+              await page.setContent('<p dir=rtl>بطاقة الطلب A-1042</p>');
+              const pdf = await page.pdf({ width: '80mm', height: '40mm' });
+              await browser.close();
+              if (pdf.subarray(0, 5).toString() !== '%PDF-') throw new Error('Not a PDF');
+              console.log('PDF of', pdf.length, 'bytes');
+            })().catch((error) => { console.error(error); process.exit(1); });
+          "

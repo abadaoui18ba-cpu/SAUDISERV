@@ -10,7 +10,7 @@ import { designName } from '@/components/studio/text';
 import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
 import { BackLink } from '@/components/ui/BackLink';
-import { ButtonLink } from '@/components/ui/Button';
+import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card, CardTable, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
@@ -23,6 +23,7 @@ import { orderNumber, parseOrderNumber, vatIncluded } from '@/domain/order';
 import { canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatTime } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
+import { canPrint } from '@/server/documents/access';
 import { getOrder, type OrderEventDetail, type OrderItemView, type OrderView } from '@/server/orders';
 import { measurementUnit } from '@/server/preferences';
 import { requireSection } from '@/server/viewer';
@@ -73,7 +74,12 @@ export default async function OrderPage({ params, searchParams }: { params: Para
   return (
     <>
       <BackLink href="/orders" label={t('back')} />
-      <Header order={order} locale={locale} t={t} />
+      <Header order={order} printSheet={canPrint(viewer.role, 'sheet')} locale={locale} t={t} />
+      {query.print === 'failed' ? (
+        <Note tone="bad" icon="alert">
+          <span role="alert">{t('print.failed')}</span>
+        </Note>
+      ) : null}
       {query.done === 'created' ? (
         <Note tone="good" icon="check">
           <span role="status">{t('take.created', { number: orderNumber(order.number) })}</span>
@@ -100,7 +106,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
 }
 
 /** Number, state, customer, what and when (the drawer's header), and the tape. */
-function Header({ order, locale, t }: { order: OrderView; locale: string; t: T }) {
+function Header({ order, printSheet, locale, t }: { order: OrderView; printSheet: boolean; locale: string; t: T }) {
   const items = itemsLine(
     t,
     order.items.map((i) => ({ quantity: i.quantity, nameAr: i.garment.nameAr, nameEn: i.garment.nameEn })),
@@ -117,6 +123,21 @@ function Header({ order, locale, t }: { order: OrderView; locale: string; t: T }
           <Chip tone={STATE_TONE[order.state]}>{t(`states.${order.state}`)}</Chip>
           {order.rush ? <Chip tone="dark">{t('rush')}</Chip> : null}
           {order.type !== 'new' ? <Chip tone="info">{t(`types.${order.type}`)}</Chip> : null}
+          {order.cancelledAt ? null : (
+            <span className="ms-auto flex flex-wrap gap-2">
+              {/* Plain links: the PDFs are made on request, never prefetched. */}
+              <a href={`/orders/${order.number}/tag`} target="_blank" rel="noopener" className={buttonClass('secondary', 'sm')}>
+                <Icon name="print" size={16} />
+                {t('print.tag')}
+              </a>
+              {printSheet ? (
+                <a href={`/orders/${order.number}/sheet`} target="_blank" rel="noopener" className={buttonClass('secondary', 'sm')}>
+                  <Icon name="print" size={16} />
+                  {t('print.sheet')}
+                </a>
+              ) : null}
+            </span>
+          )}
         </p>
         <h1 className="m-0 text-[28px] leading-tight font-semibold max-wide:text-2xl">
           <bdi>{order.customer.name}</bdi>

@@ -1292,6 +1292,23 @@
           "closed": "هذا الطلب ملغى من قبل."
         }
       }
+    },
+    "print": {
+      "tag": "بطاقة الطلب",
+      "sheet": "ورقة الورشة",
+      "failed": "تعذّر تجهيز المستند. حاول مرة أخرى بعد دقيقة.",
+      "promised": "موعد التسليم",
+      "pieces": "{count, plural, one {قطعة واحدة} two {قطعتان} few {# قطع} many {# قطعة} other {# قطعة}}",
+      "position": "القطعة {position} من {count}",
+      "approved": "{number} · نسخة {version}، اعتُمد في {date}",
+      "picture": "الواجهة الأمامية كما اعتمدها العميل",
+      "garment": "نوع القطعة",
+      "measurements": "المقاسات، {unit}",
+      "stages": "المراحل",
+      "stage": "المرحلة",
+      "doneBy": "بواسطة",
+      "date": "التاريخ",
+      "printed": "طُبعت في {date} بواسطة {name}"
     }
   },
   "fittings": {
