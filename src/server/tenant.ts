@@ -38,6 +38,8 @@ export const TENANT_MODELS = [
   'WorkshopDevice',
   'CashClose',
   'CashClosePayment',
+  'Invoice',
+  'OrderLink',
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**
