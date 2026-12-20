@@ -1472,8 +1472,6 @@
       "empty": "Queue is empty. Nothing is waiting at this station.",
       "due": "Due {date}",
       "design": "Design {number} v{version}",
-      "colour": "Colour {code}",
-      "measurements": "Measurements, cm",
       "preferences": "Customer preference: {note}",
       "note": "To make: {note}",
       "done": "Finished. Pass to {stage}",

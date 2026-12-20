@@ -1472,8 +1472,6 @@
       "empty": "القائمة فارغة. لا شيء ينتظر في هذه المحطة.",
       "due": "الموعد {date}",
       "design": "التصميم {number} نسخة {version}",
-      "colour": "اللون {code}",
-      "measurements": "المقاسات بالسنتيمتر",
       "preferences": "تفضيل العميل: {note}",
       "note": "المطلوب: {note}",
       "done": "انتهيت. إلى {stage}",

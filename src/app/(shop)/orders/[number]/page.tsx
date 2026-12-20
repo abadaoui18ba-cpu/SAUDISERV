@@ -7,7 +7,8 @@ import { productionAction } from '@/app/actions/production';
 import { ButtonForm, CancelForm, DeliveryForm, FittingForm, PromisedForm } from '@/components/orders/OrderChanges';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
-import { PieceButton, PieceForm, PieceSelect, PieceText, ProductionForms } from '@/components/production/forms';
+import { PieceButton, PieceForm, PieceSelect, ProductionForms } from '@/components/production/forms';
+import { ReworkForm } from '@/components/production/ReworkForm';
 import { designName } from '@/components/studio/text';
 import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
@@ -22,7 +23,7 @@ import { riyadhDay, riyadhTime } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
 import { fromMm, MEASURES, type Unit } from '@/domain/measurements';
 import { orderNumber, parseOrderNumber, vatIncluded, type Stage } from '@/domain/order';
-import { isWorkStage, REWORK_REASON_MAX, type WorkStage } from '@/domain/production';
+import { isWorkStage } from '@/domain/production';
 import { canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatTime } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
@@ -36,7 +37,6 @@ import { bookFittingAction, cancelOrderAction, changeDeliveryAction, changePromi
 type Params = Promise<{ number: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
 type T = Awaited<ReturnType<typeof getTranslations<'orders'>>>;
-type ProductionT = Awaited<ReturnType<typeof getTranslations<'production'>>>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const [{ number }, t] = await Promise.all([params, getTranslations('orders')]);
@@ -392,28 +392,12 @@ async function Production({ order, viewer, locale, t }: { order: OrderView; view
                   ) : null}
                 </div>
               ) : null}
-              {piece.canSendBack ? <ReworkForm itemId={piece.itemId} stages={piece.reworkStages} tp={tp} stage={stage} /> : null}
+              {piece.canSendBack ? <ReworkForm itemId={piece.itemId} stages={piece.reworkStages} t={tp} stage={stage} /> : null}
             </section>
           </Card>
         );
       })}
     </ProductionForms>
-  );
-}
-
-/** The quality check sends the piece back to an earlier stage, saying what to redo (rule 8). */
-function ReworkForm({ itemId, stages, tp, stage }: { itemId: string; stages: WorkStage[]; tp: ProductionT; stage: (s: Stage) => string }) {
-  return (
-    <PieceForm itemId={itemId} from="qc" change="rework" className="flex flex-col gap-2 border-t border-line pt-3">
-      <h3 className="m-0 text-sm font-bold">{tp('rework.title')}</h3>
-      <div className="grid gap-2 wide:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
-        <PieceSelect name="to" label={tp('rework.stage')} defaultValue={stages.at(-1) ?? ''} options={stages.map((s) => ({ value: s, label: stage(s) }))} />
-        <PieceText name="note" label={tp('rework.reason')} hint={tp('rework.hint')} maxLength={REWORK_REASON_MAX} />
-      </div>
-      <PieceButton size="md" className="self-start">
-        {tp('rework.submit')}
-      </PieceButton>
-    </PieceForm>
   );
 }
 
