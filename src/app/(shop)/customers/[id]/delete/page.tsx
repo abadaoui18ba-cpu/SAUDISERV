@@ -6,9 +6,11 @@ import { CheckboxField, SubmitButton } from '@/components/forms/fields';
 import { BackLink } from '@/components/ui/BackLink';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Note } from '@/components/ui/Note';
 import { canManageShop } from '@/domain/roles';
-import { getCustomer } from '@/server/customers';
 import { isolate } from '@/i18n/text';
+import { getCustomer } from '@/server/customers';
+import { customerHasOrders } from '@/server/orders';
 import { requireSection } from '@/server/viewer';
 import { deleteCustomerAction } from '../../actions';
 
@@ -26,6 +28,16 @@ export default async function DeleteCustomerPage({ params }: Props) {
   const [customer, t] = await Promise.all([getCustomer(viewer, id), getTranslations()]);
   if (!customer) notFound();
   const back = `/customers/${customer.id}`;
+  if (await customerHasOrders(viewer, customer.id)) {
+    return (
+      <>
+        <BackLink href={back} label={customer.name} />
+        <Card title={t('customers.delete.title', { name: isolate(customer.name) })}>
+          <Note>{t('customers.delete.hasOrders')}</Note>
+        </Card>
+      </>
+    );
+  }
   return (
     <>
       <BackLink href={back} label={customer.name} />

@@ -1,10 +1,13 @@
 import type { Metadata } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
-import { getMessages, getTranslations } from 'next-intl/server';
+import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
-import { SubmitButton, TextField } from '@/components/forms/fields';
+import { CheckboxField, SelectField, SubmitButton, TextField } from '@/components/forms/fields';
+import { buttonClass } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Chip } from '@/components/ui/Chip';
+import { Icon } from '@/components/ui/Icon';
 import {
   BUTTONS,
   buttonHex,
@@ -23,9 +26,20 @@ import {
   trimHex,
   type PresetRegion,
 } from '@/domain/catalog';
-import { getCatalogSettings, WORK_DAYS_MAX, type CatalogSection } from '@/server/catalog';
+import { formatMoney } from '@/i18n/format';
+import { localName } from '@/i18n/text';
+import {
+  DIRECT_KINDS,
+  getCatalogSettings,
+  getOrderCatalog,
+  ITEM_NAME_MAX,
+  WORK_DAYS_MAX,
+  type AddOnRow,
+  type CatalogSection,
+  type DirectGarmentRow,
+} from '@/server/catalog';
 import { requireSection } from '@/server/viewer';
-import { saveChoicesAction, saveGarmentsAction } from '../actions';
+import { saveAddOnAction, saveChoicesAction, saveDirectGarmentAction, saveGarmentsAction } from '../actions';
 import { ChoiceList, ChoiceRow } from './CatalogFields';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -40,11 +54,14 @@ const PRICED = new Set(PRICED_KEYS);
  */
 export default async function CatalogPage() {
   const viewer = await requireSection('settings');
-  const [{ garments, catalog }, t, tc, tf, messages] = await Promise.all([
+  const [{ garments, catalog }, order, t, tc, tf, to, locale, messages] = await Promise.all([
     getCatalogSettings(viewer),
+    getOrderCatalog(viewer),
     getTranslations('catalogSetup'),
     getTranslations('catalog'),
     getTranslations('forms'),
+    getTranslations('orderSetup'),
+    getLocale(),
     getMessages(),
   ]);
   const row = (k: string, label: string, swatch?: string) => (
@@ -94,6 +111,72 @@ export default async function CatalogPage() {
           <FormMessage />
           <SubmitButton className="self-start">{tf('save')}</SubmitButton>
         </ActionForm>
+      </Card>
+
+      <Card title={to('garments.title')} titleId="direct-garments">
+        <p className="m-0 text-muted">{to('garments.lead')}</p>
+        {order.garments.length ? (
+          <ul className="m-0 flex list-none flex-col p-0">
+            {order.garments.map((g) => {
+              const label = localName(locale, g.nameAr, g.nameEn);
+              return (
+                <Editable
+                  key={g.id}
+                  label={to('garments.edit', { name: label })}
+                  summary={
+                    <>
+                      <b className="min-w-0">{label}</b>
+                      {g.kind === 'alteration' ? <Chip tone="info">{to('garments.kinds.alteration')}</Chip> : null}
+                      {!g.active ? <Chip>{to('garments.off')}</Chip> : null}
+                      <small className="text-[12.5px] text-muted [font-variant-numeric:tabular-nums]">
+                        {formatMoney(g.price, locale)} · {to('garments.daysCount', { count: g.workDays })}
+                      </small>
+                    </>
+                  }
+                >
+                  <GarmentForm garment={g} to={to} tf={tf} />
+                </Editable>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="m-0 text-muted">{to('garments.none')}</p>
+        )}
+        <Adding label={to('garments.add')}>
+          <GarmentForm garment={null} to={to} tf={tf} />
+        </Adding>
+      </Card>
+
+      <Card title={to('addOns.title')} titleId="add-ons">
+        <p className="m-0 text-muted">{to('addOns.lead')}</p>
+        {order.addOns.length ? (
+          <ul className="m-0 flex list-none flex-col p-0">
+            {order.addOns.map((a) => {
+              const label = localName(locale, a.nameAr, a.nameEn);
+              return (
+                <Editable
+                  key={a.id}
+                  label={to('addOns.edit', { name: label })}
+                  summary={
+                    <>
+                      <b className="min-w-0">{label}</b>
+                      {a.needsEmbroidery ? <Chip tone="info">{to('addOns.embroidery')}</Chip> : null}
+                      {!a.active ? <Chip>{to('addOns.off')}</Chip> : null}
+                      <small className="text-[12.5px] text-muted [font-variant-numeric:tabular-nums]">{formatMoney(a.price, locale)}</small>
+                    </>
+                  }
+                >
+                  <AddOnForm addOn={a} to={to} tf={tf} />
+                </Editable>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="m-0 text-muted">{to('addOns.none')}</p>
+        )}
+        <Adding label={to('addOns.add')}>
+          <AddOnForm addOn={null} to={to} tf={tf} />
+        </Adding>
       </Card>
 
       <Card title={t('cloth.title')}>
@@ -171,5 +254,89 @@ export default async function CatalogPage() {
         )}
       </Card>
     </NextIntlClientProvider>
+  );
+}
+
+type OrderSetupT = Awaited<ReturnType<typeof getTranslations<'orderSetup'>>>;
+type FormsT = Awaited<ReturnType<typeof getTranslations<'forms'>>>;
+
+/** A row that opens on its edit form. */
+function Editable({ label, summary, children }: { label: string; summary: ReactNode; children: ReactNode }) {
+  return (
+    <li className="border-b border-line last:border-b-0">
+      <details className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2.5 gap-y-1 py-2 [&::-webkit-details-marker]:hidden">
+          {summary}
+          <span className="ms-auto inline-flex items-center gap-1 text-[12.5px] font-semibold text-muted">
+            <Icon name="edit" size={14} />
+            <span className="sr-only">{label}</span>
+          </span>
+        </summary>
+        <div className="pb-4">{children}</div>
+      </details>
+    </li>
+  );
+}
+
+/** The add form, closed until asked for. */
+function Adding({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="group">
+      <summary className={buttonClass('secondary', 'md', 'list-none [&::-webkit-details-marker]:hidden')}>
+        <Icon name="plus" />
+        {label}
+      </summary>
+      <div className="pt-3">{children}</div>
+    </details>
+  );
+}
+
+function GarmentForm({ garment: g, to, tf }: { garment: DirectGarmentRow | null; to: OrderSetupT; tf: FormsT }) {
+  return (
+    <ActionForm action={saveDirectGarmentAction.bind(null, g?.id ?? null)} className="flex flex-col gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-3">
+        <SelectField
+          name="kind"
+          label={to('garments.kind')}
+          options={DIRECT_KINDS.map((k) => ({ value: k, label: to(`garments.kinds.${k}`) }))}
+          defaultValue={g?.kind ?? 'other'}
+        />
+        <TextField name="nameAr" label={to('garments.nameAr')} defaultValue={g?.nameAr ?? ''} maxLength={ITEM_NAME_MAX} dir="rtl" lang="ar" autoComplete="off" />
+        <TextField name="nameEn" label={to('garments.nameEn')} optional defaultValue={g?.nameEn ?? ''} maxLength={ITEM_NAME_MAX} dir="ltr" lang="en" autoComplete="off" />
+        <TextField name="price" label={to('garments.price')} defaultValue={g ? priceInput(g.price) : ''} inputMode="decimal" dir="ltr" autoComplete="off" />
+        <TextField
+          name="workDays"
+          label={to('garments.workDays')}
+          defaultValue={g ? String(g.workDays) : ''}
+          inputMode="numeric"
+          dir="ltr"
+          autoComplete="off"
+          maxLength={String(WORK_DAYS_MAX).length}
+        />
+      </div>
+      {g ? <CheckboxField name="active" label={to('garments.active')} defaultChecked={g.active} /> : null}
+      <FormMessage />
+      <SubmitButton variant={g ? 'secondary' : 'primary'} className="self-start">
+        {g ? tf('save') : to('garments.add')}
+      </SubmitButton>
+    </ActionForm>
+  );
+}
+
+function AddOnForm({ addOn: a, to, tf }: { addOn: AddOnRow | null; to: OrderSetupT; tf: FormsT }) {
+  return (
+    <ActionForm action={saveAddOnAction.bind(null, a?.id ?? null)} className="flex flex-col gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-3">
+        <TextField name="nameAr" label={to('addOns.nameAr')} defaultValue={a?.nameAr ?? ''} maxLength={ITEM_NAME_MAX} dir="rtl" lang="ar" autoComplete="off" />
+        <TextField name="nameEn" label={to('addOns.nameEn')} optional defaultValue={a?.nameEn ?? ''} maxLength={ITEM_NAME_MAX} dir="ltr" lang="en" autoComplete="off" />
+        <TextField name="price" label={to('addOns.price')} defaultValue={a ? priceInput(a.price) : ''} inputMode="decimal" dir="ltr" autoComplete="off" />
+      </div>
+      <CheckboxField name="needsEmbroidery" label={to('addOns.needsEmbroidery')} defaultChecked={a?.needsEmbroidery ?? false} />
+      {a ? <CheckboxField name="active" label={to('addOns.active')} defaultChecked={a.active} /> : null}
+      <FormMessage />
+      <SubmitButton variant={a ? 'secondary' : 'primary'} className="self-start">
+        {a ? tf('save') : to('addOns.add')}
+      </SubmitButton>
+    </ActionForm>
   );
 }

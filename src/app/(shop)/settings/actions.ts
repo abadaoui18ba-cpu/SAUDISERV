@@ -4,15 +4,31 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
+import { WEEK } from '@/domain/calendar';
 import type { OptionGroup } from '@/domain/catalog';
 import { LOGO } from '@/domain/image';
 import { formatSaudiMobile } from '@/domain/phone';
 import { can, canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
+import { PERCENT_LIMITS, PERCENT_SETTINGS, type PercentSetting } from '@/domain/settings';
 import { normalizeCrNumber, normalizeVatNumber } from '@/domain/shop';
 import { ltr } from '@/i18n/text';
 import { saveBranch, type BranchKind } from '@/server/branches';
-import { saveChoices, saveGarments, sectionKeys, STUDIO_GARMENTS, WORK_DAYS_MAX, type CatalogSection, type GarmentProblem } from '@/server/catalog';
+import {
+  DIRECT_KINDS,
+  ITEM_NAME_MAX,
+  saveAddOn,
+  saveChoices,
+  saveDirectGarment,
+  saveGarments,
+  sectionKeys,
+  STUDIO_GARMENTS,
+  WORK_DAYS_MAX,
+  type CatalogSection,
+  type GarmentProblem,
+  type ItemProblem,
+} from '@/server/catalog';
 import { FormReader } from '@/server/form';
+import { saveOrderSettings } from '@/server/settings';
 import { hideChecklist, removeShopLogo, setShopLogo, updateShopProfile } from '@/server/shops';
 import { inviteStaff, removeAccess, saveStaff } from '@/server/team';
 import { requireViewer, type Viewer } from '@/server/viewer';
@@ -246,6 +262,96 @@ export async function saveChoicesAction(section: CatalogSection, _: FormState, f
     return { status: 'error', message: t('errors.emptyList', { lists: named }), values };
   }
   return catalogSaved(result.changed > 0);
+}
+
+/* ---------- garments ordered without a design, and add-ons ---------- */
+
+type ItemField = 'nameAr' | 'nameEn' | 'price' | 'workDays';
+
+/** A refused garment or add-on: each field's message, and what was typed. */
+async function itemRefused(form: FormReader, problems: Partial<Record<ItemField, ItemProblem>>): Promise<FormState> {
+  const [tf, tc, to] = await Promise.all([getTranslations('forms'), getTranslations('catalogSetup'), getTranslations('orderSetup')]);
+  for (const [field, problem] of Object.entries(problems) as [ItemField, ItemProblem][]) {
+    form.fail(
+      field,
+      problem === 'required'
+        ? tf('required')
+        : problem === 'tooLong'
+          ? tf('tooLong', { max: ITEM_NAME_MAX })
+          : problem === 'price'
+            ? to('errors.price')
+            : tc('errors.workDays', { max: WORK_DAYS_MAX }),
+    );
+  }
+  return form.refused();
+}
+
+/** Added, saved or unchanged. */
+async function itemSaved(added: boolean, changed: boolean): Promise<FormState> {
+  if (!added && !changed) return { status: 'success', message: (await getTranslations('catalogSetup'))('unchanged') };
+  // The new order form offers these.
+  revalidatePath('/', 'layout');
+  return { status: 'success', message: added ? (await getTranslations('orderSetup'))('added') : (await getTranslations('forms'))('saved') };
+}
+
+/** Adds a garment ordered without a design (id null), or changes one. */
+export async function saveDirectGarmentAction(id: string | null, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await pricer();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const kind = form.choice('kind', DIRECT_KINDS);
+  if (!kind) return form.refused();
+  const result = await saveDirectGarment(viewer, id, {
+    kind,
+    nameAr: form.raw('nameAr'),
+    nameEn: form.raw('nameEn'),
+    price: form.raw('price'),
+    workDays: form.raw('workDays'),
+    active: id === null || form.checkbox('active'),
+  });
+  if (!result.ok) {
+    if (result.reason === 'notFound') return { status: 'error', message: (await getTranslations('orderSetup'))('errors.notFound') };
+    return itemRefused(form, result.problems);
+  }
+  return itemSaved(id === null, result.changed);
+}
+
+/** Adds an add-on (id null), or changes one. */
+export async function saveAddOnAction(id: string | null, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await pricer();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const result = await saveAddOn(viewer, id, {
+    nameAr: form.raw('nameAr'),
+    nameEn: form.raw('nameEn'),
+    price: form.raw('price'),
+    needsEmbroidery: form.checkbox('needsEmbroidery'),
+    active: id === null || form.checkbox('active'),
+  });
+  if (!result.ok) {
+    if (result.reason === 'notFound') return { status: 'error', message: (await getTranslations('orderSetup'))('errors.notFound') };
+    return itemRefused(form, result.problems);
+  }
+  return itemSaved(id === null, result.changed);
+}
+
+/* ---------- order rules ---------- */
+
+/** The deposit, rush and workload percentages and the working week (decisions 3 and 6). */
+export async function saveOrderRulesAction(_: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const percents = Object.fromEntries(PERCENT_SETTINGS.map((setting) => [setting, form.raw(setting)])) as Record<PercentSetting, string>;
+  const result = await saveOrderSettings(viewer, { ...percents, workDays: WEEK.filter((d) => form.checkbox(`day:${d}`)).map(String) });
+  if (!result.ok) {
+    const [tf, t] = await Promise.all([getTranslations('forms'), getTranslations('orderSetup')]);
+    for (const setting of PERCENT_SETTINGS) if (result.problems[setting]) form.fail(setting, tf('wholeNumber', PERCENT_LIMITS[setting]));
+    return form.refused(result.problems.workDays ? t('rules.workDaysNone') : undefined);
+  }
+  if (!result.changed) return { status: 'success', message: (await getTranslations('catalogSetup'))('unchanged') };
+  // New orders are priced and dated from these.
+  return saved();
 }
 
 /** The lists that are not option groups, named in the catalog settings. */

@@ -62,8 +62,10 @@ describe('messages', () => {
   });
 
   it('write the Arabic file in Arabic', () => {
-    // Brand names, codes and the language switch are the only Latin-only entries.
-    const latinOnly = Object.entries(ar).filter(([, text]) => !/[\u0600-\u06FF]/.test(text));
+    // Brand names, codes and the language switch are the only Latin-only entries. A format made
+    // of placeholders and signs only ("{quantity} × {name}") has no language.
+    const words = (text: string) => text.replace(/\{[^{}]*\}/g, '');
+    const latinOnly = Object.entries(ar).filter(([, text]) => !/[\u0600-\u06FF]/.test(text) && /[A-Za-z]/.test(words(text)));
     expect(latinOnly.map(([k]) => k).sort()).toEqual(['brand.latin', 'shell.otherLanguage']);
   });
 

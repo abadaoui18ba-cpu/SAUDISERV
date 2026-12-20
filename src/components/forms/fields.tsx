@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useId, useState, type ComponentProps, type ReactNode } from 'react';
-import { buttonClass, type ButtonVariant } from '@/components/ui/Button';
+import { buttonClass, type ButtonSize, type ButtonVariant } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { useActionForm } from './ActionForm';
 
@@ -292,19 +292,21 @@ export function RadioCards({
 export function SubmitButton({
   children,
   variant = 'primary',
+  size = 'md',
   className,
   name,
   value,
 }: {
   children: ReactNode;
   variant?: ButtonVariant;
+  size?: ButtonSize;
   className?: string;
   name?: string;
   value?: string;
 }) {
   const { pending } = useActionForm();
   return (
-    <button type="submit" name={name} value={value} disabled={pending} aria-busy={pending || undefined} className={buttonClass(variant, 'md', className)}>
+    <button type="submit" name={name} value={value} disabled={pending} aria-busy={pending || undefined} className={buttonClass(variant, size, className)}>
       {children}
     </button>
   );

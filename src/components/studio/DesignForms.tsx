@@ -115,6 +115,35 @@ export function DesignButtonForm({ action, label, icon, variant = 'secondary' }:
   );
 }
 
+/**
+ * Order the approved version. Not while the editor holds changes: saving them starts a new
+ * version, and leaving the page would lose them.
+ */
+export function OrderFromDesign({ href }: { href: string }) {
+  const t = useTranslations('studio');
+  const { dirty } = useStudioEditor();
+  const id = useId();
+  if (!dirty) {
+    return (
+      <Link href={href} className={buttonClass('primary', 'md')}>
+        <Icon name="orders" />
+        {t('orders.create')}
+      </Link>
+    );
+  }
+  return (
+    <>
+      <button type="button" disabled aria-describedby={`${id}-dirty`} className={buttonClass('primary', 'md')}>
+        <Icon name="orders" />
+        {t('orders.create')}
+      </button>
+      <p id={`${id}-dirty`} className="m-0 text-[12.5px] text-muted">
+        {t('orders.dirty')}
+      </p>
+    </>
+  );
+}
+
 /** Approve at the counter: the customer screen, straight at the signature. */
 export function CounterApproveButton() {
   const t = useTranslations('studio');

@@ -1,17 +1,23 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CounterApproveButton, DesignButtonForm, SendForm } from '@/components/studio/DesignForms';
+import { relDay, STATE_TONE } from '@/components/orders/text';
+import { CounterApproveButton, DesignButtonForm, OrderFromDesign, SendForm } from '@/components/studio/DesignForms';
 import { CustomerDesigns, editorPerson } from '@/components/studio/DesignPage';
 import { StudioEditor } from '@/components/studio/StudioEditor';
 import { MeasureStrip, StudioPassport } from '@/components/studio/StudioPassport';
 import { BackLink } from '@/components/ui/BackLink';
+import { Chip } from '@/components/ui/Chip';
 import { Note } from '@/components/ui/Note';
+import { riyadhDay } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
-import { can, canManageShop } from '@/domain/roles';
+import { orderNumber } from '@/domain/order';
+import { can, canManageShop, canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { getDesign, type DesignView } from '@/server/designs';
+import { designOrders } from '@/server/orders';
 import { screenMessages } from '@/server/i18n';
 import { measurementUnit } from '@/server/preferences';
 import { requireSection } from '@/server/viewer';
@@ -57,7 +63,7 @@ export default async function DesignPage({ params, searchParams }: { params: Pro
         passport={<StudioPassport person={design.person} unit={unit} />}
         sheetMeasurements={design.person.measurements ? <MeasureStrip values={design.person.measurements.values} unit="cm" /> : null}
         panelTop={<PanelTop design={design} locale={locale} t={t} />}
-        actions={<Actions design={design} locale={locale} t={t} />}
+        actions={<Actions design={design} takesOrders={can(viewer.role, 'takeOrders') && canOpen(viewer.role, 'orders')} opensOrders={canOpen(viewer.role, 'orders')} locale={locale} t={t} />}
         approve={approveAtCounterAction.bind(null, { id: design.id })}
         signatureUrl={design.approval?.hasSignature ? `/studio/${design.id}/approval/${design.approval.version}/signature` : null}
         shop={{ nameAr: viewer.shopNameAr, nameEn: viewer.shopNameEn }}
@@ -106,11 +112,14 @@ function PanelTop({ design, locale, t }: { design: DesignView; locale: string; t
   );
 }
 
-/** Sending, the link's state, a copy, and the history (under the price). */
-function Actions({ design, locale, t }: { design: DesignView; locale: string; t: T }) {
+/** Ordering, sending, the link's state, a copy, the orders and the history (under the price). */
+function Actions({ design, takesOrders, opensOrders, locale, t }: { design: DesignView; takesOrders: boolean; opensOrders: boolean; locale: string; t: T }) {
   const link = design.link;
   return (
     <>
+      {design.status === 'approved' && takesOrders ? (
+        <OrderFromDesign href={`/orders/new?customer=${design.person.customerId}&profile=${design.person.profileId}&design=${design.id}`} />
+      ) : null}
       {design.status === 'approved' ? (
         <DesignButtonForm action={copyDesignAction.bind(null, design.id)} label={t('actions.copy')} icon="copy" />
       ) : (
@@ -148,8 +157,40 @@ function Actions({ design, locale, t }: { design: DesignView; locale: string; t:
           ) : null}
         </section>
       ) : null}
+      {opensOrders ? <DesignOrders designId={design.id} approved={design.status === 'approved'} locale={locale} t={t} /> : null}
       <Timeline design={design} locale={locale} t={t} />
     </>
+  );
+}
+
+/** The orders made from this design, newest first, with where each stands. */
+async function DesignOrders({ designId, approved, locale, t }: { designId: string; approved: boolean; locale: string; t: T }) {
+  const viewer = await requireSection('studio');
+  const [orders, to] = await Promise.all([designOrders(viewer, designId), getTranslations('orders')]);
+  if (!orders.length && !approved) return null;
+  const today = riyadhDay(new Date());
+  return (
+    <section aria-labelledby="design-orders" className="flex flex-col gap-1">
+      <h3 id="design-orders" className="m-0 text-[13px] font-bold text-muted">
+        {t('orders.title')}
+      </h3>
+      {orders.length ? (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {orders.map((o) => (
+            <li key={o.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line py-1.5 last:border-b-0">
+              <Link href={`/orders/${o.number}`} className="font-bold text-info underline underline-offset-[3px] [font-variant-numeric:tabular-nums]">
+                <bdi dir="ltr">{orderNumber(o.number)}</bdi>
+              </Link>
+              <small className="text-xs text-muted">{t('orders.version', { version: o.version })}</small>
+              <Chip tone={STATE_TONE[o.state]}>{to(`states.${o.state}`)}</Chip>
+              <small className="ms-auto text-xs text-muted">{to('page.promised', { date: relDay(to, o.promisedOn, today, locale) })}</small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="m-0 text-[12.5px] text-muted">{t('orders.none')}</p>
+      )}
+    </section>
   );
 }
 

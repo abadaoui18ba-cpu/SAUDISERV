@@ -47,9 +47,9 @@ test.describe('signed in as the demo owner', () => {
     });
 
     test('says plainly that unbuilt screens are being built', async ({ page }) => {
-      await page.goto('/orders');
+      await page.goto('/board');
       await expect(page.getByText('قيد البناء')).toBeVisible();
-      await expect(page.getByText('تصل هذه الشاشة في المرحلة M4: الطلبات.')).toBeVisible();
+      await expect(page.getByText('تصل هذه الشاشة في المرحلة M5: الإنتاج.')).toBeVisible();
     });
   });
 

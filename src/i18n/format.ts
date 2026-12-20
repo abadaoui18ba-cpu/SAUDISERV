@@ -49,3 +49,36 @@ export function formatMoney(halalas: number, locale: string): string {
   const sign = halalas < 0 ? '−' : '';
   return locale === 'en' ? `${sign}SAR ${n}` : `${sign}${n} ر.س`;
 }
+
+/** A calendar day ("2026-12-19") at noon UTC, so formatting it in UTC can't move it to another day. */
+function noonOf(day: string): Date {
+  const [y = 0, m = 1, d = 1] = day.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12));
+}
+
+/**
+ * A calendar day as the prototype shows dates (fmtD): "Sat 19 Dec" / "السبت، 19 ديسمبر"; long:
+ * "Saturday, 19 December 2026" / "السبت، 19 ديسمبر 2026".
+ */
+export function formatDay(day: string, locale: string, long = false): string {
+  const options: Intl.DateTimeFormatOptions = long
+    ? { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }
+    : { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' };
+  return new Intl.DateTimeFormat(tag(locale), options).format(noonOf(day));
+}
+
+/** A day's name: "Monday" / "الاثنين". */
+export function formatWeekday(day: string, locale: string): string {
+  return new Intl.DateTimeFormat(tag(locale), { weekday: 'long', timeZone: 'UTC' }).format(noonOf(day));
+}
+
+/** "19 ديسمبر" / "19 Dec", under a day's name in the fittings week. */
+export function formatDayMonth(day: string, locale: string): string {
+  return new Intl.DateTimeFormat(tag(locale), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(noonOf(day));
+}
+
+/** A time of day ("17:00") as "5:00 م" / "5:00 pm". */
+export function formatTime(time: string, locale: string): string {
+  const [h = 0, m = 0] = time.split(':').map(Number);
+  return new Intl.DateTimeFormat(tag(locale), { hour: 'numeric', minute: '2-digit', hourCycle: 'h12', timeZone: 'UTC' }).format(new Date(Date.UTC(2000, 0, 1, h, m)));
+}

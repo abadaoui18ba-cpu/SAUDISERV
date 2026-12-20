@@ -1,22 +1,37 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
+import { CheckboxField, SubmitButton, TextField } from '@/components/forms/fields';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
+import { addDays, WEEK } from '@/domain/calendar';
 import { formatSaudiPhone } from '@/domain/phone';
+import { PERCENT_SETTINGS, type PercentSetting } from '@/domain/settings';
+import { formatWeekday } from '@/i18n/format';
 import { localName, ltr } from '@/i18n/text';
 import { listBranches } from '@/server/branches';
+import { getOrderSettings } from '@/server/settings';
 import { requireSection } from '@/server/viewer';
+import { saveOrderRulesAction } from '../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('setup.tabs'))('branches') };
 }
 
-/** Branches and rules: a card per branch, then the shop's rules that apply today. */
+const HINTS = { depositPercent: 'depositHint', rushPercent: 'rushPercentHint', rushDaysPercent: 'rushDaysHint', queuePercent: 'queueHint' } as const satisfies Record<
+  PercentSetting,
+  string
+>;
+
+/** A Sunday: day n of the week is n days after it (weekday names come from the browser's calendar data). */
+const A_SUNDAY = '2026-12-20';
+
+/** Branches and rules: a card per branch, then the shop's rules for tax, orders and the working week. */
 export default async function BranchesPage({ searchParams }: { searchParams: Promise<{ added?: string }> }) {
   const viewer = await requireSection('settings');
-  const [t, locale, branches] = await Promise.all([getTranslations(), getLocale(), listBranches(viewer)]);
+  const [t, locale, branches, rules] = await Promise.all([getTranslations(), getLocale(), listBranches(viewer), getOrderSettings(viewer)]);
   const added = (await searchParams).added === '1';
 
   return (
@@ -64,8 +79,35 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
           );
         })}
       </div>
-      <Card title={t('branches.rules')}>
+      <Card title={t('branches.rules')} titleId="rules">
         <DefinitionList items={[{ term: t('branches.vat'), value: t('branches.vatValue') }]} />
+        <ActionForm action={saveOrderRulesAction} className="flex flex-col gap-4 border-t border-line pt-4">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] items-start gap-4">
+            {PERCENT_SETTINGS.map((setting) => (
+              <TextField
+                key={setting}
+                name={setting}
+                label={t(`orderSetup.rules.${setting}`)}
+                hint={t(`orderSetup.rules.${HINTS[setting]}`)}
+                defaultValue={String(rules.orders[setting])}
+                inputMode="numeric"
+                dir="ltr"
+                autoComplete="off"
+              />
+            ))}
+          </div>
+          <fieldset className="m-0 flex min-w-0 flex-col gap-1 border-0 p-0">
+            <legend className="mb-1 font-semibold">{t('orderSetup.rules.workDays')}</legend>
+            <div className="flex flex-wrap gap-x-5">
+              {WEEK.map((d) => (
+                <CheckboxField key={d} name={`day:${d}`} label={formatWeekday(addDays(A_SUNDAY, d), locale)} defaultChecked={rules.orders.workDays.includes(d)} />
+              ))}
+            </div>
+            <p className="m-0 text-[12.5px] text-muted">{t('orderSetup.rules.workDaysHint')}</p>
+          </fieldset>
+          <FormMessage />
+          <SubmitButton className="self-start">{t('forms.save')}</SubmitButton>
+        </ActionForm>
       </Card>
     </>
   );

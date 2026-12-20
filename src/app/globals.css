@@ -292,6 +292,27 @@
     pointer-events: none;
   }
 
+  /* the measuring tape: every progress and capacity bar (prototype .tape) */
+  .k-tape {
+    display: block;
+    height: 9px;
+    min-width: 60px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--idle-bg);
+  }
+  .k-tape > i {
+    display: block;
+    height: 100%;
+    background: repeating-linear-gradient(90deg, rgba(58, 44, 0, 0.5) 0 1px, transparent 1px 6px), var(--tape);
+  }
+  .k-tape[data-tone='bad'] > i {
+    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 6px), var(--bad);
+  }
+  .k-tape[data-tone='good'] > i {
+    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 6px), var(--good);
+  }
+
   /* tables (prototype): muted header on calico with a quiet stitch, rows that light up */
   .k-table {
     width: 100%;

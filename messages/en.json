@@ -543,6 +543,11 @@
       "submit": "Delete for good",
       "done": "The customer and their data were deleted.",
       "hasOrders": "This customer has orders, so they can't be deleted yet. Deleting a customer with orders comes with payments and invoices (M6), which keep the shop's tax records."
+    },
+    "orders": {
+      "title": "Orders",
+      "new": "New order for {name}",
+      "none": "No orders yet."
     }
   },
   "catalog": {
@@ -879,6 +884,13 @@
     "customer": {
       "title": "Designs",
       "none": "No designs yet."
+    },
+    "orders": {
+      "title": "Orders from this design",
+      "create": "Create order from design",
+      "none": "No order from this design yet.",
+      "version": "v{version}",
+      "dirty": "An order uses the approved version. Save or undo the changes first."
     }
   },
   "customerLink": {
@@ -979,6 +991,380 @@
       "workDays": "A whole number of days, from 1 to {max}.",
       "both": "Give the price and the working days, or leave both empty.",
       "emptyList": "Keep at least one choice on offer in: {lists}."
+    }
+  },
+  "orders": {
+    "title": "Orders",
+    "shown": "{count} shown",
+    "new": "New order",
+    "back": "All orders",
+    "number": "Order {number}",
+    "rush": "Rush",
+    "item": "{quantity} × {name}",
+    "progress": "{percent}% through the stages",
+    "free": "No charge",
+    "filters": {
+      "label": "Orders to show",
+      "open": "Open",
+      "late": "Late",
+      "ready": "Ready",
+      "delivered": "Delivered",
+      "all": "All"
+    },
+    "sort": {
+      "label": "Sort",
+      "promised": "Promised date",
+      "newest": "Newest",
+      "balance": "Balance due"
+    },
+    "search": {
+      "label": "Search orders",
+      "placeholder": "Search order, name or phone",
+      "submit": "Search"
+    },
+    "branch": {
+      "label": "Branch",
+      "all": "All branches"
+    },
+    "apply": "Show",
+    "columns": {
+      "order": "Order",
+      "customer": "Customer",
+      "items": "Items",
+      "stage": "Stage",
+      "promised": "Promised",
+      "total": "Total",
+      "balance": "Balance",
+      "status": "Status"
+    },
+    "list": {
+      "label": "Orders",
+      "none": "Nothing matches.",
+      "empty": "No orders yet. An order starts from a customer, or from an approved design in the studio.",
+      "more": "Only the first {count} are shown. Search, or choose another filter, to find the others."
+    },
+    "states": {
+      "cancelled": "Cancelled",
+      "delivered": "Delivered",
+      "ready": "Ready",
+      "late": "Late",
+      "atRisk": "At risk",
+      "notStarted": "Not started",
+      "inProduction": "In production"
+    },
+    "stages": {
+      "new": "Order taken",
+      "cut": "Cutting",
+      "sew": "Sewing",
+      "emb": "Embroidery",
+      "fin": "Finishing and ironing",
+      "qc": "Quality check",
+      "ready": "Ready",
+      "done": "Delivered"
+    },
+    "types": {
+      "new": "New",
+      "alteration": "Alteration",
+      "rework": "Rework, no charge",
+      "bulk": "Bulk order"
+    },
+    "days": {
+      "today": "Today",
+      "tomorrow": "Tomorrow",
+      "yesterday": "Yesterday"
+    },
+    "methods": {
+      "cash": "Cash",
+      "mada": "Card (mada)",
+      "bank_transfer": "Bank transfer"
+    },
+    "take": {
+      "steps": {
+        "label": "Step {step} of {count} · {name}",
+        "customer": "Customer",
+        "garment": "Garment and style",
+        "price": "Price and date"
+      },
+      "customer": {
+        "title": "Existing customer",
+        "lead": "Find the customer by mobile number or name.",
+        "add": "New customer, take measurements",
+        "change": "Change customer"
+      },
+      "person": {
+        "label": "Who is it for",
+        "latest": "Latest measurements: {date}."
+      },
+      "source": {
+        "designs": "Approved designs",
+        "designsLead": "Ordered at the price approved, as many times as needed.",
+        "designsNone": "No approved design for {name} yet.",
+        "ordered": "Ordered: {numbers}",
+        "studioHint": "For a thobe, the design studio shows the customer the exact piece and records his approval.",
+        "studio": "Design it in the studio",
+        "garments": "Other garments and alterations",
+        "garmentsLead": "Ordered without a design, at the prices in Setup.",
+        "garmentsNone": "No other garments or alterations are offered yet. The owner adds them in Setup, under Catalog and prices.",
+        "workDays": "{count, plural, one {# working day} other {# working days}}",
+        "rework": "Rework, no charge",
+        "reworkLead": "A delivered piece made again. Rework is free and counts against quality.",
+        "reworkPiece": "{order} · ordered {date}",
+        "change": "Change"
+      },
+      "blocked": {
+        "stale": "These measurements are out of date. Do the quick check first.",
+        "staleHint": "No order is cut from old measurements until this is saved.",
+        "quickCheck": "Do the quick check"
+      },
+      "form": {
+        "design": "Approved design",
+        "garment": "Garment",
+        "quantity": "Quantity",
+        "bulkHint": "{count} pieces or more is a bulk order.",
+        "reworkHint": "At most {count}, the pieces delivered.",
+        "addOns": "Add-ons",
+        "rush": "Rush +{percent}%",
+        "rushHint": "Takes about {percent}% of the working days.",
+        "note": "Notes for the workshop",
+        "noteAlteration": "What to change",
+        "noteRework": "What to make again, and why",
+        "unitPrice": "Unit price with add-ons",
+        "vat": "of which VAT 15%",
+        "total": "Total",
+        "deposit": "Deposit now",
+        "depositNone": "None",
+        "depositFull": "Full",
+        "depositAmount": "Deposit, SAR",
+        "method": "Paid by",
+        "suggested": "Suggested promised date from current workload",
+        "suggestedLine": "{days, plural, one {# working day} other {# working days}}. Deposit {deposit}, balance {balance} at handover.",
+        "noCapacity": "No tailor has daily pieces set in Team and roles, so only the garment’s working days count.",
+        "promised": "Promised date",
+        "promisedHint": "Change it if the customer needs another day.",
+        "fitting": "Book a fitting",
+        "fittingDay": "Fitting day",
+        "fittingTime": "Time",
+        "fittingHint": "On or before the promised date.",
+        "delivery": "Deliver to the customer",
+        "deliveryNote": "Address or directions for the driver",
+        "branch": "Showroom",
+        "branchHint": "Where the order is collected.",
+        "create": "Create order",
+        "noShowroom": "The shop has no open showroom. The owner opens one in Setup, under Branches and rules."
+      },
+      "errors": {
+        "priceChanged": "Prices changed since this page opened: the total is now {total}. Check it and create the order again.",
+        "notFound": "This customer, person or piece is no longer here. Start again.",
+        "notApproved": "This design is no longer approved as it was shown. Open it in the studio.",
+        "notOffered": "This garment or one of its add-ons is no longer offered.",
+        "notDelivered": "Only a delivered piece can be made again as rework.",
+        "promisedPast": "The promised date can’t be in the past.",
+        "promisedFar": "At most a year from today.",
+        "day": "Choose a day.",
+        "deposit": "An amount above zero, in riyals.",
+        "depositTooMuch": "No more than the total.",
+        "fittingPast": "Choose a time later than now.",
+        "fittingAfter": "The fitting must be on or before the promised date.",
+        "fittingInvalid": "Give the fitting a day and a time.",
+        "branch": "Choose an open showroom.",
+        "tooMany": "No more than the pieces delivered."
+      },
+      "created": "{number} created. Its tag is ready to print."
+    },
+    "page": {
+      "tabs": {
+        "label": "Order details",
+        "overview": "Overview",
+        "production": "Production",
+        "measurements": "Measurements",
+        "payments": "Payments",
+        "timeline": "Timeline"
+      },
+      "promised": "Promised: {date}",
+      "customer": "Customer",
+      "items": "Items",
+      "addOns": "Add-ons",
+      "branch": "Branch",
+      "handover": "Handover",
+      "deliveryDriver": "Delivery by own driver",
+      "pickup": "Pickup from showroom",
+      "code": "code {code}",
+      "fitting": "Fitting",
+      "fittingNone": "Not booked",
+      "fittingDone": "{date} · done",
+      "note": "Workshop note",
+      "deliveryNote": "Delivery address",
+      "taken": "Taken",
+      "takenValue": "{date}, by {name}",
+      "reworkOf": "Rework of",
+      "reworks": "Made again as",
+      "cancelled": "Cancelled on {date}. Reason: {reason}",
+      "design": "Approved design",
+      "frozen": "{number} · v{version} · {cloth} · frozen on this order",
+      "openDesign": "Open design",
+      "remake": "Make again at no charge",
+      "production": {
+        "done": "Done",
+        "now": "In progress",
+        "waiting": "Waiting",
+        "piece": "Piece {position}: {item}",
+        "later": "Assigning work and moving pieces between stages come with production (M5)."
+      },
+      "measurements": {
+        "lead": "The measurements this order is made from, as they were when it was taken.",
+        "version": "Version of {date}, recorded by {name}.",
+        "edit": "Edit on the customer page",
+        "none": "This piece is not made from measurements."
+      },
+      "payments": {
+        "line": "{quantity} × {price}",
+        "paid": "Paid",
+        "balance": "Balance due",
+        "table": "Payments",
+        "date": "Date",
+        "kind": "Payment",
+        "method": "Method",
+        "by": "By",
+        "amount": "Amount",
+        "kinds": {
+          "deposit": "Deposit",
+          "payment": "Payment",
+          "refund": "Refund"
+        },
+        "none": "No payment yet.",
+        "later": "Taking payments, the handover and tax invoices come with M6."
+      },
+      "timeline": {
+        "created": "Order taken at the counter",
+        "created_from_design": "Order created from approved design {design} v{version}. The approved version is frozen on the order",
+        "deposit": "Deposit of {amount} paid · {method}",
+        "refunded": "{amount} refunded · {method}",
+        "promised_changed": "Promised date changed from {from} to {to}",
+        "fitting_booked": "Fitting booked for {at}",
+        "fitting_moved": "Fitting moved from {from} to {to}",
+        "fitting_cancelled": "Fitting of {at} cancelled",
+        "fitting_done": "Fitting done",
+        "delivery_on": "To be delivered by the shop’s driver",
+        "delivery_off": "To be collected from the showroom",
+        "cancelled": "Order cancelled. Reason: {reason}"
+      },
+      "changes": {
+        "title": "Changes",
+        "notFound": "This order is no longer here.",
+        "closed": "This order is no longer in production, so this can’t change.",
+        "promised": {
+          "title": "Change the promised date",
+          "label": "New promised date",
+          "submit": "Change date",
+          "saved": "Promised date changed.",
+          "unchanged": "That is already the promised date.",
+          "fittingAfter": "The fitting booked is after that day. Move the fitting first."
+        },
+        "fitting": {
+          "book": "Book a fitting",
+          "move": "Move the fitting",
+          "submitBook": "Book fitting",
+          "submitMove": "Move fitting",
+          "booked": "Fitting booked.",
+          "moved": "Fitting moved.",
+          "unchanged": "The fitting is already at that time.",
+          "markDone": "Mark done",
+          "markedDone": "Fitting marked as done.",
+          "cancel": "Cancel the fitting",
+          "cancelled": "Fitting cancelled.",
+          "noFitting": "No fitting is booked.",
+          "promisedPassed": "The promised date has passed. Change it first: a fitting is on or before it."
+        },
+        "delivery": {
+          "title": "Handover",
+          "submit": "Save handover",
+          "saved": "Handover saved.",
+          "unchanged": "Nothing changed."
+        },
+        "cancel": {
+          "title": "Cancel the order",
+          "lead": "Only before any piece is cut, and when nothing was paid. The order stays in the list, marked cancelled.",
+          "reason": "Reason",
+          "submit": "Cancel order",
+          "done": "Order cancelled.",
+          "started": "A piece has gone to cutting, so the order can’t be cancelled.",
+          "paid": "Money was paid on this order. Cancelling it with a refund and a credit note comes with payments and invoices (M6).",
+          "closed": "This order is already cancelled."
+        }
+      }
+    }
+  },
+  "fittings": {
+    "title": "Fittings",
+    "lead": "The next 7 days.",
+    "week": "Fittings in the next 7 days",
+    "free": "Free",
+    "dayOff": "Day off",
+    "stage": "Stage: {stage}",
+    "open": "Open",
+    "markDone": "Mark done",
+    "done": "Done",
+    "markedDone": "Fitting marked as done.",
+    "booked": "Fitting booked.",
+    "without": {
+      "title": "In production without a fitting",
+      "due": "due {date}",
+      "book": "Book {day}, {time}",
+      "tooLate": "Due before the next working day: change the promised date first.",
+      "none": "Every order in production has a fitting or does not need one."
+    }
+  },
+  "orderSetup": {
+    "rules": {
+      "depositPercent": "Default deposit, %",
+      "depositHint": "Suggested at the counter; it can be changed for each order.",
+      "rushPercent": "Rush extra, %",
+      "rushPercentHint": "Added to a rush order’s price, rounded to the riyal.",
+      "rushDaysPercent": "Rush working days, %",
+      "rushDaysHint": "The share of the usual working days a rush order takes.",
+      "queuePercent": "Workload weight, %",
+      "queueHint": "How much the pieces waiting for cutting and sewing push the suggested date: their number divided by the tailors’ daily pieces, times this share.",
+      "workDays": "Working days",
+      "workDaysHint": "Promised dates and fittings are counted on these days.",
+      "workDaysNone": "Choose at least one day."
+    },
+    "garments": {
+      "title": "Other garments and alterations",
+      "lead": "Garments ordered without a design, like an abaya, a bisht or a uniform, and alterations. The thobe is ordered from an approved design.",
+      "kind": "Kind",
+      "kinds": {
+        "other": "Garment",
+        "alteration": "Alteration"
+      },
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "price": "Price, SAR",
+      "workDays": "Working days",
+      "active": "Offered",
+      "off": "Not offered",
+      "add": "Add a garment or alteration",
+      "none": "None yet.",
+      "edit": "Edit {name}",
+      "daysCount": "{count, plural, one {# working day} other {# working days}}"
+    },
+    "addOns": {
+      "title": "Add-ons",
+      "lead": "Extras for garments ordered without a design. A design’s own extras are in its price already.",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "price": "Price, SAR",
+      "needsEmbroidery": "Goes through embroidery",
+      "embroidery": "Embroidery",
+      "active": "Offered",
+      "off": "Not offered",
+      "add": "Add an add-on",
+      "none": "None yet.",
+      "edit": "Edit {name}"
+    },
+    "added": "Added.",
+    "errors": {
+      "price": "A price from 0.01 to 100,000 SAR, with up to two decimals.",
+      "notFound": "This was not found. Reload the page."
     }
   }
 }

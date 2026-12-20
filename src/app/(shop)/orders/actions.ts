@@ -1,0 +1,295 @@
+'use server';
+
+import { getLocale, getTranslations } from 'next-intl/server';
+import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
+import type { FormState } from '@/components/forms/state';
+import { parsePrice } from '@/domain/catalog';
+import { CANCEL_REASON_MAX, DELIVERY_NOTE_MAX, NOTE_MAX, PAYMENT_METHODS, QUANTITY_MAX } from '@/domain/order';
+import { can, canOpen } from '@/domain/roles';
+import { formatMoney } from '@/i18n/format';
+import { FormReader } from '@/server/form';
+import {
+  bookFitting,
+  cancelOrder,
+  changeDelivery,
+  changePromisedDate,
+  closeFitting,
+  createOrder,
+  type NewOrderField,
+  type NewOrderProblem,
+  type OrderSourceInput,
+} from '@/server/orders';
+import { requireViewer, type Viewer } from '@/server/viewer';
+
+/**
+ * The order screens' actions. The services check every rule and permission again; this only
+ * turns a refusal into a message instead of an error page.
+ */
+async function takesOrders(): Promise<Viewer | FormState> {
+  const viewer = await requireViewer();
+  if (can(viewer.role, 'takeOrders') && canOpen(viewer.role, 'orders')) return viewer;
+  return { status: 'error', message: (await getTranslations('forms'))('notAllowed') };
+}
+
+const isViewer = (v: Viewer | FormState): v is Viewer => 'tenantId' in v;
+
+/** Every page that shows orders: the list, an order, the fittings, the customer, the studio. */
+function ordersChanged(): void {
+  revalidatePath('/', 'layout');
+}
+
+/** What the new-order page is taking: for whom, and from what. Add-ons come from the form. */
+export interface NewOrderTarget {
+  customerId: string;
+  profileId: string;
+  source: { kind: 'design'; designId: string; version: number } | { kind: 'garment'; garmentTypeId: string } | { kind: 'rework'; itemId: string };
+}
+
+/** The form's field for each field of the service. */
+const FIELD: Record<NewOrderField, string> = {
+  quantity: 'quantity',
+  note: 'note',
+  promisedOn: 'promisedOn',
+  deposit: 'depositAmount',
+  method: 'method',
+  fitting: 'fittingDay',
+  deliveryNote: 'deliveryNote',
+  branch: 'branchId',
+};
+
+/** Takes the order; on success its page opens with the news. */
+export async function createOrderAction(target: NewOrderTarget, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const [t, tf, tc] = await Promise.all([getTranslations('orders'), getTranslations('forms'), getTranslations('customers')]);
+
+  const quantity = form.int('quantity', { min: 1, max: QUANTITY_MAX, required: true });
+  const rush = form.checkbox('rush');
+  const note = form.text('note', { max: NOTE_MAX, multiline: true });
+  const promisedOn = form.raw('promisedOn').trim();
+  if (!promisedOn) form.fail('promisedOn', t('take.errors.day'));
+
+  let deposit: { amount: number; method: string } | null = null;
+  if (form.raw('deposit') !== 'none') {
+    const typed = form.raw('depositAmount').trim();
+    const amount = typed ? parsePrice(typed) : null;
+    if (amount === null || amount <= 0) form.fail('depositAmount', t('take.errors.deposit'));
+    const method = form.choice('method', PAYMENT_METHODS);
+    if (amount !== null && amount > 0 && method) deposit = { amount, method };
+  }
+  const fitting = form.checkbox('fitting') ? { day: form.raw('fittingDay').trim(), time: form.raw('fittingTime').trim().slice(0, 5) } : null;
+  if (fitting && !fitting.day) form.fail('fittingDay', t('take.errors.day'));
+  const delivery = form.checkbox('delivery') ? { note: form.text('deliveryNote', { max: DELIVERY_NOTE_MAX }) } : null;
+  const shown = Number(form.raw('shownTotal'));
+  if (!form.ok || quantity === null) return form.refused();
+
+  const addOnIds = [...formData.keys()].filter((k) => k.startsWith('addOn:') && formData.get(k) === 'on').map((k) => k.slice('addOn:'.length));
+  const source: OrderSourceInput = target.source.kind === 'garment' ? { ...target.source, addOnIds } : target.source;
+  const result = await createOrder(viewer, {
+    customerId: target.customerId,
+    profileId: target.profileId,
+    branchId: form.raw('branchId'),
+    source,
+    quantity,
+    rush,
+    note,
+    promisedOn,
+    shownTotal: Number.isSafeInteger(shown) ? shown : -1,
+    deposit,
+    fitting,
+    delivery,
+  });
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'invalid':
+        for (const [field, problem] of Object.entries(result.problems) as [NewOrderField, NewOrderProblem][]) {
+          form.fail(FIELD[field], problemText(field, problem, t, tf));
+        }
+        return form.refused();
+      case 'priceChanged':
+        // The page comes back with the new prices; the form keeps what was typed.
+        revalidatePath('/orders/new');
+        return { status: 'error', message: t('take.errors.priceChanged', { total: formatMoney(result.total, await getLocale()) }), values: form.values() };
+      case 'measurements':
+        revalidatePath('/orders/new');
+        return {
+          status: 'error',
+          message: result.state === 'stale' ? t('take.blocked.stale') : tc(result.state === 'estimated' ? 'passport.estimated' : 'passport.none'),
+          values: form.values(),
+          link: { href: `/customers/${target.customerId}?p=${target.profileId}#passport`, label: result.state === 'stale' ? t('take.blocked.quickCheck') : tc('passport.takeNow') },
+        };
+      default:
+        revalidatePath('/orders/new');
+        return { status: 'error', message: t(`take.errors.${result.reason}`), values: form.values() };
+    }
+  }
+  ordersChanged();
+  redirect(`/orders/${result.number}?done=created`);
+}
+
+type OrdersT = Awaited<ReturnType<typeof getTranslations<'orders'>>>;
+type FormsT = Awaited<ReturnType<typeof getTranslations<'forms'>>>;
+
+function problemText(field: NewOrderField, problem: NewOrderProblem, t: OrdersT, tf: FormsT): string {
+  switch (field) {
+    case 'quantity':
+      return problem === 'tooMany' ? t('take.errors.tooMany') : tf('wholeNumber', { min: 1, max: QUANTITY_MAX });
+    case 'note':
+      return problem === 'required' ? tf('required') : tf('tooLong', { max: NOTE_MAX });
+    case 'deliveryNote':
+      return tf('tooLong', { max: DELIVERY_NOTE_MAX });
+    case 'promisedOn':
+      return problem === 'past' ? t('take.errors.promisedPast') : problem === 'far' ? t('take.errors.promisedFar') : t('take.errors.day');
+    case 'deposit':
+      return problem === 'tooMuch' ? t('take.errors.depositTooMuch') : t('take.errors.deposit');
+    case 'method':
+      return tf('required');
+    case 'fitting':
+      return problem === 'past' ? t('take.errors.fittingPast') : problem === 'afterPromised' ? t('take.errors.fittingAfter') : t('take.errors.fittingInvalid');
+    case 'branch':
+      return t('take.errors.branch');
+  }
+}
+
+/* ---------- changes on the order's page ---------- */
+
+/** The counter changes the promised date (rule 6). */
+export async function changePromisedAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('orders');
+  const day = form.raw('promisedOn').trim();
+  if (!day) {
+    form.fail('promisedOn', t('take.errors.day'));
+    return form.refused();
+  }
+  const result = await changePromisedDate(viewer, orderId, day);
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'past':
+        form.fail('promisedOn', t('take.errors.promisedPast'));
+        return form.refused();
+      case 'far':
+        form.fail('promisedOn', t('take.errors.promisedFar'));
+        return form.refused();
+      case 'invalid':
+        form.fail('promisedOn', t('take.errors.day'));
+        return form.refused();
+      case 'unchanged':
+        return { status: 'error', message: t('page.changes.promised.unchanged'), values: form.values() };
+      case 'fittingAfter':
+        return { status: 'error', message: t('page.changes.promised.fittingAfter'), values: form.values() };
+      default:
+        return { status: 'error', message: t(`page.changes.${result.reason}`) };
+    }
+  }
+  ordersChanged();
+  return { status: 'success', message: t('page.changes.promised.saved') };
+}
+
+/** Books the order's fitting, or moves the one booked. */
+export async function bookFittingAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('orders');
+  const day = form.raw('fittingDay').trim();
+  const time = form.raw('fittingTime').trim().slice(0, 5);
+  if (!day) form.fail('fittingDay', t('take.errors.day'));
+  if (!form.ok) return form.refused();
+  const moving = formData.get('moving') === '1';
+  const result = await bookFitting(viewer, orderId, day, time);
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'past':
+        form.fail('fittingDay', t('take.errors.fittingPast'));
+        return form.refused();
+      case 'afterPromised':
+        form.fail('fittingDay', t('take.errors.fittingAfter'));
+        return form.refused();
+      case 'invalid':
+        form.fail('fittingDay', t('take.errors.fittingInvalid'));
+        return form.refused();
+      case 'unchanged':
+        return { status: 'error', message: t('page.changes.fitting.unchanged'), values: form.values() };
+      default:
+        return { status: 'error', message: t(`page.changes.${result.reason}`) };
+    }
+  }
+  ordersChanged();
+  return { status: 'success', message: t(moving ? 'page.changes.fitting.moved' : 'page.changes.fitting.booked') };
+}
+
+/** The fitting took place, or won't. */
+export async function closeFittingAction(orderId: string, outcome: 'done' | 'cancelled', _: FormState): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations('orders');
+  const result = await closeFitting(viewer, orderId, outcome);
+  if (!result.ok) {
+    return { status: 'error', message: result.reason === 'noFitting' ? t('page.changes.fitting.noFitting') : t(`page.changes.${result.reason}`) };
+  }
+  ordersChanged();
+  return { status: 'success', message: t(outcome === 'done' ? 'page.changes.fitting.markedDone' : 'page.changes.fitting.cancelled') };
+}
+
+/** Pickup from the showroom, or delivery by the shop's driver with an address. */
+export async function changeDeliveryAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('orders');
+  const delivery = form.checkbox('delivery');
+  const note = delivery ? form.text('deliveryNote', { max: DELIVERY_NOTE_MAX }) : null;
+  if (!form.ok) return form.refused();
+  const result = await changeDelivery(viewer, orderId, delivery, note);
+  if (!result.ok) {
+    if (result.reason === 'unchanged') return { status: 'error', message: t('page.changes.delivery.unchanged'), values: form.values() };
+    if (result.reason === 'tooLong') return form.refused();
+    return { status: 'error', message: t(`page.changes.${result.reason}`) };
+  }
+  ordersChanged();
+  return { status: 'success', message: t('page.changes.delivery.saved') };
+}
+
+/** Cancels an order before anything is cut, when nothing was paid. */
+export async function cancelOrderAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('orders');
+  const reason = form.text('reason', { required: true, max: CANCEL_REASON_MAX, multiline: true });
+  if (!form.ok || !reason) return form.refused();
+  const result = await cancelOrder(viewer, orderId, reason);
+  if (!result.ok) {
+    if (result.reason === 'reason') return form.refused();
+    if (result.reason === 'notFound') return { status: 'error', message: t('page.changes.notFound') };
+    return { status: 'error', message: t(`page.changes.cancel.${result.reason}`) };
+  }
+  ordersChanged();
+  return { status: 'success', message: t('page.changes.cancel.done') };
+}
+
+/** The fittings page's "Book" button: the day it offers, at 5 pm. */
+export async function bookOfferedFittingAction(orderId: string, day: string, _: FormState): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations();
+  const result = await bookFitting(viewer, orderId, day, '17:00');
+  if (!result.ok) {
+    const message =
+      result.reason === 'afterPromised' || result.reason === 'past'
+        ? t('fittings.without.tooLate')
+        : result.reason === 'unchanged'
+          ? t('orders.page.changes.fitting.unchanged')
+          : result.reason === 'invalid'
+            ? t('orders.take.errors.fittingInvalid')
+            : t(`orders.page.changes.${result.reason}`);
+    return { status: 'error', message };
+  }
+  ordersChanged();
+  return { status: 'success', message: t('fittings.booked') };
+}

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { CustomerList } from '@/components/customers/CustomerList';
+import { itemsLine, relDay, STATE_TONE } from '@/components/orders/text';
 import { DesignCard } from '@/components/studio/DesignCard';
 import { SearchBox } from '@/components/customers/SearchBox';
 import { Avatar } from '@/components/ui/Avatar';
@@ -14,13 +15,16 @@ import { Chip, type ChipTone } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
 import { SegLinks } from '@/components/ui/SegLinks';
+import { riyadhDay } from '@/domain/calendar';
 import { maskedMobile, mobileTail } from '@/domain/customer';
 import { fromMm, QUICK_CHECK, UNITS, type Unit } from '@/domain/measurements';
-import { can, canDesign, canManageShop } from '@/domain/roles';
+import { orderNumber } from '@/domain/order';
+import { can, canDesign, canManageShop, canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime, formatMonthYear, riyadhYear } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { customerAccessLog, getCustomer, searchCustomers, type AccessEntry, type CustomerView, type ProfileView } from '@/server/customers';
 import { customerDesigns, type DesignListItem } from '@/server/designs';
+import { customerOrders, type OrderListItem } from '@/server/orders';
 import { measurementUnit } from '@/server/preferences';
 import { requireSection } from '@/server/viewer';
 import { quickCheckAction, saveMeasurementsAction, setUnitAction } from '../actions';
@@ -67,9 +71,10 @@ export default async function CustomerPage({ params, searchParams }: Props) {
   ]);
   if (!customer) notFound();
   // After the view above is logged, so the owner sees their own visit too.
-  const [access, designs] = await Promise.all([
+  const [access, designs, orders] = await Promise.all([
     canManageShop(viewer.role) ? customerAccessLog(viewer, customer.id, 10) : null,
     canDesign(viewer.role) ? customerDesigns(viewer, customer.id) : null,
+    canOpen(viewer.role, 'orders') ? customerOrders(viewer, customer.id) : null,
   ]);
 
   const profile = customer.profiles.find((p) => p.id === one(search.p)) ?? customer.profiles[0] ?? null;
@@ -107,6 +112,7 @@ export default async function CustomerPage({ params, searchParams }: Props) {
               </>
             )}
           </Card>
+          {orders ? <Orders customer={customer} profile={profile} orders={orders} takesOrders={can(viewer.role, 'takeOrders')} locale={locale} /> : null}
           {designs ? <Designs customer={customer} profile={profile} designs={designs} /> : null}
           {access ? <Privacy customer={customer} access={access} locale={locale} t={t} /> : null}
         </div>
@@ -440,6 +446,66 @@ async function Designs({ customer, profile, designs }: { customer: CustomerView;
     </Card>
   );
 }
+
+/** The customer's orders, newest first, and a new one for the person shown above. */
+async function Orders({
+  customer,
+  profile,
+  orders,
+  takesOrders,
+  locale,
+}: {
+  customer: CustomerView;
+  profile: ProfileView | null;
+  orders: OrderListItem[];
+  takesOrders: boolean;
+  locale: string;
+}) {
+  const [t, to] = await Promise.all([getTranslations('customers'), getTranslations('orders')]);
+  return (
+    <Card
+      title={t('orders.title')}
+      titleId="orders"
+      actions={
+        profile && takesOrders ? (
+          <ButtonLink href={`/orders/new?customer=${customer.id}&profile=${profile.id}`} variant="primary" size="sm">
+            <Icon name="plus" size={16} />
+            {t('orders.new', { name: isolate(profile.name) })}
+          </ButtonLink>
+        ) : null
+      }
+    >
+      {orders.length ? (
+        <ul className="m-0 flex list-none flex-col p-0">
+          {orders.map((o) => (
+            <li key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 last:border-b-0">
+              <Link href={`/orders/${o.number}`} className="font-bold text-info underline underline-offset-[3px] [font-variant-numeric:tabular-nums]">
+                <bdi dir="ltr">{orderNumber(o.number)}</bdi>
+              </Link>
+              <span className="min-w-0 flex-[1_1_160px]">
+                {itemsLine(to, o.items, locale)}
+                {o.profileName ? (
+                  <small className="text-xs text-muted">
+                    {' · '}
+                    <bdi>{o.profileName}</bdi>
+                  </small>
+                ) : null}
+              </span>
+              <Chip tone={STATE_TONE[o.state]}>{to(`states.${o.state}`)}</Chip>
+              <small className={`text-[12.5px] ${o.state === 'late' ? 'font-semibold text-bad' : 'text-muted'}`}>
+                {to('page.promised', { date: relDay(to, o.promisedOn, today(), locale) })}
+              </small>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="m-0 text-muted">{t('orders.none')}</p>
+      )}
+    </Card>
+  );
+}
+
+const today = () => riyadhDay(new Date());
 
 /** The customer's rights under the PDPL: a copy of their data, deletion, and who opened it. The owner's. */
 function Privacy({ customer, access, locale, t }: { customer: CustomerView; access: AccessEntry[]; locale: string; t: T }) {

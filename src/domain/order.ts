@@ -6,7 +6,7 @@
  * Prototype: wizPrice and suggest (app.js); TYPE, STG, stagesFor, isLate, atRisk and status
  * (core.js); dzOrder (studio.js).
  */
-import { addWorkDays, daysBetween, riyadhMoment, type Day, type Weekday } from './calendar';
+import { addDays, addWorkDays, daysBetween, riyadhMoment, weekdayOf, type Day, type Weekday } from './calendar';
 import { type DesignOptions } from './catalog';
 import { toLatinDigits } from './phone';
 import type { OrderSettings } from './settings';
@@ -197,6 +197,22 @@ export const DEFAULT_FITTING_TIME = '17:00';
  */
 export function suggestedFittingDay(today: Day, readyInWorkDays: number, week: readonly Weekday[]): Day {
   return addWorkDays(today, Math.max(1, readyInWorkDays - 2), week);
+}
+
+/**
+ * The day an order's page offers for booking its fitting: two working days before the promised
+ * date, as at the counter, but not before the next working day and never after the promised date.
+ */
+export function fittingDayFor(today: Day, promised: Day, week: readonly Weekday[]): Day {
+  const next = addWorkDays(today, 1, week);
+  if (daysBetween(next, promised) <= 0) return daysBetween(today, promised) >= 0 ? promised : next;
+  const works = (d: Day) => week.length === 0 || week.includes(weekdayOf(d));
+  let day = promised;
+  for (let back = 2; back > 0; ) {
+    day = addDays(day, -1);
+    if (works(day)) back--;
+  }
+  return daysBetween(next, day) < 0 ? next : day;
 }
 
 /** A fitting is booked ahead, on or before the promised date. */

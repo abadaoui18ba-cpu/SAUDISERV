@@ -14,6 +14,7 @@ import {
   DEFAULT_FITTING_TIME,
   DELIVERY_NOTE_MAX,
   designNeedsEmbroidery,
+  fittingDayFor,
   isPaymentMethod,
   itemPrice,
   needsNote,
@@ -1005,12 +1006,15 @@ export interface OrderView {
   cancelledAt: Date | null;
   cancelReason: string | null;
   branch: BranchOption;
-  customer: { id: string; name: string; mobile: string | null; channel: Channel };
+  /** notes: the customer's preferences, for those who open customers */
+  customer: { id: string; name: string; mobile: string | null; channel: Channel; notes: string | null };
   profile: { id: string; name: string; relation: Relation };
   items: OrderItemView[];
   payments: PaymentView[];
   /** The fitting booked, else the last one done */
   fitting: FittingView | null;
+  /** The day offered for booking a fitting */
+  fittingDay: Day;
   events: OrderEventView[];
   reworkOf: { number: number } | null;
   reworks: { number: number }[];
@@ -1036,7 +1040,7 @@ const ORDER_SELECT = {
   createdAt: true,
   cancelledAt: true,
   cancelReason: true,
-  customer: { select: { id: true, name: true, mobile: true, channel: true } },
+  customer: { select: { id: true, name: true, mobile: true, channel: true, notes: true } },
   profile: { select: { id: true, name: true, relation: true } },
   branch: { select: { id: true, nameAr: true, nameEn: true } },
   createdBy: { select: { nameAr: true, nameEn: true } },
@@ -1117,6 +1121,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
     const seq = stagesFor(pieces.some((p) => p.needsEmbroidery));
     const fitting = o.fittings.find((f) => f.status === 'booked') ?? o.fittings.find((f) => f.status === 'done') ?? null;
     const cancelled = o.cancelledAt !== null;
+    const settings = (await loadSettings(tx)).orders;
     // The page shows the customer's details and measurements: opening it is logged.
     await logAccess(tx, viewer, o.customer.id, 'customer.view', now);
 
@@ -1142,11 +1147,12 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       cancelledAt: o.cancelledAt,
       cancelReason: o.cancelReason,
       branch: o.branch,
-      customer: o.customer,
+      customer: { ...o.customer, notes: showMeasurements ? o.customer.notes : null },
       profile: o.profile,
       items,
       payments: o.payments.map((p) => ({ id: p.id, at: p.at, kind: p.kind, method: p.method, amount: p.amount, staffNameAr: p.staff.nameAr, staffNameEn: p.staff.nameEn })),
       fitting,
+      fittingDay: fittingDayFor(today, promisedOn, settings.workDays),
       events: o.events.map((e) => ({
         id: e.id,
         at: e.at,
@@ -1436,6 +1442,13 @@ export async function fittingsWeek(viewer: Viewer, branchId: string | null): Pro
 /** Whether a customer, or one of their people, has orders: those are kept (M6 decides how). */
 export async function hasOrders(tx: TenantDb, where: { customerId: string } | { profileId: string }): Promise<boolean> {
   return (await tx.order.count({ where })) > 0;
+}
+
+/** For the delete page, which says so before anything is ticked. */
+export async function customerHasOrders(viewer: Viewer, customerId: string): Promise<boolean> {
+  assertOrders(viewer);
+  if (!isUuid(customerId)) return false;
+  return withTenant(viewer.tenantId, (tx) => hasOrders(tx, { customerId }));
 }
 
 export interface OrderExport {

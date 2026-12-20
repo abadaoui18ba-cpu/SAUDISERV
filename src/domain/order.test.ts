@@ -6,6 +6,7 @@ import {
   checkFitting,
   checkPromisedDay,
   designNeedsEmbroidery,
+  fittingDayFor,
   furthestBehind,
   inFilter,
   itemPrice,
@@ -170,6 +171,20 @@ describe('fittings', () => {
   it('are suggested two working days before the order would be ready, not before the next working day', () => {
     expect(suggestedFittingDay(today, 6, SAT_TO_THU)).toBe('2026-12-23');
     expect(suggestedFittingDay(today, 2, SAT_TO_THU)).toBe('2026-12-20');
+  });
+
+  it('are offered on an order page two working days before the promised date, between the next working day and the promised date', () => {
+    // promised Wednesday 30 December: Monday 28th (Friday is a day off)
+    expect(fittingDayFor(today, '2026-12-30', SAT_TO_THU)).toBe('2026-12-28');
+    // promised Saturday 26 December: Wednesday 23rd, skipping Friday 25th
+    expect(fittingDayFor(today, '2026-12-26', SAT_TO_THU)).toBe('2026-12-23');
+    // promised Monday 21st: not before the next working day, Sunday 20th
+    expect(fittingDayFor(today, '2026-12-21', SAT_TO_THU)).toBe('2026-12-20');
+    // promised tomorrow: tomorrow
+    expect(fittingDayFor(today, '2026-12-20', SAT_TO_THU)).toBe('2026-12-20');
+    // promised today: later today; already late: the next working day, which the server then refuses
+    expect(fittingDayFor(today, today, SAT_TO_THU)).toBe(today);
+    expect(fittingDayFor('2026-12-24', '2026-12-20', SAT_TO_THU)).toBe('2026-12-26');
   });
 
   it('are booked ahead and on or before the promised date', () => {
