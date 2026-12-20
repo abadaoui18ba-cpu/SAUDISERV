@@ -37,12 +37,8 @@ export async function changePiece(actor: ProductionActor, data: FormData): Promi
   const from = f.raw('from');
   if (!isChange(change) || !isStage(from)) return { status: 'error', message: t('answers.notFound') };
   const stage = (s: Stage) => to(`stages.${s}`);
-  const refused = (problems: Record<string, string>, values: Record<string, string>): FormState => ({
-    status: 'error',
-    message: Object.values(problems)[0] ?? tf('notAllowed'),
-    errors: problems,
-    values: { form, ...values },
-  });
+  // A refused field says why beside it, and takes the focus (components/production/forms.tsx).
+  const refused = (problems: Record<string, string>, values: Record<string, string>): FormState => ({ status: 'error', errors: problems, values: { form, ...values } });
 
   let result: ProductionResult;
   switch (change) {
