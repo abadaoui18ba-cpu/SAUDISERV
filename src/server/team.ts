@@ -7,7 +7,7 @@ import { smsTexts } from './i18n';
 import { isUuid } from './ids';
 import { smsProvider } from './sms';
 import { withTenant } from './tenant';
-import { assertCanManageShop, type Viewer } from './viewer';
+import { assertCanManageShop, type Viewer } from './permissions';
 
 /** Wait before the same person can be invited again. */
 const REINVITE_AFTER_MINUTES = 10;

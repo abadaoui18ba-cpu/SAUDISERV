@@ -6,7 +6,7 @@ import { listMemberships } from './auth/memberships';
 import { uuidv7 } from './ids';
 import { deleteFile, getFile, newShopFileKey, putFile, type StoredFile } from './storage';
 import { withTenant } from './tenant';
-import { assertCanManageShop, type Viewer } from './viewer';
+import { assertCanManageShop, type Viewer } from './permissions';
 
 export interface NewShopInput {
   shopNameAr: string;

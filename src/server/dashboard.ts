@@ -21,7 +21,7 @@ import { designsToMeasure, designsWaiting, unanswered, type DesignListItem } fro
 import { fittingsOn, openOrders, showrooms, type BranchOption, type FittingCard, type OrderListItem } from './orders';
 import { upcomingRamadan } from './seasons';
 import { withTenant, type TenantDb } from './tenant';
-import { PermissionError, type Viewer } from './viewer';
+import { PermissionError, type Viewer } from './permissions';
 
 /**
  * The dashboard (M9): the day's figures, what needs attention and the suggestions, from the shop's

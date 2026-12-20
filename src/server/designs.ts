@@ -29,7 +29,7 @@ import { approvalMessage } from './messages';
 import { pngInkPixels } from './png';
 import { deleteFile, newShopFileKey, putFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
-import { PermissionError, type Viewer } from './viewer';
+import { PermissionError, type Viewer } from './permissions';
 
 /**
  * The design studio (brief rule 4): a thobe designed with the customer for one of their

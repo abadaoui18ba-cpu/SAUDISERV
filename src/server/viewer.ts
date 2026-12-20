@@ -1,30 +1,12 @@
 import 'server-only';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
-import { canManageShop, canOpen, canTakeOnPhone, type Role, type Section } from '@/domain/roles';
+import { canOpen, canTakeOnPhone, type Section } from '@/domain/roles';
 import { currentSession } from './auth/session';
+import type { Viewer } from './permissions';
 import { withTenant } from './tenant';
 
-/** The signed-in person, in the shop they are working in. */
-export interface Viewer {
-  userId: string;
-  sessionId: string;
-  /** E.164 */
-  mobile: string;
-  tenantId: string;
-  staffId: string;
-  role: Role;
-  branchId: string;
-  nameAr: string;
-  nameEn: string | null;
-  shopNameAr: string;
-  shopNameEn: string | null;
-  isDemo: boolean;
-}
-
-export class PermissionError extends Error {
-  override name = 'PermissionError';
-}
+export { assertCanManageShop, PermissionError, type Viewer } from './permissions';
 
 /**
  * The viewer of this request, or null when nobody is signed in, no shop is chosen, or the
@@ -83,9 +65,4 @@ export async function requireSection(section: Section): Promise<Viewer> {
   const viewer = await requireViewer();
   if (!canOpen(viewer.role, section)) notFound();
   return viewer;
-}
-
-/** Server actions that change the shop's setup check this, whatever the page showed. */
-export function assertCanManageShop(viewer: Viewer): void {
-  if (!canManageShop(viewer.role)) throw new PermissionError('Only the owner can change the shop setup');
 }

@@ -22,7 +22,7 @@ import { lockOrder } from './locks';
 import { showrooms, type BranchOption } from './orders';
 import { orderMessage, stopOrderMessages } from './messages';
 import { withTenant, type TenantDb } from './tenant';
-import { PermissionError, type Viewer } from './viewer';
+import { PermissionError, type Viewer } from './permissions';
 
 /**
  * Money at the counter (rules 9 and 10): payments after the deposit, handing an order over with

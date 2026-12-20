@@ -14,7 +14,7 @@ import { can, canOpen } from '@/domain/roles';
 import { audit } from './audit';
 import { isUuid } from './ids';
 import { withTenant, type TenantDb } from './tenant';
-import { assertCanManageShop, PermissionError, type Viewer } from './viewer';
+import { assertCanManageShop, PermissionError, type Viewer } from './permissions';
 
 /**
  * The shop's catalog for the design studio (brief rule 4 and section 5: "each shop can edit

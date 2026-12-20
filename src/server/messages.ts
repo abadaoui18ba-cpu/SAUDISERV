@@ -37,7 +37,7 @@ import { CUSTOMER, enqueue, recipientOf, type StopNote } from './sending';
 import { loadSettings } from './settings';
 import { getFile, type StoredFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
-import { assertCanManageShop, PermissionError, type Viewer } from './viewer';
+import { assertCanManageShop, PermissionError, type Viewer } from './permissions';
 
 export type { StopNote } from './sending';
 

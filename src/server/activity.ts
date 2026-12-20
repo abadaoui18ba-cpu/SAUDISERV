@@ -2,7 +2,7 @@ import 'server-only';
 import { ACTIVITY_PAGE, groupPrefixes, type ActivityEntry, type ActivityGroup, type ActivityNames } from '@/domain/activity';
 import { isUuid } from './ids';
 import { withTenant, type TenantDb } from './tenant';
-import { assertCanManageShop, type Viewer } from './viewer';
+import { assertCanManageShop, type Viewer } from './permissions';
 
 export interface ActivityPage {
   entries: ActivityEntry[];

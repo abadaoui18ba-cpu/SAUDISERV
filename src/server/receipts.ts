@@ -11,7 +11,7 @@ import { LINK_TOKEN, linkHash } from './link-tokens';
 import { lockOrder } from './locks';
 import { getFile, type StoredFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
-import { PermissionError, type Viewer } from './viewer';
+import { PermissionError, type Viewer } from './permissions';
 
 /**
  * The customer's order link (brief rule 11; the prototype's order tracking): the order's status

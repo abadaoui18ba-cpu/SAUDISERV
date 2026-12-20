@@ -20,7 +20,7 @@ import { canOpen } from '@/domain/roles';
 import { audit } from './audit';
 import { nextNumber } from './counters';
 import { withTenant, type TenantDb } from './tenant';
-import { PermissionError, type Viewer } from './viewer';
+import { PermissionError, type Viewer } from './permissions';
 
 /**
  * Tax invoices and credit notes (rule 10; ZATCA's generation phase, src/domain/invoice.ts).

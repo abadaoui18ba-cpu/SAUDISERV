@@ -55,7 +55,7 @@ import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { loadSettings } from './settings';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
-import { PermissionError, type Viewer } from './viewer';
+import { PermissionError, type Viewer } from './permissions';
 
 /**
  * Orders (brief section 5, rules 3 to 7 and 9): taken at the counter from an approved design,

@@ -24,7 +24,7 @@ import { env, secureCookies } from './env';
 import { isUuid } from './ids';
 import type { ProductionActor, StaffName } from './production';
 import { withTenant } from './tenant';
-import { assertCanManageShop, type Viewer } from './viewer';
+import { assertCanManageShop, type Viewer } from './permissions';
 
 /**
  * The workshop tablet (brief section 4): the owner signs a tablet in once; it then opens only the

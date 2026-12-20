@@ -38,7 +38,7 @@ import { canOpen, type Role } from '@/domain/roles';
 import { isUuid } from './ids';
 import { orderMessage, stopOrderMessages } from './messages';
 import { withTenant, type TenantDb } from './tenant';
-import { PermissionError } from './viewer';
+import { PermissionError } from './permissions';
 
 /**
  * Production (M5): where every piece is, who works each stage, the moves between stages, the
