@@ -11,6 +11,7 @@
  * never reused. An invoice is never changed: a cancelled order's invoice is put right with a
  * credit note.
  */
+import { addDays, riyadhMoment, type Day } from './calendar';
 import { vatIncluded } from './order';
 import { toLatinDigits } from './phone';
 
@@ -254,6 +255,15 @@ export const RECEIPT_LINK_DAYS = 90;
 
 export function receiptLinkExpiry(sentAt: Date): Date {
   return new Date(sentAt.getTime() + RECEIPT_LINK_DAYS * 86_400_000);
+}
+
+/**
+ * A link sent before the handover (the confirmation's "follow it here") works until 90 days after
+ * the end of the promised day, or after now when that day has passed; the handover sends a new one.
+ */
+export function orderLinkExpiry(now: Date, promisedOn: Day): Date {
+  const promised = riyadhMoment(addDays(promisedOn, 1));
+  return receiptLinkExpiry(promised.getTime() > now.getTime() ? promised : now);
 }
 
 export type ReceiptLinkState = 'open' | 'expired' | 'stopped';

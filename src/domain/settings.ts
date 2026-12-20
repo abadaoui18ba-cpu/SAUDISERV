@@ -4,6 +4,7 @@
  * longer valid falls back to its default on its own, without resetting the others.
  */
 import { WEEK, type Weekday } from './calendar';
+import { DEFAULT_REMINDER_TIME, isReminderTime } from './messages';
 import { toLatinDigits } from './phone';
 
 export interface OrderSettings {
@@ -22,12 +23,19 @@ export interface OrderSettings {
   workDays: Weekday[];
 }
 
+export interface MessageSettings {
+  /** When the fitting reminder goes, the day before the fitting (Riyadh time, HH:MM) */
+  reminderTime: string;
+}
+
 export interface ShopSettings {
   orders: OrderSettings;
+  messages: MessageSettings;
 }
 
 export const DEFAULT_SETTINGS: ShopSettings = {
   orders: { depositPercent: 50, rushPercent: 30, rushDaysPercent: 50, queuePercent: 50, workDays: [6, 0, 1, 2, 3, 4] },
+  messages: { reminderTime: DEFAULT_REMINDER_TIME },
 };
 
 /** The range of each percentage setting. */
@@ -56,6 +64,7 @@ export function weekOrder(days: readonly Weekday[]): Weekday[] {
 /** The shop's settings from what is stored, with the default for anything missing or invalid. */
 export function readSettings(stored: unknown): ShopSettings {
   const orders = ((stored as { orders?: unknown } | null)?.orders ?? {}) as Record<string, unknown>;
+  const messages = ((stored as { messages?: unknown } | null)?.messages ?? {}) as Record<string, unknown>;
   const days = Array.isArray(orders.workDays) ? orders.workDays.filter(isWeekday) : [];
   return {
     orders: {
@@ -65,6 +74,7 @@ export function readSettings(stored: unknown): ShopSettings {
       queuePercent: percentOr(orders.queuePercent, 'queuePercent'),
       workDays: days.length ? weekOrder(days) : DEFAULT_SETTINGS.orders.workDays,
     },
+    messages: { reminderTime: isReminderTime(messages.reminderTime) ? messages.reminderTime : DEFAULT_SETTINGS.messages.reminderTime },
   };
 }
 
