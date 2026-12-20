@@ -15,7 +15,7 @@ import {
 } from '@/domain/catalog';
 import type { Channel, Relation } from '@/domain/customer';
 import { approvalLinkState, canApprove, canSend, designNumber, editStartsNewVersion, linkExpiry, type ApprovalLinkState, type DesignStatus } from '@/domain/design';
-import { checkDrawn, DESIGN_IMAGE, IMAGE_EXTENSION, IMAGE_MIME, SIGNATURE, SIGNATURE_MIN_INK, type ImageType } from '@/domain/image';
+import { DESIGN_IMAGE, IMAGE_MIME, SIGNATURE, SIGNATURE_MIN_INK } from '@/domain/image';
 import { freshness, isChild, MEASURES, type Freshness, type Measure, type Measurements, type Source } from '@/domain/measurements';
 import { canDesign } from '@/domain/roles';
 import { riyadhYear } from '@/i18n/format';
@@ -26,7 +26,7 @@ import { nextNumber } from './counters';
 import { isUuid, uuidv7 } from './ids';
 import { linkHashFor, linkToken, linkUrl } from './link-tokens';
 import { approvalMessage } from './messages';
-import { pngInkPixels } from './png';
+import { inkPixels, readDrawn, writePng } from './png';
 import { deleteFile, newShopFileKey, putFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
@@ -643,9 +643,9 @@ export async function stopLink(viewer: Viewer, id: string): Promise<StopLinkResu
 /* ---------- approval ---------- */
 
 export interface ApprovalFiles {
-  /** The signature, PNG 640 × 200 */
+  /** The signature, PNG 640 × 200 with transparency */
   signature: Uint8Array;
-  /** The front view the customer saw, PNG or WebP 384 × 576 */
+  /** The front view the customer saw, PNG 384 × 576 */
   image: Uint8Array;
 }
 
@@ -656,17 +656,19 @@ export type ApproveResult = { ok: true } | { ok: false; reason: ApproveProblem }
 /** How the approval came: the counter screen (a staff member) or the customer's link. */
 export type ApprovalVia = { channel: 'counter'; staffId: string; revision: number } | { channel: 'link'; linkId: string };
 
-type CheckedFiles = { signature: Uint8Array; image: Uint8Array; imageType: ImageType };
+type CheckedFiles = { signature: Uint8Array; image: Uint8Array };
 
-/** The signature and picture, checked by content: the right format and size, and ink in the box. */
+/**
+ * The signature and picture, read by content (a PNG of the exact size, and ink in the signature
+ * box) and written again here: what is stored is a PNG this server made from the pixels, never
+ * the bytes that were sent (src/server/png.ts). A signature that can't be read is refused.
+ */
 export function checkApprovalFiles(files: ApprovalFiles): { ok: true; files: CheckedFiles } | { ok: false; reason: 'signature' | 'image' } {
-  const signature = checkDrawn(files.signature, SIGNATURE);
-  if (!signature.ok) return { ok: false, reason: 'signature' };
-  const ink = pngInkPixels(files.signature);
-  if (ink !== null && ink < SIGNATURE_MIN_INK) return { ok: false, reason: 'signature' };
-  const image = checkDrawn(files.image, DESIGN_IMAGE);
-  if (!image.ok) return { ok: false, reason: 'image' };
-  return { ok: true, files: { signature: files.signature, image: files.image, imageType: image.image.type } };
+  const signature = readDrawn(files.signature, SIGNATURE);
+  if (!signature?.alpha || inkPixels(signature) < SIGNATURE_MIN_INK) return { ok: false, reason: 'signature' };
+  const image = readDrawn(files.image, DESIGN_IMAGE);
+  if (!image) return { ok: false, reason: 'image' };
+  return { ok: true, files: { signature: writePng(signature), image: writePng(image) } };
 }
 
 /** Deletes stored files, logging rather than failing: a leftover file is found by its key prefix. */
@@ -701,10 +703,10 @@ async function withApprovalFiles<R extends { ok: boolean }>(
   if (!checked.ok) return checked;
 
   const signatureKey = newShopFileKey(tenantId, 'signature', 'png');
-  const imageKey = newShopFileKey(tenantId, 'design', IMAGE_EXTENSION[checked.files.imageType]);
+  const imageKey = newShopFileKey(tenantId, 'design', 'png');
   try {
     await putFile(signatureKey, checked.files.signature, IMAGE_MIME.png);
-    await putFile(imageKey, checked.files.image, IMAGE_MIME[checked.files.imageType]);
+    await putFile(imageKey, checked.files.image, IMAGE_MIME.png);
   } catch (err) {
     await deleteFiles([signatureKey, imageKey]);
     throw err;

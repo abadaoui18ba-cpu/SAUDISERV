@@ -148,10 +148,20 @@ export async function linkLogo(token: string): Promise<StoredFile | null> {
   return key ? getFile(key) : null;
 }
 
-/** The customer approves the version on the link, with their signature. */
+/**
+ * The customer approves the version on the link, with their signature. A link that can no
+ * longer approve is answered before the files are read or stored; the approval checks it again
+ * under the design's lock.
+ */
 export async function approveByLink(token: string, shownTotal: number, files: ApprovalFiles): Promise<ApproveResult> {
   const link = await findLink(token);
   if (!link) return { ok: false, reason: 'notFound' };
+  const state = await withTenant(link.tenantId, async (tx) => {
+    const d = await tx.design.findUnique({ where: { id: link.designId }, select: { status: true, version: true } });
+    return d ? approvalLinkState(link, d, new Date()) : null;
+  });
+  if (state === 'approved') return { ok: false, reason: 'approved' };
+  if (state !== 'open') return { ok: false, reason: 'closed' };
   return approveDesign(link.tenantId, link.designId, { channel: 'link', linkId: link.id }, shownTotal, files);
 }
 

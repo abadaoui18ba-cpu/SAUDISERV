@@ -8,6 +8,11 @@ import { env } from './env';
  * a quiet spell. Each document opens in its own context where every request is refused: a
  * document shows only what its HTML carries (fonts and pictures as data: addresses).
  *
+ * The browser runs no script of the document and sees none of this process's secrets (its
+ * environment holds only what it needs to run and find fonts). Chromium's own sandbox is off:
+ * it needs user namespaces, which containers usually refuse. What it renders is our escaped
+ * HTML, our fonts, the shop's logo and pictures this server wrote itself (src/server/png.ts).
+ *
  * CHROMIUM_PATH names a system Chromium (the Docker image installs one); without it, the browser
  * Playwright installed is used (`pnpm exec playwright install chromium`).
  */
@@ -16,6 +21,13 @@ import { env } from './env';
 export type Paper = { kind: 'a4' } | { kind: 'roll'; widthMm: number };
 
 const TIMEOUT_MS = 20_000;
+
+/** What the browser may see of this process's environment: never the database address, AUTH_SECRET or storage keys. */
+const BROWSER_ENV = ['PATH', 'HOME', 'TMPDIR', 'LANG', 'LC_ALL', 'TZ', 'FONTCONFIG_FILE', 'FONTCONFIG_PATH', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'XDG_RUNTIME_DIR'] as const;
+
+export function browserEnv(from: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return Object.fromEntries(BROWSER_ENV.flatMap((name) => (from[name] ? [[name, from[name]]] : [])));
+}
 const CLOSE_AFTER_MS = 5 * 60_000;
 const AT_ONCE = 2;
 const PX_PER_MM = 96 / 25.4;
@@ -35,6 +47,7 @@ function browser(): Promise<Browser> {
   if (state.browser) return state.browser;
   const started = chromium.launch({
     executablePath: env().CHROMIUM_PATH,
+    env: browserEnv(),
     // Docker gives containers a small /dev/shm.
     args: ['--disable-dev-shm-usage'],
     timeout: TIMEOUT_MS,
@@ -80,7 +93,7 @@ async function inTurn<T>(work: () => Promise<T>): Promise<T> {
 export function renderPdf(source: string, paper: Paper): Promise<Uint8Array> {
   return inTurn(async () => {
     const width = paper.kind === 'roll' ? Math.round(paper.widthMm * PX_PER_MM) : 794;
-    const context = await (await browser()).newContext({ viewport: { width, height: 1123 } });
+    const context = await (await browser()).newContext({ viewport: { width, height: 1123 }, javaScriptEnabled: false });
     try {
       await context.route('**/*', (route) => route.abort());
       const page = await context.newPage();

@@ -24,10 +24,11 @@ import {
   studioLists,
 } from '@/server/designs';
 import { approveByLink, openLink, requestChange } from '@/server/links';
+import { readPng, writePng } from '@/server/png';
 import { getFile } from '@/server/storage';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
-import { designPng, signaturePng } from './drawn';
+import { designPng, signaturePng, withSecondHeader } from './drawn';
 import { asAppRole, asOwner, createShop, dropShops, sendQueued, TEST_SPEC, type TestShop } from './helpers';
 
 let shop: TestShop;
@@ -435,7 +436,11 @@ describe('the approval link (rule 11)', () => {
     const total = await totalOf(id);
     expect(await approveByLink(token, total + 100, files())).toEqual({ ok: false, reason: 'priceChanged' });
     expect(await approveByLink(token, total, files(false))).toEqual({ ok: false, reason: 'signature' });
+    // Without transparency the ink can't be told from the box; a second header must not change the size read.
+    expect(await approveByLink(token, total, { ...files(), signature: signaturePng(true, { opaque: true }) })).toEqual({ ok: false, reason: 'signature' });
+    expect(await approveByLink(token, total, { ...files(), signature: withSecondHeader(signaturePng(), 50_000_000, 1) })).toEqual({ ok: false, reason: 'signature' });
     expect(await approveByLink(token, total, { signature: signaturePng(), image: signaturePng() })).toEqual({ ok: false, reason: 'image' });
+    expect(await approveByLink(token, total, { ...files(), image: withSecondHeader(designPng(), 384, 577) })).toEqual({ ok: false, reason: 'image' });
 
     expect(await approveByLink(token, total, files())).toEqual({ ok: true });
     const d = await designOf(id);
@@ -455,8 +460,13 @@ describe('the approval link (rule 11)', () => {
     });
     const signature = await getFile(approval.signatureKey ?? '');
     expect(signature?.contentType).toBe('image/png');
-    expect(new Uint8Array(await new Response(signature?.body).arrayBuffer())).toEqual(signaturePng());
-    expect(approval.imageKey).toMatch(new RegExp(`^shops/${shop.tenantId}/design/`));
+    // Stored as this server wrote it again from the pixels, not the bytes that were sent.
+    const size = { width: 640, height: 200 };
+    expect(new Uint8Array(await new Response(signature?.body).arrayBuffer())).toEqual(new Uint8Array(writePng(readPng(signaturePng(), size)!)));
+    expect(approval.imageKey).toMatch(new RegExp(`^shops/${shop.tenantId}/design/.+\\.png$`));
+    const picture = await getFile(approval.imageKey ?? '');
+    expect(picture?.contentType).toBe('image/png');
+    expect(new Uint8Array(await new Response(picture?.body).arrayBuffer())).toEqual(new Uint8Array(writePng(readPng(designPng(), { width: 384, height: 576 })!)));
     expect(await eventsOf(id)).toEqual([
       { kind: 'created', version: 1 },
       { kind: 'sent', version: 1 },
@@ -481,6 +491,8 @@ describe('the approval link (rule 11)', () => {
     expect(await stopLink(reception, id)).toEqual({ ok: false, reason: 'noLink' });
     expect(await openLink(token)).toMatchObject({ state: 'stopped', design: null });
     expect(await approveByLink(token, total, files())).toEqual({ ok: false, reason: 'closed' });
+    // Answered before the files are read: broken ones get the same answer.
+    expect(await approveByLink(token, total, { signature: new Uint8Array(), image: new Uint8Array() })).toEqual({ ok: false, reason: 'closed' });
     expect(await requestChange(token, 'hello')).toEqual({ ok: false, reason: 'closed' });
 
     const late = await newDesign();
