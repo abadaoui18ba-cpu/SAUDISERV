@@ -1,7 +1,7 @@
 import 'server-only';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
-import { canManageShop, canOpen, type Role, type Section } from '@/domain/roles';
+import { canManageShop, canOpen, canTakeOnPhone, type Role, type Section } from '@/domain/roles';
 import { currentSession } from './auth/session';
 import { withTenant } from './tenant';
 
@@ -69,6 +69,13 @@ export async function requireViewer(): Promise<Viewer> {
   const viewer = await getViewer();
   if (viewer) return viewer;
   redirect((await currentSession()) ? '/sign-in/shop' : '/sign-in');
+}
+
+/** The phone's four steps to an order: a role that doesn't take them goes to its first screen. */
+export async function requireTaker(): Promise<Viewer> {
+  const viewer = await requireViewer();
+  if (!canTakeOnPhone(viewer.role)) redirect('/');
+  return viewer;
 }
 
 /** A role that may not open the section gets a 404, as if the page didn't exist. */

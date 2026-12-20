@@ -155,6 +155,20 @@ export async function customerDesigns(viewer: Viewer, customerId: string): Promi
   return rows.map(listItem);
 }
 
+/** The person's latest design that is not approved yet: an order on the phone continues it (M8). */
+export async function openDesignId(viewer: Viewer, customerId: string, profileId: string): Promise<string | null> {
+  assertStudio(viewer);
+  if (!isUuid(customerId) || !isUuid(profileId)) return null;
+  const row = await withTenant(viewer.tenantId, (tx) =>
+    tx.design.findFirst({
+      where: { customerId, profileId, status: { not: 'approved' } },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      select: { id: true },
+    }),
+  );
+  return row?.id ?? null;
+}
+
 /* ---------- the person a design is for ---------- */
 
 export interface DesignMeasurements {

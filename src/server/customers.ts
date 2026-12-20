@@ -18,7 +18,7 @@ import {
   type Unit,
   type Warning,
 } from '@/domain/measurements';
-import { toLatinDigits } from '@/domain/phone';
+import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
 import { can, canOpen } from '@/domain/roles';
 import { parseCustomerQuery, searchKey, type CustomerQuery } from '@/domain/search';
 import { riyadhYear } from '@/i18n/format';
@@ -116,6 +116,22 @@ export async function searchCustomers(viewer: Viewer, typed: string): Promise<Cu
     more: rows.length > LIST_LIMIT,
     exactId: query.kind === 'mobile' ? (rows[0]?.id ?? null) : null,
   };
+}
+
+export type MobileLookup =
+  | { kind: 'found'; id: string }
+  /** A whole number that no customer of the shop has: a new customer, in E.164 */
+  | { kind: 'new'; mobile: string }
+  /** Not a Saudi mobile number (yet) */
+  | { kind: 'invalid' };
+
+/** The counter types a customer's mobile number (rule 1): the customer who has it, or a new one. */
+export async function findByMobile(viewer: Viewer, typed: string): Promise<MobileLookup> {
+  assertCustomers(viewer);
+  const mobile = normalizeSaudiMobile(typed.slice(0, 40));
+  if (!mobile) return { kind: 'invalid' };
+  const found = await withTenant(viewer.tenantId, (tx) => tx.customer.findFirst({ where: { mobile, deletedAt: null }, select: { id: true } }));
+  return found ? { kind: 'found', id: found.id } : { kind: 'new', mobile };
 }
 
 /* ---------- one customer ---------- */
@@ -271,7 +287,8 @@ export interface CustomerInput {
 }
 
 export type SaveCustomerResult =
-  | { ok: true; id: string }
+  /** profileId: the person made for a new customer who isn't a company */
+  | { ok: true; id: string; profileId?: string }
   | { ok: false; reason: 'notFound' | 'branchInvalid' }
   /** Another customer of the shop has this number. */
   | { ok: false; reason: 'mobileTaken'; holderId: string };
@@ -331,9 +348,7 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
 
     if (!id || !existing) {
       const created = await tx.customer.create({ data: { ...data, ...consent }, select: { id: true } });
-      if (!input.isCompany) {
-        await tx.customerProfile.create({ data: { customerId: created.id, name: input.name, relation: 'self' } });
-      }
+      const self = input.isCompany ? null : await tx.customerProfile.create({ data: { customerId: created.id, name: input.name, relation: 'self' }, select: { id: true } });
       await audit(tx, {
         actorId: viewer.staffId,
         action: 'customer.created',
@@ -341,7 +356,7 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
         entityId: created.id,
         after: { homeBranchId: data.homeBranchId, channel: data.channel, marketingConsent: data.marketingConsent, isCompany: data.isCompany },
       });
-      return { ok: true, id: created.id };
+      return self ? { ok: true, id: created.id, profileId: self.id } : { ok: true, id: created.id };
     }
 
     const changed = CUSTOMER_FIELDS.filter((f) => existing[f] !== data[f]);
@@ -436,7 +451,7 @@ export type MeasureError = 'format' | 'range';
 
 export type SaveMeasurementsResult =
   | { ok: true; setId: string; changed: Measure[]; warnings: Warning[]; first: boolean }
-  /** Same values and source as the latest set, which is still valid: nothing to save. */
+  /** Same values and source as the latest set (or any source, with confirmsValid), which is still valid: nothing to save. */
   | { ok: false; reason: 'notFound' | 'unchanged' }
   | { ok: false; reason: 'invalid'; errors: Partial<Record<Measure, MeasureError>> };
 
@@ -450,6 +465,11 @@ export interface MeasurementsInput {
    * reads as that set's keeps its exact millimetres, so saving in inches moves nothing untouched.
    */
   basedOn: string | null;
+  /**
+   * The phone's steps: values equal to the latest set's, while it is still valid, are only
+   * confirmed, whatever its source, and nothing is saved (the prototype: "You only confirm them").
+   */
+  confirmsValid?: boolean;
 }
 
 const SET_SELECT = { id: true, takenAt: true, source: true, ...MEASURE_SELECT } as const;
@@ -519,7 +539,8 @@ export async function saveMeasurements(viewer: Viewer, customerId: string, profi
     if (Object.keys(errors).length) return { ok: false, reason: 'invalid', errors };
 
     const changed = latest ? changedMeasures(measuresOf(latest), values) : [...MEASURES];
-    if (latest && !changed.length && latest.source === input.source && freshness(latest, childNow(profile.birthYear, now), now).state === 'valid') {
+    const sameSource = latest?.source === input.source || input.confirmsValid === true;
+    if (latest && !changed.length && sameSource && freshness(latest, childNow(profile.birthYear, now), now).state === 'valid') {
       return { ok: false, reason: 'unchanged' };
     }
     const setId = await addSet(tx, viewer, customerId, profileId, input.source, values, changed, now);

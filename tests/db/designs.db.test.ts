@@ -17,6 +17,7 @@ import {
   customerDesigns,
   getDesign,
   LINKS_PER_DAY,
+  openDesignId,
   saveDesign,
   sendDesign,
   stopLink,
@@ -583,6 +584,28 @@ describe('approval at the counter', () => {
     } finally {
       await withTenant(shop.tenantId, (tx) => tx.garmentType.updateMany({ where: { code: 'thobe' }, data: { active: true } }));
     }
+  });
+});
+
+describe('an order on the phone', () => {
+  it('continues the person’s latest design not approved yet, until it is approved', async () => {
+    const person = await newCustomer();
+    expect(await openDesignId(reception, person.customerId, person.profileId)).toBeNull();
+    const first = await createDesign(reception, person.customerId, person.profileId, specFields(spec()));
+    const second = await createDesign(reception, person.customerId, person.profileId, specFields(spec({}, { fit: 'loose' })));
+    if (!first.ok || !second.ok) throw new Error('designs not created');
+    expect(await openDesignId(reception, person.customerId, person.profileId)).toBe(second.id);
+
+    const d = await designOf(second.id);
+    expect(await approveAtCounter(reception, { id: second.id, revision: d.revision }, d.price?.total ?? 0, files())).toMatchObject({ ok: true });
+    expect(await openDesignId(reception, person.customerId, person.profileId)).toBe(first.id);
+
+    // Another person of the customer, and another shop, have no open design here.
+    const son = await withTenant(shop.tenantId, (tx) => tx.customerProfile.create({ data: { customerId: person.customerId, name: 'سعود', relation: 'son' } }));
+    expect(await openDesignId(reception, person.customerId, son.id)).toBeNull();
+    expect(await openDesignId(foreign, person.customerId, person.profileId)).toBeNull();
+    expect(await openDesignId(reception, 'not-an-id', person.profileId)).toBeNull();
+    await expect(openDesignId(tailor, person.customerId, person.profileId)).rejects.toThrow(PermissionError);
   });
 });
 
