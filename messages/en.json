@@ -93,7 +93,8 @@
   "sms": {
     "signInCode": "Your Khayt sign-in code: {code}\nDo not share it with anyone.",
     "invitation": "{shop} added you to their team on Khayt. Sign in with this mobile number at: {url}",
-    "designApproval": "{shop}: your thobe design {no} is ready to review and approve."
+    "designApproval": "{shop}: your thobe design {no} is ready to review and approve.",
+    "receipt": "{shop}: thank you. The receipt for your order {no}:"
   },
   "auth": {
     "hero": {
@@ -301,7 +302,8 @@
       "phone": "Phone number",
       "address": "Address",
       "active": "The branch is open",
-      "created": "Branch added."
+      "created": "Branch added.",
+      "addressHint": "A showroom’s tax invoices print its address, and need it."
     },
     "errors": {
       "notFound": "This branch was not found.",
@@ -361,6 +363,11 @@
       "body": "Commercial registration and VAT numbers, for tax invoices.",
       "action": "Complete the details"
     },
+    "addresses": {
+      "title": "Showroom addresses",
+      "body": "Each showroom’s address, which its tax invoices print.",
+      "action": "Add addresses"
+    },
     "prices": {
       "title": "Thobe prices",
       "body": "The thobe’s price and its extras, so the studio can price every design.",
@@ -406,7 +413,7 @@
       "company": "Company",
       "more": "Showing the first {count}. Type more of the name or number to narrow it down.",
       "none": "No customer matches.",
-      "empty": "No customers yet. Start from the customer's mobile number at the counter."
+      "empty": "No customers yet. Start from the customer’s mobile number at the counter."
     },
     "form": {
       "title": "Customer details",
@@ -422,7 +429,7 @@
       "notes": "Preferences and notes",
       "notesHint": "For the shop only; the customer never sees them.",
       "company": "Company account",
-      "companyHint": "The company's invoices carry its name and VAT number.",
+      "companyHint": "The company’s tax invoices carry its name, address and VAT number.",
       "vatNumber": "Company VAT number",
       "poNumber": "Purchase order number",
       "save": "Save customer",
@@ -431,7 +438,9 @@
       "mobileTaken": "Another customer of your shop has this number.",
       "openHolder": "Open their profile",
       "branchInvalid": "Choose an open showroom.",
-      "notFound": "This customer no longer exists."
+      "notFound": "This customer no longer exists.",
+      "address": "Company address",
+      "addressHint": "Printed on the company’s tax invoices, which need it."
     },
     "channels": {
       "whatsapp": "WhatsApp",
@@ -478,7 +487,7 @@
       "title": "Measurements",
       "people": "People",
       "addPerson": "Add a person",
-      "editPerson": "Edit {name}'s details",
+      "editPerson": "Edit {name}’s details",
       "noPeople": "No people in this profile yet. Add a person or a standard size to take measurements.",
       "source": "How they were taken",
       "hint": "Changes are saved as a new version. Earlier versions are kept.",
@@ -490,7 +499,7 @@
       "format": "Enter a number, like 148 or 61.5.",
       "range": "Between {min} and {max} {unit}.",
       "delta": "{delta} from the previous version",
-      "figure": "Thobe figure with {name}'s measurements",
+      "figure": "Thobe figure with {name}’s measurements",
       "history": "Version history",
       "current": "Current version",
       "earlier": "Earlier version",
@@ -533,15 +542,15 @@
       "notMeasured": "There are no real measurements to check. Take all of them."
     },
     "profile": {
-      "addTitle": "Add a person to {name}'s profile",
-      "editTitle": "{name}'s details",
+      "addTitle": "Add a person to {name}’s profile",
+      "editTitle": "{name}’s details",
       "name": "Name",
       "relation": "Relation",
       "birthYear": "Birth year",
       "birthYearHint": "For children: measurements need a re-check after 6 months instead of 12.",
       "save": "Save",
       "created": "{name} was added. Take the measurements now.",
-      "saved": "The person's details were saved.",
+      "saved": "The person’s details were saved.",
       "remove": "Remove this person",
       "removeHint": "A person added by mistake can be removed while they have no measurements.",
       "removed": "The person was removed.",
@@ -574,13 +583,16 @@
     },
     "delete": {
       "title": "Delete {name}",
-      "body": "This deletes the customer, every person in their profile and their measurement history for good. It cannot be undone.",
+      "body": "This deletes the customer, every person in their profile, their measurement history and their designs for good. It cannot be undone.",
       "keeps": "The audit log keeps that a customer was deleted and by whom, without their name or number.",
       "confirm": "I understand this is permanent",
       "mustConfirm": "Confirm that you understand this is permanent.",
       "submit": "Delete for good",
       "done": "The customer and their data were deleted.",
-      "hasOrders": "This customer has orders, so they can't be deleted yet. Deleting a customer with orders comes with payments and invoices (M6), which keep the shop's tax records."
+      "keepsOrders": "The shop keeps their {count, plural, one {order} other {# orders}}, with payments and tax invoices, for its records: without their name, number, measurements or notes.",
+      "open": "This customer has {count, plural, one {an open order} other {# open orders}}. Hand {count, plural, one {it} other {them}} over or cancel {count, plural, one {it} other {them}} first.",
+      "owed": "This customer still owes {amount}. The shop keeps their details until it is paid.",
+      "doneKept": "The customer and their data were deleted. Their orders and invoices stay, without it."
     },
     "orders": {
       "title": "Orders",
@@ -1350,7 +1362,13 @@
         "paid": "Payment of {amount} · {method}",
         "handed_over": "Handed over with the pickup code",
         "handed_over_delivery": "Delivered by the shop’s driver, with the pickup code",
-        "owed": "{text}. {amount} owed by the customer"
+        "owed": "{text}. {amount} owed by the customer",
+        "invoiced": "Simplified tax invoice {number} issued",
+        "invoiced_standard": "Tax invoice {number} issued",
+        "credited": "Credit note {number} issued for invoice {invoice}",
+        "receipt_sent": "Receipt link sent to the customer",
+        "receipt_failed": "Receipt link made; the message could not be sent",
+        "receipt_stopped": "Receipt link stopped"
       },
       "changes": {
         "title": "Changes",
@@ -1387,15 +1405,78 @@
         },
         "cancel": {
           "title": "Cancel the order",
-          "lead": "Only before any piece is cut, and when nothing was paid. The order stays in the list, marked cancelled.",
+          "lead": "Only before any piece is cut. The order stays in the list, marked cancelled.",
           "reason": "Reason",
           "submit": "Cancel order",
           "done": "Order cancelled.",
           "started": "A piece has gone to cutting, so the order can’t be cancelled.",
-          "paid": "Money was paid on this order. Cancelling it with a refund and a credit note comes with payments and invoices (M6).",
-          "closed": "This order is already cancelled."
+          "closed": "This order is already cancelled.",
+          "refund": "Given back: {amount}",
+          "refundHint": "Everything paid on this order is given back, recorded with your name.",
+          "refundMethod": "Given back by",
+          "creditNote": "Invoice {number} is cancelled with a credit note.",
+          "doneRefunded": "Order cancelled and {amount} given back.",
+          "doneCredit": "Order cancelled. Credit note {number} issued.",
+          "doneBoth": "Order cancelled, {amount} given back and credit note {number} issued.",
+          "method": "Choose how the money is given back.",
+          "changed": "A payment was recorded since this page opened. Check the amount and cancel again."
         }
-      }
+      },
+      "invoice": {
+        "title": "Tax invoice",
+        "kinds": {
+          "simplified": "Simplified tax invoice",
+          "standard": "Tax invoice",
+          "credit": "Credit note"
+        },
+        "cancelledBy": "Cancelled by {number}",
+        "creditFor": "Cancels invoice {number}. Reason:",
+        "missing": "This order has no tax invoice yet. It needs:",
+        "gaps": {
+          "vatNumber": "The shop’s VAT number",
+          "address": "This showroom’s address",
+          "buyerAddress": "The company’s address"
+        },
+        "addInSetup": "Add it in Setup",
+        "addOnCustomer": "Add it to the customer",
+        "ownerAdds": "the owner adds it in Setup",
+        "ready": "This order has no tax invoice yet. Everything it needs is there now: issue it, dated today.",
+        "issue": "Issue the tax invoice",
+        "issuedNow": "Invoice {number} issued.",
+        "errors": {
+          "gaps": "Something the invoice needs is still missing.",
+          "cancelled": "This order is cancelled.",
+          "free": "Nothing is charged on this order, so it has no invoice.",
+          "invoiced": "This order already has its invoice."
+        }
+      },
+      "receipt": {
+        "title": "Receipt link",
+        "none": "No receipt link sent yet.",
+        "open": "Sent on {date}. It opens until {until}.",
+        "opened": "The customer opened it on {date}.",
+        "stopped": "The link is stopped: the customer can no longer open it.",
+        "expired": "The link expired on {date}.",
+        "noMobile": "The customer has no mobile number: they keep the printed receipt.",
+        "noMessages": "The customer takes the printed receipt only.",
+        "send": "Send the receipt link",
+        "sendAgain": "Send a new link",
+        "stop": "Stop the link",
+        "sentNow": "A new receipt link went to the customer. The one before no longer opens.",
+        "stoppedNow": "Link stopped.",
+        "sentAtHandover": "The receipt link went to the customer by text message.",
+        "failedAtHandover": "The receipt link couldn’t be sent. Send it again from the Payments tab.",
+        "errors": {
+          "notDelivered": "The receipt link goes once the order is handed over.",
+          "noMobile": "The customer has no mobile number.",
+          "noMessages": "The customer takes the printed receipt only.",
+          "dailyLimit": "The shop has sent as many receipt links as it may today. Try again tomorrow.",
+          "tooSoon": "Wait {seconds, plural, one {# second} other {# seconds}} before sending another link.",
+          "notSent": "The new link was made, but the message couldn’t be sent. Try again in a minute.",
+          "noLink": "There is no open link to stop."
+        }
+      },
+      "deletedCustomer": "Deleted customer"
     },
     "print": {
       "tag": "Order tag",
@@ -1412,7 +1493,8 @@
       "stage": "Stage",
       "doneBy": "Done by",
       "date": "Date",
-      "printed": "Printed on {date} by {name}"
+      "printed": "Printed on {date} by {name}",
+      "receipt": "Receipt"
     }
   },
   "fittings": {
@@ -1600,9 +1682,10 @@
     }
   },
   "finance": {
-    "lead": "Balances still to collect, and each showroom’s daily cash close.",
+    "lead": "Tax invoices, balances still to collect, and each showroom’s daily cash close.",
     "tabs": {
       "label": "Finance",
+      "invoices": "Invoices",
       "balances": "Balances",
       "cash": "Cash close"
     },
@@ -1684,6 +1767,138 @@
         "closed": "Today’s drawer is already closed.",
         "notFound": "This showroom is no longer here."
       }
+    },
+    "invoices": {
+      "title": "Tax invoices, VAT 15% included",
+      "month": "Month",
+      "label": "The month’s invoices",
+      "invoiced": "Invoiced",
+      "invoicedCount": "{count, plural, one {# invoice} other {# invoices}}",
+      "credited": "Credit notes",
+      "creditedCount": "{count, plural, one {# credit note} other {# credit notes}}",
+      "vat": "VAT after credit notes",
+      "vatSub": "Before VAT: {amount}",
+      "columns": {
+        "document": "Invoice",
+        "date": "Date",
+        "order": "Order",
+        "customer": "Customer",
+        "net": "Before VAT",
+        "vat": "VAT",
+        "total": "Total",
+        "paid": "Paid",
+        "state": "State"
+      },
+      "states": {
+        "paid": "Paid",
+        "partPaid": "Part paid",
+        "unpaid": "Unpaid",
+        "cancelled": "Cancelled by {number}",
+        "credit": "Credit note for {number}"
+      },
+      "deleted": "Deleted customer",
+      "none": "No invoice this month.",
+      "noVat": "Tax invoices need the shop’s VAT number.",
+      "addVat": "Add it in Setup",
+      "csv": "Download the list (CSV)",
+      "zip": "Download the PDFs (ZIP)",
+      "exportHint": "Every invoice and credit note of the month, for your accountant and your records. The PDFs take a moment for a busy month.",
+      "csvColumns": {
+        "type": "Document",
+        "number": "Number",
+        "date": "Issue date",
+        "time": "Issue time",
+        "order": "Order",
+        "customer": "Buyer",
+        "buyerVat": "Buyer VAT No.",
+        "net": "Before VAT (SAR)",
+        "vat": "VAT (SAR)",
+        "total": "Total (SAR)",
+        "original": "Original invoice",
+        "reason": "Reason",
+        "file": "PDF file"
+      },
+      "types": {
+        "simplified": "Simplified tax invoice",
+        "standard": "Tax invoice",
+        "creditSimplified": "Simplified credit note",
+        "creditStandard": "Credit note"
+      }
     }
+  },
+  "invoiceDocument": {
+    "simplified": "Simplified Tax Invoice",
+    "standard": "Tax Invoice",
+    "creditSimplified": "Simplified Credit Note",
+    "creditStandard": "Credit Note",
+    "receipt": "Receipt",
+    "notInvoice": "Not a tax invoice",
+    "number": "Invoice No.",
+    "noteNumber": "Credit note No.",
+    "issued": "Issue date",
+    "time": "Time",
+    "order": "Order",
+    "vatNumber": "VAT No.",
+    "crNumber": "CR No.",
+    "address": "Address",
+    "phone": "Phone",
+    "seller": "Seller",
+    "buyer": "Buyer",
+    "po": "PO No.",
+    "item": "Item",
+    "qty": "Qty",
+    "unitPrice": "Unit price",
+    "unitPriceNet": "Unit price excl. VAT",
+    "net": "Taxable amount",
+    "vatRate": "VAT rate",
+    "vat": "VAT",
+    "lineTotal": "Total incl. VAT",
+    "totalNet": "Total excl. VAT",
+    "totalVat": "VAT {rate}%",
+    "totalGross": "Total incl. VAT",
+    "total": "Total",
+    "includesVat": "Amount includes VAT",
+    "currency": "Amounts in SAR",
+    "original": "Original invoice",
+    "reason": "Reason",
+    "rush": "Rush",
+    "free": "Free",
+    "customer": "Customer",
+    "paid": "Paid",
+    "balance": "Balance due",
+    "promised": "Ready by",
+    "pickupCode": "Pickup code",
+    "keep": "Keep this receipt: it collects your order.",
+    "invoiceRef": "Tax invoice {number}",
+    "thanks": "Thank you",
+    "demo": "Demo shop: invented data, not a real tax invoice"
+  },
+  "receiptLink": {
+    "title": "Your receipt",
+    "order": "Order {number}",
+    "taken": "Ordered on {date}",
+    "handedOver": "Handed over on {date}",
+    "cancelled": "This order was cancelled on {date}.",
+    "items": "Your order",
+    "total": "Total",
+    "vatIncluded": "Prices include 15% VAT.",
+    "paid": "Paid",
+    "balance": "Still to pay",
+    "settled": "Paid in full.",
+    "payments": "Payments",
+    "documents": "Tax invoice",
+    "kinds": {
+      "simplified": "Simplified tax invoice",
+      "standard": "Tax invoice",
+      "credit": "Credit note"
+    },
+    "pdf": "PDF",
+    "worksUntil": "This link works until {date}.",
+    "stoppedTitle": "This link no longer works",
+    "stoppedBody": "The shop stopped this link. Ask the shop for your receipt if you need it.",
+    "expiredTitle": "This link has expired",
+    "expiredBody": "Receipt links work for {days} days. Ask the shop for your receipt if you need it.",
+    "printFailed": "The document couldn’t be made. Try again in a minute.",
+    "demo": "This is a demo shop: its data and invoices are invented."
   }
 }

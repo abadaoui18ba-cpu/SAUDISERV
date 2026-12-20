@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { productionAction } from '@/app/actions/production';
 import { ButtonForm, CancelForm, DeliveryForm, FittingForm, PromisedForm } from '@/components/orders/OrderChanges';
+import { InvoiceCard, ReceiptLinkCard } from '@/components/orders/OrderDocuments';
 import { HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
@@ -22,6 +23,7 @@ import { Note } from '@/components/ui/Note';
 import { SegLinks } from '@/components/ui/SegLinks';
 import { riyadhDay, riyadhTime } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
+import { invoiceNumber, type InvoiceType } from '@/domain/invoice';
 import { fromMm, MEASURES, type Unit } from '@/domain/measurements';
 import { orderNumber, parseOrderNumber, vatIncluded, type Stage } from '@/domain/order';
 import { isWorkStage } from '@/domain/production';
@@ -33,7 +35,18 @@ import { getOrder, type OrderEventDetail, type OrderItemView, type OrderView } f
 import { measurementUnit } from '@/server/preferences';
 import { orderProduction } from '@/server/production';
 import { requireSection, type Viewer } from '@/server/viewer';
-import { bookFittingAction, cancelOrderAction, changeDeliveryAction, changePromisedAction, closeFittingAction, handOverAction, recordPaymentAction } from '../actions';
+import {
+  bookFittingAction,
+  cancelOrderAction,
+  changeDeliveryAction,
+  changePromisedAction,
+  closeFittingAction,
+  handOverAction,
+  issueInvoiceAction,
+  recordPaymentAction,
+  sendReceiptAction,
+  stopReceiptAction,
+} from '../actions';
 
 type Params = Promise<{ number: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -99,7 +112,15 @@ export default async function OrderPage({ params, searchParams }: { params: Para
       ) : null}
       {query.done === 'handed' && order.deliveredAt ? (
         <Note tone={order.balance > 0 ? 'late' : 'good'} icon="check">
-          <span role="status">{handedText(order, locale, t)}</span>
+          <span role="status">
+            {handedText(order, locale, t)}
+            {query.receipt === 'sent' ? ` ${t('page.receipt.sentAtHandover')}` : null}
+          </span>
+        </Note>
+      ) : null}
+      {query.done === 'handed' && query.receipt === 'failed' ? (
+        <Note tone="bad" icon="alert">
+          <span role="alert">{t('page.receipt.failedAtHandover')}</span>
         </Note>
       ) : null}
       {order.cancelledAt ? (
@@ -113,7 +134,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           {tab === 'overview' ? <Overview order={order} seesCustomers={seesCustomers} seesStudio={canOpen(viewer.role, 'studio')} locale={locale} t={t} /> : null}
           {tab === 'production' ? <Production order={order} viewer={viewer} locale={locale} t={t} /> : null}
           {tab === 'measurements' ? <MeasurementsTab order={order} locale={locale} t={t} /> : null}
-          {tab === 'payments' ? <Payments order={order} locale={locale} t={t} /> : null}
+          {tab === 'payments' ? <Payments order={order} viewer={viewer} locale={locale} t={t} /> : null}
           {tab === 'timeline' ? <Timeline order={order} locale={locale} t={t} /> : null}
         </div>
         {hasChanges(order, open) ? <Changes order={order} open={open} locale={locale} t={t} /> : null}
@@ -143,6 +164,10 @@ function Header({ order, printSheet, locale, t }: { order: OrderView; printSheet
           {order.cancelledAt ? null : (
             <span className="ms-auto flex flex-wrap gap-2">
               {/* Plain links: the PDFs are made on request, never prefetched. */}
+              <a href={`/orders/${order.number}/receipt`} target="_blank" rel="noopener" className={buttonClass('secondary', 'sm')}>
+                <Icon name="print" size={16} />
+                {t('print.receipt')}
+              </a>
               <a href={`/orders/${order.number}/tag`} target="_blank" rel="noopener" className={buttonClass('secondary', 'sm')}>
                 <Icon name="print" size={16} />
                 {t('print.tag')}
@@ -157,7 +182,7 @@ function Header({ order, printSheet, locale, t }: { order: OrderView; printSheet
           )}
         </p>
         <h1 className="m-0 text-[28px] leading-tight font-semibold max-wide:text-2xl">
-          <bdi>{order.customer.name}</bdi>
+          {order.customer.deleted ? t('page.deletedCustomer') : <bdi>{order.customer.name}</bdi>}
         </h1>
         <p className="m-0 text-muted">
           {items} ·{' '}
@@ -182,7 +207,9 @@ async function Overview({ order, seesCustomers, seesStudio, locale, t }: { order
       <bdi dir="ltr">{orderNumber(n)}</bdi>
     </Link>
   );
-  const who = (
+  const who = customer.deleted ? (
+    <span className="text-muted">{t('page.deletedCustomer')}</span>
+  ) : (
     <>
       {seesCustomers ? (
         <Link href={`/customers/${customer.id}?p=${profile.id}`} className="text-info underline underline-offset-[3px]">
@@ -496,7 +523,7 @@ function handedText(order: OrderView, locale: string, t: T): string {
   return t(order.delivery ? 'page.handoverForm.doneDeliveryOwed' : 'page.handoverForm.doneOwed', { amount: formatMoney(order.balance, locale) });
 }
 
-async function Payments({ order, locale, t }: { order: OrderView; locale: string; t: T }) {
+async function Payments({ order, viewer, locale, t }: { order: OrderView; viewer: Viewer; locale: string; t: T }) {
   const rows: { term: ReactNode; value: ReactNode; key: string }[] = order.items.map((i) => ({
     key: i.id,
     term: t('page.payments.line', { quantity: i.quantity, price: formatMoney(i.unitPrice, locale) }),
@@ -519,13 +546,18 @@ async function Payments({ order, locale, t }: { order: OrderView; locale: string
       <Card title={t('page.payments.table')} titleId="payments-title">
         {order.payments.length ? (
           <CardTable label={t('page.payments.table')}>
-            <table className="k-table" aria-labelledby="payments-title">
+            {/* On a phone the date and who took it go under the payment, so that the table fits without scrolling. */}
+            <table className="k-table max-wide:min-w-0" aria-labelledby="payments-title">
               <thead>
                 <tr>
-                  <th scope="col">{t('page.payments.date')}</th>
+                  <th scope="col" className="max-wide:hidden">
+                    {t('page.payments.date')}
+                  </th>
                   <th scope="col">{t('page.payments.kind')}</th>
                   <th scope="col">{t('page.payments.method')}</th>
-                  <th scope="col">{t('page.payments.by')}</th>
+                  <th scope="col" className="max-wide:hidden">
+                    {t('page.payments.by')}
+                  </th>
                   <th scope="col" className="n">
                     {t('page.payments.amount')}
                   </th>
@@ -534,13 +566,18 @@ async function Payments({ order, locale, t }: { order: OrderView; locale: string
               <tbody>
                 {order.payments.map((p) => (
                   <tr key={p.id}>
-                    <td>{formatDate(p.at, locale)}</td>
-                    <td>{t(`page.payments.kinds.${p.kind}`)}</td>
-                    <td>{t(`methods.${p.method}`)}</td>
+                    <td className="max-wide:hidden">{formatDate(p.at, locale)}</td>
                     <td>
+                      {t(`page.payments.kinds.${p.kind}`)}
+                      <small className="block text-[12.5px] text-muted wide:hidden">
+                        {formatDate(p.at, locale)} · <bdi>{localName(locale, p.staffNameAr, p.staffNameEn)}</bdi>
+                      </small>
+                    </td>
+                    <td>{t(`methods.${p.method}`)}</td>
+                    <td className="max-wide:hidden">
                       <bdi>{localName(locale, p.staffNameAr, p.staffNameEn)}</bdi>
                     </td>
-                    <td className="n">{formatMoney(p.amount, locale)}</td>
+                    <td className="n whitespace-nowrap">{formatMoney(p.amount, locale)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -555,6 +592,16 @@ async function Payments({ order, locale, t }: { order: OrderView; locale: string
           <PaymentForm action={recordPaymentAction.bind(null, order.id)} balance={order.balance} />
         </Card>
       ) : null}
+      <InvoiceCard
+        order={order}
+        issue={order.canEdit ? issueInvoiceAction.bind(null, order.id) : null}
+        may={{ setup: canOpen(viewer.role, 'settings'), customers: canOpen(viewer.role, 'customers') }}
+      />
+      <ReceiptLinkCard
+        order={order}
+        send={order.canHandOver ? sendReceiptAction.bind(null, order.id) : null}
+        stop={order.canHandOver ? stopReceiptAction.bind(null, order.id) : null}
+      />
     </>
   );
 }
@@ -575,6 +622,10 @@ const DOT: Record<OrderEventDetail['kind'], string> = {
   fitting_done: 'bg-good',
   delivery_changed: 'bg-info',
   cancelled: 'bg-bad',
+  invoiced: 'bg-info',
+  credited: 'bg-late',
+  receipt_sent: 'bg-info',
+  receipt_stopped: 'bg-late',
   stage_done: 'bg-good',
   stage_redone: 'bg-good',
   stage_back: 'bg-late',
@@ -597,6 +648,7 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
     if (d.stage === 'qc' && d.kind === 'stage_done') return worker ? t('page.timeline.passed_check_by', { worker }) : t('page.timeline.passed_check');
     return worker ? t(`page.timeline.${d.kind}_by`, { stage: stage(d.stage), worker }) : t(`page.timeline.${d.kind}`, { stage: stage(d.stage) });
   };
+  const docNumber = (type: InvoiceType, n: number | null) => isolate(n === null ? '–' : invoiceNumber(type, n));
   const ofPiece = (d: { piece: number | null }, line: string) => (d.piece === null ? line : t('page.timeline.piece', { piece: d.piece, text: line }));
   const text = (d: OrderEventDetail): string => {
     switch (d.kind) {
@@ -625,6 +677,14 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
         return t(d.delivery ? 'page.timeline.delivery_on' : 'page.timeline.delivery_off');
       case 'cancelled':
         return t('page.timeline.cancelled', { reason: d.reason ?? '–' });
+      case 'invoiced':
+        return t(d.invoiceKind === 'standard' ? 'page.timeline.invoiced_standard' : 'page.timeline.invoiced', { number: docNumber('invoice', d.number) });
+      case 'credited':
+        return t('page.timeline.credited', { number: docNumber('credit_note', d.number), invoice: docNumber('invoice', d.invoice) });
+      case 'receipt_sent':
+        return t(d.delivered ? 'page.timeline.receipt_sent' : 'page.timeline.receipt_failed');
+      case 'receipt_stopped':
+        return t('page.timeline.receipt_stopped');
       case 'stage_done':
       case 'stage_redone':
         return ofPiece(d, finished(d));
@@ -720,13 +780,17 @@ function Changes({ order, open, locale, t }: { order: OrderView; open: boolean; 
             <DeliveryForm action={changeDeliveryAction.bind(null, order.id)} delivery={order.delivery} note={order.deliveryNote} />
           </Card>
           <Card title={t('page.changes.cancel.title')} titleId="change-cancel">
-            {order.cancellable && order.paid === 0 ? (
+            {order.cancellable ? (
               <>
                 <p className="m-0 text-[12.5px] text-muted">{t('page.changes.cancel.lead')}</p>
-                <CancelForm action={cancelOrderAction.bind(null, order.id)} />
+                <CancelForm
+                  action={cancelOrderAction.bind(null, order.id)}
+                  refund={Math.max(0, order.paid)}
+                  invoice={order.invoices.find((i) => i.type === 'invoice' && !i.creditedBy)?.number ?? null}
+                />
               </>
             ) : (
-              <p className="m-0 text-[12.5px] text-muted">{order.cancellable ? t('page.changes.cancel.paid') : t('page.changes.cancel.started')}</p>
+              <p className="m-0 text-[12.5px] text-muted">{t('page.changes.cancel.started')}</p>
             )}
           </Card>
         </>

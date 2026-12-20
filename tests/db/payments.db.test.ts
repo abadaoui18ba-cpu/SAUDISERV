@@ -141,7 +141,7 @@ describe('payments after the deposit', () => {
     expect(await recordPayment(reception, o.id, 100, 'cash')).toEqual({ ok: false, reason: 'nothingDue' });
 
     const cancelled = await abayaOrder(shop.branchId, null);
-    expect(await cancelOrder(owner, cancelled.id, 'غيّر رأيه')).toMatchObject({ ok: true });
+    expect(await cancelOrder(owner, cancelled.id, { reason: 'غيّر رأيه', refund: null })).toMatchObject({ ok: true });
     expect(await recordPayment(reception, cancelled.id, 1_000, 'cash')).toEqual({ ok: false, reason: 'cancelled' });
     expect(await recordPayment(reception, randomUUID(), 1_000, 'cash')).toEqual({ ok: false, reason: 'notFound' });
     expect(await recordPayment(reception, 'not-an-id', 1_000, 'cash')).toEqual({ ok: false, reason: 'notFound' });
@@ -166,16 +166,18 @@ describe('handing an order over (rule 9)', () => {
 
     // The code as an Arabic keyboard types it.
     const arabic = o.pickupCode.replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[Number(d)] ?? d);
-    expect(await handOver(reception, o.id, hand(arabic, { paid: ABAYA - 10_000, method: 'mada' }))).toEqual({ ok: true, number: o.number, owed: 0 });
+    expect(await handOver(reception, o.id, hand(arabic, { paid: ABAYA - 10_000, method: 'mada' }))).toEqual({ ok: true, number: o.number, owed: 0, receipt: 'sent' });
 
     const view = await getOrder(owner, String(o.number));
     expect(view).toMatchObject({ state: 'delivered', stage: 'done', balance: 0, paid: ABAYA });
     expect(view?.deliveredAt).toBeInstanceOf(Date);
     expect(view?.items.every((i) => i.stage === 'done')).toBe(true);
+    // Then the receipt link went to the customer by text message.
     const events = await eventsOf(o.id);
-    expect(events.slice(-2)).toEqual([
+    expect(events.slice(-3)).toEqual([
       { kind: 'paid', data: { amount: ABAYA - 10_000, method: 'mada' }, staffId: reception.staffId },
       { kind: 'handed_over', data: { owed: 0, delivery: false }, staffId: reception.staffId },
+      { kind: 'receipt_sent', data: { delivered: true }, staffId: reception.staffId },
     ]);
     expect((await auditOf(o.id)).at(-1)).toMatchObject({ action: 'order.handed_over', actorId: reception.staffId, after: { number: o.number, owed: 0, delivery: false } });
 
@@ -189,11 +191,11 @@ describe('handing an order over (rule 9)', () => {
     expect(await handOver(reception, o.id, hand(o.pickupCode))).toEqual({ ok: false, reason: 'owe' });
     expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).toEqual({ ok: false, reason: 'tooMuch' });
     expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cheque', owe: true }))).toEqual({ ok: false, reason: 'method' });
-    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cash', owe: true }))).toEqual({ ok: true, number: o.number, owed: ABAYA - 16_000 });
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'cash', owe: true }))).toEqual({ ok: true, number: o.number, owed: ABAYA - 16_000, receipt: 'sent' });
 
     const view = await getOrder(owner, String(o.number));
     expect(view).toMatchObject({ state: 'delivered', paid: 16_000, balance: ABAYA - 16_000 });
-    expect((await eventsOf(o.id)).at(-1)).toEqual({ kind: 'handed_over', data: { owed: ABAYA - 16_000, delivery: false }, staffId: reception.staffId });
+    expect((await eventsOf(o.id)).filter((e) => e.kind === 'handed_over')).toEqual([{ kind: 'handed_over', data: { owed: ABAYA - 16_000, delivery: false }, staffId: reception.staffId }]);
 
     // What is owed is paid later, at the counter.
     expect(await recordPayment(reception, o.id, ABAYA - 16_000, 'cash')).toMatchObject({ ok: true, balance: 0 });
@@ -204,14 +206,14 @@ describe('handing an order over (rule 9)', () => {
     await withTenant(shop.tenantId, (tx) => tx.order.update({ where: { id: o.id }, data: { delivery: true } }));
     await ready(o.id);
     expect(await handOver(driver, o.id, hand(o.pickupCode, { paid: ABAYA - 10_000, method: 'cash' }))).toMatchObject({ ok: true, owed: 0 });
-    expect((await eventsOf(o.id)).at(-1)).toMatchObject({ kind: 'handed_over', data: { owed: 0, delivery: true }, staffId: driver.staffId });
+    expect((await eventsOf(o.id)).filter((e) => e.kind === 'handed_over')).toEqual([{ kind: 'handed_over', data: { owed: 0, delivery: true }, staffId: driver.staffId }]);
   });
 
   it('refuses a cancelled order, and those who don’t hand orders over', async () => {
     const o = await abayaOrder(shop.branchId, null);
     await expect(handOver(tailor, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).rejects.toBeInstanceOf(PermissionError);
     expect(await handOver(foreign, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).toEqual({ ok: false, reason: 'notFound' });
-    expect(await cancelOrder(owner, o.id, 'لم يحضر')).toMatchObject({ ok: true });
+    expect(await cancelOrder(owner, o.id, { reason: 'لم يحضر', refund: null })).toMatchObject({ ok: true });
     await ready(o.id);
     expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA, method: 'cash' }))).toEqual({ ok: false, reason: 'cancelled' });
   });

@@ -631,7 +631,7 @@ describe("the customer's data", () => {
     expect(data?.designs[0]?.approvals[0]?.image).toMatch(/^data:image\/png;base64,/);
 
     const keys = await withTenant(shop.tenantId, (tx) => tx.designApproval.findFirstOrThrow({ where: { designId: id }, select: { signatureKey: true, imageKey: true } }));
-    expect(await deleteCustomer(owner, customerId)).toEqual({ ok: true });
+    expect(await deleteCustomer(owner, customerId)).toEqual({ ok: true, kept: 0 });
     expect(await getFile(keys.signatureKey ?? '')).toBeNull();
     expect(await getFile(keys.imageKey ?? '')).toBeNull();
     expect(await withTenant(shop.tenantId, (tx) => tx.design.count({ where: { customerId } }))).toBe(0);

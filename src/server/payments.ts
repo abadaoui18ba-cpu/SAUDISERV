@@ -18,7 +18,9 @@ import {
 import { can, canOpen } from '@/domain/roles';
 import { audit } from './audit';
 import { isUuid } from './ids';
-import { lockOrder, showrooms, type BranchOption } from './orders';
+import { lockOrder } from './locks';
+import { showrooms, type BranchOption } from './orders';
+import { sendReceiptAtHandover, type ReceiptSending } from './receipts';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './viewer';
 
@@ -109,7 +111,8 @@ export interface HandOverInput {
 }
 
 export type HandOverResult =
-  | { ok: true; number: number; owed: number }
+  /** receipt: whether the receipt link went to the customer by text message */
+  | { ok: true; number: number; owed: number; receipt: ReceiptSending }
   | { ok: false; reason: 'notFound' | 'cancelled' | 'delivered' | 'notReady' | 'code' | 'amount' | 'tooMuch' | 'owe' | 'method' };
 
 /**
@@ -121,7 +124,7 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
   assertHandOver(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
-  return withTenant(viewer.tenantId, async (tx): Promise<HandOverResult> => {
+  const done = await withTenant(viewer.tenantId, async (tx) => {
     await lockOrder(tx, orderId);
     const o = await tx.order.findUnique({
       where: { id: orderId },
@@ -137,18 +140,18 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
         items: { select: { stage: true, needsEmbroidery: true } },
       },
     });
-    if (!o) return { ok: false, reason: 'notFound' };
-    if (o.cancelledAt) return { ok: false, reason: 'cancelled' };
-    if (o.deliveredAt) return { ok: false, reason: 'delivered' };
-    if (!canHandOver({ cancelled: false, items: o.items })) return { ok: false, reason: 'notReady' };
-    if (!pickupCodeMatches(input.code, o.pickupCode)) return { ok: false, reason: 'code' };
+    if (!o) return { ok: false as const, reason: 'notFound' as const };
+    if (o.cancelledAt) return { ok: false as const, reason: 'cancelled' as const };
+    if (o.deliveredAt) return { ok: false as const, reason: 'delivered' as const };
+    if (!canHandOver({ cancelled: false, items: o.items })) return { ok: false as const, reason: 'notReady' as const };
+    if (!pickupCodeMatches(input.code, o.pickupCode)) return { ok: false as const, reason: 'code' as const };
 
     const balance = balanceOf(o.total, await paidSoFar(tx, o.id));
     const settled = settle(balance, input.paid, input.owe);
     if (!settled.ok) return settled;
     if (settled.paid > 0) {
       if (!can(viewer.role, 'takePayment')) throw new PermissionError('This role does not take payments');
-      if (!isPaymentMethod(input.method)) return { ok: false, reason: 'method' };
+      if (!isPaymentMethod(input.method)) return { ok: false as const, reason: 'method' as const };
       await receive(tx, viewer, o, { method: input.method, amount: settled.paid, at: now });
     }
     await tx.orderItem.updateMany({ where: { orderId: o.id }, data: { stage: 'done', problem: null } });
@@ -161,8 +164,17 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
       entityId: o.id,
       after: { number: o.number, owed: settled.owed, delivery: o.delivery },
     });
-    return { ok: true, number: o.number, owed: settled.owed };
+    return { ok: true as const, number: o.number, owed: settled.owed };
   });
+  if (!done.ok) return done;
+  // The receipt link goes after the handover is saved: a message that fails doesn't undo it.
+  let receipt: ReceiptSending = 'failed';
+  try {
+    receipt = await sendReceiptAtHandover(viewer.tenantId, orderId, viewer.staffId);
+  } catch (err) {
+    console.error('[receipt] not sent at the handover', err);
+  }
+  return { ...done, receipt };
 }
 
 /* ---------- cash close ---------- */

@@ -1,11 +1,12 @@
 'use client';
 
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
-import { CheckboxField, SubmitButton, TextArea, TextField } from '@/components/forms/fields';
+import { CheckboxField, SelectField, SubmitButton, TextArea, TextField } from '@/components/forms/fields';
 import type { FormAction } from '@/components/forms/state';
 import { Icon } from '@/components/ui/Icon';
-import { CANCEL_REASON_MAX, DEFAULT_FITTING_TIME, DELIVERY_NOTE_MAX } from '@/domain/order';
+import { CANCEL_REASON_MAX, DEFAULT_FITTING_TIME, DELIVERY_NOTE_MAX, PAYMENT_METHODS } from '@/domain/order';
+import { formatMoney } from '@/i18n/format';
 
 /**
  * The changes the counter makes on an order's page. Each form posts to its server action, which
@@ -110,11 +111,29 @@ export function DeliveryForm({ action, delivery, note }: { action: FormAction; d
 }
 
 /** Cancelling, with a reason: only before cutting and when nothing was paid. */
-export function CancelForm({ action }: { action: FormAction }) {
+/**
+ * Cancelling the order: the reason, and when money was paid, how all of it is given back. The
+ * amount the page showed goes with the form, so a payment made meanwhile stops it.
+ */
+export function CancelForm({ action, refund, invoice }: { action: FormAction; refund: number; invoice: string | null }) {
   const t = useTranslations('orders');
+  const locale = useLocale();
+  const methods = PAYMENT_METHODS.map((m) => ({ value: m, label: t(`methods.${m}`) }));
   return (
     <ActionForm action={action} className="flex flex-col gap-2">
       <TextArea name="reason" label={t('page.changes.cancel.reason')} maxLength={CANCEL_REASON_MAX} rows={2} />
+      {refund > 0 ? (
+        <>
+          <input type="hidden" name="refund" value={refund} />
+          <p className="m-0">
+            <b>{t('page.changes.cancel.refund', { amount: formatMoney(refund, locale) })}</b>
+            <br />
+            <span className="text-[12.5px] text-muted">{t('page.changes.cancel.refundHint')}</span>
+          </p>
+          <SelectField name="method" label={t('page.changes.cancel.refundMethod')} options={methods} defaultValue="cash" className="w-[190px]" />
+        </>
+      ) : null}
+      {invoice ? <p className="m-0 text-[12.5px] text-muted">{t('page.changes.cancel.creditNote', { number: invoice })}</p> : null}
       <SubmitButton variant="danger" className="self-start">
         <Icon name="x" size={16} />
         {t('page.changes.cancel.submit')}

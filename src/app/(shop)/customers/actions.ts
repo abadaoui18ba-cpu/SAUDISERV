@@ -1,14 +1,14 @@
 'use server';
 
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
-import { birthYearRange, CHANNELS, NOTES_MAX, PO_MAX, RELATIONS } from '@/domain/customer';
+import { ADDRESS_MAX, birthYearRange, CHANNELS, NOTES_MAX, PO_MAX, RELATIONS } from '@/domain/customer';
 import { FORM_SOURCES, fromMm, MEASURE_LIMITS_CM, MEASURES, QUICK_CHECK, UNITS, type Measure, type Unit } from '@/domain/measurements';
 import { can, canManageShop, canOpen } from '@/domain/roles';
 import { normalizeVatNumber } from '@/domain/shop';
-import { riyadhYear } from '@/i18n/format';
+import { formatMoney, riyadhYear } from '@/i18n/format';
 import { deleteCustomer, PROFILES_MAX, removeProfile, saveCustomer, saveMeasurements, saveProfile, saveQuickCheck } from '@/server/customers';
 import { FormReader } from '@/server/form';
 import { setUnitCookie } from '@/server/preferences';
@@ -43,6 +43,7 @@ export async function saveCustomerAction(id: string | null, _: FormState, formDa
   const vatNumber = vatInput ? normalizeVatNumber(vatInput) : null;
   if (vatInput && !vatNumber) form.fail('vatNumber', t('forms.vatInvalid'));
   const poNumber = isCompany ? form.text('poNumber', { max: PO_MAX }) : null;
+  const address = isCompany ? form.text('address', { max: ADDRESS_MAX, multiline: true }) : null;
   if (!form.ok || !name || !channel) return form.refused();
 
   const result = await saveCustomer(viewer, id, {
@@ -56,6 +57,7 @@ export async function saveCustomerAction(id: string | null, _: FormState, formDa
     isCompany,
     vatNumber,
     poNumber,
+    address,
   });
   if (!result.ok) {
     if (result.reason === 'mobileTaken') {
@@ -177,7 +179,12 @@ export async function deleteCustomerAction(customerId: string, _: FormState, for
     return form.refused();
   }
   const result = await deleteCustomer(viewer, customerId);
-  if (!result.ok) return form.refused(result.reason === 'hasOrders' ? t('delete.hasOrders') : t('form.notFound'));
-  revalidatePath('/customers', 'layout');
-  redirect('/customers?deleted=1');
+  if (!result.ok) {
+    if (result.reason === 'notFound') return form.refused(t('form.notFound'));
+    const locale = await getLocale();
+    return form.refused(result.reason === 'owed' ? t('delete.owed', { amount: formatMoney(result.amount, locale) }) : t('delete.open', { count: result.count }));
+  }
+  // Every page that lists the customer, their orders or their invoices.
+  revalidatePath('/', 'layout');
+  redirect(`/customers?deleted=${result.kept ? 'kept' : '1'}`);
 }

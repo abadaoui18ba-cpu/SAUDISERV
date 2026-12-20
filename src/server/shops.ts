@@ -151,6 +151,8 @@ export interface SetupProgress {
   profileDone: boolean;
   /** The thobe has a price, so the studio can price designs. */
   pricesDone: boolean;
+  /** Every showroom has the address its tax invoices print. */
+  addressesDone: boolean;
   branches: number;
   people: number;
   joined: number;
@@ -167,11 +169,13 @@ export async function setupProgress(viewer: Viewer): Promise<SetupProgress> {
     const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { crNumber: true, vatNumber: true, settings: true } });
     const thobes = await tx.garmentType.count({ where: { code: 'thobe', active: true } });
     const branches = await tx.branch.count({ where: { active: true } });
+    const withoutAddress = await tx.branch.count({ where: { active: true, kind: 'showroom', OR: [{ address: null }, { address: '' }] } });
     const people = await tx.staff.count({ where: { active: true } });
     const joined = await tx.staff.count({ where: { active: true, userId: { not: null } } });
     return {
       profileDone: !!shop.crNumber && !!shop.vatNumber,
       pricesDone: thobes > 0,
+      addressesDone: withoutAddress === 0,
       branches,
       people,
       joined,

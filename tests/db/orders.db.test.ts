@@ -450,7 +450,7 @@ describe('the list and the order page', () => {
     expect((await getOrder(foreign, String(number)))?.id).not.toBe(id);
     expect(await customerOrders(foreign, (await getOrder(reception, String(number)))?.customer.id ?? '')).toEqual([]);
     expect(await changePromisedDate(foreign, id, addDays(today(), 20))).toEqual({ ok: false, reason: 'notFound' });
-    expect(await cancelOrder(foreign, id, 'خطأ')).toEqual({ ok: false, reason: 'notFound' });
+    expect(await cancelOrder(foreign, id, { reason: 'خطأ', refund: null })).toEqual({ ok: false, reason: 'notFound' });
     expect((await listOrders(foreign, { filter: 'all', sort: 'newest', q: '', branchId: null })).items.map((i) => i.id)).not.toContain(id);
   });
 });
@@ -499,17 +499,20 @@ describe('changing an order', () => {
     expect(await getOrder(reception, String(number))).toMatchObject({ delivery: false, deliveryNote: null });
   });
 
-  it('cancels an order before cutting when nothing was paid, and keeps it', async () => {
+  it('cancels an order before cutting, gives back what was paid, and keeps it', async () => {
     const paid = await designOrder({ deposit: { amount: 5_000, method: 'cash' } });
-    expect(await cancelOrder(reception, paid.id, 'غيّر رأيه')).toEqual({ ok: false, reason: 'paid' });
+    expect(await cancelOrder(reception, paid.id, { reason: 'غيّر رأيه', refund: null })).toEqual({ ok: false, reason: 'changed' });
+    expect(await cancelOrder(reception, paid.id, { reason: 'غيّر رأيه', refund: { amount: 5_000, method: null } })).toEqual({ ok: false, reason: 'method' });
+    expect(await cancelOrder(reception, paid.id, { reason: 'غيّر رأيه', refund: { amount: 5_000, method: 'mada' } })).toEqual({ ok: true, refunded: 5_000, creditNote: null });
+    expect(await getOrder(reception, String(paid.number))).toMatchObject({ state: 'cancelled', paid: 0, balance: 0 });
     const started = await designOrder();
     await setStage(started.id, 'cut');
-    expect(await cancelOrder(reception, started.id, 'غيّر رأيه')).toEqual({ ok: false, reason: 'started' });
+    expect(await cancelOrder(reception, started.id, { reason: 'غيّر رأيه', refund: null })).toEqual({ ok: false, reason: 'started' });
 
     const { id, number } = await designOrder({ fitting: { day: addDays(today(), 2), time: '17:00' } });
-    expect(await cancelOrder(reception, id, '   ')).toEqual({ ok: false, reason: 'reason' });
-    expect(await cancelOrder(reception, id, 'سُجّل لعميل آخر')).toEqual({ ok: true });
-    expect(await cancelOrder(reception, id, 'مرة أخرى')).toEqual({ ok: false, reason: 'closed' });
+    expect(await cancelOrder(reception, id, { reason: '   ', refund: null })).toEqual({ ok: false, reason: 'reason' });
+    expect(await cancelOrder(reception, id, { reason: 'سُجّل لعميل آخر', refund: null })).toEqual({ ok: true, refunded: 0, creditNote: null });
+    expect(await cancelOrder(reception, id, { reason: 'مرة أخرى', refund: null })).toEqual({ ok: false, reason: 'closed' });
     expect(await getOrder(reception, String(number))).toMatchObject({ state: 'cancelled', cancelReason: 'سُجّل لعميل آخر', balance: 0, fitting: null });
     expect(await changePromisedDate(reception, id, addDays(today(), 20))).toEqual({ ok: false, reason: 'closed' });
     const audit = await withTenant(shop.tenantId, (tx) => tx.auditLog.findFirst({ where: { action: 'order.cancelled', entityId: id } }));
@@ -533,12 +536,12 @@ describe('who may do what', () => {
     if (!taken.ok) return;
     expect((await listOrders(driver, { filter: 'open', sort: 'promised', q: '', branchId: null })).items.map((i) => i.id)).toContain(taken.id);
     await expect(changePromisedDate(driver, taken.id, addDays(today(), 20))).rejects.toThrow(PermissionError);
-    await expect(cancelOrder(driver, taken.id, 'x')).rejects.toThrow(PermissionError);
+    await expect(cancelOrder(driver, taken.id, { reason: 'x', refund: null })).rejects.toThrow(PermissionError);
   });
 
-  it("keeps a customer and a person who have orders, and exports the orders with the customer's data", async () => {
+  it("keeps a customer while an order is open, and a person who has orders; exports the orders with the customer's data", async () => {
     const { person, number } = await designOrder();
-    expect(await deleteCustomer(owner, person.customerId)).toEqual({ ok: false, reason: 'hasOrders' });
+    expect(await deleteCustomer(owner, person.customerId)).toEqual({ ok: false, reason: 'openOrders', count: 1 });
     const second = await withTenant(shop.tenantId, (tx) => tx.customerProfile.create({ data: { customerId: person.customerId, name: 'سعود', relation: 'son' } }));
     await take(order({ customerId: person.customerId, profileId: second.id }, { kind: 'garment', garmentTypeId: alteration, addOnIds: [] }, { shownTotal: 4_000, note: 'تضييق' }));
     expect(await removeProfile(reception, person.customerId, second.id)).toEqual({ ok: false, reason: 'hasOrders' });

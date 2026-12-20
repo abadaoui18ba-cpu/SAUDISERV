@@ -34,7 +34,7 @@ export async function BranchForm({ action, branch }: { action: FormAction; branc
         defaultValue={branch?.phone ? formatSaudiPhone(branch.phone) : ''}
         optional
       />
-      <TextArea name="address" label={t('branches.form.address')} maxLength={200} defaultValue={branch?.address} optional />
+      <TextArea name="address" label={t('branches.form.address')} hint={t('branches.form.addressHint')} maxLength={200} defaultValue={branch?.address} optional />
       {branch ? (
         <div className="wide:col-span-2">
           <CheckboxField name="active" label={t('branches.form.active')} defaultChecked={branch.active} />

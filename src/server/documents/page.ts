@@ -13,7 +13,7 @@ export type CustomersT = Awaited<ReturnType<typeof getTranslations<'customers'>>
 export interface DocumentContext {
   locale: string;
   now: Date;
-  shop: { nameAr: string; nameEn: string | null };
+  shop: { nameAr: string; nameEn: string | null; isDemo: boolean };
   /** Who printed it, in the document's language */
   printedBy: string;
   unit: Unit;

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { parsePrice } from '@/domain/catalog';
+import { invoiceNumber } from '@/domain/invoice';
 import { CANCEL_REASON_MAX, DELIVERY_NOTE_MAX, NOTE_MAX, PAYMENT_METHODS, QUANTITY_MAX } from '@/domain/order';
 import { can, canOpen } from '@/domain/roles';
 import { formatMoney } from '@/i18n/format';
@@ -16,11 +17,13 @@ import {
   changePromisedDate,
   closeFitting,
   createOrder,
+  issueOrderInvoice,
   type NewOrderField,
   type NewOrderProblem,
   type OrderSourceInput,
 } from '@/server/orders';
 import { handOver, recordPayment } from '@/server/payments';
+import { sendReceipt, stopReceipt } from '@/server/receipts';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
 /**
@@ -271,14 +274,28 @@ export async function cancelOrderAction(orderId: string, _: FormState, formData:
   const t = await getTranslations('orders');
   const reason = form.text('reason', { required: true, max: CANCEL_REASON_MAX, multiline: true });
   if (!form.ok || !reason) return form.refused();
-  const result = await cancelOrder(viewer, orderId, reason);
+  const shown = form.raw('refund').trim();
+  const refund = shown ? { amount: /^\d{1,10}$/.test(shown) ? Number(shown) : -1, method: form.raw('method') || null } : null;
+  const result = await cancelOrder(viewer, orderId, { reason, refund });
   if (!result.ok) {
     if (result.reason === 'reason') return form.refused();
     if (result.reason === 'notFound') return { status: 'error', message: t('page.changes.notFound') };
+    if (result.reason === 'method') return { status: 'error', message: t('page.changes.cancel.method'), values: form.values() };
     return { status: 'error', message: t(`page.changes.cancel.${result.reason}`) };
   }
   ordersChanged();
-  return { status: 'success', message: t('page.changes.cancel.done') };
+  const locale = await getLocale();
+  const amount = formatMoney(result.refunded, locale);
+  const number = result.creditNote === null ? '' : invoiceNumber('credit_note', result.creditNote);
+  const message =
+    result.refunded > 0 && result.creditNote !== null
+      ? t('page.changes.cancel.doneBoth', { amount, number })
+      : result.refunded > 0
+        ? t('page.changes.cancel.doneRefunded', { amount })
+        : result.creditNote !== null
+          ? t('page.changes.cancel.doneCredit', { number })
+          : t('page.changes.cancel.done');
+  return { status: 'success', message };
 }
 
 /** The fittings page's "Book" button: the day it offers, at 5 pm. */
@@ -378,5 +395,44 @@ export async function handOverAction(orderId: string, _: FormState, formData: Fo
     }
   }
   ordersChanged();
-  redirect(`/orders/${result.number}?done=handed`);
+  redirect(`/orders/${result.number}?done=handed${result.receipt === 'none' ? '' : `&receipt=${result.receipt}`}`);
+}
+
+/* ---------- invoice and receipt ---------- */
+
+/** The invoice of an order taken before the shop had what an invoice needs. */
+export async function issueInvoiceAction(orderId: string, _: FormState): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations('orders');
+  const result = await issueOrderInvoice(viewer, orderId);
+  ordersChanged();
+  if (!result.ok) return { status: 'error', message: result.reason === 'notFound' ? t('page.changes.notFound') : t(`page.invoice.errors.${result.reason}`) };
+  return { status: 'success', message: t('page.invoice.issuedNow', { number: invoiceNumber('invoice', result.number) }) };
+}
+
+/** A new receipt link by text message, for a handed-over order. */
+export async function sendReceiptAction(orderId: string, _: FormState): Promise<FormState> {
+  const viewer = await mayDo('handOver');
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations('orders');
+  const result = await sendReceipt(viewer, orderId);
+  ordersChanged();
+  if (!result.ok) {
+    if (result.reason === 'notFound') return { status: 'error', message: t('page.changes.notFound') };
+    if (result.reason === 'tooSoon') return { status: 'error', message: t('page.receipt.errors.tooSoon', { seconds: result.seconds }) };
+    return { status: 'error', message: t(`page.receipt.errors.${result.reason}`) };
+  }
+  return result.delivered ? { status: 'success', message: t('page.receipt.sentNow') } : { status: 'error', message: t('page.receipt.errors.notSent') };
+}
+
+/** Stops the receipt link, e.g. sent to the wrong number. */
+export async function stopReceiptAction(orderId: string, _: FormState): Promise<FormState> {
+  const viewer = await mayDo('handOver');
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations('orders');
+  const result = await stopReceipt(viewer, orderId);
+  ordersChanged();
+  if (!result.ok) return { status: 'error', message: result.reason === 'notFound' ? t('page.changes.notFound') : t('page.receipt.errors.noLink') };
+  return { status: 'success', message: t('page.receipt.stoppedNow') };
 }

@@ -236,8 +236,8 @@ export async function newDesignContext(viewer: Viewer, customerId: string, profi
   if (!isUuid(customerId) || (profileId !== null && !isUuid(profileId))) return null;
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx) => {
-    const customer = await tx.customer.findUnique({
-      where: { id: customerId },
+    const customer = await tx.customer.findFirst({
+      where: { id: customerId, deletedAt: null },
       select: { ...CUSTOMER_SELECT, profiles: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } } },
     });
     if (!customer) return null;
@@ -440,7 +440,7 @@ export async function createDesign(viewer: Viewer, customerId: string, profileId
 }
 
 async function createIn(tx: TenantDb, viewer: Viewer, customerId: string, profileId: string, input: SpecInput): Promise<SaveDesignResult> {
-  const profile = await tx.customerProfile.findFirst({ where: { id: profileId, customerId }, select: { id: true } });
+  const profile = await tx.customerProfile.findFirst({ where: { id: profileId, customerId, customer: { deletedAt: null } }, select: { id: true } });
   if (!profile) return { ok: false, reason: 'notFound' };
   const check = checkSpec(input, await loadCatalog(tx));
   if (!check.ok) return { ok: false, reason: 'invalid', problems: check.problems };

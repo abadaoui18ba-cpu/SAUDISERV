@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { CheckboxField, SubmitButton } from '@/components/forms/fields';
@@ -8,9 +8,9 @@ import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Note } from '@/components/ui/Note';
 import { canManageShop } from '@/domain/roles';
+import { formatMoney } from '@/i18n/format';
 import { isolate } from '@/i18n/text';
-import { getCustomer } from '@/server/customers';
-import { customerHasOrders } from '@/server/orders';
+import { customerDeletion, getCustomer } from '@/server/customers';
 import { requireSection } from '@/server/viewer';
 import { deleteCustomerAction } from '../../actions';
 
@@ -25,15 +25,20 @@ export default async function DeleteCustomerPage({ params }: Props) {
   const viewer = await requireSection('customers');
   if (!canManageShop(viewer.role)) notFound();
   const { id } = await params;
-  const [customer, t] = await Promise.all([getCustomer(viewer, id), getTranslations()]);
-  if (!customer) notFound();
+  const [customer, deletion, t, locale] = await Promise.all([getCustomer(viewer, id), customerDeletion(viewer, id), getTranslations(), getLocale()]);
+  if (!customer || !deletion) notFound();
   const back = `/customers/${customer.id}`;
-  if (await customerHasOrders(viewer, customer.id)) {
+  // Open orders and money still owed keep the customer's details, so nothing is offered.
+  if (deletion.open || deletion.owed) {
     return (
       <>
         <BackLink href={back} label={customer.name} />
         <Card title={t('customers.delete.title', { name: isolate(customer.name) })}>
-          <Note>{t('customers.delete.hasOrders')}</Note>
+          <Note>
+            {deletion.open
+              ? t('customers.delete.open', { count: deletion.open })
+              : t('customers.delete.owed', { amount: formatMoney(deletion.owed, locale) })}
+          </Note>
         </Card>
       </>
     );
@@ -44,6 +49,7 @@ export default async function DeleteCustomerPage({ params }: Props) {
       <Card title={t('customers.delete.title', { name: isolate(customer.name) })}>
         <ActionForm action={deleteCustomerAction.bind(null, customer.id)} className="flex flex-col gap-3">
           <p className="m-0">{t('customers.delete.body')}</p>
+          {deletion.orders ? <p className="m-0">{t('customers.delete.keepsOrders', { count: deletion.orders })}</p> : null}
           <p className="m-0 text-[12.5px] text-muted">{t('customers.delete.keeps')}</p>
           <CheckboxField name="confirm" label={t('customers.delete.confirm')} />
           <FormMessage />

@@ -3,7 +3,7 @@ import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { CheckboxField, RadioCards, SelectField, SubmitButton, TextArea, TextField } from '@/components/forms/fields';
 import type { FormAction } from '@/components/forms/state';
 import { ButtonLink } from '@/components/ui/Button';
-import { CHANNELS, NOTES_MAX, PO_MAX } from '@/domain/customer';
+import { ADDRESS_MAX, CHANNELS, NOTES_MAX, PO_MAX } from '@/domain/customer';
 import { formatSaudiMobile } from '@/domain/phone';
 import { NAME_MAX } from '@/domain/shop';
 import { formatDate } from '@/i18n/format';
@@ -92,6 +92,17 @@ export async function CustomerForm({
           optional
         />
         <TextField name="poNumber" label={t('customers.form.poNumber')} dir="ltr" maxLength={PO_MAX} defaultValue={customer?.poNumber} optional />
+        <TextArea
+          name="address"
+          label={t('customers.form.address')}
+          hint={t('customers.form.addressHint')}
+          dir="auto"
+          rows={2}
+          maxLength={ADDRESS_MAX}
+          defaultValue={customer?.address}
+          optional
+          className="wide:col-span-2"
+        />
       </div>
       <div className="flex flex-col gap-3 wide:col-span-2">
         <FormMessage />

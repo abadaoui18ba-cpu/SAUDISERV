@@ -235,7 +235,7 @@ describe('sending pieces to the workshop', () => {
 
   it('moves nothing on a cancelled order', async () => {
     const p = await abayaOrder();
-    expect(await cancelOrder(owner, p.orderId, 'غيّر رأيه')).toMatchObject({ ok: true });
+    expect(await cancelOrder(owner, p.orderId, { reason: 'غيّر رأيه', refund: null })).toMatchObject({ ok: true });
     expect(await advancePiece(owner, p.itemId, 'new')).toEqual({ ok: false, reason: 'notAllowed' });
     expect(await assignStages(owner, p.itemId, { sew: tailorA.staffId })).toEqual({ ok: false, reason: 'notAllowed' });
     const board = await productionBoard(owner);

@@ -70,6 +70,7 @@ const input = (over: Partial<CustomerInput> = {}): CustomerInput => ({
   isCompany: false,
   vatNumber: null,
   poNumber: null,
+  address: null,
   ...over,
 });
 
@@ -99,9 +100,11 @@ describe('creating and changing customers', () => {
 
     const company = await getCustomer(
       reception,
-      await create({ name: 'مدارس الروابي', mobile: '+966551110002', isCompany: true, vatNumber: '300000000000003', poNumber: 'PO-77' }),
+      await create({ name: 'مدارس الروابي', mobile: '+966551110002', isCompany: true, vatNumber: '300000000000003', poNumber: 'PO-77', address: 'حي الملقا، الرياض' }),
     );
-    expect(company).toMatchObject({ isCompany: true, vatNumber: '300000000000003', poNumber: 'PO-77', profiles: [] });
+    expect(company).toMatchObject({ isCompany: true, vatNumber: '300000000000003', poNumber: 'PO-77', address: 'حي الملقا، الرياض', profiles: [] });
+    // Only a company keeps an address: its tax invoices print it.
+    expect(await getCustomer(reception, await create({ name: 'سالم الدوسري', mobile: '+966551110014', address: 'حي النرجس' }))).toMatchObject({ address: null });
   });
 
   it('keeps a mobile number to one customer per shop, and says who has it', async () => {
@@ -374,7 +377,7 @@ describe('the customer’s rights', () => {
     await saveMeasurements(reception, id, profile, typed(KHALID, 'body'));
 
     await expect(deleteCustomer(reception, id)).rejects.toThrow(PermissionError);
-    expect(await deleteCustomer(owner, id)).toEqual({ ok: true });
+    expect(await deleteCustomer(owner, id)).toEqual({ ok: true, kept: 0 });
     expect(await getCustomer(owner, id)).toBeNull();
     expect(await deleteCustomer(owner, id)).toEqual({ ok: false, reason: 'notFound' });
 

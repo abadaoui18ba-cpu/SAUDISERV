@@ -37,6 +37,7 @@ import {
   type Stage,
   type Workload,
 } from '@/domain/order';
+import type { InvoiceGap, InvoiceKind } from '@/domain/invoice';
 import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot } from '@/domain/order-item';
 import { can, canOpen } from '@/domain/roles';
 import { parseCustomerQuery } from '@/domain/search';
@@ -46,6 +47,9 @@ import { audit } from './audit';
 import { nextNumber } from './counters';
 import { CUSTOMER_SELECT, personOf, PROFILE_SELECT, type ApprovalSnapshot, type DesignPerson, type ProfileRow } from './designs';
 import { isUuid } from './ids';
+import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type InvoiceSummary, type IssueResult } from './invoices';
+import { lockOrder } from './locks';
+import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { loadSettings } from './settings';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
@@ -87,11 +91,6 @@ const measuresOf = (row: Measurements): Measurements => Object.fromEntries(MEASU
 
 type LatestSet = ProfileRow['measurementSets'][number];
 const frozenSet = (set: LatestSet): FrozenMeasurements => ({ setId: set.id, takenAt: set.takenAt.toISOString(), source: set.source, mm: measuresOf(set) });
-
-/** Holds the order's row until the transaction ends, so two people can't change it at once. */
-export async function lockOrder(tx: TenantDb, id: string): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id}::uuid FOR UPDATE`;
-}
 
 /**
  * The workshop's load for the suggested date (rule 6): pieces of open orders waiting for or
@@ -190,8 +189,8 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
   if (!isUuid(customerId) || (profileId !== null && !isUuid(profileId))) return null;
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx) => {
-    const customer = await tx.customer.findUnique({
-      where: { id: customerId },
+    const customer = await tx.customer.findFirst({
+      where: { id: customerId, deletedAt: null },
       select: { ...CUSTOMER_SELECT, profiles: { orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, name: true } } },
     });
     if (!customer) return null;
@@ -543,7 +542,7 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise
   if (!isUuid(input.branchId)) problems.branch = 'invalid';
 
   return withTenant(viewer.tenantId, async (tx): Promise<CreateOrderResult> => {
-    const customer = await tx.customer.findUnique({ where: { id: input.customerId }, select: CUSTOMER_SELECT });
+    const customer = await tx.customer.findFirst({ where: { id: input.customerId, deletedAt: null }, select: CUSTOMER_SELECT });
     const profile = customer ? await tx.customerProfile.findFirst({ where: { id: input.profileId, customerId: customer.id }, select: PROFILE_SELECT }) : null;
     if (!customer || !profile) return { ok: false, reason: 'notFound' };
     if (!problems.branch && !(await tx.branch.findFirst({ where: { id: input.branchId, kind: 'showroom', active: true }, select: { id: true } }))) {
@@ -629,6 +628,9 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise
       await tx.orderEvent.create({ data: { orderId: order.id, at: now, kind: 'fitting_booked', staffId: viewer.staffId, data: { at: at.toISOString() } } });
     }
     await audit(tx, { actorId: viewer.staffId, action: 'order.created', entity: 'order', entityId: order.id, after: { number, type, total: price.total, quantity: input.quantity } });
+    // Rule 10: the invoice is issued with the order, unless the shop has yet to give what it needs
+    // (the order page then says what), or the order costs nothing.
+    await issueInvoiceTx(tx, order.id, viewer.staffId, now);
     await tx.customer.update({ where: { id: customer.id }, data: { updatedAt: now } });
     return { ok: true, id: order.id, number };
   });
@@ -938,6 +940,10 @@ export type OrderEventKind =
   | 'delivery_changed'
   | 'cancelled'
   | 'refunded'
+  | 'invoiced'
+  | 'credited'
+  | 'receipt_sent'
+  | 'receipt_stopped'
   | 'stage_done'
   | 'stage_redone'
   | 'stage_back'
@@ -962,6 +968,10 @@ export type OrderEventDetail =
   | { kind: 'fitting_moved'; from: string | null; to: string | null }
   | { kind: 'delivery_changed'; delivery: boolean; note: string | null }
   | { kind: 'cancelled'; reason: string | null }
+  | { kind: 'invoiced'; number: number | null; invoiceKind: InvoiceKind | null }
+  | { kind: 'credited'; number: number | null; invoice: number | null }
+  | { kind: 'receipt_sent'; delivered: boolean }
+  | { kind: 'receipt_stopped' }
   | { kind: 'stage_done' | 'stage_redone'; stage: Stage | null; worker: NamedPerson | null; piece: number | null }
   | { kind: 'stage_back'; stage: Stage | null; piece: number | null }
   | { kind: 'rework' | 'problem'; stage: Stage | null; note: string | null; piece: number | null }
@@ -1009,6 +1019,14 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
       return { kind, delivery: d.delivery === true, note: str(d.note) };
     case 'cancelled':
       return { kind, reason: note };
+    case 'invoiced':
+      return { kind, number: num(d.number), invoiceKind: d.kind === 'simplified' || d.kind === 'standard' ? d.kind : null };
+    case 'credited':
+      return { kind, number: num(d.number), invoice: num(d.invoice) };
+    case 'receipt_sent':
+      return { kind, delivered: d.delivered !== false };
+    case 'receipt_stopped':
+      return { kind };
     case 'stage_done':
     case 'stage_redone':
       return { kind, stage: about.stage, worker: about.worker, piece: about.piece };
@@ -1094,7 +1112,7 @@ export interface OrderView {
   deliveredAt: Date | null;
   branch: BranchOption;
   /** notes: the customer's preferences, for those who open customers */
-  customer: { id: string; name: string; mobile: string | null; channel: Channel; notes: string | null };
+  customer: { id: string; name: string; mobile: string | null; channel: Channel; notes: string | null; deleted: boolean };
   profile: { id: string; name: string; relation: Relation };
   items: OrderItemView[];
   payments: PaymentView[];
@@ -1110,10 +1128,16 @@ export interface OrderView {
   /** Whether the viewer takes payments, and hands orders over */
   canTakePayment: boolean;
   canHandOver: boolean;
-  /** Nothing cut yet: it can still be cancelled, if nothing was paid */
+  /** Nothing cut yet: it can still be cancelled, and what was paid given back */
   cancellable: boolean;
   /** Pieces delivered: one can be made again at no charge */
   reworkable: boolean;
+  /** Its invoices and credit notes, oldest first */
+  invoices: InvoiceSummary[];
+  /** What stops its invoice, when one is due and it has none (empty: it can be issued now); else null */
+  invoiceGaps: InvoiceGap[] | null;
+  /** The latest receipt link */
+  receiptLink: ReceiptLinkInfo | null;
 }
 
 const ORDER_SELECT = {
@@ -1131,7 +1155,7 @@ const ORDER_SELECT = {
   cancelledAt: true,
   cancelReason: true,
   deliveredAt: true,
-  customer: { select: { id: true, name: true, mobile: true, channel: true, notes: true } },
+  customer: { select: { id: true, name: true, mobile: true, channel: true, notes: true, deletedAt: true } },
   profile: { select: { id: true, name: true, relation: true } },
   branch: { select: { id: true, nameAr: true, nameEn: true } },
   createdBy: { select: { nameAr: true, nameEn: true } },
@@ -1217,6 +1241,9 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
     const fitting = o.fittings.find((f) => f.status === 'booked') ?? o.fittings.find((f) => f.status === 'done') ?? null;
     const cancelled = o.cancelledAt !== null;
     const settings = (await loadSettings(tx)).orders;
+    const invoices = await orderInvoices(tx, o.id);
+    const invoiceDue = !cancelled && o.total > 0 && !invoices.some((i) => i.type === 'invoice' && !i.creditedBy);
+    const invoiceGaps = invoiceDue ? await invoiceGapsOf(tx, viewer.tenantId, { branchId: o.branch.id, customerId: o.customer.id }) : null;
     // The page shows the customer's details and measurements: opening it is logged.
     await logAccess(tx, viewer, o.customer.id, 'customer.view', now);
 
@@ -1243,7 +1270,14 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       cancelReason: o.cancelReason,
       deliveredAt: o.deliveredAt,
       branch: o.branch,
-      customer: { ...o.customer, notes: showMeasurements ? o.customer.notes : null },
+      customer: {
+        id: o.customer.id,
+        name: o.customer.name,
+        mobile: o.customer.mobile,
+        channel: o.customer.channel,
+        notes: showMeasurements ? o.customer.notes : null,
+        deleted: o.customer.deletedAt !== null,
+      },
       profile: o.profile,
       items,
       payments: o.payments.map((p) => ({ id: p.id, at: p.at, kind: p.kind, method: p.method, amount: p.amount, staffNameAr: p.staff.nameAr, staffNameEn: p.staff.nameEn })),
@@ -1268,6 +1302,9 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       canHandOver: can(viewer.role, 'handOver'),
       cancellable: pieces.length > 0 && canCancel({ cancelled, items: pieces }),
       reworkable: !cancelled && o.items.some((i) => i.stage === 'done'),
+      invoices,
+      invoiceGaps,
+      receiptLink: await receiptLinkOf(tx, o.id, now),
     };
   });
 }
@@ -1282,6 +1319,7 @@ async function lockedOrder(tx: TenantDb, id: string) {
     select: {
       id: true,
       number: true,
+      branchId: true,
       stage: true,
       promisedOn: true,
       cancelledAt: true,
@@ -1396,22 +1434,31 @@ export async function changeDelivery(viewer: Viewer, orderId: string, delivery: 
   });
 }
 
+export interface CancelOrderInput {
+  reason: string;
+  /** What the page showed as paid, to give back in full, and how: none when nothing was paid */
+  refund: { amount: number; method: string | null } | null;
+}
+
 export type CancelOrderResult =
-  | { ok: true }
+  /** refunded: what was given back; creditNote: the credit note issued for its invoice */
+  | { ok: true; refunded: number; creditNote: number | null }
   /**
-   * closed: already cancelled; started: a piece went to cutting; paid: money was paid, which
-   * is given back with a credit note (M6)
+   * closed: already cancelled; started: a piece went to cutting; method: money was paid and the
+   * way to give it back is missing; changed: a payment came in since the page showed the amount
    */
-  | { ok: false; reason: 'notFound' | 'closed' | 'started' | 'paid' | 'reason' };
+  | { ok: false; reason: 'notFound' | 'closed' | 'started' | 'reason' | 'method' | 'changed' };
 
 /**
  * Cancels an order taken by mistake or that the customer called off, before anything is cut.
- * The order stays, marked cancelled, with its timeline; its booked fitting is called off.
+ * Whatever was paid is given back in full, in one refund of the counter's chosen method, and the
+ * order's invoice is cancelled with a credit note (rule 10, decision 104). The order stays,
+ * marked cancelled, with its timeline; its booked fitting is called off.
  */
-export async function cancelOrder(viewer: Viewer, orderId: string, typedReason: string): Promise<CancelOrderResult> {
+export async function cancelOrder(viewer: Viewer, orderId: string, input: CancelOrderInput): Promise<CancelOrderResult> {
   assertTakeOrders(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
-  const reason = typedReason.trim();
+  const reason = input.reason.trim();
   if (!reason || reason.length > CANCEL_REASON_MAX) return { ok: false, reason: 'reason' };
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx): Promise<CancelOrderResult> => {
@@ -1419,13 +1466,40 @@ export async function cancelOrder(viewer: Viewer, orderId: string, typedReason: 
     if (!o) return { ok: false, reason: 'notFound' };
     if (o.cancelledAt) return { ok: false, reason: 'closed' };
     if (!canCancel({ cancelled: false, items: o.items })) return { ok: false, reason: 'started' };
-    const paid = await tx.payment.aggregate({ where: { orderId: o.id }, _sum: { amount: true } });
-    if ((paid._sum.amount ?? 0) !== 0) return { ok: false, reason: 'paid' };
+    const sum = await tx.payment.aggregate({ where: { orderId: o.id }, _sum: { amount: true } });
+    const paid = sum._sum.amount ?? 0;
+    if (paid !== (input.refund?.amount ?? 0)) return { ok: false, reason: 'changed' };
+    if (paid > 0) {
+      const method = input.refund?.method;
+      if (!isPaymentMethod(method)) return { ok: false, reason: 'method' };
+      await tx.payment.create({ data: { orderId: o.id, branchId: o.branchId, at: now, kind: 'refund', method, amount: -paid, staffId: viewer.staffId } });
+      await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'refunded', staffId: viewer.staffId, data: { amount: paid, method } } });
+      await audit(tx, { actorId: viewer.staffId, action: 'payment.refunded', entity: 'order', entityId: o.id, after: { number: o.number, kind: 'refund', method, amount: -paid } });
+    }
+    const credit = await creditInvoiceTx(tx, o.id, reason, viewer.staffId, now);
     await tx.order.update({ where: { id: o.id }, data: { cancelledAt: now, cancelReason: reason } });
     await tx.fitting.updateMany({ where: { orderId: o.id, status: 'booked' }, data: { status: 'cancelled' } });
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'cancelled', staffId: viewer.staffId, note: reason } });
     await audit(tx, { actorId: viewer.staffId, action: 'order.cancelled', entity: 'order', entityId: o.id, after: { number: o.number, reason } });
-    return { ok: true };
+    return { ok: true, refunded: Math.max(0, paid), creditNote: credit?.number ?? null };
+  });
+}
+
+export type IssueInvoiceResult = { ok: true; number: number } | { ok: false; reason: Exclude<IssueResult, { ok: true }>['reason']; gaps?: InvoiceGap[] };
+
+/**
+ * Issues the invoice of an order taken before the shop had what an invoice needs (its VAT
+ * number, the showroom's address, a company's address), from the order page.
+ */
+export async function issueOrderInvoice(viewer: Viewer, orderId: string): Promise<IssueInvoiceResult> {
+  assertTakeOrders(viewer);
+  if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx): Promise<IssueInvoiceResult> => {
+    await lockOrder(tx, orderId);
+    const issued = await issueInvoiceTx(tx, orderId, viewer.staffId, now);
+    if (issued.ok) return { ok: true, number: issued.number };
+    return issued.reason === 'gaps' ? { ok: false, reason: 'gaps', gaps: issued.gaps } : { ok: false, reason: issued.reason };
   });
 }
 
@@ -1575,13 +1649,6 @@ export async function approvedPictures(viewer: Viewer, items: readonly Pick<Orde
     out.set(w.id, `data:${file.contentType};base64,${bytes.toString('base64')}`);
   }
   return out;
-}
-
-/** For the delete page, which says so before anything is ticked. */
-export async function customerHasOrders(viewer: Viewer, customerId: string): Promise<boolean> {
-  assertOrders(viewer);
-  if (!isUuid(customerId)) return false;
-  return withTenant(viewer.tenantId, (tx) => hasOrders(tx, { customerId }));
 }
 
 export interface OrderExport {

@@ -22,3 +22,12 @@ export function screenMessages(): Record<Locale, AbstractIntlMessages> {
   const pick = (m: (typeof MESSAGES)[Locale]) => ({ studio: m.studio, catalog: m.catalog, shell: { otherLanguage: m.shell.otherLanguage } });
   return { ar: pick(MESSAGES.ar), en: pick(MESSAGES.en) };
 }
+
+/**
+ * The tax documents' texts (invoices, credit notes, the receipt). These are printed in Arabic and
+ * English together: every invoice must be in Arabic (VAT Implementing Regulations, article 53;
+ * E-Invoicing Detailed Guidelines 5.7), with English beside it for those who read it.
+ */
+export function documentTexts(locale: Locale) {
+  return createTranslator({ locale, messages: MESSAGES[locale], namespace: 'invoiceDocument' });
+}
