@@ -1283,7 +1283,43 @@
           "refund": "Refund"
         },
         "none": "No payment yet.",
-        "later": "Taking payments, the handover and tax invoices come with M6."
+        "record": "Record payment",
+        "recordTitle": "Record a payment",
+        "owed": "Owed by the customer",
+        "done": "Payment recorded.",
+        "errors": {
+          "amount": "Enter an amount above zero.",
+          "tooMuch": "That is more than the balance due.",
+          "nothingDue": "Nothing is due on this order.",
+          "cancelled": "This order is cancelled."
+        }
+      },
+      "handoverForm": {
+        "title": "Hand over to the customer",
+        "titleDelivery": "Confirm delivery",
+        "code": "Pickup code",
+        "codeHint": "The 4 digits the customer gives, or the code printed on their receipt.",
+        "paidNow": "Paid now",
+        "owe": "The customer owes the rest",
+        "oweHint": "Only when less than the balance is paid now. It is recorded with your name.",
+        "owedHint": "{amount} stays owed by the customer, recorded with your name.",
+        "paidInFull": "Paid in full.",
+        "submit": "Hand over",
+        "confirmDelivery": "Confirm delivery",
+        "done": "Handed over.",
+        "doneDelivery": "Delivery confirmed.",
+        "doneOwed": "Handed over. The customer owes {amount}, recorded with your name.",
+        "doneDeliveryOwed": "Delivery confirmed. The customer owes {amount}, recorded with your name.",
+        "errors": {
+          "code": "Type the pickup code.",
+          "wrongCode": "That isn’t this order’s pickup code.",
+          "amount": "Enter the amount paid now, or 0.",
+          "tooMuch": "That is more than the balance due.",
+          "owe": "Less than the balance is paid: tick this to record the rest as owed.",
+          "cancelled": "This order is cancelled.",
+          "delivered": "This order was already handed over.",
+          "notReady": "Every piece has to be ready before the handover."
+        }
       },
       "timeline": {
         "created": "Order taken at the counter",
@@ -1310,7 +1346,11 @@
         "problem": "Problem reported at {stage}: {note}",
         "assigned": "{stage} assigned to {worker}",
         "unassigned": "{stage} unassigned",
-        "piece": "Piece {piece}: {text}"
+        "piece": "Piece {piece}: {text}",
+        "paid": "Payment of {amount} · {method}",
+        "handed_over": "Handed over with the pickup code",
+        "handed_over_delivery": "Delivered by the shop’s driver, with the pickup code",
+        "owed": "{text}. {amount} owed by the customer"
       },
       "changes": {
         "title": "Changes",
@@ -1340,9 +1380,9 @@
           "promisedPassed": "The promised date has passed. Change it first: a fitting is on or before it."
         },
         "delivery": {
-          "title": "Handover",
-          "submit": "Save handover",
-          "saved": "Handover saved.",
+          "title": "Pickup or delivery",
+          "submit": "Save",
+          "saved": "Saved.",
           "unchanged": "Nothing changed."
         },
         "cancel": {
@@ -1556,6 +1596,93 @@
         "noPin": "No PIN yet. The owner sets it in Setup, Team.",
         "invalid": "Type the 4 digits of your PIN.",
         "notFound": "This name can’t open a workshop screen any more."
+      }
+    }
+  },
+  "finance": {
+    "lead": "Balances still to collect, and each showroom’s daily cash close.",
+    "tabs": {
+      "label": "Finance",
+      "balances": "Balances",
+      "cash": "Cash close"
+    },
+    "branch": "Branch",
+    "branchAll": "All branches",
+    "show": "Show",
+    "balances": {
+      "label": "Balances to collect",
+      "owed": "Owed after handover",
+      "due": "Due at pickup",
+      "orders": "{count, plural, one {# order} other {# orders}}",
+      "title": "Open balances",
+      "none": "Nothing is due. Every order is paid.",
+      "more": "Showing the first {count}.",
+      "owedChip": "Owed",
+      "columns": {
+        "order": "Order",
+        "customer": "Customer",
+        "state": "State",
+        "promised": "Promised",
+        "total": "Total",
+        "paid": "Paid",
+        "balance": "Balance"
+      },
+      "record": "Record payment"
+    },
+    "cash": {
+      "noShowroom": "Add a showroom in Setup to count its drawer.",
+      "byMethod": "Since the last close, by method",
+      "since": "Since the close of {date}",
+      "sinceStart": "Since the first payment",
+      "opening": "Opening float",
+      "openingFirst": "In the drawer at the start",
+      "openingFirstHint": "This showroom’s first close: the change its drawer held before the first payment.",
+      "cashNet": "Cash from payments",
+      "cashIn": "Cash",
+      "cashOut": "Cash given back",
+      "mada": "Card (mada)",
+      "bank": "Bank transfer",
+      "expected": "Cash expected in drawer",
+      "expectedLine": "Cash expected in drawer: {amount}",
+      "count": "Count and close",
+      "counted": "Cash counted",
+      "kept": "Left in the drawer for tomorrow",
+      "keptHint": "Change for tomorrow; the rest is taken out.",
+      "reason": "Reason for a difference",
+      "reasonHint": "A difference is logged with your name and a reason.",
+      "submit": "Close the day",
+      "closedToday": "Today’s drawer was closed at {time} by {name}. Payments taken now go into tomorrow’s close.",
+      "done": "Day closed and logged.",
+      "doneDifference": "Day closed with a difference of {amount}, logged with your name and the reason.",
+      "payments": "Payments since the last close",
+      "paymentsNone": "No payment since the last close.",
+      "history": "Earlier closes",
+      "historyNone": "The drawer hasn’t been closed yet.",
+      "columns": {
+        "at": "Time",
+        "order": "Order",
+        "customer": "Customer",
+        "kind": "Payment",
+        "method": "Method",
+        "by": "By",
+        "amount": "Amount",
+        "day": "Day",
+        "closedBy": "Closed by",
+        "expected": "Expected",
+        "counted": "Counted",
+        "difference": "Difference",
+        "kept": "Left",
+        "reason": "Reason"
+      },
+      "errors": {
+        "opening": "Enter an amount, or leave it empty.",
+        "counted": "Enter the cash counted, or 0.",
+        "kept": "Enter an amount, or leave it empty.",
+        "keptTooMuch": "That is more than the cash counted.",
+        "reason": "The count differs from what was expected: say why.",
+        "changed": "A payment was recorded since this page opened. Check the figures and count again.",
+        "closed": "Today’s drawer is already closed.",
+        "notFound": "This showroom is no longer here."
       }
     }
   }

@@ -20,6 +20,7 @@ import {
   type NewOrderProblem,
   type OrderSourceInput,
 } from '@/server/orders';
+import { handOver, recordPayment } from '@/server/payments';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
 /**
@@ -33,6 +34,13 @@ async function takesOrders(): Promise<Viewer | FormState> {
 }
 
 const isViewer = (v: Viewer | FormState): v is Viewer => 'tenantId' in v;
+
+/** The owner, the front desk and the driver take payments and hand orders over (PERMS). */
+async function mayDo(permission: 'takePayment' | 'handOver'): Promise<Viewer | FormState> {
+  const viewer = await requireViewer();
+  if (can(viewer.role, permission) && canOpen(viewer.role, 'orders')) return viewer;
+  return { status: 'error', message: (await getTranslations('forms'))('notAllowed') };
+}
 
 /** Every page that shows orders: the list, an order, the fittings, the customer, the studio. */
 function ordersChanged(): void {
@@ -292,4 +300,83 @@ export async function bookOfferedFittingAction(orderId: string, day: string, _: 
   }
   ordersChanged();
   return { status: 'success', message: t('fittings.booked') };
+}
+
+/* ---------- money ---------- */
+
+/** A payment after the deposit, up to the balance; the page then says it was recorded. */
+export async function recordPaymentAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await mayDo('takePayment');
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('orders');
+  const typed = form.raw('amount').trim();
+  const amount = typed ? parsePrice(typed) : null;
+  if (amount === null || amount <= 0) form.fail('amount', t('page.payments.errors.amount'));
+  const method = form.choice('method', PAYMENT_METHODS);
+  if (!form.ok || amount === null || !method) return form.refused();
+  const result = await recordPayment(viewer, orderId, amount, method);
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'amount':
+        form.fail('amount', t('page.payments.errors.amount'));
+        return form.refused();
+      case 'method':
+        return form.refused();
+      case 'tooMuch':
+        form.fail('amount', t('page.payments.errors.tooMuch'));
+        return form.refused();
+      case 'nothingDue':
+        ordersChanged();
+        return { status: 'error', message: t('page.payments.errors.nothingDue') };
+      case 'cancelled':
+        return { status: 'error', message: t('page.payments.errors.cancelled') };
+      case 'notFound':
+        return { status: 'error', message: t('page.changes.notFound') };
+    }
+  }
+  ordersChanged();
+  redirect(`/orders/${result.number}?tab=payments&done=paid`);
+}
+
+/** Hands the order over with its pickup code, the balance paid or owed (rule 9, decision 1). */
+export async function handOverAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await mayDo('handOver');
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('orders');
+  const code = form.raw('code');
+  if (!code.trim()) form.fail('code', t('page.handoverForm.errors.code'));
+  const typed = form.raw('paid').trim();
+  const paid = typed ? parsePrice(typed) : null;
+  if (typed && paid === null) form.fail('paid', t('page.handoverForm.errors.amount'));
+  const owe = form.checkbox('owe');
+  const method = paid ? form.choice('method', PAYMENT_METHODS) : null;
+  if (!form.ok) return form.refused();
+  const result = await handOver(viewer, orderId, { code, paid, method, owe });
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'code':
+        form.fail('code', t('page.handoverForm.errors.wrongCode'));
+        return form.refused();
+      case 'amount':
+        form.fail('paid', t('page.handoverForm.errors.amount'));
+        return form.refused();
+      case 'tooMuch':
+        form.fail('paid', t('page.handoverForm.errors.tooMuch'));
+        return form.refused();
+      case 'owe':
+        form.fail('owe', t('page.handoverForm.errors.owe'));
+        return form.refused();
+      case 'method':
+        return form.refused();
+      case 'notFound':
+        return { status: 'error', message: t('page.changes.notFound') };
+      default:
+        ordersChanged();
+        return { status: 'error', message: t(`page.handoverForm.errors.${result.reason}`) };
+    }
+  }
+  ordersChanged();
+  redirect(`/orders/${result.number}?done=handed`);
 }

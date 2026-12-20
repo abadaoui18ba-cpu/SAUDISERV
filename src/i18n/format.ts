@@ -50,6 +50,11 @@ export function formatMoney(halalas: number, locale: string): string {
   return locale === 'en' ? `${sign}SAR ${n}` : `${sign}${n} ر.س`;
 }
 
+/** An amount that can go either way, such as a cash difference: +SAR 10, −SAR 20. */
+export function signedMoney(halalas: number, locale: string): string {
+  return halalas > 0 ? `+${formatMoney(halalas, locale)}` : formatMoney(halalas, locale);
+}
+
 /** A calendar day ("2026-12-19") at noon UTC, so formatting it in UTC can't move it to another day. */
 function noonOf(day: string): Date {
   const [y = 0, m = 1, d = 1] = day.split('-').map(Number);

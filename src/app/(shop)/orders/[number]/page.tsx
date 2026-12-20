@@ -5,6 +5,7 @@ import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { productionAction } from '@/app/actions/production';
 import { ButtonForm, CancelForm, DeliveryForm, FittingForm, PromisedForm } from '@/components/orders/OrderChanges';
+import { HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
 import { PieceButton, PieceForm, PieceSelect, ProductionForms } from '@/components/production/forms';
@@ -32,7 +33,7 @@ import { getOrder, type OrderEventDetail, type OrderItemView, type OrderView } f
 import { measurementUnit } from '@/server/preferences';
 import { orderProduction } from '@/server/production';
 import { requireSection, type Viewer } from '@/server/viewer';
-import { bookFittingAction, cancelOrderAction, changeDeliveryAction, changePromisedAction, closeFittingAction } from '../actions';
+import { bookFittingAction, cancelOrderAction, changeDeliveryAction, changePromisedAction, closeFittingAction, handOverAction, recordPaymentAction } from '../actions';
 
 type Params = Promise<{ number: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
@@ -59,7 +60,8 @@ type Tab = (typeof TABS)[number];
 /**
  * An order (the prototype's drawer, as a page): where it stands, its tabs, and the changes the
  * counter can make while it is open. Its production tab moves the pieces between stages (M5);
- * payments and the handover come with M6, the customer's status link and messages with M7.
+ * its payments tab takes payments, and once every piece is ready the order is handed over with
+ * its pickup code (M6). The customer's status link and messages come with M7.
  */
 export default async function OrderPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const viewer = await requireSection('orders');
@@ -90,6 +92,16 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           <span role="status">{t('take.created', { number: orderNumber(order.number) })}</span>
         </Note>
       ) : null}
+      {query.done === 'paid' ? (
+        <Note tone="good" icon="check">
+          <span role="status">{t('page.payments.done')}</span>
+        </Note>
+      ) : null}
+      {query.done === 'handed' && order.deliveredAt ? (
+        <Note tone={order.balance > 0 ? 'late' : 'good'} icon="check">
+          <span role="status">{handedText(order, locale, t)}</span>
+        </Note>
+      ) : null}
       {order.cancelledAt ? (
         <Note tone="bad" icon="x">
           {t('page.cancelled', { date: formatDate(order.cancelledAt, locale), reason: order.cancelReason ?? '' })}
@@ -104,7 +116,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           {tab === 'payments' ? <Payments order={order} locale={locale} t={t} /> : null}
           {tab === 'timeline' ? <Timeline order={order} locale={locale} t={t} /> : null}
         </div>
-        {order.canEdit && (open || order.reworkable) ? <Changes order={order} open={open} locale={locale} t={t} /> : null}
+        {hasChanges(order, open) ? <Changes order={order} open={open} locale={locale} t={t} /> : null}
       </div>
     </>
   );
@@ -478,6 +490,12 @@ function PieceMeasurements({
 
 /* ---------- payments ---------- */
 
+/** What the page says once the order is handed over, owed or not (decision 1). */
+function handedText(order: OrderView, locale: string, t: T): string {
+  if (order.balance <= 0) return t(order.delivery ? 'page.handoverForm.doneDelivery' : 'page.handoverForm.done');
+  return t(order.delivery ? 'page.handoverForm.doneDeliveryOwed' : 'page.handoverForm.doneOwed', { amount: formatMoney(order.balance, locale) });
+}
+
 async function Payments({ order, locale, t }: { order: OrderView; locale: string; t: T }) {
   const rows: { term: ReactNode; value: ReactNode; key: string }[] = order.items.map((i) => ({
     key: i.id,
@@ -489,7 +507,7 @@ async function Payments({ order, locale, t }: { order: OrderView; locale: string
     { key: 'paid', term: t('page.payments.paid'), value: formatMoney(order.paid, locale) },
     {
       key: 'balance',
-      term: <b className="text-ink">{t('page.payments.balance')}</b>,
+      term: <b className="text-ink">{order.deliveredAt && order.balance > 0 ? t('page.payments.owed') : t('page.payments.balance')}</b>,
       value: <span className={`text-base ${order.balance > 0 ? 'text-late' : 'text-good'}`}>{formatMoney(order.balance, locale)}</span>,
     },
   );
@@ -532,9 +550,11 @@ async function Payments({ order, locale, t }: { order: OrderView; locale: string
           <p className="m-0 text-muted">{t('page.payments.none')}</p>
         )}
       </Card>
-      <Note tone="info" icon="fin">
-        {t('page.payments.later')}
-      </Note>
+      {order.canTakePayment && !order.cancelledAt && order.balance > 0 ? (
+        <Card title={t('page.payments.recordTitle')} titleId="record-payment">
+          <PaymentForm action={recordPaymentAction.bind(null, order.id)} balance={order.balance} />
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -545,6 +565,8 @@ const DOT: Record<OrderEventDetail['kind'], string> = {
   created: 'bg-idle',
   created_from_design: 'bg-idle',
   deposit: 'bg-good',
+  paid: 'bg-good',
+  handed_over: 'bg-good',
   refunded: 'bg-late',
   promised_changed: 'bg-info',
   fitting_booked: 'bg-info',
@@ -583,8 +605,13 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
       case 'created_from_design':
         return t('page.timeline.created_from_design', { design: isolate(d.design === null ? '–' : designNumber(d.design)), version: d.version ?? '–' });
       case 'deposit':
+      case 'paid':
       case 'refunded':
         return t(`page.timeline.${d.kind}`, { amount: money(d.amount), method: method(d.method) });
+      case 'handed_over': {
+        const line = t(d.delivery ? 'page.timeline.handed_over_delivery' : 'page.timeline.handed_over');
+        return d.owed > 0 ? t('page.timeline.owed', { text: line, amount: money(d.owed) }) : line;
+      }
       case 'promised_changed':
         return t('page.timeline.promised_changed', { from: day(d.from), to: day(d.to) });
       case 'fitting_booked':
@@ -639,13 +666,28 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
 
 /* ---------- changes ---------- */
 
-/** What the counter can change while the order is open, and making a delivered piece again. */
+/** Handed over once every piece is ready, by whoever may (the owner, the front desk, the driver). */
+const handsOver = (order: OrderView) => order.canHandOver && order.state === 'ready';
+
+function hasChanges(order: OrderView, open: boolean): boolean {
+  return handsOver(order) || (order.canEdit && (open || order.reworkable));
+}
+
+/**
+ * The handover once the order is ready; what the counter can change while it is open; and
+ * making a delivered piece again.
+ */
 function Changes({ order, open, locale, t }: { order: OrderView; open: boolean; locale: string; t: T }) {
   const booked = order.fitting?.status === 'booked' ? order.fitting : null;
   const delivered = order.items.filter((i) => i.stage === 'done');
   return (
     <aside aria-label={t('page.changes.title')} className="flex min-w-0 flex-col gap-4">
-      {open ? (
+      {handsOver(order) ? (
+        <Card title={order.delivery ? t('page.handoverForm.titleDelivery') : t('page.handoverForm.title')} titleId="hand-over">
+          <HandOverForm action={handOverAction.bind(null, order.id)} balance={order.balance} delivery={order.delivery} />
+        </Card>
+      ) : null}
+      {open && order.canEdit ? (
         <>
           <Card title={t('page.changes.promised.title')} titleId="change-promised">
             <PromisedForm action={changePromisedAction.bind(null, order.id)} promisedOn={order.promisedOn} today={order.today} />
@@ -689,7 +731,7 @@ function Changes({ order, open, locale, t }: { order: OrderView; open: boolean; 
           </Card>
         </>
       ) : null}
-      {order.reworkable && delivered.length ? (
+      {order.canEdit && order.reworkable && delivered.length ? (
         <Card title={t('types.rework')} titleId="change-rework">
           {delivered.map((i) => (
             <ButtonLink key={i.id} href={`/orders/new?customer=${order.customer.id}&profile=${order.profile.id}&rework=${i.id}`} variant="secondary" className="self-start">
