@@ -32,6 +32,7 @@ The owner's request (December 2026): everything on `main`, deployed to the Hosti
 - The script: shellcheck clean, and its parts tried here: the domain as typed (`https://www.UseKhayt.com/` becomes `usekhayt.com`), the settings file (readable by root only, each secret of the right length, a new domain replacing the old one, an existing file kept), the DNS lines; Compose reads the file it writes and starts the database, the storage, the app, the worker and Caddy.
 - Caddy with the server's Caddyfile, in front of a test server: HTTPS, `http://` sent to `https://` (308), `www.` sent to the domain with the path and query kept (301), and a forged `X-Forwarded-For` replaced by the caller's address.
 - Lint, typecheck and unit tests pass; nothing in the app changed except where its port is published.
+- CI on GitHub passed all three jobs, on `main` and on the working branch. The Docker job now also runs the server's stack as the script does (compose with Caddy, the database migrated by the tools image): the app answered `{"ok":true}` over HTTPS through Caddy, and both redirects held. Browser flows on the production build: 104 passed, 4 skipped, as before.
 
 **Not checked yet**
 - The script on the Hostinger server itself: this session can't reach the owner's Chrome, computer or server, so the owner pastes the command and sets the two DNS records. The whole stack couldn't run here either (Docker Hub refused this environment's downloads); CI runs it on GitHub.
