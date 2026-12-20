@@ -211,7 +211,8 @@ describe('sending pieces to the workshop', () => {
     const p = await abayaOrder(2);
     expect(await advancePiece(reception, p.itemId, 'new')).toEqual({ ok: false, reason: 'notAllowed' });
     expect(await advancePiece(tailorA, p.itemId, 'new')).toEqual({ ok: false, reason: 'notAllowed' });
-    expect(await advancePiece(owner, p.itemId, 'new')).toEqual({ ok: true, number: p.number, stage: 'cut', quantity: 2 });
+    // Sending to cutting finishes nobody's work: it counts no pieces.
+    expect(await advancePiece(owner, p.itemId, 'new')).toEqual({ ok: true, number: p.number, stage: 'cut', quantity: 2, counted: 0 });
     // Someone moved it meanwhile: the page showed an older stage.
     expect(await advancePiece(owner, p.itemId, 'new')).toEqual({ ok: false, reason: 'moved' });
     expect(await advancePiece(owner, 'not-an-id', 'cut')).toEqual({ ok: false, reason: 'notFound' });
@@ -252,7 +253,7 @@ describe('workers take and finish their pieces', () => {
     expect(await advancePiece(cutter, p.itemId, 'cut')).toEqual({ ok: false, reason: 'notAllowed' });
     expect(await takePiece(cutter, p.itemId, 'cut', cutter.staffId)).toMatchObject({ ok: true, stage: 'cut' });
     expect(await advancePiece(tailorA, p.itemId, 'cut')).toEqual({ ok: false, reason: 'notAllowed' });
-    expect(await advancePiece(cutter, p.itemId, 'cut')).toMatchObject({ ok: true, stage: 'sew' });
+    expect(await advancePiece(cutter, p.itemId, 'cut')).toMatchObject({ ok: true, stage: 'sew', counted: 2 });
 
     // Sewing: nobody has it yet. One tailor takes it; the other can't take it or finish it.
     expect(await advancePiece(tailorA, p.itemId, 'sew')).toEqual({ ok: false, reason: 'notAllowed' });
@@ -439,7 +440,6 @@ describe('the board and the workers’ screens', () => {
       garment: { nameAr: 'عباية' },
       canAdvance: true,
       canMoveBack: true,
-      canAssign: true,
       next: 'fin',
       previous: 'cut',
     });
@@ -449,12 +449,12 @@ describe('the board and the workers’ screens', () => {
     expect(load).toMatchObject({ stage: 'sew', capacity: 2, level: 'over' });
     expect(load?.pieces).toBeGreaterThanOrEqual(3);
     expect(load?.days).toBe(Math.ceil((load?.pieces ?? 0) / 2));
-    expect(board.workers?.sew.some((w) => w.id === tailorA.staffId)).toBe(true);
+    expect(board.assigns).toBe(true);
 
     // Workshop workers see the board without the choices; the front desk doesn't open it.
     const asTailor = await productionBoard(tailorB);
-    expect(asTailor.workers).toBeNull();
-    expect(asTailor.columns.find((c) => c.stage === 'sew')?.cards.find((c) => c.itemId === big.itemId)).toMatchObject({ canAdvance: false, canAssign: false });
+    expect(asTailor.assigns).toBe(false);
+    expect(asTailor.columns.find((c) => c.stage === 'sew')?.cards.find((c) => c.itemId === big.itemId)).toMatchObject({ canAdvance: false, canMoveBack: false });
     await expect(productionBoard(reception)).rejects.toThrow(PermissionError);
   });
 

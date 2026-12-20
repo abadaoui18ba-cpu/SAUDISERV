@@ -312,6 +312,9 @@
   .k-tape[data-tone='good'] > i {
     background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 6px), var(--good);
   }
+  .k-tape[data-tone='late'] > i {
+    background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 1px, transparent 1px 6px), var(--late);
+  }
 
   /* tables (prototype): muted header on calico with a quiet stitch, rows that light up */
   .k-table {

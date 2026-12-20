@@ -3,9 +3,11 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { productionAction } from '@/app/actions/production';
 import { ButtonForm, CancelForm, DeliveryForm, FittingForm, PromisedForm } from '@/components/orders/OrderChanges';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
+import { PieceButton, PieceForm, PieceSelect, PieceText, ProductionForms } from '@/components/production/forms';
 import { designName } from '@/components/studio/text';
 import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
@@ -20,18 +22,21 @@ import { riyadhDay, riyadhTime } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
 import { fromMm, MEASURES, type Unit } from '@/domain/measurements';
 import { orderNumber, parseOrderNumber, vatIncluded, type Stage } from '@/domain/order';
+import { isWorkStage, REWORK_REASON_MAX, type WorkStage } from '@/domain/production';
 import { canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatTime } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { canPrint } from '@/server/documents/access';
 import { getOrder, type OrderEventDetail, type OrderItemView, type OrderView } from '@/server/orders';
 import { measurementUnit } from '@/server/preferences';
-import { requireSection } from '@/server/viewer';
+import { orderProduction } from '@/server/production';
+import { requireSection, type Viewer } from '@/server/viewer';
 import { bookFittingAction, cancelOrderAction, changeDeliveryAction, changePromisedAction, closeFittingAction } from '../actions';
 
 type Params = Promise<{ number: string }>;
 type Search = Promise<Record<string, string | string[] | undefined>>;
 type T = Awaited<ReturnType<typeof getTranslations<'orders'>>>;
+type ProductionT = Awaited<ReturnType<typeof getTranslations<'production'>>>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const [{ number }, t] = await Promise.all([params, getTranslations('orders')]);
@@ -53,8 +58,8 @@ type Tab = (typeof TABS)[number];
 
 /**
  * An order (the prototype's drawer, as a page): where it stands, its tabs, and the changes the
- * counter can make while it is open. Moving pieces between stages comes with production (M5),
- * payments and the handover with M6, the customer's status link and messages with M7.
+ * counter can make while it is open. Its production tab moves the pieces between stages (M5);
+ * payments and the handover come with M6, the customer's status link and messages with M7.
  */
 export default async function OrderPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const viewer = await requireSection('orders');
@@ -94,7 +99,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         <div className="flex min-w-0 flex-col gap-3">
           <SegLinks label={t('page.tabs.label')} items={tabs.map((x) => ({ key: x, href: href(x), current: x === tab, label: t(`page.tabs.${x}`) }))} />
           {tab === 'overview' ? <Overview order={order} seesCustomers={seesCustomers} seesStudio={canOpen(viewer.role, 'studio')} locale={locale} t={t} /> : null}
-          {tab === 'production' ? <Production order={order} locale={locale} t={t} /> : null}
+          {tab === 'production' ? <Production order={order} viewer={viewer} locale={locale} t={t} /> : null}
           {tab === 'measurements' ? <MeasurementsTab order={order} locale={locale} t={t} /> : null}
           {tab === 'payments' ? <Payments order={order} locale={locale} t={t} /> : null}
           {tab === 'timeline' ? <Timeline order={order} locale={locale} t={t} /> : null}
@@ -267,59 +272,148 @@ function fittingText(order: OrderView, locale: string, t: T): string {
 
 /* ---------- production ---------- */
 
-/** Each piece's stages: done, in progress, waiting (the prototype's `.steps`). */
-function Production({ order, locale, t }: { order: OrderView; locale: string; t: T }) {
-  const many = order.items.length > 1;
+/**
+ * Each piece's stages (the prototype's `.steps`): done (by whom, when), in progress, waiting,
+ * with who works each stage, and the moves the viewer may make: finish the stage, move back to
+ * put a mistake right, and at the quality check send back for rework with the reason.
+ */
+async function Production({ order, viewer, locale, t }: { order: OrderView; viewer: Viewer; locale: string; t: T }) {
+  const [tp, production] = await Promise.all([getTranslations('production'), orderProduction(viewer, order.id)]);
+  if (!production) return null;
+  const many = production.pieces.length > 1;
+  const stage = (s: Stage) => t(`stages.${s}`);
+  const person = (p: { nameAr: string; nameEn: string | null }) => localName(locale, p.nameAr, p.nameEn);
   return (
-    <Card>
-      {order.items.map((item) => {
-        const at = item.stages.indexOf(item.stage);
-        const finished = item.stage === 'done';
-        const name = t('item', { quantity: item.quantity, name: localName(locale, item.garment.nameAr, item.garment.nameEn) });
+    <ProductionForms action={productionAction}>
+      {production.pieces.map((piece) => {
+        const item = order.items.find((i) => i.id === piece.itemId);
+        const name = item ? t('item', { quantity: item.quantity, name: localName(locale, item.garment.nameAr, item.garment.nameEn) }) : '';
+        const id = `piece-${piece.itemId}`;
+        const workers = production.workers;
         return (
-          <section key={item.id} aria-label={many ? undefined : name} aria-labelledby={many ? `piece-${item.id}` : undefined} className="flex flex-col gap-1">
-            {many ? (
-              <h2 id={`piece-${item.id}`} className="m-0 text-[13px] font-bold text-muted">
-                {t('page.production.piece', { position: item.position, item: name })}
-              </h2>
-            ) : null}
-            <ol className="m-0 flex list-none flex-col p-0">
-              {item.stages.map((stage, i) => {
-                const state = finished || i < at ? 'done' : i === at ? 'now' : 'waiting';
-                return (
-                  <li
-                    key={stage}
-                    className={`relative flex items-center gap-3 py-2 not-first:before:absolute not-first:before:start-[13px] not-first:before:-top-2.5 not-first:before:h-5 not-first:before:w-0.5 ${
-                      state === 'waiting' ? 'not-first:before:bg-[repeating-linear-gradient(180deg,var(--line)_0_4px,transparent_4px_8px)]' : 'not-first:before:bg-tape'
-                    }`}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`relative z-[1] grid size-7 flex-none place-items-center rounded-full text-xs font-bold ${
-                        state === 'done'
-                          ? 'bg-good text-white'
-                          : state === 'now'
-                            ? 'bg-tape text-tape-ink shadow-[0_0_0_4px_color-mix(in_srgb,var(--tape)_30%,transparent)]'
-                            : 'bg-idle-bg text-idle'
+          <Card key={piece.itemId}>
+            <section aria-label={many ? undefined : name} aria-labelledby={many ? id : undefined} className="flex flex-col gap-2">
+              {many || piece.reworks ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {many ? (
+                    <h2 id={id} className="m-0 text-[13px] font-bold text-muted">
+                      {t('page.production.piece', { position: piece.position, item: name })}
+                    </h2>
+                  ) : null}
+                  {piece.reworks ? <Chip tone="bad">{t('page.production.reworks', { count: piece.reworks })}</Chip> : null}
+                </div>
+              ) : null}
+              {piece.cancelled ? (
+                <Note tone="bad" icon="x">
+                  {t('page.production.stopped')}
+                </Note>
+              ) : null}
+              {piece.problem ? <Note tone="late">{t('page.production.problem', { note: piece.problem })}</Note> : null}
+              <ol className="m-0 flex list-none flex-col p-0">
+                {piece.stages.map((s, i) => {
+                  const assigns = workers !== null && isWorkStage(s.stage) && piece.assignable.includes(s.stage);
+                  const options = assigns && isWorkStage(s.stage) ? workers[s.stage] : [];
+                  const kept = s.assignee && !options.some((w) => w.id === s.assignee?.id) ? [s.assignee] : [];
+                  return (
+                    <li
+                      key={s.stage}
+                      className={`relative flex flex-wrap items-center gap-x-3 gap-y-1 py-2 not-first:before:absolute not-first:before:start-[13px] not-first:before:-top-2.5 not-first:before:h-5 not-first:before:w-0.5 ${
+                        s.state === 'waiting' ? 'not-first:before:bg-[repeating-linear-gradient(180deg,var(--line)_0_4px,transparent_4px_8px)]' : 'not-first:before:bg-tape'
                       }`}
                     >
-                      {state === 'done' ? <Icon name="check" size={14} /> : i + 1}
-                    </span>
-                    <span className="flex min-w-0 flex-col">
-                      <b className="font-semibold">{t(`stages.${stage}`)}</b>
-                      <small className="text-[12.5px] text-muted">{t(`page.production.${state === 'done' ? 'done' : state === 'now' ? 'now' : 'waiting'}`)}</small>
-                    </span>
-                  </li>
-                );
-              })}
-            </ol>
-          </section>
+                      <span
+                        aria-hidden="true"
+                        className={`relative z-[1] grid size-7 flex-none place-items-center rounded-full text-xs font-bold ${
+                          s.state === 'done'
+                            ? 'bg-good text-white'
+                            : s.state === 'now'
+                              ? 'bg-tape text-tape-ink shadow-[0_0_0_4px_color-mix(in_srgb,var(--tape)_30%,transparent)]'
+                              : 'bg-idle-bg text-idle'
+                        }`}
+                      >
+                        {s.state === 'done' ? <Icon name="check" size={14} /> : i + 1}
+                      </span>
+                      <span className="flex min-w-0 flex-[1_1_160px] flex-col">
+                        <b className="font-semibold">{stage(s.stage)}</b>
+                        <small className="text-[12.5px] text-muted">
+                          {s.state === 'done' && s.doneAt
+                            ? s.doneBy
+                              ? t('page.production.doneBy', { worker: isolate(person(s.doneBy)), date: formatDateTime(s.doneAt, locale) })
+                              : t('page.production.doneAt', { date: formatDateTime(s.doneAt, locale) })
+                            : t(`page.production.${s.state}`)}
+                          {!assigns && s.state !== 'done' && isWorkStage(s.stage) ? (
+                            <>
+                              {' · '}
+                              {s.assignee ? t('page.production.assignee') + ': ' : null}
+                              {s.assignee ? <bdi>{person(s.assignee)}</bdi> : t('page.production.unassigned')}
+                            </>
+                          ) : null}
+                        </small>
+                      </span>
+                      {assigns ? (
+                        <PieceForm itemId={piece.itemId} from={s.stage} change="assign" className="flex w-full items-end gap-1.5 ps-10 wide:w-56 wide:ps-0">
+                          <div className="min-w-0 flex-1">
+                            <PieceSelect
+                              name="workerId"
+                              label={`${t('page.production.assignee')} ${stage(s.stage)}`}
+                              hideLabel
+                              submitOnChange
+                              defaultValue={s.assignee?.id ?? ''}
+                              options={[{ value: '', label: t('page.production.unassigned') }, ...[...kept, ...options].map((w) => ({ value: w.id, label: person(w) }))]}
+                            />
+                          </div>
+                          <noscript>
+                            <PieceButton>{t('page.production.assignSave')}</PieceButton>
+                          </noscript>
+                        </PieceForm>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+              {workers !== null && piece.assignable.length > 0 ? <p className="m-0 text-[12.5px] text-muted">{t('page.production.assignHint')}</p> : null}
+              {piece.canMoveBack || piece.canAdvance ? (
+                <div className="flex flex-wrap justify-end gap-2">
+                  {piece.canMoveBack && piece.previous ? (
+                    <PieceForm itemId={piece.itemId} from={piece.stage} change="back">
+                      <PieceButton size="md">{t('page.production.moveBack', { stage: stage(piece.previous) })}</PieceButton>
+                    </PieceForm>
+                  ) : null}
+                  {piece.canAdvance ? (
+                    <PieceForm itemId={piece.itemId} from={piece.stage} change="next">
+                      <PieceButton variant="primary" size="md">
+                        {piece.stage === 'new'
+                          ? t('page.production.sendToCutting')
+                          : piece.stage === 'qc'
+                            ? t('page.production.passCheck')
+                            : t('page.production.finish', { stage: stage(piece.stage) })}
+                      </PieceButton>
+                    </PieceForm>
+                  ) : null}
+                </div>
+              ) : null}
+              {piece.canSendBack ? <ReworkForm itemId={piece.itemId} stages={piece.reworkStages} tp={tp} stage={stage} /> : null}
+            </section>
+          </Card>
         );
       })}
-      <Note tone="info" icon="ws">
-        {t('page.production.later')}
-      </Note>
-    </Card>
+    </ProductionForms>
+  );
+}
+
+/** The quality check sends the piece back to an earlier stage, saying what to redo (rule 8). */
+function ReworkForm({ itemId, stages, tp, stage }: { itemId: string; stages: WorkStage[]; tp: ProductionT; stage: (s: Stage) => string }) {
+  return (
+    <PieceForm itemId={itemId} from="qc" change="rework" className="flex flex-col gap-2 border-t border-line pt-3">
+      <h3 className="m-0 text-sm font-bold">{tp('rework.title')}</h3>
+      <div className="grid gap-2 wide:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
+        <PieceSelect name="to" label={tp('rework.stage')} defaultValue={stages.at(-1) ?? ''} options={stages.map((s) => ({ value: s, label: stage(s) }))} />
+        <PieceText name="note" label={tp('rework.reason')} hint={tp('rework.hint')} maxLength={REWORK_REASON_MAX} />
+      </div>
+      <PieceButton size="md" className="self-start">
+        {tp('rework.submit')}
+      </PieceButton>
+    </PieceForm>
   );
 }
 

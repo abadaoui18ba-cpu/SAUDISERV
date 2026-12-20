@@ -1208,7 +1208,19 @@
         "now": "In progress",
         "waiting": "Waiting",
         "piece": "Piece {position}: {item}",
-        "later": "Assigning work and moving pieces between stages come with production (M5)."
+        "assignee": "Assigned to",
+        "unassigned": "Unassigned",
+        "doneBy": "Done by {worker}, {date}",
+        "doneAt": "Done {date}",
+        "finish": "Finish {stage}",
+        "sendToCutting": "Send to cutting",
+        "passCheck": "Passed the check. To Ready",
+        "moveBack": "Move back to {stage}",
+        "assignHint": "A stage nobody has waits for anyone of its role.",
+        "assignSave": "Save",
+        "reworks": "Rework ×{count}",
+        "problem": "Problem reported: {note}",
+        "stopped": "The order is cancelled: its pieces don’t move."
       },
       "measurements": {
         "lead": "The measurements this order is made from, as they were when it was taken.",
@@ -1395,6 +1407,89 @@
     "errors": {
       "price": "A price from 0.01 to 100,000 SAR, with up to two decimals.",
       "notFound": "This was not found. Reload the page."
+    }
+  },
+  "production": {
+    "stageCount": "{count, plural, one {# piece} other {# pieces}}",
+    "board": {
+      "title": "Production board",
+      "lead": "Move a card with its arrows. Counts are pieces.",
+      "columns": "Stages of production",
+      "empty": "Empty",
+      "piece": "Piece {position}",
+      "next": "Move {number} to {stage}",
+      "back": "Move {number} back to {stage}",
+      "reworks": "Rework ×{count}",
+      "problem": "Problem: {note}",
+      "backAny": "Move back a stage",
+      "nextAny": "Move to next stage"
+    },
+    "load": {
+      "title": "Workload now against daily capacity",
+      "lead": "The pieces at each worker’s stage now, against what they make in a day.",
+      "value": "{pieces} / {capacity}",
+      "level": {
+        "over": "Over capacity",
+        "full": "Nearly full",
+        "ok": "Within capacity"
+      },
+      "noCapacity": "{pieces} · no daily capacity set",
+      "days": "about {count, plural, one {# working day} other {# working days}} of work",
+      "none": "No workshop workers yet. Add them in Setup, Team."
+    },
+    "answers": {
+      "next": "{number} moved to {stage}.",
+      "back": "{number} moved back to {stage}.",
+      "counted": "{number} passed to {stage}. {count, plural, one {# piece} other {# pieces}} added to your count.",
+      "ready": "{number} passed the quality check: it is ready.",
+      "assigned": "{worker} does {stage} on {number}.",
+      "unassigned": "{stage} on {number} is open to anyone of that stage.",
+      "saved": "Saved.",
+      "taken": "{number} is now {worker}’s.",
+      "takenSelf": "{number} is yours.",
+      "rework": "{number} sent back to {stage} for rework.",
+      "problem": "Reported. The supervisor sees it on the order.",
+      "moved": "This piece moved meanwhile. The screen now shows where it is.",
+      "unapproved": "This piece can’t go to cutting: its design isn’t approved.",
+      "notFound": "This piece isn’t in production any more.",
+      "invalid": "Choose a worker of this stage.",
+      "invalidStage": "Choose the stage it goes back to."
+    },
+    "station": {
+      "title": "Workshop screen",
+      "lead": "One screen per worker on a tablet in the workshop: what to make next, exactly how, and one tap when it is done.",
+      "worker": "Worker",
+      "show": "Show",
+      "noWorkers": "No workshop workers yet. Add them in Setup, Team.",
+      "queue": "In my queue",
+      "orders": "{count, plural, one {# order} other {# orders}}",
+      "finished": "Finished today",
+      "pieces": "{count, plural, one {piece} other {pieces}}",
+      "late": "Late in my queue",
+      "lateHint": "do these first",
+      "mine": "My pieces",
+      "waiting": "Waiting at {stage}, nobody has them yet",
+      "empty": "Queue is empty. Nothing is waiting at this station.",
+      "due": "Due {date}",
+      "design": "Design {number} v{version}",
+      "colour": "Colour {code}",
+      "measurements": "Measurements, cm",
+      "preferences": "Customer preference: {note}",
+      "note": "To make: {note}",
+      "done": "Finished. Pass to {stage}",
+      "pass": "Passed. To Ready",
+      "take": "Take it",
+      "takeFor": "Give to {worker}",
+      "problemOpen": "Report a problem",
+      "problemLabel": "What is wrong?",
+      "problemSubmit": "Report"
+    },
+    "rework": {
+      "title": "Send back for rework",
+      "stage": "Back to",
+      "reason": "What to redo",
+      "hint": "Counts as rework against the worker of that stage.",
+      "submit": "Send back for rework"
     }
   }
 }

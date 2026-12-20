@@ -172,8 +172,6 @@ export interface BoardCard {
   problem: string | null;
   canAdvance: boolean;
   canMoveBack: boolean;
-  /** The current stage's worker can be chosen here */
-  canAssign: boolean;
   next: Stage | null;
   previous: Stage | null;
 }
@@ -200,10 +198,8 @@ export interface Board {
   columns: BoardColumn[];
   /** The workers of each stage, with their load now (V.dashboard's bars) */
   load: WorkerLoad[];
-  /** Pieces waiting at a work stage that nobody has */
-  unassigned: { stage: WorkStage; pieces: number }[];
-  /** For choosing a stage's worker; empty for those who don't assign work */
-  workers: StageWorkers | null;
+  /** The viewer assigns work: they move any piece (rule 4 still holds) */
+  assigns: boolean;
 }
 
 function assertBoard(actor: Actor): void {
@@ -239,11 +235,10 @@ export async function productionBoard(actor: ProductionActor): Promise<Board> {
   assertBoard(actor);
   const today = riyadhDay(new Date());
   return withTenant(actor.tenantId, async (tx) => {
-    const [rows, staff, load] = await Promise.all([
-      tx.orderItem.findMany({ where: { stage: { not: 'done' }, order: { cancelledAt: null } }, select: BOARD_ITEM_SELECT }),
-      workshopStaff(tx),
-      piecesNow(tx),
-    ]);
+    // A transaction is one connection: its queries run one after another.
+    const rows = await tx.orderItem.findMany({ where: { stage: { not: 'done' }, order: { cancelledAt: null } }, select: BOARD_ITEM_SELECT });
+    const staff = await workshopStaff(tx);
+    const load = await piecesNow(tx);
     const names = new Map(staff.map((s) => [s.id, { id: s.id, nameAr: s.nameAr, nameEn: s.nameEn }]));
     const byOrder = new Map<string, { stage: Stage; needsEmbroidery: boolean }[]>();
     for (const r of rows) byOrder.set(r.order.id, [...(byOrder.get(r.order.id) ?? []), { stage: r.stage, needsEmbroidery: r.needsEmbroidery }]);
@@ -273,7 +268,6 @@ export async function productionBoard(actor: ProductionActor): Promise<Board> {
         problem: r.problem,
         canAdvance: canAdvance(actor, piece),
         canMoveBack: canMoveBack(actor, piece),
-        canAssign: canAssign(actor.role) && isWorkStage(r.stage),
         next: nextStage(piece),
         previous: previousStage(piece),
       };
@@ -298,12 +292,7 @@ export async function productionBoard(actor: ProductionActor): Promise<Board> {
         days: w.capacity ? loadDays(w.pieces, w.capacity) : 0,
       })),
     );
-    const unassigned = WORK_STAGES.map((stage) => ({
-      stage,
-      pieces: cards.filter((c) => c.stage === stage && !c.assignee).reduce((sum, c) => sum + c.quantity, 0),
-    })).filter((u) => u.pieces > 0);
-
-    return { today, columns, load: loads, unassigned, workers: canAssign(actor.role) ? workers : null };
+    return { today, columns, load: loads, assigns: canAssign(actor.role) };
   });
 }
 
@@ -365,7 +354,8 @@ export async function orderProduction(actor: ProductionActor, orderId: string): 
       },
     });
     if (!order) return null;
-    const [staff, load] = await Promise.all([workshopStaff(tx), piecesNow(tx)]);
+    const staff = await workshopStaff(tx);
+    const load = await piecesNow(tx);
     const people = new Map<string, StaffName>(staff.map((s) => [s.id, { id: s.id, nameAr: s.nameAr, nameEn: s.nameEn }]));
     const others = [...new Set(order.events.map((e) => e.staffId).filter((id): id is string => !!id && !people.has(id)))];
     if (others.length) {
@@ -578,7 +568,14 @@ export async function workerQueue(actor: ProductionActor, workerId: string): Pro
 /* ---------- changes ---------- */
 
 export type ProductionRefusal = 'notFound' | 'moved' | 'notAllowed' | 'unapproved' | 'required' | 'tooLong' | 'invalid';
-export type ProductionResult = { ok: true; number: number; stage: Stage; quantity: number } | { ok: false; reason: ProductionRefusal };
+/**
+ * A change made: the order's number, the stage the piece is at now and its pieces; the worker
+ * given a stage (take, assign one stage); the pieces added to the actor's own count of finished
+ * pieces (a first finish of their own stage).
+ */
+export type ProductionResult =
+  | { ok: true; number: number; stage: Stage; quantity: number; worker?: StaffName | null; counted?: number }
+  | { ok: false; reason: ProductionRefusal };
 
 /** A piece as a change needs it, its order locked. */
 async function lockedPiece(tx: TenantDb, itemId: string) {
@@ -651,7 +648,7 @@ export async function advancePiece(actor: ProductionActor, itemId: string, from:
       data: { orderId: row.orderId, itemId, kind: before > 0 ? 'stage_redone' : 'stage_done', stage: from, workerId: worker, staffId: actor.staffId, data: { to } },
     });
     await syncOrderStage(tx, row.orderId);
-    return done(row, to);
+    return { ...done(row, to), counted: before === 0 && worker !== null && worker === actor.staffId ? row.quantity : 0 };
   });
 }
 
@@ -696,11 +693,11 @@ async function setAssignee(tx: TenantDb, row: Locked, actor: ProductionActor, st
   return true;
 }
 
-/** Whether this person can be given the stage: active, of its role. */
-async function fitsStage(tx: TenantDb, workerId: string, stage: WorkStage): Promise<boolean> {
-  if (!isUuid(workerId)) return false;
-  const worker = await tx.staff.findUnique({ where: { id: workerId }, select: { role: true, active: true } });
-  return !!worker && worker.active && worksStage(worker.role, stage);
+/** The person who can be given the stage: active, of its role. */
+async function workerFor(tx: TenantDb, workerId: string, stage: WorkStage): Promise<StaffName | null> {
+  if (!isUuid(workerId)) return null;
+  const worker = await tx.staff.findUnique({ where: { id: workerId }, select: { id: true, nameAr: true, nameEn: true, role: true, active: true } });
+  return worker && worker.active && worksStage(worker.role, stage) ? { id: worker.id, nameAr: worker.nameAr, nameEn: worker.nameEn } : null;
 }
 
 /**
@@ -712,9 +709,10 @@ export async function takePiece(actor: ProductionActor, itemId: string, from: St
     if (!isWorkStage(from) || piece.assignees[from]) return { ok: false, reason: 'moved' };
     const allowed = workerId === actor.staffId ? canTake(actor, piece) : canAssign(actor.role);
     if (!allowed) return { ok: false, reason: 'notAllowed' };
-    if (!(await fitsStage(tx, workerId, from))) return { ok: false, reason: 'invalid' };
+    const worker = await workerFor(tx, workerId, from);
+    if (!worker) return { ok: false, reason: 'invalid' };
     await setAssignee(tx, row, actor, from, workerId);
-    return done(row, from);
+    return { ...done(row, from), worker };
   });
 }
 
@@ -733,12 +731,18 @@ export async function assignStages(actor: ProductionActor, itemId: string, choic
     const open = assignableStages(piece);
     const given = WORK_STAGES.filter((s) => choices[s] !== undefined);
     if (given.some((s) => !open.includes(s))) return { ok: false, reason: 'moved' };
+    const people = new Map<string, StaffName>();
     for (const stage of given) {
       const id = choices[stage] ?? null;
-      if (id !== null && (piece.assignees[stage] ?? null) !== id && !(await fitsStage(tx, id, stage))) return { ok: false, reason: 'invalid' };
+      if (id === null) continue;
+      const worker = await workerFor(tx, id, stage);
+      // Someone already on the stage stays, even after leaving the role (the board shows them).
+      if (worker) people.set(id, worker);
+      else if ((piece.assignees[stage] ?? null) !== id) return { ok: false, reason: 'invalid' };
     }
     for (const stage of given) await setAssignee(tx, row, actor, stage, choices[stage] ?? null);
-    return done(row, row.stage);
+    const only = given.length === 1 ? (choices[given[0] as WorkStage] ?? null) : undefined;
+    return { ...done(row, row.stage), ...(only === undefined ? {} : { worker: only === null ? null : (people.get(only) ?? null) }) };
   });
 }
 

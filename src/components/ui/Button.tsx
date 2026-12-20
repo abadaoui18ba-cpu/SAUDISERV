@@ -19,6 +19,14 @@ const VARIANT: Record<ButtonVariant, string> = {
   quiet: 'border border-transparent bg-transparent text-ink hover:bg-surface-2',
 };
 
+const ICON_BASE =
+  'inline-grid size-8 flex-none cursor-pointer place-items-center rounded-lg disabled:cursor-default disabled:opacity-60 max-wide:size-11';
+
+/** The prototype's square icon button (`.ib`), 32 px on a card and 44 px on a phone. */
+export function iconButtonClass(variant: ButtonVariant = 'secondary', extra?: string): string {
+  return [ICON_BASE, VARIANT[variant], extra].filter(Boolean).join(' ');
+}
+
 /** The prototype's pill buttons; a full-size primary button carries the dashed inner stitch. */
 export function buttonClass(variant: ButtonVariant = 'secondary', size: ButtonSize = 'md', extra?: string): string {
   const sewn = variant === 'primary' && size === 'md' ? 'k-btn-sewn' : '';

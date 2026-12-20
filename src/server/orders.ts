@@ -1100,7 +1100,7 @@ const ORDER_SELECT = {
   events: {
     orderBy: [{ at: 'desc' }, { id: 'desc' }],
     take: 200,
-    select: { id: true, at: true, kind: true, staffId: true, data: true, note: true, itemId: true, stage: true, worker: { select: { nameAr: true, nameEn: true } } },
+    select: { id: true, at: true, kind: true, staffId: true, data: true, note: true, itemId: true, stage: true, workerId: true, worker: { select: { nameAr: true, nameEn: true } } },
   },
 } as const satisfies Prisma.OrderSelect;
 
@@ -1198,7 +1198,8 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         staffNameEn: nameOf(e.staffId)?.nameEn ?? null,
         detail: eventDetail(e.kind, e.data, e.note, {
           stage: e.stage,
-          worker: e.worker,
+          // Each entry ends with who recorded it: a finished stage names its worker only when that is someone else.
+          worker: e.kind === 'assigned' || e.workerId !== e.staffId ? e.worker : null,
           piece: o.items.length > 1 ? (o.items.find((i) => i.id === e.itemId)?.position ?? null) : null,
         }),
       })),
