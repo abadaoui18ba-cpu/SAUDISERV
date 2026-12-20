@@ -40,6 +40,7 @@ import {
   lockDevice,
   setWorkerPin,
   signOutDevice,
+  tabletViewer,
   tabletWorkers,
   unlockWorker,
   type CurrentDevice,
@@ -607,6 +608,17 @@ describe('the workshop tablet', () => {
 
     await lockDevice(device);
     expect((await refresh()).worker).toBeNull();
+
+    // Looking at the tablet doesn't keep it theirs; doing something does.
+    await unlockWorker(device, tailorA.staffId, '3691');
+    const soon = new Date(Date.now() + 60_000);
+    await withTenant(shop.tenantId, (tx) => tx.workshopDevice.update({ where: { id: device.id }, data: { workerUntil: soon } }));
+    const looking = await refresh();
+    expect(tabletViewer(looking)).toEqual({ tenantId: shop.tenantId, staffId: tailorA.staffId, role: 'tailor' });
+    expect(looking.worker?.until).toEqual(soon);
+    expect((await refresh()).worker?.until).toEqual(soon);
+    await deviceActor(looking);
+    expect((await refresh()).worker?.until.getTime()).toBeGreaterThan(Date.now() + 4 * 60_000);
 
     // Five minutes without a tap sign the worker out.
     await unlockWorker(device, tailorA.staffId, '3691');

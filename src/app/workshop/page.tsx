@@ -14,7 +14,7 @@ import { WORK_STAGES, WORKER_IDLE_MINUTES } from '@/domain/production';
 import { localName } from '@/i18n/text';
 import { measurementUnit } from '@/server/preferences';
 import { workerQueue } from '@/server/production';
-import { currentDevice, deviceActor, tabletWorkers, type TabletWorker } from '@/server/workshop';
+import { currentDevice, tabletViewer, tabletWorkers, type TabletWorker } from '@/server/workshop';
 import { lockAction, unlockAction, workshopPieceAction } from './actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -23,8 +23,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 type Search = Promise<{ worker?: string | string[]; ended?: string | string[] }>;
 
-/** When the worker's time on the tablet ends, counted from now: each page and action starts it again. */
-const idleUntil = () => Date.now() + WORKER_IDLE_MINUTES * 60_000;
+/** How long the worker's time on the tablet has left, by the server's clock. */
+const timeLeft = (until: Date) => until.getTime() - Date.now();
 
 /**
  * The workshop tablet (brief: "the shop signs the device in once, and each worker uses a 4-digit
@@ -51,12 +51,12 @@ export default async function WorkshopPage({ searchParams }: { searchParams: Sea
     );
   }
 
-  const actor = await deviceActor(device);
+  const actor = tabletViewer(device);
   if (actor && device.worker) {
     const [queue, unit] = await Promise.all([workerQueue(actor, actor.staffId), measurementUnit()]);
     return (
       <>
-        <IdleLock until={idleUntil()} />
+        <IdleLock until={device.worker.until.toISOString()} left={timeLeft(device.worker.until)} />
         <PageHeader
           title={localName(locale, device.worker.nameAr, device.worker.nameEn)}
           subtitle={`${tr(device.worker.role)} · ${tw('lockHint', { minutes: WORKER_IDLE_MINUTES })}`}

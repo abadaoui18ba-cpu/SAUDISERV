@@ -133,6 +133,8 @@ export async function signOutDevice(viewer: Viewer, id: string): Promise<boolean
 export interface DeviceWorker extends StaffName {
   role: Role;
   stage: WorkStage;
+  /** When their time on the tablet ends unless they do something on it */
+  until: Date;
 }
 
 export interface CurrentDevice {
@@ -192,13 +194,22 @@ export async function deviceByToken(token: string | undefined): Promise<CurrentD
       shopNameAr: d.tenant.nameAr,
       shopNameEn: d.tenant.nameEn,
       isDemo: d.tenant.isDemo,
-      worker: signedIn ? { id: w.id, nameAr: w.nameAr, nameEn: w.nameEn, role: w.role, stage } : null,
+      worker: signedIn && d.workerUntil ? { id: w.id, nameAr: w.nameAr, nameEn: w.nameEn, role: w.role, stage, until: d.workerUntil } : null,
     };
   });
 }
 
 /** The workshop tablet this request comes from, by its cookie. */
 export const currentDevice = cache(async (): Promise<CurrentDevice | null> => deviceByToken((await cookies()).get(DEVICE_COOKIE)?.value));
+
+/**
+ * The worker on the tablet, as the one looking at their pieces. Looking doesn't start their time
+ * again: only what they do keeps the tablet theirs (deviceActor). Null when nobody is signed in.
+ */
+export function tabletViewer(device: CurrentDevice | null): ProductionActor | null {
+  if (!device?.worker) return null;
+  return { tenantId: device.tenantId, staffId: device.worker.id, role: device.worker.role };
+}
 
 /** The worker on the tablet, as the one acting; their time on it starts again. Null when nobody is signed in. */
 export async function deviceActor(device: CurrentDevice | null): Promise<ProductionActor | null> {
