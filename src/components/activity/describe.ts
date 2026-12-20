@@ -64,7 +64,7 @@ export function actorOf(entry: ActivityEntry, names: ActivityNames, f: ActivityF
     return staff ? localName(f.locale, staff.nameAr, staff.nameEn) : f.t('by.unknown');
   }
   if (entry.action === 'design.approved' || entry.action === 'customer.marketing_stopped') return f.t('by.customerLink');
-  if (entry.action === 'staff.pin_locked' || entry.action === 'staff.pin_stopped') return f.t('by.tablet');
+  if (entry.action === 'staff.pin_wrong' || entry.action === 'staff.pin_locked' || entry.action === 'staff.pin_stopped') return f.t('by.tablet');
   return f.t('by.system');
 }
 
@@ -308,6 +308,7 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     case 'staff.access_removed':
     case 'staff.pin_set':
     case 'staff.pin_removed':
+    case 'staff.pin_wrong':
     case 'staff.pin_locked':
     case 'staff.pin_stopped': {
       const key = {
@@ -317,6 +318,7 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
         'staff.access_removed': 'accessRemoved',
         'staff.pin_set': 'pinSet',
         'staff.pin_removed': 'pinRemoved',
+        'staff.pin_wrong': 'pinWrong',
         'staff.pin_locked': 'pinLocked',
         'staff.pin_stopped': 'pinStopped',
       }[entry.action];

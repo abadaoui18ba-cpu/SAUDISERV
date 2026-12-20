@@ -139,7 +139,7 @@ export async function saveStaff(viewer: Viewer, id: string | null, input: StaffI
       ...input,
       dailyCapacity: hasDailyCapacity(input.role) ? input.dailyCapacity : null,
       // The tablet PIN is for the workshop roles only.
-      ...(hasDailyCapacity(input.role) ? {} : { pinHash: null, pinFailures: 0, pinLockedUntil: null }),
+      ...(hasDailyCapacity(input.role) ? {} : { pinHash: null, pinFailures: 0, pinFailedSince: null, pinLockedUntil: null }),
       ...(mobileChanged ? { userId: null, invitedAt: null } : {}),
       ...(!input.active ? { invitedAt: null } : {}),
     };

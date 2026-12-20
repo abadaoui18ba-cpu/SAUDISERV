@@ -2417,7 +2417,8 @@
         "pinSet": "Workshop PIN set for {name}",
         "pinRemoved": "Workshop PIN removed for {name}",
         "pinLocked": "{name}’s PIN paused after wrong tries",
-        "pinStopped": "{name}’s PIN stopped after too many wrong tries"
+        "pinStopped": "{name}’s PIN stopped after too many wrong tries",
+        "pinWrong": "A wrong PIN for {name}"
       },
       "device": {
         "setUp": "Workshop tablet {device} set up",

@@ -8,6 +8,7 @@ import {
   DEVICE_NAME_MAX,
   isObviousPin,
   parsePin,
+  pinFailuresNow,
   pinGate,
   pinTriesLeft,
   stageOfRole,
@@ -262,34 +263,44 @@ export type UnlockResult =
   | { ok: false; reason: 'wait'; until: Date };
 
 /**
- * A worker signs in on the tablet with their PIN. Five wrong ones in a row make them wait 15
- * minutes; ten stop the PIN until the owner sets a new one.
+ * A worker signs in on the tablet with their PIN. Every fifth wrong one within a day makes them
+ * wait 15 minutes; ten stop the PIN until the owner sets a new one. Each wrong one is in the
+ * activity log, so the owner sees someone trying another worker's PIN.
  */
 export async function unlockWorker(device: CurrentDevice, staffId: string, typedPin: string): Promise<UnlockResult> {
   if (!isUuid(staffId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
   return withTenant(device.tenantId, async (tx) => {
     await tx.$queryRaw`SELECT id FROM staff WHERE id = ${staffId}::uuid FOR UPDATE`;
-    const s = await tx.staff.findUnique({ where: { id: staffId }, select: { role: true, active: true, pinHash: true, pinFailures: true, pinLockedUntil: true } });
+    const s = await tx.staff.findUnique({
+      where: { id: staffId },
+      select: { role: true, active: true, pinHash: true, pinFailures: true, pinFailedSince: true, pinLockedUntil: true },
+    });
     if (!s || !s.active || !stageOfRole(s.role)) return { ok: false, reason: 'notFound' };
     if (!s.pinHash) return { ok: false, reason: 'noPin' };
-    const gate = pinGate(s.pinFailures, s.pinLockedUntil, now);
+    const failures = pinFailuresNow(s.pinFailures, s.pinFailedSince, now);
+    const gate = pinGate(failures, s.pinLockedUntil, now);
     if (gate.state === 'stopped') return { ok: false, reason: 'stopped' };
     if (gate.state === 'wait') return { ok: false, reason: 'wait', until: gate.until };
     const pin = parsePin(typedPin);
     if (!pin) return { ok: false, reason: 'invalid' };
 
     if (!sameHash(pinHashOf(staffId, pin), s.pinHash)) {
-      const next = afterWrongPin(s.pinFailures, now);
-      await tx.staff.update({ where: { id: staffId }, data: { pinFailures: next.failures, pinLockedUntil: next.lockedUntil } });
+      const next = afterWrongPin(failures, now);
+      await tx.staff.update({
+        where: { id: staffId },
+        data: { pinFailures: next.failures, pinFailedSince: failures === 0 ? now : s.pinFailedSince, pinLockedUntil: next.lockedUntil },
+      });
       const after = pinGate(next.failures, next.lockedUntil, now);
-      if (after.state !== 'open') {
-        await audit(tx, { actorId: null, action: after.state === 'stopped' ? 'staff.pin_stopped' : 'staff.pin_locked', entity: 'staff', entityId: staffId, after: { device: device.id } });
-      }
+      const action = after.state === 'stopped' ? 'staff.pin_stopped' : after.state === 'wait' ? 'staff.pin_locked' : 'staff.pin_wrong';
+      await audit(tx, { actorId: null, action, entity: 'staff', entityId: staffId, after: { device: device.id, failures: next.failures } });
       if (after.state === 'wait') return { ok: false, reason: 'wait', until: after.until };
       return { ok: false, reason: 'wrong', triesLeft: pinTriesLeft(next.failures), stopped: after.state === 'stopped' };
     }
-    if (s.pinFailures > 0 || s.pinLockedUntil) await tx.staff.update({ where: { id: staffId }, data: { pinFailures: 0, pinLockedUntil: null } });
+    // A right PIN leaves the day's wrong ones counting; once they no longer count, they go.
+    if (failures === 0 && (s.pinFailures > 0 || s.pinLockedUntil)) {
+      await tx.staff.update({ where: { id: staffId }, data: { pinFailures: 0, pinFailedSince: null, pinLockedUntil: null } });
+    }
     await tx.workshopDevice.update({ where: { id: device.id }, data: { workerId: staffId, workerUntil: new Date(now.getTime() + WORKER_IDLE_MINUTES * 60_000) } });
     return { ok: true };
   });
@@ -313,7 +324,7 @@ export async function setWorkerPin(viewer: Viewer, staffId: string, typedPin: st
     const s = await tx.staff.findUnique({ where: { id: staffId }, select: { role: true, pinHash: true } });
     if (!s) return { ok: false, reason: 'notFound' };
     if (!hasDailyCapacity(s.role)) return { ok: false, reason: 'notWorkshop' };
-    await tx.staff.update({ where: { id: staffId }, data: { pinHash: pin ? pinHashOf(staffId, pin) : null, pinFailures: 0, pinLockedUntil: null } });
+    await tx.staff.update({ where: { id: staffId }, data: { pinHash: pin ? pinHashOf(staffId, pin) : null, pinFailures: 0, pinFailedSince: null, pinLockedUntil: null } });
     if (!pin) {
       // Nobody stays signed in on a tablet with a PIN that no longer exists.
       await tx.workshopDevice.updateMany({ where: { workerId: staffId }, data: { workerId: null, workerUntil: null } });

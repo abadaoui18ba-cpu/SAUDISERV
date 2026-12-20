@@ -135,7 +135,8 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'staff.access_removed': entry('staff.access_removed', 'staff', IDS.tailor),
   'staff.pin_set': entry('staff.pin_set', 'staff', IDS.tailor),
   'staff.pin_removed': entry('staff.pin_removed', 'staff', IDS.tailor),
-  'staff.pin_locked': entry('staff.pin_locked', 'staff', IDS.tailor, { device: IDS.device }, undefined, null),
+  'staff.pin_wrong': entry('staff.pin_wrong', 'staff', IDS.tailor, { device: IDS.device, failures: 1 }, undefined, null),
+  'staff.pin_locked': entry('staff.pin_locked', 'staff', IDS.tailor, { device: IDS.device, failures: 5 }, undefined, null),
   'staff.pin_stopped': entry('staff.pin_stopped', 'staff', IDS.tailor, { device: IDS.device }, undefined, null),
   'device.set_up': entry('device.set_up', 'workshop_device', IDS.device, { name: 'Cutting table' }),
   'device.signed_out': entry('device.signed_out', 'workshop_device', IDS.device, undefined, { name: 'Cutting table' }),
@@ -321,6 +322,7 @@ describe('the team and the shop', () => {
   });
 
   it('says who did it when nobody of the shop did', () => {
+    expect(en('staff.pin_wrong')).toMatchObject({ title: 'A wrong PIN for Salim', actor: 'Workshop tablet' });
     expect(en('staff.pin_locked')).toMatchObject({ title: 'Salim’s PIN paused after wrong tries', actor: 'Workshop tablet' });
     expect(en('staff.joined').actor).toBe('Salim');
     expect(describeEntry(entry('shop.created', 'tenant', IDS.tenant, {}, undefined, null), NAMES, EN).actor).toBe('Khayt');

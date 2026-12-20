@@ -17,6 +17,7 @@ import {
   mayCut,
   nextStage,
   parsePin,
+  pinFailuresNow,
   pinGate,
   pinTriesLeft,
   previousStage,
@@ -206,6 +207,14 @@ describe('workers’ PINs', () => {
   it('refuse the obvious ones', () => {
     for (const pin of ['0000', '7777', '1234', '0123', '6789', '9876', '3210']) expect(isObviousPin(pin)).toBe(true);
     for (const pin of ['2580', '1235', '2468', '1324', '9870']) expect(isObviousPin(pin)).toBe(false);
+  });
+
+  it('count wrong PINs for a day from the first of them, unless they stopped the PIN', () => {
+    const first = new Date('2026-12-20T09:00:00Z');
+    expect(pinFailuresNow(4, first, new Date('2026-12-21T08:59:59Z'))).toBe(4);
+    expect(pinFailuresNow(4, first, new Date('2026-12-21T09:00:00Z'))).toBe(0);
+    expect(pinFailuresNow(3, null, first)).toBe(0);
+    expect(pinFailuresNow(10, first, new Date('2027-03-01T00:00:00Z'))).toBe(10);
   });
 
   it('make a worker wait 15 minutes after five wrong PINs in a row, and stop the PIN at ten', () => {

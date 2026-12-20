@@ -131,9 +131,11 @@ model Staff {
   dailyCapacity  Int?      @map("daily_capacity")
   /// Keyed hash of the 4-digit PIN for the workshop tablet (src/server/workshop.ts)
   pinHash        String?   @map("pin_hash")
-  /// Wrong PINs in a row; ten stop the PIN until the owner sets a new one
+  /// Wrong PINs within a day of the first of them (a right one doesn't wipe them); ten stop the PIN until the owner sets a new one
   pinFailures    Int       @default(0) @map("pin_failures")
-  /// After five wrong PINs in a row, no PIN is taken until then
+  /// When the first of those wrong PINs was typed
+  pinFailedSince DateTime? @map("pin_failed_since") @db.Timestamptz(3)
+  /// After every fifth wrong PIN, no PIN is taken until then
   pinLockedUntil DateTime? @map("pin_locked_until") @db.Timestamptz(3)
   active         Boolean   @default(true)
   /// The account this person signs in with, once they have joined the shop

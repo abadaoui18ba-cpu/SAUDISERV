@@ -190,10 +190,23 @@ export function isObviousPin(pin: string): boolean {
   return digits.every((d, i) => i === 0 || d - (digits[i - 1] ?? 0) === step);
 }
 
-/** Wrong PINs in a row before a wait; the wait; and the count that stops the PIN until the owner sets a new one. */
+/**
+ * Wrong PINs before each wait; the wait; and the count that stops the PIN until the owner sets a
+ * new one. Wrong PINs count for a day from the first of them, and a right one in between doesn't
+ * wipe them: someone trying another worker's PIN gets a few tries a day, not a few between each
+ * of that worker's sign-ins.
+ */
 export const PIN_TRIES = 5;
 export const PIN_WAIT_MINUTES = 15;
 export const PIN_STOP_AFTER = 10;
+export const PIN_COUNT_HOURS = 24;
+
+/** The wrong PINs that still count: none once a day has passed since the first of them, unless they stopped the PIN. */
+export function pinFailuresNow(failures: number, since: Date | null, now: Date): number {
+  if (failures >= PIN_STOP_AFTER) return failures;
+  if (!since || now.getTime() - since.getTime() >= PIN_COUNT_HOURS * 3_600_000) return 0;
+  return failures;
+}
 
 export type PinGate = { state: 'open' } | { state: 'wait'; until: Date } | { state: 'stopped' };
 
@@ -204,7 +217,7 @@ export function pinGate(failures: number, lockedUntil: Date | null, now: Date): 
   return { state: 'open' };
 }
 
-/** After a wrong PIN: the new count, and a wait at every fifth one in a row. */
+/** After a wrong PIN: the new count, and a wait at every fifth one. */
 export function afterWrongPin(failures: number, now: Date): { failures: number; lockedUntil: Date | null } {
   const count = failures + 1;
   const wait = count % PIN_TRIES === 0 && count < PIN_STOP_AFTER;
