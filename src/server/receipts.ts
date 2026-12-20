@@ -86,10 +86,12 @@ export interface ReceiptPage {
     /** Where the order is: its piece furthest behind */
     stage: Stage;
     promisedOn: Day;
-    /** Past the promised day and not handed over */
+    /** Past the promised day and not ready yet (the prototype's isLate) */
     late: boolean;
     /** Only once it is ready to collect (rule 9) */
     pickupCode: string | null;
+    /** Taken to the customer by the shop's driver */
+    delivery: boolean;
     branch: { nameAr: string; nameEn: string | null; phone: string | null; address: string | null };
     items: { quantity: number; nameAr: string; nameEn: string | null; unitPrice: number; total: number }[];
     total: number;
@@ -102,7 +104,7 @@ export interface ReceiptPage {
   expiresAt: Date;
 }
 
-/** What the receipt link shows. Opening it is noted, so the shop sees that the customer looked. */
+/** What the customer's link shows: the order's status, then its receipt. Opening it is noted, so the shop sees that the customer looked. */
 export async function openReceipt(token: string): Promise<ReceiptPage | null> {
   const link = await findLink(token);
   if (!link) return null;
@@ -119,6 +121,7 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         stage: true,
         promisedOn: true,
         pickupCode: true,
+        delivery: true,
         tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true } },
         branch: { select: { nameAr: true, nameEn: true, phone: true, address: true } },
         items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
@@ -144,8 +147,9 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         cancelledAt: o.cancelledAt,
         stage: o.stage,
         promisedOn,
-        late: open && promisedOn < riyadhDay(now),
+        late: open && o.stage !== 'ready' && promisedOn < riyadhDay(now),
         pickupCode: open && o.stage === 'ready' ? o.pickupCode : null,
+        delivery: o.delivery,
         branch: o.branch,
         items: o.items.map((i) => {
           const names = parseItemSnapshot(i.snapshot)?.garment ?? i.garmentType;

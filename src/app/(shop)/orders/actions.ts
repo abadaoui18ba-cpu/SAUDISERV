@@ -4,11 +4,12 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
+import { riyadhTime } from '@/domain/calendar';
 import { parsePrice } from '@/domain/catalog';
 import { invoiceNumber } from '@/domain/invoice';
 import { CANCEL_REASON_MAX, DELIVERY_NOTE_MAX, NOTE_MAX, PAYMENT_METHODS, QUANTITY_MAX } from '@/domain/order';
 import { can, canOpen } from '@/domain/roles';
-import { formatMoney } from '@/i18n/format';
+import { formatMoney, formatTime } from '@/i18n/format';
 import { FormReader } from '@/server/form';
 import {
   bookFitting,
@@ -23,7 +24,7 @@ import {
   type OrderSourceInput,
 } from '@/server/orders';
 import { handOver, recordPayment } from '@/server/payments';
-import { sendOrderLink } from '@/server/messages';
+import { retryMessage, sendOrderLink, stopMessage } from '@/server/messages';
 import { stopReceipt } from '@/server/receipts';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
@@ -425,6 +426,28 @@ export async function sendReceiptAction(orderId: string, _: FormState): Promise<
     return { status: 'error', message: t(`page.receipt.errors.${result.reason}`) };
   }
   return { status: 'success', message: t('page.receipt.sentNow') };
+}
+
+/** Tries one of the order's failed messages again, from its page. */
+export async function retryOrderMessageAction(orderId: string, messageId: string, _: FormState): Promise<FormState> {
+  const viewer = await mayDo('handOver');
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations('customerMessages.outbox');
+  const result = await retryMessage(viewer, messageId, orderId);
+  ordersChanged();
+  if (!result.ok) return { status: 'error', message: t('changed') };
+  const later = result.sendAt.getTime() > Date.now() + 60_000;
+  return { status: 'success', message: later ? t('retriedAt', { time: formatTime(riyadhTime(result.sendAt), await getLocale()) }) : t('retried') };
+}
+
+/** Stops one of the order's messages still waiting to go, from its page. */
+export async function stopOrderMessageAction(orderId: string, messageId: string, _: FormState): Promise<FormState> {
+  const viewer = await mayDo('handOver');
+  if (!isViewer(viewer)) return viewer;
+  const t = await getTranslations('customerMessages.outbox');
+  const result = await stopMessage(viewer, messageId, orderId);
+  ordersChanged();
+  return result.ok ? { status: 'success', message: t('stopped') } : { status: 'error', message: t('changed') };
 }
 
 /** Stops the receipt link, e.g. sent to the wrong number. */

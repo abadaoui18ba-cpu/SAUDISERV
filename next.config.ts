@@ -37,8 +37,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
-      // A customer's private links (approval, receipt): their address never goes to another site, and search engines leave them out.
-      ...['/l/:path*', '/r/:path*'].map((source) => ({
+      // A customer's private links (approval, order, stopping offers): their address never goes to another site, and search engines leave them out.
+      ...['/l/:path*', '/r/:path*', '/o/:path*'].map((source) => ({
         source,
         headers: [
           { key: 'Referrer-Policy', value: 'no-referrer' },

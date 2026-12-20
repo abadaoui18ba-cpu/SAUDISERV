@@ -16,6 +16,7 @@ export default async function SettingsLayout({ children }: { children: ReactNode
         items={[
           { href: '/settings/catalog', label: t('tabs.catalog') },
           { href: '/settings/team', label: t('tabs.team') },
+          { href: '/settings/messages', label: t('tabs.messages') },
           { href: '/settings/branches', label: t('tabs.branches') },
           { href: '/settings/shop', label: t('tabs.shop') },
         ]}

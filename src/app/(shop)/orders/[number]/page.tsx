@@ -5,7 +5,9 @@ import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { productionAction } from '@/app/actions/production';
 import { ButtonForm, CancelForm, DeliveryForm, FittingForm, PromisedForm } from '@/components/orders/OrderChanges';
-import { InvoiceCard, ReceiptLinkCard } from '@/components/orders/OrderDocuments';
+import { MessageItem, placeholderLabels } from '@/components/messages/MessageItem';
+import { OrderStatus } from '@/components/link/OrderStatus';
+import { CustomerLinkCard, InvoiceCard } from '@/components/orders/OrderDocuments';
 import { HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
@@ -44,7 +46,9 @@ import {
   handOverAction,
   issueInvoiceAction,
   recordPaymentAction,
+  retryOrderMessageAction,
   sendReceiptAction,
+  stopOrderMessageAction,
   stopReceiptAction,
 } from '../actions';
 
@@ -67,14 +71,15 @@ function decoded(segment: string): string {
   }
 }
 
-const TABS = ['overview', 'production', 'measurements', 'payments', 'timeline'] as const;
+const TABS = ['overview', 'production', 'measurements', 'payments', 'customer', 'timeline'] as const;
 type Tab = (typeof TABS)[number];
 
 /**
  * An order (the prototype's drawer, as a page): where it stands, its tabs, and the changes the
  * counter can make while it is open. Its production tab moves the pieces between stages (M5);
  * its payments tab takes payments, and once every piece is ready the order is handed over with
- * its pickup code (M6). The customer's status link and messages come with M7.
+ * its pickup code (M6); its customer view shows the order as the customer's link shows it, the link
+ * itself, and the messages the shop sent about it (M7).
  */
 export default async function OrderPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const viewer = await requireSection('orders');
@@ -130,6 +135,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           {tab === 'production' ? <Production order={order} viewer={viewer} locale={locale} t={t} /> : null}
           {tab === 'measurements' ? <MeasurementsTab order={order} locale={locale} t={t} /> : null}
           {tab === 'payments' ? <Payments order={order} viewer={viewer} locale={locale} t={t} /> : null}
+          {tab === 'customer' ? <CustomerView order={order} viewer={viewer} t={t} /> : null}
           {tab === 'timeline' ? <Timeline order={order} locale={locale} t={t} /> : null}
         </div>
         {hasChanges(order, open) ? <Changes order={order} open={open} locale={locale} t={t} /> : null}
@@ -592,11 +598,78 @@ async function Payments({ order, viewer, locale, t }: { order: OrderView; viewer
         issue={order.canEdit ? issueInvoiceAction.bind(null, order.id) : null}
         may={{ setup: canOpen(viewer.role, 'settings'), customers: canOpen(viewer.role, 'customers') }}
       />
-      <ReceiptLinkCard
+    </>
+  );
+}
+
+/**
+ * The order as the customer's link shows it (the prototype's customer view), the link, and every
+ * message the shop sent about the order, newest first (rule 12): whoever hands orders over can try
+ * a failed one again, or stop one still waiting.
+ */
+async function CustomerView({ order, viewer, t }: { order: OrderView; viewer: Viewer; t: T }) {
+  const [locale, tm, labels] = await Promise.all([getLocale(), getTranslations('customerMessages'), placeholderLabels()]);
+  const open = !order.deliveredAt && !order.cancelledAt;
+  return (
+    <>
+      {order.cancelledAt ? null : (
+        <Card title={t('page.customerView.title')} titleId="customer-view">
+          <div className="w-full max-w-[360px] overflow-hidden rounded-[18px] border border-line bg-bg">
+            <div className="k-dark flex flex-col bg-bg px-3.5 py-3 text-ink">
+              <b dir="auto" className="truncate font-display">
+                {localName(locale, viewer.shopNameAr, viewer.shopNameEn)}
+              </b>
+              <small className="text-muted">{t('number', { number: orderNumber(order.number) })}</small>
+            </div>
+            <div className="p-3.5">
+              <OrderStatus
+                compact
+                status={{
+                  stage: order.stage,
+                  delivered: !!order.deliveredAt,
+                  delivery: order.delivery,
+                  promisedOn: order.promisedOn,
+                  late: order.state === 'late',
+                  pickupCode: open && order.stage === 'ready' ? order.pickupCode : null,
+                  balance: order.balance,
+                }}
+              />
+            </div>
+          </div>
+          <p className="m-0 text-[12.5px] text-muted">{t('page.customerView.hint')}</p>
+        </Card>
+      )}
+      <CustomerLinkCard
         order={order}
         send={order.canHandOver ? sendReceiptAction.bind(null, order.id) : null}
         stop={order.canHandOver ? stopReceiptAction.bind(null, order.id) : null}
       />
+      <Card title={t('page.messages.title')} titleId="order-messages">
+        {order.messages.length ? (
+          <ol className="m-0 flex list-none flex-col p-0" aria-labelledby="order-messages">
+            {order.messages.map((m) => (
+              <MessageItem
+                key={m.id}
+                message={m}
+                labels={labels}
+                title={tm(`kinds.${m.kind}`)}
+                actions={
+                  order.canHandOver && (m.status === 'failed' || m.status === 'queued') ? (
+                    <ButtonForm
+                      action={(m.status === 'failed' ? retryOrderMessageAction : stopOrderMessageAction).bind(null, order.id, m.id)}
+                      label={m.status === 'failed' ? tm('outbox.tryAgain') : tm('outbox.dontSend')}
+                      variant={m.status === 'failed' ? 'secondary' : 'danger'}
+                      small
+                    />
+                  ) : null
+                }
+              />
+            ))}
+          </ol>
+        ) : (
+          <p className="m-0 text-muted">{t('page.messages.none')}</p>
+        )}
+      </Card>
     </>
   );
 }

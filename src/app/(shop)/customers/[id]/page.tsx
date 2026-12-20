@@ -143,6 +143,7 @@ function CustomerHead({ customer, locale, t }: { customer: CustomerView; locale:
   const tail = customer.mobile ? mobileTail(customer.mobile) : null;
   const stats: { term: string; value: ReactNode }[] = [
     { term: t('page.channel'), value: t(`channels.${customer.channel}`) },
+    ...(customer.channel === 'receipt' ? [] : [{ term: t('page.language'), value: t(`languages.${customer.language}`) }]),
     {
       term: t('page.consent'),
       value: (

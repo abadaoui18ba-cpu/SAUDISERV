@@ -1,4 +1,5 @@
 import 'server-only';
+import type { MessageStatus } from '@/domain/messages';
 import { db } from './db';
 import { env } from './env';
 import { messageProvider } from './provider';
@@ -43,4 +44,21 @@ export function devOutboxOpen(key: string | null | undefined): boolean {
 /** The latest messages of the development outbox, newest first. */
 export async function devOutbox(limit = 50) {
   return db().devOutboxMessage.findMany({ orderBy: { createdAt: 'desc' }, take: limit });
+}
+
+/**
+ * Where the shop's message behind each development outbox row stands (none for sign-in codes and
+ * invitations), so the page can report it delivered or not, as a provider would. Read across
+ * shops by the provider's id (policy message_by_provider_ref), one row at a time.
+ */
+export async function devOutboxStatuses(ids: string[]): Promise<Map<string, MessageStatus>> {
+  return db().$transaction(async (tx) => {
+    const found = new Map<string, MessageStatus>();
+    for (const id of ids) {
+      await tx.$executeRaw`SELECT set_config('app.provider_ref', ${`dev:${id}`}, true)`;
+      const m = await tx.outboundMessage.findFirst({ where: { provider: 'dev', providerRef: id }, select: { status: true } });
+      if (m) found.set(id, m.status);
+    }
+    return found;
+  });
 }

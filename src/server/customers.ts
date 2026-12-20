@@ -1,5 +1,5 @@
 import 'server-only';
-import type { Prisma } from '@/generated/prisma/client';
+import type { Language, Prisma } from '@/generated/prisma/client';
 import { contactRules, mobileTail, type Channel, type Relation } from '@/domain/customer';
 import {
   changedMeasures,
@@ -26,6 +26,7 @@ import { logAccess, type AccessAction } from './access-log';
 import { audit } from './audit';
 import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
+import { customerMessagesForExport, stopCustomerMessages, type MessageExport } from './messages';
 import { customerOrdersForExport, hasOrders, type OrderExport } from './orders';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
@@ -150,6 +151,8 @@ export interface CustomerView {
   homeBranchEn: string | null;
   vip: boolean;
   channel: Channel;
+  /** The language of the messages they get */
+  language: Language;
   marketingConsent: boolean;
   marketingConsentAt: Date | null;
   notes: string | null;
@@ -176,6 +179,7 @@ export async function getCustomer(viewer: Viewer, id: string): Promise<CustomerV
         homeBranchId: true,
         vip: true,
         channel: true,
+        language: true,
         marketingConsent: true,
         marketingConsentAt: true,
         notes: true,
@@ -256,6 +260,7 @@ export interface CustomerInput {
   homeBranchId: string;
   vip: boolean;
   channel: Channel;
+  language: Language;
   marketingConsent: boolean;
   notes: string | null;
   isCompany: boolean;
@@ -272,7 +277,7 @@ export type SaveCustomerResult =
   | { ok: false; reason: 'mobileTaken'; holderId: string };
 
 /** Fields whose change is written to the audit log, by name only: the log keeps no personal data. */
-const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'marketingConsent', 'notes', 'isCompany', 'vatNumber', 'poNumber', 'address'] as const;
+const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'language', 'marketingConsent', 'notes', 'isCompany', 'vatNumber', 'poNumber', 'address'] as const;
 
 /**
  * Creates a customer (id null) with a first profile for themselves (a company starts with
@@ -313,6 +318,7 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
       homeBranchId: input.homeBranchId,
       vip: input.vip,
       channel: contact.channel,
+      language: input.language,
       marketingConsent: contact.marketingConsent,
       notes: input.notes,
       isCompany: input.isCompany,
@@ -342,6 +348,10 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
     if (!changed.length) return { ok: true, id };
     await tx.customer.update({ where: { id }, data: { ...data, ...consent } });
     await audit(tx, { actorId: viewer.staffId, action: 'customer.updated', entity: 'customer', entityId: id, after: { changed } });
+    // Messages waiting for a customer who can no longer get them, or stopped offers, don't go.
+    if (!data.mobile && existing.mobile) await stopCustomerMessages(tx, id, null, 'noMobile');
+    else if (data.channel === 'receipt' && existing.channel !== 'receipt') await stopCustomerMessages(tx, id, null, 'printedReceipt');
+    else if (consentChanged && !data.marketingConsent) await stopCustomerMessages(tx, id, ['marketing'], 'optedOut');
     if (consentChanged) {
       await audit(tx, {
         actorId: viewer.staffId,
@@ -564,6 +574,8 @@ export interface CustomerExport {
     homeBranch: string;
     vip: boolean;
     channel: Channel;
+    /** The language of the messages they get */
+    language: Language;
     marketingConsent: boolean;
     marketingConsentAt: string | null;
     notes: string | null;
@@ -583,6 +595,8 @@ export interface CustomerExport {
   })[];
   /** Orders, with what each piece was made from (measurements in millimetres), payments and fittings */
   orders: OrderExport[];
+  /** The messages the shop sent them or will send, with their text */
+  messages: MessageExport[];
 }
 
 /** A stored file as a data URL, for the export; null when it is gone. */
@@ -611,6 +625,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
         mobile: true,
         vip: true,
         channel: true,
+        language: true,
         marketingConsent: true,
         marketingConsentAt: true,
         notes: true,
@@ -640,7 +655,8 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     await audit(tx, { actorId: viewer.staffId, action: 'customer.exported', entity: 'customer', entityId: c.id });
     const designs = await customerDesignsForExport(tx, c.id);
     const orders = await customerOrdersForExport(tx, c.id);
-    const data: Omit<CustomerExport, 'designs' | 'orders'> = {
+    const messages = await customerMessagesForExport(tx, c.id);
+    const data: Omit<CustomerExport, 'designs' | 'orders' | 'messages'> = {
       exportedAt: now.toISOString(),
       shop: c.tenant.nameAr,
       customer: {
@@ -649,6 +665,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
         homeBranch: c.homeBranch.nameAr,
         vip: c.vip,
         channel: c.channel,
+        language: c.language,
         marketingConsent: c.marketingConsent,
         marketingConsentAt: c.marketingConsentAt?.toISOString() ?? null,
         notes: c.notes,
@@ -667,7 +684,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
         })),
       })),
     };
-    return { data, designs, orders };
+    return { data, designs, orders, messages };
   });
   if (!found) return null;
 
@@ -680,7 +697,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     }
     designs.push({ ...d, approvals });
   }
-  return { ...found.data, designs, orders: found.orders };
+  return { ...found.data, designs, orders: found.orders, messages: found.messages };
 }
 
 /** What deleting a customer would keep, or what stops it, for the page that asks to confirm. */

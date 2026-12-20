@@ -63,8 +63,8 @@ import { PermissionError, type Viewer } from './viewer';
  * fitting and pickup code; the list with its filters; the order page with its timeline.
  *
  * The owner and the front desk take and change orders ("take orders"); the driver opens them
- * to deliver. Production (M5), payments after the deposit and the handover (M6), and the
- * customer's messages (M7) come later.
+ * to deliver. Production is in ./production, payments and the handover in ./payments, and the
+ * customer's messages in ./messages.
  */
 
 function assertOrders(viewer: Viewer): void {
@@ -1142,8 +1142,7 @@ export interface OrderView {
   invoices: InvoiceSummary[];
   /** What stops its invoice, when one is due and it has none (empty: it can be issued now); else null */
   invoiceGaps: InvoiceGap[] | null;
-  /** The latest receipt link */
-  /** The customer's link: the order's status, then its receipt */
+  /** The customer's latest link: the order's status, then its receipt */
   receiptLink: ReceiptLinkInfo | null;
   /** The order's messages to the customer, newest first */
   messages: MessageRowView[];

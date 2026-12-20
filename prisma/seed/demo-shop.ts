@@ -6,20 +6,22 @@
  * the shop is marked `isDemo`, and real shops enter their own data.
  * Money is in halalas (SAR × 100).
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
-import { addDays, riyadhDay, riyadhMoment } from '../../src/domain/calendar';
+import { addDays, riyadhDay, riyadhMoment, riyadhTime } from '../../src/domain/calendar';
 import { DEFAULT_OPTIONS, designPrice, parseSpec, type DesignOptions, type DesignPrice, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
 import { designNumber, linkExpiry } from '../../src/domain/design';
-import { invoiceAmounts, invoiceKind, zatcaQr } from '../../src/domain/invoice';
+import { invoiceAmounts, invoiceKind, orderLinkExpiry, receiptLinkExpiry, zatcaQr } from '../../src/domain/invoice';
 import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
-import { designNeedsEmbroidery, itemPrice, orderType, stagesFor, type Stage } from '../../src/domain/order';
+import { fillTemplate, reminderAt, sendTime, type Placeholder } from '../../src/domain/messages';
+import { designNeedsEmbroidery, itemPrice, orderNumber, orderType, stagesFor, type Stage } from '../../src/domain/order';
 import { parseItemSnapshot, type FrozenMeasurements, type ItemSnapshot } from '../../src/domain/order-item';
 import { drawerTotals, expectedCash } from '../../src/domain/payment';
 import { isWorkStage, stageOfRole, type WorkStage } from '../../src/domain/production';
 import { DEFAULT_SETTINGS } from '../../src/domain/settings';
 import { searchKey } from '../../src/domain/search';
-import { riyadhYear } from '../../src/i18n/format';
+import { formatDay, formatMoney, formatTime, riyadhYear } from '../../src/i18n/format';
+import { localName } from '../../src/i18n/text';
 import { pinHash } from '../../src/server/auth/pin-hash';
 import { Prisma } from '../../src/generated/prisma/client';
 import type { InvoiceBuyer, InvoiceSeller } from '../../src/server/invoices';
@@ -29,7 +31,10 @@ import type {
   DesignEventKind,
   DesignStatus,
   GarmentKind,
+  Language,
   MeasurementSource,
+  MessageChannel,
+  MessageKind,
   MessagePurpose,
   PrismaClient,
   ProfileRelation,
@@ -932,7 +937,18 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
   for (const o of [...demoOrders].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
     const customer = await tx.customer.findFirstOrThrow({
       where: { tenantId: DEMO_TENANT_ID, mobile: o.customer ? demoCustomerMobile(o.customer) : null },
-      select: { id: true, name: true, isCompany: true, vatNumber: true, address: true, poNumber: true, profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true } } },
+      select: {
+        id: true,
+        name: true,
+        isCompany: true,
+        vatNumber: true,
+        address: true,
+        poNumber: true,
+        mobile: true,
+        channel: true,
+        language: true,
+        profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true } },
+      },
     });
     const profile = customer.profiles[o.profile];
     if (!profile) throw new Error(`Demo order ${o.number}: no profile ${o.profile}`);
@@ -1120,15 +1136,16 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
       });
       await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'invoiced', staffId: by, data: { number: invoices, kind } } });
     }
-    if (o.paid > 0 && price.total > 0) {
-      const amount = o.paid >= 1 ? price.total : Math.round((price.total * o.paid) / 100) * 100;
+    const deposit = o.paid > 0 && price.total > 0 ? (o.paid >= 1 ? price.total : Math.round((price.total * o.paid) / 100) * 100) : 0;
+    if (deposit > 0) {
       const method = o.paid >= 1 ? 'mada' : 'cash';
-      await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at, kind: 'deposit', method, amount, staffId: by } });
-      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'deposit', staffId: by, data: { amount, method } } });
+      await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at, kind: 'deposit', method, amount: deposit, staffId: by } });
+      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'deposit', staffId: by, data: { amount: deposit, method } } });
     }
+    let fitting: { id: string; at: Date } | null = null;
     if (o.fitting) {
       const fittingAt = riyadhMoment(addDays(today, o.fitting.inDays), o.fitting.time);
-      await tx.fitting.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: fittingAt, createdAt: at } });
+      fitting = await tx.fitting.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: fittingAt, createdAt: at }, select: { id: true, at: true } });
       await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'fitting_booked', staffId: by, data: { at: fittingAt.toISOString() } } });
     }
 
@@ -1155,10 +1172,11 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
     }
 
     // Handed over at the counter (rule 9): what was still due was paid in cash then.
+    const readyAt = new Date(at.getTime() + reached * step);
+    let handedAt: Date | null = null;
     if (o.stage === 'done') {
-      const readyAt = at.getTime() + reached * step;
       const promisedAt = riyadhMoment(addDays(today, o.dueInDays), '17:30').getTime();
-      const handedAt = new Date(Math.min(now - 60 * 60_000, Math.max(readyAt + 2 * 60 * 60_000, promisedAt)));
+      handedAt = new Date(Math.min(now - 60 * 60_000, Math.max(readyAt.getTime() + 2 * 60 * 60_000, promisedAt)));
       const paid = (await tx.payment.aggregate({ where: { tenantId: DEMO_TENANT_ID, orderId: order.id }, _sum: { amount: true } }))._sum.amount ?? 0;
       const due = price.total - paid;
       if (due > 0) {
@@ -1170,11 +1188,125 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
         data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: handedAt, kind: 'handed_over', staffId: by, data: { owed: 0, delivery: !!o.delivery } },
       });
     }
+
+    // What the shop's messages told the customer (rule 12), in their language: the confirmation with
+    // the order's link, the reminder of a fitting, the ready message with the pickup code and the
+    // balance (rule 9), and the receipt at the handover, on the same link made to last.
+    if (customer.mobile && customer.channel !== 'receipt') {
+      const to: DemoRecipient = { id: customer.id, mobile: customer.mobile, channel: customer.channel, language: customer.language };
+      const lang = customer.language;
+      const promisedDay = addDays(today, o.dueInDays);
+      const values: Partial<Record<Placeholder, string>> = { no: orderNumber(o.number), branch: localName(lang, branch?.nameAr ?? '', branch?.nameEn) };
+      const until = orderLinkExpiry(at, promisedDay);
+      const link = await tx.orderLink.create({
+        data: {
+          tenantId: DEMO_TENANT_ID,
+          orderId: order.id,
+          tokenHash: randomHash(),
+          createdById: by,
+          createdAt: at,
+          expiresAt: handedAt && receiptLinkExpiry(handedAt) > until ? receiptLinkExpiry(handedAt) : until,
+        },
+      });
+      const about = { orderId: order.id };
+      await seedMessage(tx, to, 'confirmed', { ...values, date: formatDay(promisedDay, lang) }, { ...about, orderLinkId: link.id, queuedAt: at, sendAt: at, by });
+      const remindAt = fitting ? reminderAt(fitting.at, DEFAULT_SETTINGS.messages.reminderTime, at) : null;
+      if (fitting && remindAt && remindAt.getTime() < now) {
+        const time = { date: formatDay(riyadhDay(fitting.at), lang), time: formatTime(riyadhTime(fitting.at), lang) };
+        await seedMessage(tx, to, 'fitting_reminder', { ...values, ...time }, { ...about, fittingId: fitting.id, queuedAt: at, sendAt: remindAt, by });
+      }
+      const readySent = sendTime('ready', readyAt);
+      // A ready message still waiting at the handover would have been stopped there.
+      if ((o.stage === 'ready' || o.stage === 'done') && readySent.getTime() < Math.min(now, handedAt?.getTime() ?? now)) {
+        const due = { code: demoPickupCode(o.number), balance: formatMoney(price.total - deposit, lang) };
+        const failed = o.number === DEMO_UNDELIVERED;
+        await seedMessage(tx, to, 'ready', { ...values, ...due }, { ...about, queuedAt: readyAt, sendAt: readySent, by: workers.qc, failed });
+      }
+      if (handedAt) await seedMessage(tx, to, 'delivered', values, { ...about, orderLinkId: link.id, queuedAt: handedAt, sendAt: handedAt, by });
+    }
   }
+  await seedOffer(tx, staffIds.get('yus') ?? '', now);
   // The next order the shop takes follows the last one (A-1049).
   await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'order', value: Math.max(...demoOrders.map((o) => o.number)) } });
   if (invoices) await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'invoice', value: invoices } });
   await seedCashCloses(tx, staffIds, branchIds, now);
+}
+
+/** The demo order whose ready message didn't reach the phone, for the outbox to show a failure the counter can try again. */
+const DEMO_UNDELIVERED = 1035;
+
+interface DemoRecipient {
+  id: string;
+  mobile: string;
+  channel: MessageChannel;
+  language: Language;
+}
+
+const randomHash = () => createHash('sha256').update(randomBytes(32)).digest('hex');
+
+/**
+ * One of the demo's messages, as the development provider sent it: it went at its time and reached
+ * the phone seconds later, or, when `failed`, the delivery report said it didn't. The seed adds
+ * no job to the queue, so no message waits: a reminder whose time is still to come isn't there
+ * (a fitting booked in the demo queues one). Its links were made with random tokens, as the
+ * design links above, so they open nothing: sending again from the order page makes a new one.
+ */
+async function seedMessage(
+  tx: SeedTx,
+  to: DemoRecipient,
+  kind: MessageKind,
+  values: Partial<Record<Placeholder, string>>,
+  m: { queuedAt: Date; sendAt: Date; by: string | null; orderId?: string; fittingId?: string; orderLinkId?: string; templateId?: string; batchId?: string; failed?: boolean },
+): Promise<void> {
+  const template = demoTemplates.find((t) => (kind === 'marketing' ? t.purpose === 'marketing' : t.key === kind));
+  if (!template) throw new Error(`Demo message: no template for ${kind}`);
+  const sentAt = new Date(m.sendAt.getTime() + 3_000);
+  const reportAt = new Date(sentAt.getTime() + 6_000);
+  await tx.outboundMessage.create({
+    data: {
+      tenantId: DEMO_TENANT_ID,
+      kind,
+      customerId: to.id,
+      orderId: m.orderId ?? null,
+      fittingId: m.fittingId ?? null,
+      orderLinkId: m.orderLinkId ?? null,
+      templateId: m.templateId ?? null,
+      batchId: m.batchId ?? null,
+      optOutHash: kind === 'marketing' ? randomHash() : null,
+      channel: to.channel,
+      to: to.mobile,
+      language: to.language,
+      body: fillTemplate(to.language === 'en' ? template.bodyEn : template.bodyAr, values),
+      status: m.failed ? 'failed' : 'delivered',
+      sendAt: m.sendAt,
+      attempts: 1,
+      note: m.failed ? 'notDelivered' : null,
+      provider: 'dev',
+      providerRef: randomUUID(),
+      sentAt,
+      deliveredAt: m.failed ? null : reportAt,
+      createdById: m.by,
+      createdAt: m.queuedAt,
+      updatedAt: reportAt,
+    },
+  });
+}
+
+/** The Eid offer went once, twelve days ago in the morning, to the customers who agreed to offers (rule 12). */
+async function seedOffer(tx: SeedTx, ownerId: string, now: number): Promise<void> {
+  const template = await tx.messageTemplate.findFirstOrThrow({ where: { tenantId: DEMO_TENANT_ID, purpose: 'marketing' }, select: { id: true } });
+  const at = riyadhMoment(addDays(riyadhDay(new Date(now)), -12), '10:15');
+  const batchId = randomUUID();
+  const customers = await tx.customer.findMany({
+    where: { tenantId: DEMO_TENANT_ID, marketingConsent: true, marketingConsentAt: { lte: at }, deletedAt: null, mobile: { not: null }, channel: { not: 'receipt' } },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, mobile: true, channel: true, language: true },
+  });
+  for (const c of customers) {
+    if (!c.mobile || c.channel === 'receipt') continue;
+    const to: DemoRecipient = { id: c.id, mobile: c.mobile, channel: c.channel, language: c.language };
+    await seedMessage(tx, to, 'marketing', {}, { queuedAt: at, sendAt: at, by: ownerId, templateId: template.id, batchId });
+  }
 }
 
 /** The change a demo showroom keeps in its drawer (the prototype's opening float). */

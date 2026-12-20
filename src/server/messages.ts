@@ -35,6 +35,7 @@ import { LINK_TOKEN, linkHash, linkHashFor } from './link-tokens';
 import { lockOrder } from './locks';
 import { CUSTOMER, enqueue, recipientOf, type StopNote } from './sending';
 import { loadSettings } from './settings';
+import { getFile, type StoredFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, PermissionError, type Viewer } from './viewer';
 
@@ -95,6 +96,10 @@ export interface MessageSetup {
   reminderTime: string;
   /** Customers a marketing message would go to now */
   audience: number;
+  /** Messages that failed, for the outbox's tab */
+  failed: number;
+  /** A showroom's name, to show how long a message with {branch} comes out */
+  exampleBranch: { nameAr: string; nameEn: string | null } | null;
 }
 
 /** Marketing goes to customers who agreed to it and can get messages (rule 12). */
@@ -106,6 +111,8 @@ export async function getMessageSetup(viewer: Viewer): Promise<MessageSetup> {
     const rows = await tx.messageTemplate.findMany({ orderBy: { createdAt: 'asc' }, select: TEMPLATE_SELECT });
     const settings = await loadSettings(tx);
     const audience = await tx.customer.count({ where: AUDIENCE });
+    const failed = await tx.outboundMessage.count({ where: { status: 'failed' } });
+    const exampleBranch = await tx.branch.findFirst({ where: { kind: 'showroom', active: true }, orderBy: { createdAt: 'asc' }, select: { nameAr: true, nameEn: true } });
     const marketing: MarketingTemplateView[] = [];
     for (const r of rows.filter((row) => row.purpose === 'marketing')) {
       const last = await tx.outboundMessage.findFirst({ where: { templateId: r.id }, orderBy: { createdAt: 'desc' }, select: { batchId: true, createdAt: true } });
@@ -117,6 +124,8 @@ export async function getMessageSetup(viewer: Viewer): Promise<MessageSetup> {
       marketing,
       reminderTime: settings.messages.reminderTime,
       audience,
+      failed,
+      exampleBranch,
     };
   });
 }
@@ -424,6 +433,16 @@ export async function stopOrderMessages(tx: TenantDb, orderId: string, kinds: Me
 }
 
 /**
+ * Stops the customer's messages still waiting to go, once they can no longer get them (no number,
+ * the printed receipt only) or stopped offers. The sender would stop them as they go; stopping
+ * them now keeps the outbox true in the meantime.
+ */
+export async function stopCustomerMessages(tx: TenantDb, customerId: string, kinds: MessageKind[] | null, note: StopNote): Promise<number> {
+  const stopped = await tx.outboundMessage.updateMany({ where: { customerId, status: 'queued', ...(kinds ? { kind: { in: kinds } } : {}) }, data: { status: 'cancelled', note } });
+  return stopped.count;
+}
+
+/**
  * The design's approval link (M3), in the customer's language. The caller made the link (its id
  * known before, so its token can be made again) and checked that the customer gets messages.
  */
@@ -527,6 +546,8 @@ export interface MessageRowView {
   sendAt: Date;
   sentAt: Date | null;
   deliveredAt: Date | null;
+  /** When it last changed: for one that failed or was stopped, when that happened */
+  updatedAt: Date;
 }
 
 const ROW_SELECT = {
@@ -543,6 +564,7 @@ const ROW_SELECT = {
   sendAt: true,
   sentAt: true,
   deliveredAt: true,
+  updatedAt: true,
 } as const satisfies Prisma.OutboundMessageSelect;
 
 function rowView(r: Prisma.OutboundMessageGetPayload<{ select: typeof ROW_SELECT }>): MessageRowView {
@@ -661,25 +683,43 @@ export async function outbox(viewer: Viewer, filter: OutboxFilter): Promise<Outb
   });
 }
 
-/** Tries a failed message again, now (the outbox's Try again): its tries start over. */
-export async function retryMessage(viewer: Viewer, id: string): Promise<{ ok: boolean }> {
-  assertCanManageShop(viewer);
-  if (!isUuid(id)) return { ok: false };
+/**
+ * Who may try a message again or stop it: the owner any message, from the outbox; whoever hands
+ * orders over, an order's own, from its page.
+ */
+function messageScope(viewer: Viewer, orderId: string | undefined): Prisma.OutboundMessageWhereInput | null {
+  if (orderId === undefined) {
+    assertCanManageShop(viewer);
+    return {};
+  }
+  assertSendsLinks(viewer);
+  return isUuid(orderId) ? { orderId } : null;
+}
+
+export type RetryResult = { ok: true; sendAt: Date } | { ok: false };
+
+/** Tries a failed message again (Try again): now, its tries starting over; an offer waits for the hours offers go in. */
+export async function retryMessage(viewer: Viewer, id: string, orderId?: string): Promise<RetryResult> {
+  const scope = messageScope(viewer, orderId);
+  if (!scope || !isUuid(id)) return { ok: false };
   const now = new Date();
-  return withTenant(viewer.tenantId, async (tx) => {
-    const again = await tx.outboundMessage.updateMany({ where: { id, status: 'failed' }, data: { status: 'queued', attempts: 0, sendAt: now, note: null } });
+  return withTenant(viewer.tenantId, async (tx): Promise<RetryResult> => {
+    const m = await tx.outboundMessage.findFirst({ where: { id, status: 'failed', ...scope }, select: { kind: true } });
+    if (!m) return { ok: false };
+    const sendAt = m.kind === 'marketing' ? sendTime('marketing', now) : now;
+    const again = await tx.outboundMessage.updateMany({ where: { id, status: 'failed' }, data: { status: 'queued', attempts: 0, sendAt, note: null } });
     if (!again.count) return { ok: false };
-    await enqueue(tx, viewer.tenantId, [{ messageId: id, sendAt: now }]);
-    return { ok: true };
+    await enqueue(tx, viewer.tenantId, [{ messageId: id, sendAt }]);
+    return { ok: true, sendAt };
   });
 }
 
-/** Stops a message still waiting to go (the outbox's Don't send). */
-export async function stopMessage(viewer: Viewer, id: string): Promise<{ ok: boolean }> {
-  assertCanManageShop(viewer);
-  if (!isUuid(id)) return { ok: false };
+/** Stops a message still waiting to go (Don't send). */
+export async function stopMessage(viewer: Viewer, id: string, orderId?: string): Promise<{ ok: boolean }> {
+  const scope = messageScope(viewer, orderId);
+  if (!scope || !isUuid(id)) return { ok: false };
   return withTenant(viewer.tenantId, async (tx) => {
-    const stopped = await tx.outboundMessage.updateMany({ where: { id, status: 'queued' }, data: { status: 'cancelled', note: 'stopped' satisfies StopNote } });
+    const stopped = await tx.outboundMessage.updateMany({ where: { id, status: 'queued', ...scope }, data: { status: 'cancelled', note: 'stopped' satisfies StopNote } });
     return { ok: stopped.count > 0 };
   });
 }
@@ -688,6 +728,8 @@ export async function stopMessage(viewer: Viewer, id: string): Promise<{ ok: boo
 
 export interface OptOutPage {
   shop: { nameAr: string; nameEn: string | null; hasLogo: boolean; isDemo: boolean };
+  /** The customer's showroom, to ask for offers again */
+  phone: string | null;
   /** Whether the customer still gets offers */
   subscribed: boolean;
 }
@@ -707,9 +749,16 @@ export async function openOptOut(token: string): Promise<OptOutPage | null> {
   const found = await findOptOut(token);
   if (!found) return null;
   return withTenant(found.tenantId, async (tx) => {
-    const c = await tx.customer.findUnique({ where: { id: found.customerId }, select: { marketingConsent: true, deletedAt: true, tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true } } } });
+    const c = await tx.customer.findUnique({
+      where: { id: found.customerId },
+      select: { marketingConsent: true, deletedAt: true, homeBranch: { select: { phone: true } }, tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true } } },
+    });
     if (!c || c.deletedAt) return null;
-    return { shop: { nameAr: c.tenant.nameAr, nameEn: c.tenant.nameEn, hasLogo: !!c.tenant.logoKey, isDemo: c.tenant.isDemo }, subscribed: c.marketingConsent };
+    return {
+      shop: { nameAr: c.tenant.nameAr, nameEn: c.tenant.nameEn, hasLogo: !!c.tenant.logoKey, isDemo: c.tenant.isDemo },
+      phone: c.homeBranch.phone,
+      subscribed: c.marketingConsent,
+    };
   });
 }
 
@@ -734,10 +783,11 @@ export async function optOut(token: string): Promise<boolean> {
 }
 
 /** The shop's logo at the top of the page, for as long as the link exists. */
-export async function optOutLogoKey(token: string): Promise<string | null> {
+export async function optOutLogo(token: string): Promise<StoredFile | null> {
   const found = await findOptOut(token);
   if (!found) return null;
-  return withTenant(found.tenantId, async (tx) => (await tx.tenant.findUniqueOrThrow({ where: { id: found.tenantId }, select: { logoKey: true } })).logoKey);
+  const key = await withTenant(found.tenantId, async (tx) => (await tx.tenant.findUniqueOrThrow({ where: { id: found.tenantId }, select: { logoKey: true } })).logoKey);
+  return key ? getFile(key) : null;
 }
 
 /* ---------- the customer's data (PDPL) ---------- */

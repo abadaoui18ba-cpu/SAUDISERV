@@ -65,6 +65,7 @@ const input = (over: Partial<CustomerInput> = {}): CustomerInput => ({
   homeBranchId: shop.branchId,
   vip: false,
   channel: 'whatsapp',
+  language: 'ar',
   marketingConsent: false,
   notes: null,
   isCompany: false,

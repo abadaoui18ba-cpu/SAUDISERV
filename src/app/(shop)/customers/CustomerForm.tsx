@@ -6,6 +6,7 @@ import { ButtonLink } from '@/components/ui/Button';
 import { ADDRESS_MAX, CHANNELS, NOTES_MAX, PO_MAX } from '@/domain/customer';
 import { formatSaudiMobile } from '@/domain/phone';
 import { NAME_MAX } from '@/domain/shop';
+import { LOCALES } from '@/i18n/config';
 import { formatDate } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import type { BranchRow } from '@/server/branches';
@@ -62,6 +63,15 @@ export async function CustomerForm({
           legend={t('customers.form.channel')}
           options={CHANNELS.map((c) => ({ value: c, label: t(`customers.channels.${c}`) }))}
           defaultValue={customer?.channel ?? 'whatsapp'}
+        />
+      </div>
+      <div className="wide:col-span-2">
+        <RadioCards
+          name="language"
+          legend={t('customers.form.language')}
+          hint={t('customers.form.languageHint')}
+          options={LOCALES.map((l) => ({ value: l, label: t(`customers.languages.${l}`) }))}
+          defaultValue={customer?.language ?? 'ar'}
         />
       </div>
       <CheckboxField name="marketingConsent" label={t('customers.form.marketing')} hint={consentHint} defaultChecked={customer?.marketingConsent} />

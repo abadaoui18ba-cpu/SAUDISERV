@@ -179,7 +179,8 @@
       "catalog": "Catalog and prices",
       "team": "Team and roles",
       "branches": "Branches and rules",
-      "shop": "Shop details"
+      "shop": "Shop details",
+      "messages": "Customer messages"
     }
   },
   "team": {
@@ -386,11 +387,22 @@
   },
   "dev": {
     "outboxTitle": "Development outbox",
-    "outboxLead": "Text messages are not sent until an SMS provider is chosen; they appear here instead.",
+    "outboxLead": "Messages are not sent until a provider is chosen; they appear here instead.",
     "empty": "No messages.",
     "to": "To",
     "sentAt": "Sent at",
-    "message": "Message"
+    "message": "Message",
+    "channel": "Channel",
+    "channels": {
+      "sms": "SMS",
+      "whatsapp": "WhatsApp"
+    },
+    "shopMessage": "Shop’s message",
+    "reportLead": "Report it as a provider would:",
+    "report": {
+      "delivered": "Delivered",
+      "failed": "Not delivered"
+    }
   },
   "customers": {
     "title": "Customers and measurements",
@@ -440,7 +452,9 @@
       "branchInvalid": "Choose an open showroom.",
       "notFound": "This customer no longer exists.",
       "address": "Company address",
-      "addressHint": "Printed on the company’s tax invoices, which need it."
+      "addressHint": "Printed on the company’s tax invoices, which need it.",
+      "language": "Messages in",
+      "languageHint": "The shop’s messages reach the customer in this language."
     },
     "channels": {
       "whatsapp": "WhatsApp",
@@ -457,7 +471,8 @@
       "consentSince": "since {date}",
       "vat": "VAT number",
       "po": "Purchase order",
-      "notes": "Preferences"
+      "notes": "Preferences",
+      "language": "Messages in"
     },
     "measures": {
       "length": "Length",
@@ -598,6 +613,10 @@
       "title": "Orders",
       "new": "New order for {name}",
       "none": "No orders yet."
+    },
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
     }
   },
   "catalog": {
@@ -1227,7 +1246,8 @@
         "production": "Production",
         "measurements": "Measurements",
         "payments": "Payments",
-        "timeline": "Timeline"
+        "timeline": "Timeline",
+        "customer": "Customer view"
       },
       "promised": "Promised: {date}",
       "customer": "Customer",
@@ -1472,9 +1492,19 @@
           "tooSoon": "Wait {seconds, plural, one {# second} other {# seconds}} before sending another link.",
           "noLink": "There is no open link to stop.",
           "cancelled": "The order is cancelled."
-        }
+        },
+        "shows": "The link shows the customer where the order stands, the pickup code once it’s ready, and the balance.",
+        "showsReceipt": "The link shows the customer the receipt: the pieces, the payments and the tax invoice."
       },
-      "deletedCustomer": "Deleted customer"
+      "deletedCustomer": "Deleted customer",
+      "messages": {
+        "title": "Messages to the customer",
+        "none": "No message about this order yet."
+      },
+      "customerView": {
+        "title": "What the customer sees",
+        "hint": "The customer opens this from a private link. No app and no login. Internal notes and worker names are never shown."
+      }
     },
     "print": {
       "tag": "Order tag",
@@ -1893,10 +1923,207 @@
     "pdf": "PDF",
     "worksUntil": "This link works until {date}.",
     "stoppedTitle": "This link no longer works",
-    "stoppedBody": "The shop stopped this link. Ask the shop for your receipt if you need it.",
+    "stoppedBody": "The shop stopped this link. Ask the shop if you need your order’s details or receipt.",
     "expiredTitle": "This link has expired",
-    "expiredBody": "Receipt links work for {days} days. Ask the shop for your receipt if you need it.",
+    "expiredBody": "This link worked for {days} days. Ask the shop if you need your order’s details or receipt.",
     "printFailed": "The document couldn’t be made. Try again in a minute.",
-    "demo": "This is a demo shop: its data and invoices are invented."
+    "demo": "This is a demo shop: its data and invoices are invented.",
+    "pageTitle": "Your order",
+    "cancelledTitle": "Order cancelled",
+    "status": {
+      "titles": {
+        "received": "We have your order",
+        "making": "Your order is being made",
+        "ready": "Your order is ready",
+        "delivered": "Collected. Thank you.",
+        "deliveredHome": "Delivered. Thank you."
+      },
+      "promised": "Promised for {date}",
+      "late": "We’re sorry, it is taking longer than promised.",
+      "stepsLabel": "Your order’s progress",
+      "steps": {
+        "received": "Received",
+        "making": "In progress",
+        "ready": "Ready",
+        "delivered": "Delivered"
+      },
+      "pickupCode": "Pickup code",
+      "balance": "Balance due"
+    }
+  },
+  "customerMessages": {
+    "status": {
+      "queued": "Waiting",
+      "sending": "Sending",
+      "sent": "Sent",
+      "delivered": "Delivered",
+      "failed": "Failed",
+      "cancelled": "Not sent"
+    },
+    "notFound": "This message no longer exists.",
+    "nav": {
+      "label": "Customer messages",
+      "templates": "Messages and offers",
+      "outbox": "Outbox",
+      "failed": "{count} failed"
+    },
+    "service": {
+      "title": "Service messages",
+      "lead": "They go to customers who get messages, each in the customer’s language, and start with your shop’s name. A message switched off no longer goes on its own."
+    },
+    "when": {
+      "confirmed": "Goes when the order is taken, with the customer’s link to follow it.",
+      "fitting_reminder": "Goes the day before a booked fitting, at the time below.",
+      "delayed": "Goes when the promised date moves later, between {from} and {until}.",
+      "ready": "Goes when every piece has passed the final check, between {from} and {until}, with the pickup code and the balance.",
+      "delivered": "Goes at the handover, with the customer’s link to the receipt."
+    },
+    "languages": {
+      "ar": "Arabic",
+      "en": "English"
+    },
+    "placeholders": {
+      "no": "order no.",
+      "date": "date",
+      "time": "time",
+      "branch": "branch",
+      "code": "pickup code",
+      "balance": "balance",
+      "link": "customer’s link"
+    },
+    "stopLink": "link to stop offers",
+    "hints": {
+      "service": "Transactional",
+      "marketing": "Marketing: sent only to customers who opted in."
+    },
+    "on": "On",
+    "off": "Off",
+    "switchLabel": "Send “{name}” automatically",
+    "switched": {
+      "on": "On: it goes on its own again.",
+      "off": "Off: it no longer goes on its own.",
+      "offStopped": "Off. {count, plural, one {One waiting message} other {# waiting messages}} of this kind won’t go."
+    },
+    "edit": "Edit wording",
+    "saved": "Saved. New messages use these words.",
+    "reminder": {
+      "label": "The day before, at",
+      "save": "Save time",
+      "saved": "Saved. Reminders for fittings booked from now go at this time."
+    },
+    "editor": {
+      "bodyAr": "In Arabic",
+      "bodyEn": "In English",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "values": "Values it can carry",
+      "valuesHint": "Tap one to put it where you are typing. Your shop’s name comes first on its own.",
+      "noValues": "An offer carries no values. Your shop’s name comes first and the link to stop offers last, on their own.",
+      "required": "needed",
+      "count": "{length, plural, one {# character} other {# characters}} with its values: {parts, plural, =0 {nothing to send} one {one text message} other {# text messages}}.",
+      "save": "Save",
+      "reset": "Original wording",
+      "cancel": "Cancel"
+    },
+    "problems": {
+      "empty": "Write the message.",
+      "tooLong": "{max, plural, one {# character} other {# characters}} at most.",
+      "unknown": "{name} isn’t a value this message can carry.",
+      "brace": "Braces go only around a value, as in {example}.",
+      "missing": "Keep {name}: this message needs it.",
+      "nameEmpty": "Give the offer a name."
+    },
+    "offers": {
+      "title": "Offers",
+      "lead": "Only to customers who agreed to receive offers ({count, plural, =0 {none yet} one {one customer} other {# customers}}). Each ends with a link to stop them, goes between {from} and {until}, and at most once a day.",
+      "new": "New offer",
+      "none": "No offers yet. Write one for a season or an occasion, then send it.",
+      "lastSent": "Last sent on {date} to {count, plural, one {one customer} other {# customers}}.",
+      "notSent": "Not sent yet.",
+      "send": "Send to {count, plural, one {one customer} other {# customers}}",
+      "delete": "Delete",
+      "confirmSend": "Send “{name}” now to {count, plural, one {the one customer} other {the # customers}} who agreed to receive offers?",
+      "confirmSendHint": "Outside {from} to {until} it waits until {from}. The same offer can go again after a day.",
+      "sendNow": "Send now",
+      "confirmDelete": "Delete “{name}”? Offers already sent stay in the outbox.",
+      "deleteNow": "Delete offer",
+      "sentNow": "On its way to {count, plural, one {one customer} other {# customers}}.",
+      "sentLater": "It goes to {count, plural, one {one customer} other {# customers}} at {time}: offers go only in the day.",
+      "deleted": "Offer deleted.",
+      "errors": {
+        "notFound": "This offer no longer exists.",
+        "nobody": "No customer has agreed to receive offers yet.",
+        "tooMany": "An offer can go to at most {max} customers at once.",
+        "tooSoon": "This offer went out less than a day ago. It can go again in {hours, plural, one {one hour} other {# hours}}."
+      }
+    },
+    "kinds": {
+      "confirmed": "Order confirmed",
+      "fitting_reminder": "Fitting reminder",
+      "delayed": "Delayed",
+      "ready": "Ready",
+      "delivered": "Delivered",
+      "approval": "Design approval",
+      "marketing": "Offer"
+    },
+    "channels": {
+      "whatsapp": "WhatsApp",
+      "sms": "SMS"
+    },
+    "notes": {
+      "noMobile": "The customer has no mobile number.",
+      "printedReceipt": "The customer takes the printed receipt only.",
+      "noConsent": "The customer hasn’t agreed to receive offers.",
+      "off": "The message was switched off in Setup.",
+      "linkClosed": "The customer’s link was stopped or replaced before it went.",
+      "outdated": "The order changed, so it no longer said what’s true.",
+      "optedOut": "The customer stopped offers.",
+      "stopped": "Stopped from the outbox.",
+      "interrupted": "Sending stopped halfway: it may or may not have arrived.",
+      "notDelivered": "The provider reports it didn’t arrive.",
+      "provider": "The provider didn’t take it: {error}"
+    },
+    "item": {
+      "goesAt": "Goes on {at}",
+      "goesNow": "Going now",
+      "sending": "Sending now",
+      "sentAt": "Sent on {at}",
+      "deliveredAt": "Delivered on {at}",
+      "failedAt": "Failed on {at}, after {tries, plural, one {one try} other {# tries}}",
+      "stoppedAt": "Stopped on {at}",
+      "text": "The message"
+    },
+    "outbox": {
+      "title": "Outbox",
+      "lead": "Every message to a customer, newest first. Numbers show only their last four digits.",
+      "filterLabel": "Which messages",
+      "filters": {
+        "all": "All ({count})",
+        "waiting": "Waiting ({count})",
+        "failed": "Failed ({count})"
+      },
+      "empty": {
+        "all": "No messages yet. They appear here as orders are taken.",
+        "waiting": "Nothing is waiting to go.",
+        "failed": "No message failed."
+      },
+      "deletedCustomer": "Deleted customer",
+      "tryAgain": "Try again",
+      "dontSend": "Don’t send",
+      "retried": "It goes again now.",
+      "stopped": "It won’t go.",
+      "changed": "It changed meanwhile: look again.",
+      "more": "Showing the latest {count}.",
+      "retriedAt": "It goes again at {time}, when offers may go."
+    }
+  },
+  "optOutLink": {
+    "title": "Offers",
+    "ask": "Stop offers from {shop}?",
+    "askBody": "You’ll no longer get offers from {shop}. Messages about your orders still come: the confirmation, fitting reminders and when your order is ready.",
+    "stop": "Stop offers",
+    "stoppedTitle": "Offers stopped",
+    "stoppedBody": "{shop} won’t send you offers. Messages about your orders still come. To get offers again, tell the shop.",
+    "demo": "This is a demo shop; all its data is invented."
   }
 }

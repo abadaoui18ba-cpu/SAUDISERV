@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { LinkFrame } from '@/components/link/LinkFrame';
+import { OrderStatus } from '@/components/link/OrderStatus';
 import { Card, DefinitionList } from '@/components/ui/Card';
 import { Note } from '@/components/ui/Note';
 import { RECEIPT_LINK_DAYS } from '@/domain/invoice';
@@ -12,13 +13,15 @@ import { openReceipt } from '@/server/receipts';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('receiptLink');
-  return { title: t('title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+  return { title: t('pageTitle'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
 }
 
 /**
- * The customer's receipt link (brief rule 11; the prototype's "Thank you. Your receipt: {link}"):
- * no sign-in, the token is the key. It shows the order's pieces, what was paid, and its tax
- * invoice and credit note as PDFs; never staff names, notes, costs or margins.
+ * The customer's link to their order (brief rule 11): no sign-in, the token is the key. The
+ * confirmation sends it, and the thank-you at the handover sends it again. It shows where the
+ * order stands (the prototype's customer view), the pickup code once it is ready, the pieces,
+ * what was paid, and its tax invoice and credit note as PDFs; never staff names, notes, costs
+ * or margins. "Pay online" isn't there: payments are taken at the shop in release 1.
  */
 export default async function ReceiptLinkPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ print?: string | string[] }> }) {
   const [{ token }, query] = await Promise.all([params, searchParams]);
@@ -53,26 +56,38 @@ export default async function ReceiptLinkPage({ params, searchParams }: { params
 
   return (
     <LinkFrame shop={page.shop} logoSrc={page.shop.hasLogo ? `/r/${token}/logo` : null} subtitle={isolate(t('order', { number }))} phone={order.branch.phone}>
-      <section className="flex flex-col gap-1">
-        <h1 className="k-title m-0 font-display text-[28px] leading-[1.2] font-semibold">{t('title')}</h1>
-        <p className="m-0 text-muted">
-          <bdi dir="ltr">{number}</bdi> · {localName(locale, order.branch.nameAr, order.branch.nameEn)} ·{' '}
-          {order.deliveredAt ? t('handedOver', { date: formatDate(order.deliveredAt, locale) }) : t('taken', { date: formatDate(order.createdAt, locale) })}
-        </p>
-      </section>
+      {order.cancelledAt ? (
+        <section className="flex flex-col gap-1">
+          <h1 className="k-title m-0 font-display text-[28px] leading-[1.2] font-semibold">{t('cancelledTitle')}</h1>
+          <p className="m-0 text-muted">{t('cancelled', { date: formatDate(order.cancelledAt, locale) })}</p>
+        </section>
+      ) : (
+        <div className="w-full max-w-md">
+          <OrderStatus
+            status={{
+              stage: order.stage,
+              delivered: !!order.deliveredAt,
+              delivery: order.delivery,
+              promisedOn: order.promisedOn,
+              late: order.late,
+              pickupCode: order.pickupCode,
+              balance: order.balance,
+            }}
+          />
+        </div>
+      )}
+      <p className="m-0 text-muted">
+        <bdi dir="ltr">{number}</bdi> · {localName(locale, order.branch.nameAr, order.branch.nameEn)} ·{' '}
+        {order.deliveredAt ? t('handedOver', { date: formatDate(order.deliveredAt, locale) }) : t('taken', { date: formatDate(order.createdAt, locale) })}
+      </p>
       {page.shop.isDemo ? <Note tone="info">{t('demo')}</Note> : null}
       {query.print === 'failed' ? (
         <Note tone="bad" icon="alert">
           <span role="alert">{t('printFailed')}</span>
         </Note>
       ) : null}
-      {order.cancelledAt ? (
-        <Note tone="bad" icon="x">
-          {t('cancelled', { date: formatDate(order.cancelledAt, locale) })}
-        </Note>
-      ) : null}
       <div className="grid items-start gap-4 wide:grid-cols-2">
-        <Card title={t('items')} titleId="receipt-items">
+        <Card title={order.deliveredAt ? t('title') : t('items')} titleId="receipt-items">
           <DefinitionList items={rows} />
           <p className="m-0 text-[12.5px] text-muted">{order.cancelledAt ? null : order.balance <= 0 ? `${t('settled')} ` : null}{t('vatIncluded')}</p>
         </Card>

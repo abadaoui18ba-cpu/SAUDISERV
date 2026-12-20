@@ -89,11 +89,12 @@ export async function InvoiceCard({ order, issue, may }: { order: OrderView; iss
 }
 
 /**
- * The receipt link (the prototype's "Delivered" message): sent by text message at the handover,
- * and from here again, or stopped, e.g. sent to the wrong number.
+ * The customer's link to the order (rule 11): the confirmation carries it, the thank-you at the
+ * handover carries it again with the receipt; from here it is sent again with a new link, or
+ * stopped, e.g. sent to the wrong number.
  */
-export async function ReceiptLinkCard({ order, send, stop }: { order: OrderView; send: FormAction | null; stop: FormAction | null }) {
-  if (!order.deliveredAt || order.cancelledAt) return null;
+export async function CustomerLinkCard({ order, send, stop }: { order: OrderView; send: FormAction | null; stop: FormAction | null }) {
+  if (order.cancelledAt) return null;
   const [locale, t] = await Promise.all([getLocale(), getTranslations('orders.page.receipt')]);
   const link = order.receiptLink;
   const messages = order.customer.mobile !== null && order.customer.channel !== 'receipt';
@@ -105,6 +106,7 @@ export async function ReceiptLinkCard({ order, send, stop }: { order: OrderView;
   return (
     <Card title={t('title')} titleId="receipt-link-title">
       <p className="m-0">{status}</p>
+      <p className="m-0 text-[12.5px] text-muted">{order.deliveredAt ? t('showsReceipt') : t('shows')}</p>
       {link?.openedAt && link.state === 'open' ? <p className="m-0 text-[12.5px] text-muted">{t('opened', { date: formatDateTime(link.openedAt, locale) })}</p> : null}
       {!order.customer.mobile ? (
         <p className="m-0 text-[12.5px] text-muted">{t('noMobile')}</p>

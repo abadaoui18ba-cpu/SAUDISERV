@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { ADDRESS_MAX, birthYearRange, CHANNELS, NOTES_MAX, PO_MAX, RELATIONS } from '@/domain/customer';
+import { LOCALES } from '@/i18n/config';
 import { FORM_SOURCES, fromMm, MEASURE_LIMITS_CM, MEASURES, QUICK_CHECK, UNITS, type Measure, type Unit } from '@/domain/measurements';
 import { can, canManageShop, canOpen } from '@/domain/roles';
 import { normalizeVatNumber } from '@/domain/shop';
@@ -37,6 +38,7 @@ export async function saveCustomerAction(id: string | null, _: FormState, formDa
   const name = form.text('name', { required: true });
   const mobile = form.mobile('mobile');
   const channel = form.choice('channel', CHANNELS);
+  const language = form.choice('language', LOCALES);
   const notes = form.text('notes', { max: NOTES_MAX, multiline: true });
   const isCompany = form.checkbox('isCompany');
   const vatInput = isCompany ? form.raw('vatNumber').trim() : '';
@@ -44,7 +46,7 @@ export async function saveCustomerAction(id: string | null, _: FormState, formDa
   if (vatInput && !vatNumber) form.fail('vatNumber', t('forms.vatInvalid'));
   const poNumber = isCompany ? form.text('poNumber', { max: PO_MAX }) : null;
   const address = isCompany ? form.text('address', { max: ADDRESS_MAX, multiline: true }) : null;
-  if (!form.ok || !name || !channel) return form.refused();
+  if (!form.ok || !name || !channel || !language) return form.refused();
 
   const result = await saveCustomer(viewer, id, {
     name,
@@ -52,6 +54,7 @@ export async function saveCustomerAction(id: string | null, _: FormState, formDa
     homeBranchId: form.raw('homeBranchId'),
     vip: form.checkbox('vip'),
     channel,
+    language,
     marketingConsent: form.checkbox('marketingConsent'),
     notes,
     isCompany,
