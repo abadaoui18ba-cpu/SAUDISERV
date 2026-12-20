@@ -37,10 +37,15 @@ export default async function globalSetup(): Promise<void> {
       await c.query('COMMIT');
     }
     // Customers the tests added to the demo shop; their people and measurements go with them.
-    await c.query('DELETE FROM access_logs WHERE tenant_id = $1 AND customer_id IN (SELECT id FROM customers WHERE tenant_id = $1 AND mobile LIKE $2)', [
+    // Their orders first, which keep their customer (pieces, events and fittings go with an order).
+    const tested = 'SELECT id FROM customers WHERE tenant_id = $1 AND mobile LIKE $2';
+    await c.query(`DELETE FROM payments WHERE tenant_id = $1 AND order_id IN (SELECT id FROM orders WHERE tenant_id = $1 AND customer_id IN (${tested}))`, [
       DEMO_TENANT_ID,
       prefix,
     ]);
+    await c.query(`UPDATE orders SET rework_of_id = NULL WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
+    await c.query(`DELETE FROM orders WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
+    await c.query(`DELETE FROM access_logs WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query('DELETE FROM customers WHERE tenant_id = $1 AND mobile LIKE $2', [DEMO_TENANT_ID, prefix]);
     await c.query('DELETE FROM users WHERE mobile LIKE $1', [prefix]);
     await c.query('DELETE FROM sign_in_codes WHERE mobile LIKE $1', [prefix]);

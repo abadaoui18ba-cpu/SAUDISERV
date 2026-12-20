@@ -59,6 +59,33 @@ export async function createCustomer(page: Page, mobile: TestMobile, name: strin
   return new URL(page.url()).pathname.split('/')[2]!;
 }
 
+/** Plausible measurements, in centimetres, by their Arabic labels. */
+export const MEASURES = {
+  الطول: '150',
+  الكتف: '47',
+  'طول الكم': '62',
+  الصدر: '110',
+  الوسط: '100',
+  الحوض: '108',
+  الرقبة: '41',
+  الكبك: '24',
+  'وسع الأسفل': '62',
+};
+
+/** The measurement sheet on a customer's page. */
+export const measureSheet = (page: Page) => page.locator('form#measure');
+
+export async function typeMeasures(page: Page, values: Record<string, string>): Promise<void> {
+  for (const [label, value] of Object.entries(values)) await measureSheet(page).getByLabel(label, { exact: true }).fill(value);
+}
+
+/** The first measurements of the person shown on a customer's page. */
+export async function saveFirstMeasures(page: Page): Promise<void> {
+  await typeMeasures(page, MEASURES);
+  await page.getByRole('button', { name: 'حفظ المقاسات' }).click();
+  await expect(page.getByText('حُفظت المقاسات.')).toBeVisible();
+}
+
 /** A signature across the box, as a finger draws it. */
 export async function drawSignature(box: Locator): Promise<void> {
   await box.scrollIntoViewIfNeeded();

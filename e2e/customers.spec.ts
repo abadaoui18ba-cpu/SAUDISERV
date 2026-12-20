@@ -1,38 +1,23 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { asOwner, DEMO_TENANT_ID, testMobile } from './support/db';
-import { arabicDigits, createCustomer, expectNoSidewaysScroll, signInAsDemoOwner, uniqueName } from './support/flows';
+import {
+  arabicDigits,
+  createCustomer,
+  expectNoSidewaysScroll,
+  MEASURES,
+  measureSheet as sheet,
+  saveFirstMeasures,
+  signInAsDemoOwner,
+  typeMeasures,
+  uniqueName,
+} from './support/flows';
 
 /**
  * M2 at the counter, in the demo shop: every customer made here has a test number, so the next
  * run removes it (global-setup.ts).
  */
 test.beforeEach(async ({ context, baseURL }) => signInAsDemoOwner(context, baseURL));
-
-/** Plausible measurements, in centimetres, by their Arabic labels. */
-const MEASURES = {
-  الطول: '150',
-  الكتف: '47',
-  'طول الكم': '62',
-  الصدر: '110',
-  الوسط: '100',
-  الحوض: '108',
-  الرقبة: '41',
-  الكبك: '24',
-  'وسع الأسفل': '62',
-};
-
-const sheet = (page: Page) => page.locator('form#measure');
-
-async function typeMeasures(page: Page, values: Record<string, string>): Promise<void> {
-  for (const [label, value] of Object.entries(values)) await sheet(page).getByLabel(label, { exact: true }).fill(value);
-}
-
-async function saveFirstMeasures(page: Page): Promise<void> {
-  await typeMeasures(page, MEASURES);
-  await page.getByRole('button', { name: 'حفظ المقاسات' }).click();
-  await expect(page.getByText('حُفظت المقاسات.')).toBeVisible();
-}
 
 test('the counter starts from the number: a new customer is measured, and the warnings never block', async ({ page }, info) => {
   const mobile = testMobile(info.workerIndex);
