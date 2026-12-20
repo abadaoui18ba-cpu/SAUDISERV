@@ -90,6 +90,16 @@ export async function setActiveShop(sessionId: string, tenantId: string | null):
   await db().session.update({ where: { id: sessionId }, data: { activeTenantId: tenantId } });
 }
 
+/** How many other browsers and devices this account is signed in on, now. */
+export async function otherSessionCount(session: Pick<CurrentSession, 'id' | 'userId'>): Promise<number> {
+  return db().session.count({ where: { userId: session.userId, id: { not: session.id }, expiresAt: { gt: new Date() } } });
+}
+
+/** Signs the account out everywhere but this browser, for a lost or shared phone. Returns how many. */
+export async function endOtherSessions(session: Pick<CurrentSession, 'id' | 'userId'>): Promise<number> {
+  return (await db().session.deleteMany({ where: { userId: session.userId, id: { not: session.id } } })).count;
+}
+
 /** Signs this browser out. Call from a server action. */
 export async function endSession(): Promise<void> {
   const jar = await cookies();

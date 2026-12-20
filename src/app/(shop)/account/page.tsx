@@ -1,29 +1,32 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { cookies } from 'next/headers';
-import { signOutAction } from '@/app/(auth)/actions';
+import { signOutAction, signOutOthersAction } from '@/app/(auth)/actions';
 import { savePreferencesAction } from '@/app/actions/preferences';
 import { RadioCards, SubmitButton } from '@/components/forms/fields';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
+import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { formatSaudiMobile } from '@/domain/phone';
 import { isTheme, THEME_COOKIE } from '@/i18n/config';
 import { localName, ltr } from '@/i18n/text';
+import { currentSession, otherSessionCount } from '@/server/auth/session';
 import { requireViewer } from '@/server/viewer';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('account'))('title') };
 }
 
-/** The person's own account: number, language and theme, shops, sign out. */
-export default async function AccountPage() {
+/** The person's own account: number, language and theme, shops, sign out here or on the other devices. */
+export default async function AccountPage({ searchParams }: { searchParams: Promise<{ others?: string | string[] }> }) {
   const viewer = await requireViewer();
-  const [t, locale, jar] = await Promise.all([getTranslations(), getLocale(), cookies()]);
+  const [t, locale, jar, session, search] = await Promise.all([getTranslations(), getLocale(), cookies(), currentSession(), searchParams]);
   const themeCookie = jar.get(THEME_COOKIE)?.value;
   const theme = isTheme(themeCookie) ? themeCookie : 'system';
+  const others = session ? await otherSessionCount(session) : 0;
 
   return (
     <>
@@ -88,6 +91,25 @@ export default async function AccountPage() {
               {t('shell.signOut')}
             </button>
           </form>
+        </Card>
+
+        <Card title={t('account.others.title')} titleId="other-devices">
+          {search.others === 'out' ? (
+            <Note tone="good" icon="check">
+              <span role="status">{t('account.others.done')}</span>
+            </Note>
+          ) : null}
+          <p className="m-0 text-muted" data-testid="other-devices">
+            {others ? t('account.others.count', { count: others }) : t('account.others.none')}
+          </p>
+          {others ? (
+            <form action={signOutOthersAction}>
+              <button type="submit" className={buttonClass('danger')}>
+                <Icon name="exit" size={16} />
+                {t('account.others.signOut')}
+              </button>
+            </form>
+          ) : null}
         </Card>
       </div>
     </>

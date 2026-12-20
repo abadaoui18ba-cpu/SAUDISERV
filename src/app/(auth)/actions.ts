@@ -9,7 +9,7 @@ import { cleanCode, SIGN_IN_CODE } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
 import { pendingCodeMobile, requestSignInCode, verifySignInCode, type RequestCodeResult } from '@/server/auth/codes';
 import { acceptInvitation, declineInvitation, listMemberships } from '@/server/auth/memberships';
-import { currentSession, endSession, rememberSentCode, sentCodeId, setActiveShop, startSession } from '@/server/auth/session';
+import { currentSession, endOtherSessions, endSession, rememberSentCode, sentCodeId, setActiveShop, startSession } from '@/server/auth/session';
 import { FormReader } from '@/server/form';
 import { isUuid } from '@/server/ids';
 import { syncPreferencesAtSignIn } from '@/server/preferences';
@@ -158,4 +158,12 @@ export async function createShopAction(_: FormState, formData: FormData): Promis
 export async function signOutAction(): Promise<void> {
   await endSession();
   redirect('/sign-in');
+}
+
+/** Signs the account out on every other browser and device (a lost or shared phone); this one stays signed in. */
+export async function signOutOthersAction(): Promise<void> {
+  const session = await currentSession();
+  if (!session) redirect('/sign-in');
+  await endOtherSessions(session);
+  redirect('/account?others=out');
 }

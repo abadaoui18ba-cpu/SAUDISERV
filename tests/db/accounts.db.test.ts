@@ -11,6 +11,7 @@ import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { requestSignInCode, pendingCodeMobile, verifySignInCode } from '@/server/auth/codes';
 import { keyedHash } from '@/server/auth/crypto';
 import { acceptInvitation, declineInvitation, listMemberships } from '@/server/auth/memberships';
+import { endOtherSessions, otherSessionCount } from '@/server/auth/session';
 import { listBranches, saveBranch } from '@/server/branches';
 import { saveGarments } from '@/server/catalog';
 import { db } from '@/server/db';
@@ -470,6 +471,27 @@ describe('branches and shop details', () => {
     const log = await withTenant(tenantId, (tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'shop.updated' } }));
     expect(log.before).toMatchObject({ crNumber: null });
     expect(log.after).toMatchObject({ crNumber: '1010123456' });
+  });
+});
+
+describe('signed in elsewhere', () => {
+  it('counts the account’s other live sessions and signs them out, this one staying, nobody else’s touched', async () => {
+    const day = 24 * 60 * 60_000;
+    const mine = await signIn(newMobile());
+    const someoneElse = await signIn(newMobile());
+    const session = (userId: string, name: string, expiresAt: Date) => db().session.create({ data: { userId, tokenHash: `${name}-${userId}`, expiresAt } });
+    const here = await session(mine.userId, 'here', new Date(Date.now() + day));
+    const phone = await session(mine.userId, 'phone', new Date(Date.now() + day));
+    await session(mine.userId, 'ended', new Date(Date.now() - 1000));
+    const theirs = await session(someoneElse.userId, 'theirs', new Date(Date.now() + day));
+
+    const current = { id: here.id, userId: mine.userId };
+    expect(await otherSessionCount(current)).toBe(1);
+    expect(await endOtherSessions(current)).toBe(2);
+    expect(await db().session.findUnique({ where: { id: phone.id } })).toBeNull();
+    expect(await db().session.findUnique({ where: { id: here.id } })).not.toBeNull();
+    expect(await db().session.findUnique({ where: { id: theirs.id } })).not.toBeNull();
+    expect(await otherSessionCount(current)).toBe(0);
   });
 });
 

@@ -341,7 +341,14 @@
     "shops": "Shops",
     "currentShop": "Current shop",
     "switchShop": "Change shop",
-    "signOutHint": "From this device only."
+    "signOutHint": "From this device only.",
+    "others": {
+      "title": "Other devices",
+      "none": "This account isn’t signed in anywhere else.",
+      "count": "{count, plural, one {Also signed in on one other device.} other {Also signed in on # other devices.}} If a phone was lost or someone else used your account, sign them out.",
+      "signOut": "Sign out the other devices",
+      "done": "Signed out of the other devices. Each needs a new code to sign in again."
+    }
   },
   "checklist": {
     "title": "Start here",

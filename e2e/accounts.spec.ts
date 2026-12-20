@@ -1,6 +1,6 @@
 import { expect, test } from './support/test';
 import { codeIn, lastText, savedPreferences, testMobile } from './support/db';
-import { arabicDigits, expectNoSidewaysScroll, signInWithCode, signUpNewShop } from './support/flows';
+import { arabicDigits, expectNoSidewaysScroll, signInOnAnotherDevice, signInWithCode, signUpNewShop } from './support/flows';
 
 // Each test below starts its own shop with a new number, through the real screens.
 
@@ -216,4 +216,46 @@ test('My account switches the language and theme and keeps them on the account',
   // Following the device: no theme of its own.
   await expect(page.locator('html')).not.toHaveAttribute('data-theme');
   expect(await savedPreferences(mobile.e164)).toEqual({ locale: 'ar', theme: null });
+});
+
+test('My account signs the other devices out, this one staying signed in', async ({ page, browser, baseURL, csp }, info) => {
+  const mobile = testMobile(info.workerIndex);
+  await signUpNewShop(page, mobile, { nameAr: 'محل الأجهزة', nameEn: 'Devices Shop', owner: 'المالك' });
+  await page.goto('/account');
+  const others = page.getByRole('region', { name: 'الأجهزة الأخرى' });
+  await expect(others.getByTestId('other-devices')).toHaveText('هذا الحساب غير مسجّل الدخول في أي جهاز آخر.');
+  await expect(others.getByRole('button')).toHaveCount(0);
+
+  // The same account on a phone that is then lost.
+  const lost = await browser.newContext();
+  csp.watch(lost);
+  await signInOnAnotherDevice(lost, baseURL, mobile);
+  const phone = await lost.newPage();
+  await phone.goto('/account');
+  await expect(phone.getByRole('heading', { level: 1 })).toHaveText('حسابي');
+
+  await page.reload();
+  await expect(others.getByTestId('other-devices')).toContainText('مسجّل الدخول أيضاً في جهاز آخر واحد.');
+  await expectNoSidewaysScroll(page);
+  await others.getByRole('button', { name: 'تسجيل الخروج من الأجهزة الأخرى' }).click();
+  await expect(others.getByRole('status')).toHaveText('تم تسجيل الخروج من الأجهزة الأخرى. يحتاج كل منها إلى رمز جديد لتسجيل الدخول مرة أخرى.');
+  await expect(others.getByTestId('other-devices')).toHaveText('هذا الحساب غير مسجّل الدخول في أي جهاز آخر.');
+
+  await phone.reload();
+  await expect(phone).toHaveURL(/\/sign-in$/);
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  // In English too.
+  await signInOnAnotherDevice(lost, baseURL, mobile);
+  await page.goto('/account');
+  await page.getByRole('radio', { name: 'English' }).check();
+  await page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('My account');
+  const othersEn = page.getByRole('region', { name: 'Other devices' });
+  await expect(othersEn.getByTestId('other-devices')).toContainText('Also signed in on one other device.');
+  await expectNoSidewaysScroll(page);
+  await othersEn.getByRole('button', { name: 'Sign out the other devices' }).click();
+  await expect(othersEn.getByRole('status')).toHaveText('Signed out of the other devices. Each needs a new code to sign in again.');
+  await lost.close();
 });
