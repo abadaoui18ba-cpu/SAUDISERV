@@ -54,6 +54,8 @@ pnpm landing:shots [address]      # the landing page's pictures of the demo shop
 
 Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health`.
 
+The live server (a Hostinger VPS, usekhayt.com) runs `main`: `deploy/setup-server.sh <domain>` installs or updates it, with Caddy in front for HTTPS (`deploy/Caddyfile`, compose profile `public`); its secrets are made on the server, in `/srv/khayt/.env`, and never leave it (docs/operations.md, "The server").
+
 The workshop tablet: on the device, the owner uses Setup, Team, "Set up this device"; it then opens only `/workshop` until the owner signs it out from that page (or its `khayt_device` cookie is cleared). The demo shop's workers' PIN is 2468 when the seed runs with the app's `AUTH_SECRET`.
 
 Printing locally uses the Chromium Playwright installs (`pnpm exec playwright install chromium`), or the one `CHROMIUM_PATH` names.

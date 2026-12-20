@@ -3,10 +3,86 @@
 What the person running Khayt does by hand. Commands run from the project folder; `psql` connects
 as the database owner (`DATABASE_OWNER_URL` in `.env`), never as the app's role.
 
+## The server
+
+Khayt runs on one server (a VPS: Hostinger's, decision 245) with Docker Compose: the database, the
+file storage, the app, the job worker and Caddy, which serves the domain over HTTPS. The server runs
+the `main` branch. Only Caddy is reachable from the internet (ports 80 and 443); the database, the
+storage and the app listen on the server itself only. Every container starts again with the server.
+
+### Putting it on a new server
+
+On a new Ubuntu 24.04 server (the plain system, without a web panel, which would hold ports 80 and
+443), in its terminal, as root, with the domain name and, optionally, the mobile number of someone
+from Khayt's team who may see the visits:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/abadaoui18ba-cpu/SAUDISERV/main/deploy/setup-server.sh | bash -s -- usekhayt.com 05XXXXXXXX
+```
+
+`deploy/setup-server.sh` installs Docker if it is missing (from Docker's own apt repository), adds
+2 GB of swap if the server has none (building the app needs it), puts the code in `/srv/khayt`,
+writes `/srv/khayt/.env` with new random secrets the first time, builds the images, migrates the
+database, starts everything, adds the admin, and sets the nightly backup. The first run takes 10 to
+20 minutes. At the start it prints the DNS records to set, and at the end whether
+`https://<domain>` answers.
+
+The domain's DNS records (in Hostinger: Domains, the domain, DNS records): two records of type A,
+named `@` and `www`, both pointing to the server's IPv4 address, and no other A or AAAA record
+with those names (a parking page's records would send visitors, and the certificate's check,
+elsewhere). Caddy gets the certificate from Let's Encrypt by itself once they point at the server
+(minutes, sometimes a few hours, for DNS to change), renews it, sends `http://` to `https://` and
+`www.` to the domain itself (`deploy/Caddyfile`).
+
+### The server's secrets
+
+`/srv/khayt/.env` holds them: the database owner's and the app's passwords, the storage key,
+`AUTH_SECRET` and `DEV_OUTBOX_KEY`. They are made on the server (`openssl rand`), the file is
+readable by root only, and they go nowhere else: not into the repository, not into a chat. Keep a
+copy of the file somewhere safe: a backup restored with another `AUTH_SECRET` loses the customers'
+links and the workers' PINs ("Settings"). The script never changes an existing `.env`, except the
+domain when it is given a different one.
+
+### Updating
+
+```bash
+bash /srv/khayt/deploy/setup-server.sh
+```
+
+It takes the latest `main`, builds, migrates and restarts what changed; the site is unavailable for
+a few seconds while the app restarts. Changes made to the code on the server are put aside
+(`git stash list`), never lost.
+
+### Every day on the server
+
+From `/srv/khayt`:
+
+```bash
+docker compose ps                                       # what runs
+docker compose logs --tail 100 app                      # the app's log (also worker, proxy, db, storage)
+docker compose run --rm tools pnpm admin add 05XXXXXXXX # an admin for the visits (also list, remove)
+grep DEV_OUTBOX_KEY .env                                # the key of /dev/outbox, while no SMS provider is connected
+```
+
+Until an SMS provider is chosen (decision 8), sign-in codes go to `/dev/outbox`, which opens only
+as `https://<domain>/dev/outbox?key=<DEV_OUTBOX_KEY>`: whoever has the key can sign in with any
+number, so it stays with the people who run Khayt. Shops that find the site can't finish signing up
+until then (decision 246).
+
+The demo shop, for showing Khayt, is optional on the server; it replaces only that shop:
+`docker compose run --rm -e DEMO_OWNER_MOBILE=05XXXXXXXX tools pnpm db:seed` (the number signs in
+as its owner).
+
+The nightly backup (`/etc/cron.d/khayt-backup`, 01:30 server time, 04:30 in Riyadh on a server set
+to UTC) writes to `/srv/khayt/backups` and keeps 30 days there; its log is
+`/var/log/khayt-backup.log`. It is on the same server, so it doesn't survive the server: copy it
+elsewhere ("Backups").
+
 ## In front of the app
 
 The app expects one proxy in front of it (a load balancer, or the server that holds the TLS
-certificate), and must be reachable only through it:
+certificate), and must be reachable only through it. On the server above, that is Caddy, which
+replaces any `X-Forwarded-For` the caller sent with the caller's address:
 
 - It serves HTTPS and passes the requests on to the app. `APP_URL` starts with `https://`, which
   marks cookies Secure and sends Strict-Transport-Security.
@@ -92,7 +168,8 @@ Riyadh time (01:30 UTC) from cron on a machine that reaches the database and the
 ```
 
 With Docker: `docker compose run --rm -v ./backups:/app/backups tools pnpm backup` (the container
-runs as uid 1000, which must be able to write to `./backups`).
+runs as uid 1000, which must be able to write to `./backups`). On the server, `deploy/setup-server.sh`
+sets this up ("The server").
 
 Then:
 
