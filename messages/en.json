@@ -80,6 +80,25 @@
     "approval": "Your thobe design {no} is ready to review and approve: {link}",
     "optOut": "To stop offers: {link}"
   },
+  "emails": {
+    "hello": "Hello,",
+    "helloNamed": "Hello {name},",
+    "footer": "An automatic email from Khayt, the system for men’s tailoring shops. It was sent because this address was used on {site}.",
+    "code": {
+      "subject": "Your Khayt code: {code}",
+      "lead": "Here is the code that confirms your email address on Khayt:",
+      "valid": "Type it on the page that asked for it. It works once, within {minutes, plural, one {# minute} other {# minutes}}.",
+      "ignore": "If you didn’t ask for it, ignore this email: nothing changes."
+    },
+    "reset": {
+      "subject": "Choose a new password for your Khayt account",
+      "lead": "A new password was asked for the Khayt account of {email}. To choose it, open this link:",
+      "button": "Choose a new password",
+      "copy": "If the button doesn’t open, copy this address into your browser:",
+      "valid": "The link works once, within {hours, plural, one {# hour} other {# hours}}. Saving the new password signs out every device.",
+      "ignore": "If you didn’t ask for it, ignore this email: your password stays the same."
+    }
+  },
   "auth": {
     "hero": {
       "kicker": "For tailoring shops and workshops",
@@ -122,6 +141,24 @@
       "resend": "Send a new code",
       "resent": "We sent a new code."
     },
+    "confirm": {
+      "title": "Confirm your email address",
+      "sentTo": "We sent a {length}-digit code to {email}. It works for {minutes, plural, one {# minute} other {# minutes}}.",
+      "toSend": "Before you go on, confirm that {email} is yours: we’ll email it a {length}-digit code.",
+      "label": "Code",
+      "submit": "Confirm",
+      "send": "Send the code",
+      "resend": "Send a new code",
+      "sent": "We sent a new code.",
+      "spam": "Not in your inbox after a minute? Look in the spam or junk folder.",
+      "wrongAddress": "Wrong address?",
+      "newEmail": "The right email address",
+      "password": "Your password",
+      "passwordHint": "So nobody else can move your account to another address.",
+      "change": "Change it and send the code",
+      "changed": "We sent a code to {email}.",
+      "notYou": "Another account?"
+    },
     "shops": {
       "title": "Choose a shop",
       "lead": "You are signed in as {account}.",
@@ -156,7 +193,13 @@
       "write": "Write to us at:",
       "staff": "If you work at a shop, its owner knows how to reach us.",
       "google": "If you made your account with Google, use the Google button on the sign-in page.",
-      "back": "Back to sign in"
+      "back": "Back to sign in",
+      "emailLead": "Type your account’s email address: we’ll email it a link to choose a new password.",
+      "submit": "Send the link",
+      "sent": "If an account has this address, we emailed it a link. It works once, within {hours, plural, one {# hour} other {# hours}}. Look in the spam folder too.",
+      "tooMany": "Too many links were asked for this address or from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "tooManyToday": "Too many links were asked for this address today. Try again in {hours, plural, one {# hour} other {# hours}}.",
+      "stuck": "No email? Write to us at:"
     },
     "join": {
       "title": "Join {shop}’s team",
@@ -181,7 +224,9 @@
       "password": "New password",
       "submit": "Save and sign in",
       "closedTitle": "This password link no longer works",
-      "closed": "A password link works once, within {hours, plural, one {# hour} other {# hours}} of being made. Ask Khayt’s team for a new one."
+      "closed": "A password link works once, within {hours, plural, one {# hour} other {# hours}} of being made. Ask Khayt’s team for a new one.",
+      "closedEmails": "The link works once, within {hours, plural, one {# hour} other {# hours}} of being sent. Ask for a new one.",
+      "again": "Ask for a new link"
     },
     "errors": {
       "mobileInvalid": "Type a Saudi mobile number: 10 digits starting with 05.",
@@ -201,7 +246,13 @@
       "wrongPassword": "The email address or the password is wrong.",
       "tooManyPasswords": "Too many wrong passwords. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "tooManyAccounts": "Too many accounts were made from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
-      "busyAccounts": "New accounts can’t be made right now. Try again shortly."
+      "busyAccounts": "New accounts can’t be made right now. Try again shortly.",
+      "emailTooMany": "Too many codes were asked for this account or this address, or from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
+      "emailTooManyToday": "Too many codes or wrong codes for this account today. Try again in {hours, plural, one {# hour} other {# hours}}.",
+      "emailBusy": "Khayt can’t send more emails right now. Try again in a few minutes.",
+      "emailFailed": "The email couldn’t be sent. Try again in a few minutes.",
+      "sameEmail": "This is already your account’s address.",
+      "codeFirst": "Ask for a code first."
     }
   },
   "forms": {
@@ -421,7 +472,8 @@
       "add": "Add the email address and password",
       "added": "Email address and password added. The other devices are signed out.",
       "signInAgain": "To protect your account, a first password needs a recent sign-in. Sign out, sign in again, and come back here within {minutes, plural, one {# minute} other {# minutes}}.",
-      "wrongCurrent": "The current password is wrong."
+      "wrongCurrent": "The current password is wrong.",
+      "addConfirm": "We’ll email the address a code to confirm it: Khayt opens again once you type it."
     },
     "language": "Language",
     "theme": "Appearance",
@@ -481,9 +533,11 @@
     "sentAt": "Sent at",
     "message": "Message",
     "channel": "Channel",
+    "subject": "Subject",
     "channels": {
       "sms": "SMS",
-      "whatsapp": "WhatsApp"
+      "whatsapp": "WhatsApp",
+      "email": "Email"
     },
     "shopMessage": "Shop’s message",
     "reportLead": "Report it as a provider would:",
@@ -2721,7 +2775,8 @@
     },
     "staff": {
       "title": "If you work at a shop",
-      "body": "The shop keeps your name, mobile number and role. Khayt keeps your account: your name and email address, and your password changed into a form it can’t be read back from, or Google’s number for your account if you sign in with Google. Khayt records what you do in the shop, with your name, so that the shop’s records say who did what; these are kept for as long as the shop uses Khayt. Khayt also records the pages you open in it, as the last section below says."
+      "body": "The shop keeps your name, mobile number and role. Khayt keeps your account: your name and email address, and your password changed into a form it can’t be read back from, or Google’s number for your account if you sign in with Google. Khayt records what you do in the shop, with your name, so that the shop’s records say who did what; these are kept for as long as the shop uses Khayt. Khayt also records the pages you open in it, as the last section below says.",
+      "emailsResend": "Khayt emails your address only to confirm it is yours and, when you ask, to send a link to choose a new password. These emails go through Resend, the company that sends them for Khayt, from the United States."
     },
     "link": "Privacy notice",
     "visits": {

@@ -32,18 +32,21 @@ export function smsProvider(): SmsProvider {
 }
 
 /**
- * Whether /dev/outbox may be shown: only with the development adapter, and outside `pnpm dev`
- * only with the DEV_OUTBOX_KEY (a test deployment before a provider is chosen). The key is
- * compared in constant time: the page shows sign-in codes.
+ * Whether /dev/outbox may be shown: only with a development adapter (for texts, or emails), and
+ * outside `pnpm dev` only with the DEV_OUTBOX_KEY (a test deployment before a provider is
+ * chosen). The key is compared in constant time: the page shows sign-in and confirmation codes.
  */
-export function devOutboxOpen(key: string | null | undefined, e: Pick<Env, 'SMS_DRIVER' | 'NODE_ENV' | 'DEV_OUTBOX_KEY'> = env()): boolean {
-  if (e.SMS_DRIVER !== 'dev') return false;
+export function devOutboxOpen(
+  key: string | null | undefined,
+  e: Pick<Env, 'SMS_DRIVER' | 'NODE_ENV' | 'DEV_OUTBOX_KEY'> & Partial<Pick<Env, 'EMAIL_DRIVER'>> = env(),
+): boolean {
+  if (e.SMS_DRIVER !== 'dev' && e.EMAIL_DRIVER !== 'dev') return false;
   if (e.NODE_ENV === 'development') return true;
   if (!e.DEV_OUTBOX_KEY || typeof key !== 'string') return false;
   return sameHash(tokenHash(key), tokenHash(e.DEV_OUTBOX_KEY));
 }
 
-/** The latest messages of the development outbox, newest first. */
+/** The latest messages of the development outbox (texts and emails), newest first. */
 export async function devOutbox(limit = 50) {
   return db().devOutboxMessage.findMany({ orderBy: { createdAt: 'desc' }, take: limit });
 }

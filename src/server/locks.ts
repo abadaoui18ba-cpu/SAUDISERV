@@ -24,4 +24,12 @@ export const LOCK = {
   passwordAddress: 5,
   /** One password try, or change, at a time per email address */
   passwordEmail: 6,
+  /** One request for an emailed code at a time per network address (before the account's lock: always in that order) */
+  emailCodeAddress: 7,
+  /** One code emailed, or typed, at a time per account */
+  emailCodeAccount: 8,
+  /** One request for a link to choose a password at a time per network address (before the address asked for) */
+  resetEmailAddress: 9,
+  /** One request for a link at a time per email address asked for */
+  resetEmail: 10,
 } as const;

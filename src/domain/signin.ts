@@ -106,24 +106,36 @@ export type CodeCheck =
   | { ok: false; reason: 'used' | 'expired' | 'locked'; wrongTry: boolean }
   | { ok: false; reason: 'wrong'; triesLeft: number; wrongTry: true };
 
+/** Tries a code allows, and wrong codes a day for whoever it was sent to. */
+export interface CodeTries {
+  maxAttempts: number;
+  wrongPerDay: number;
+}
+
+const SIGN_IN_TRIES: CodeTries = { maxAttempts: SIGN_IN_CODE.maxAttempts, wrongPerDay: SIGN_IN_CODE.wrongPerMobilePerDay };
+
 /**
  * The outcome of typing a code against a sent one. `matches` is the constant-time comparison's
- * result; `wrongToday` counts the wrong codes typed for the number in the last 24 hours.
+ * result; `wrongToday` counts the wrong codes typed for the number (or the account, for an
+ * email's code: src/domain/email.ts) in the last 24 hours.
  */
-export function checkCode(input: {
-  now: Date;
-  expiresAt: Date;
-  attempts: number;
-  consumed: boolean;
-  matches: boolean;
-  wrongToday: number;
-}): CodeCheck {
+export function checkCode(
+  input: {
+    now: Date;
+    expiresAt: Date;
+    attempts: number;
+    consumed: boolean;
+    matches: boolean;
+    wrongToday: number;
+  },
+  tries: CodeTries = SIGN_IN_TRIES,
+): CodeCheck {
   if (input.consumed) return { ok: false, reason: 'used', wrongTry: false };
-  const leftToday = SIGN_IN_CODE.wrongPerMobilePerDay - input.wrongToday;
-  if (input.attempts >= SIGN_IN_CODE.maxAttempts || leftToday <= 0) return { ok: false, reason: 'locked', wrongTry: false };
+  const leftToday = tries.wrongPerDay - input.wrongToday;
+  if (input.attempts >= tries.maxAttempts || leftToday <= 0) return { ok: false, reason: 'locked', wrongTry: false };
   if (input.now.getTime() >= input.expiresAt.getTime()) return { ok: false, reason: 'expired', wrongTry: false };
   if (input.matches) return { ok: true };
-  const triesLeft = Math.min(SIGN_IN_CODE.maxAttempts - input.attempts, leftToday) - 1;
+  const triesLeft = Math.min(tries.maxAttempts - input.attempts, leftToday) - 1;
   return triesLeft > 0 ? { ok: false, reason: 'wrong', triesLeft, wrongTry: true } : { ok: false, reason: 'locked', wrongTry: true };
 }
 

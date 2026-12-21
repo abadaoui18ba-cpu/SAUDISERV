@@ -46,7 +46,7 @@ describe('row-level security coverage', () => {
     const shopTables = await tenantTables();
     const others = tables.filter((t) => !shopTables.includes(t) && t !== 'tenants').sort();
     // A new table without tenant_id must be added here and to GLOBAL_MODELS on purpose.
-    expect(others).toEqual(['admins', 'auth_attempts', 'dev_outbox', 'hijri_months', 'page_views', 'sessions', 'sign_in_codes', 'users', 'visitors']);
+    expect(others).toEqual(['admins', 'auth_attempts', 'dev_outbox', 'email_codes', 'hijri_months', 'page_views', 'sessions', 'sign_in_codes', 'users', 'visitors']);
     expect(GLOBAL_MODELS).toHaveLength(others.length);
   });
 

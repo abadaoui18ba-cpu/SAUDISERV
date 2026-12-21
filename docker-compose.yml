@@ -28,10 +28,13 @@ x-app-env: &app-env
   TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
   SMS_DRIVER: ${SMS_DRIVER:-dev}
   DEV_OUTBOX_KEY: ${DEV_OUTBOX_KEY:-}
-  # Signing in with Google, and the address on the forgot-password page: both optional (.env.example).
+  # Signing in with Google, the address people write to, and emails: all optional (.env.example).
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
   GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
   SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+  EMAIL_DRIVER: ${EMAIL_DRIVER:-}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-}
 
 services:
   db:

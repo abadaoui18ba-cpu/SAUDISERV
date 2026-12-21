@@ -1260,7 +1260,7 @@ model User {
   id              String    @id @default(uuid(7)) @db.Uuid
   /// E.164, proven by an SMS code
   mobile          String?   @unique
-  /// Lowercase. Proven only when emailVerifiedAt is set (by Google): Khayt sends no emails yet.
+  /// Lowercase. Proven only when emailVerifiedAt is set.
   email           String?   @unique
   /// The person's full name, as they typed it or as Google gave it
   name            String?
@@ -1268,7 +1268,8 @@ model User {
   passwordHash    String?   @map("password_hash")
   /// Google's own id for the person (the ID token's sub)
   googleSub       String?   @unique @map("google_sub")
-  /// When Google said the email address is the person's
+  /// When the email address was proven the person's: by Google, by a code emailed to it, or by a
+  /// password chosen through a link emailed to it (decisions 267 and 268)
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
   /// Interface language: ar or en
   locale          String?
@@ -1278,11 +1279,12 @@ model User {
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   lastSignInAt    DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
 
-  sessions  Session[]
-  staff     Staff[]
-  visitors  Visitor[]
-  pageViews PageView[]
-  admin     Admin?
+  sessions   Session[]
+  staff      Staff[]
+  visitors   Visitor[]
+  pageViews  PageView[]
+  admin      Admin?
+  emailCodes EmailCode[]
 
   @@map("users")
 }
@@ -1290,9 +1292,10 @@ model User {
 /// Wrong passwords and new accounts, for the limits of src/domain/accounts.ts. Keyed hashes only; kept a day.
 model AuthAttempt {
   id          String   @id @default(uuid(7)) @db.Uuid
-  /// password (a try, wrong until the password is found right) or sign_up
+  /// password (a try, wrong until the password is found right), sign_up, or reset_email (a link to
+  /// choose a new password asked for, whether or not an account has the address)
   kind        String
-  /// Keyed hash of the email address tried (passwords)
+  /// Keyed hash of the email address tried (passwords) or asked for (links)
   emailHash   String?  @map("email_hash")
   /// Keyed hash of the caller's network address
   addressHash String?  @map("address_hash")
@@ -1343,13 +1346,41 @@ model SignInCode {
   @@map("sign_in_codes")
 }
 
-/// What the development SMS adapter "sends": shown on /dev/outbox until a provider is chosen.
+/// A code emailed to confirm an account's address (decisions 267 and 272). Global, like sign_in_codes;
+/// only the auth module reads it.
+model EmailCode {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  /// The address the code went to (lowercase): the code confirms that address only
+  email       String
+  /// Keyed hash of the account, the address and the code
+  codeHash    String    @map("code_hash")
+  /// Keyed hash of the network address that asked, for rate limits; never the address itself
+  addressHash String?   @map("address_hash")
+  attempts    Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt  DateTime? @map("consumed_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([email, createdAt])
+  @@index([addressHash, createdAt])
+  @@index([createdAt])
+  @@map("email_codes")
+}
+
+/// What the development SMS adapter, and the development email driver, "send": shown on /dev/outbox.
 model DevOutboxMessage {
   id        String   @id @default(uuid(7)) @db.Uuid
-  /// E.164
+  /// E.164, or an email address (lowercase)
   to        String   @map("to_number")
-  /// sms or whatsapp
+  /// sms, whatsapp or email
   channel   String   @default("sms")
+  /// An email's subject
+  subject   String?
+  /// The message, or an email's text version
   body      String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

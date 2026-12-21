@@ -6,6 +6,15 @@ const optional = <T extends z.ZodType>(type: T) => z.preprocess((v) => (v === ''
 /** How the example values in .env.example begin. */
 const EXAMPLE_PREFIX = 'change-me';
 
+/** An email address, as the From line takes it. */
+const ADDRESS = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+
+/** A sender: `Name <address>` or the address alone, the name without the characters that end it. */
+export function isSender(value: string): boolean {
+  const named = /^([^<>"\r\n]{1,80}) <([^<>\s]+)>$/.exec(value);
+  return ADDRESS.test(named ? named[2]! : value);
+}
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   /** The restricted app role; row-level security always applies to it. */
@@ -33,11 +42,23 @@ const schema = z.object({
    */
   GOOGLE_CLIENT_ID: optional(z.string().min(10)),
   GOOGLE_CLIENT_SECRET: optional(z.string().min(10)),
-  /** Where people write to Khayt's team, shown on the forgot-password page. Unset: the page names no address. */
+  /** Where people write to Khayt's team, shown on the forgot-password page, and where replies to Khayt's emails go. Unset: no address. */
   SUPPORT_EMAIL: optional(z.email()),
+  /**
+   * Emails (decision 266): unset, Khayt sends none and asks nobody to confirm an address; dev keeps
+   * them on /dev/outbox; resend sends them through Resend's API (src/server/email.ts).
+   */
+  EMAIL_DRIVER: optional(z.enum(['dev', 'resend'])),
+  /** Resend's API key, with sending access (deploy/set-email.sh writes it on the server). */
+  RESEND_API_KEY: optional(z.string().min(10)),
+  /** The sender of Khayt's emails, `Name <address>` on a domain the provider has verified. */
+  EMAIL_FROM: optional(z.string().refine(isSender, 'EMAIL_FROM must be an address, or a name and an address: Khayt <no-reply@example.com>.')),
 }).superRefine((e, ctx) => {
   if (!e.GOOGLE_CLIENT_ID !== !e.GOOGLE_CLIENT_SECRET) {
     ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither.' });
+  }
+  if (e.EMAIL_DRIVER === 'resend' && (!e.RESEND_API_KEY || !e.EMAIL_FROM)) {
+    ctx.addIssue({ code: 'custom', path: ['EMAIL_DRIVER'], message: 'EMAIL_DRIVER=resend needs RESEND_API_KEY and EMAIL_FROM (deploy/set-email.sh sets all three).' });
   }
   // A built app never runs on a value copied from .env.example: whoever read the file could make the hashes.
   if (e.NODE_ENV !== 'production') return;
@@ -46,6 +67,9 @@ const schema = z.object({
   }
   if (e.GOOGLE_CLIENT_SECRET?.startsWith(EXAMPLE_PREFIX)) {
     ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'GOOGLE_CLIENT_SECRET is the example from .env.example. Set the client secret from Google Cloud, or leave both Google values unset.' });
+  }
+  if (e.RESEND_API_KEY?.startsWith(EXAMPLE_PREFIX)) {
+    ctx.addIssue({ code: 'custom', path: ['RESEND_API_KEY'], message: 'RESEND_API_KEY is the example from .env.example. Set the key from Resend, or leave it unset.' });
   }
   if (e.DEV_OUTBOX_KEY?.startsWith(EXAMPLE_PREFIX)) {
     ctx.addIssue({ code: 'custom', path: ['DEV_OUTBOX_KEY'], message: 'DEV_OUTBOX_KEY is the example from .env.example. Set a random value, or leave it unset.' });
