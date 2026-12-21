@@ -6,7 +6,8 @@ import { AUTH_LINK } from '@/components/auth/links';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton, TextField } from '@/components/forms/fields';
 import { Panel } from '@/components/ui/Panel';
-import { confirmFirst, currentSession } from '@/server/auth/session';
+import { confirmFirst } from '@/server/auth/confirm-first';
+import { currentSession } from '@/server/auth/session';
 import { requestCodeAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {

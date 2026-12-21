@@ -13,7 +13,8 @@ import { accountName, INVITE_DAYS, PASSWORD } from '@/domain/accounts';
 import { NAME_MAX } from '@/domain/shop';
 import { localName, ltr } from '@/i18n/text';
 import { googleConfigured } from '@/server/auth/google';
-import { confirmFirst, currentSession } from '@/server/auth/session';
+import { confirmFirst } from '@/server/auth/confirm-first';
+import { currentSession } from '@/server/auth/session';
 import { invitationByToken } from '@/server/team';
 import { joinAction, joinSignUpAction, signOutAction } from '../../actions';
 

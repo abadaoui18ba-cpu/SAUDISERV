@@ -3,7 +3,8 @@ import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import { Landing } from '@/components/landing/Landing';
 import { homePath } from '@/components/shell/nav';
-import { confirmFirst, currentSession } from '@/server/auth/session';
+import { confirmFirst } from '@/server/auth/confirm-first';
+import { currentSession } from '@/server/auth/session';
 import { getViewer } from '@/server/viewer';
 import { currentDevice } from '@/server/workshop';
 

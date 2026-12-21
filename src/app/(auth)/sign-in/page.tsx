@@ -11,7 +11,8 @@ import { Note } from '@/components/ui/Note';
 import { Panel } from '@/components/ui/Panel';
 import { safeNext } from '@/domain/accounts';
 import { googleConfigured } from '@/server/auth/google';
-import { confirmFirst, currentSession } from '@/server/auth/session';
+import { confirmFirst } from '@/server/auth/confirm-first';
+import { currentSession } from '@/server/auth/session';
 import { signInAction } from '../actions';
 
 export async function generateMetadata(): Promise<Metadata> {

@@ -9,7 +9,8 @@ import { accountName } from '@/domain/accounts';
 import { localName, ltr } from '@/i18n/text';
 import { currentAdmin } from '@/server/admins';
 import { listMemberships } from '@/server/auth/memberships';
-import { confirmFirst, currentSession } from '@/server/auth/session';
+import { confirmFirst } from '@/server/auth/confirm-first';
+import { currentSession } from '@/server/auth/session';
 import { chooseShopAction, signOutAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {

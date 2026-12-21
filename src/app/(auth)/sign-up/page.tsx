@@ -10,7 +10,8 @@ import { Panel } from '@/components/ui/Panel';
 import { NAME_MAX } from '@/domain/shop';
 import { accountDetails } from '@/server/auth/accounts';
 import { googleConfigured } from '@/server/auth/google';
-import { confirmFirst, currentSession } from '@/server/auth/session';
+import { confirmFirst } from '@/server/auth/confirm-first';
+import { currentSession } from '@/server/auth/session';
 import { createShopAction } from '../actions';
 
 export async function generateMetadata(): Promise<Metadata> {

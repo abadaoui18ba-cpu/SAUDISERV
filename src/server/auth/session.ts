@@ -1,8 +1,7 @@
 import 'server-only';
 import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
 import { cache } from 'react';
-import { confirmPath, mustConfirmEmail } from '@/domain/email';
+import { mustConfirmEmail } from '@/domain/email';
 import { isLocale, isTheme, type Locale, type Theme } from '@/i18n/config';
 import { db } from '../db';
 import { emailsOn } from '../email';
@@ -124,11 +123,6 @@ export const sessionToConfirm = cache(async (): Promise<(CurrentSession & { emai
   const email = loaded?.session.email;
   return loaded?.mustConfirm && email ? { ...loaded.session, email } : null;
 });
-
-/** Sends a session whose account must confirm its address to /confirm, keeping the invitation page it was going to. */
-export async function confirmFirst(next?: unknown): Promise<void> {
-  if (await sessionToConfirm()) redirect(confirmPath(next));
-}
 
 /** Chooses the shop this browser works in (after checking the person belongs to it). */
 export async function setActiveShop(sessionId: string, tenantId: string | null): Promise<void> {

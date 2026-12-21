@@ -2,7 +2,8 @@ import 'server-only';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import { canOpen, canTakeOnPhone, type Section } from '@/domain/roles';
-import { confirmFirst, currentSession } from './auth/session';
+import { confirmFirst } from './auth/confirm-first';
+import { currentSession } from './auth/session';
 import type { Viewer } from './permissions';
 import { withTenant } from './tenant';
 
