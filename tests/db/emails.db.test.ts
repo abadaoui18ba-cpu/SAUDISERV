@@ -1,9 +1,9 @@
 /**
- * Emails (decisions 266 to 276), through the server services on the app's database role, with
- * the development driver: codes that confirm an account's address (sending, typing, voiding and
- * their limits), a mistyped address corrected, links to choose a new password by email and the
- * address they confirm, Google's linking, and the nightly clean-up. The emails go to the
- * development outbox, where the tests read them.
+ * Emails (decisions 266 to 276 and 301), through the server services on the app's database role,
+ * with the development driver: codes that confirm an account's address (sending, typing, voiding
+ * and their limits) and the button beside them, a mistyped address corrected, links to choose a
+ * new password by email and the address they confirm, Google's linking, and the nightly clean-up.
+ * The emails go to the development outbox, where the tests read them.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import { EMAIL_CODE, RESET_EMAIL } from '@/domain/email';
 import { changeAddressToConfirm, resetAccount, resetLinkFor, resetPassword, signInWithGoogle, signInWithPassword } from '@/server/auth/accounts';
 import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { keyedHash } from '@/server/auth/crypto';
-import { accountMustConfirm, confirmAddressByHand, confirmEmailCode, confirmState, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
+import { accountMustConfirm, confirmAddressByHand, confirmEmailCode, confirmEmailLink, confirmState, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
 import { db } from '@/server/db';
 import { asOwner } from './helpers';
 import { codeIn, testPeople, type EmailAccount } from './people';
@@ -32,6 +32,9 @@ const send = (account: { userId: string }, more: { address?: string; locale?: 'a
 
 /** The code in the last email to the account's address. */
 const lastCode = async (email: string) => codeIn((await lastEmail(email)).body);
+
+/** The token of the button in the last email to the address: the link that confirms it. */
+const linkIn = async (email: string) => /\/confirm\/link\/([0-9a-f]{32}[A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/.exec((await lastEmail(email)).body)?.[1] ?? '';
 
 /** A code that isn't the one given. */
 const otherThan = (code: string) => (code === '000000' ? '111111' : '000000');
@@ -232,6 +235,62 @@ describe('codes that confirm an address', () => {
     } finally {
       await db().emailCode.deleteMany({ where: { id: { in: ids } } });
     }
+  });
+});
+
+describe('the button in a confirmation email (decision 301)', () => {
+  it('confirms the address the code went to, once, and answers the same when opened again', async () => {
+    const account = await signUp();
+    expect(await send(account)).toEqual({ ok: true, sent: true });
+    const token = await linkIn(account.email);
+    expect(token).toHaveLength(75);
+    expect(await confirmEmailLink(token)).toEqual({ ok: true, userId: account.userId });
+    expect((await userOf(account.userId)).emailVerifiedAt).not.toBeNull();
+    expect(await accountMustConfirm(account.userId)).toBe(false);
+    // Its code is used up with it.
+    expect((await db().emailCode.findFirstOrThrow({ where: { userId: account.userId } })).consumedAt).not.toBeNull();
+    // Opened again (a mail scanner may open it first): still confirmed, nothing else changes.
+    expect(await confirmEmailLink(token)).toEqual({ ok: true, userId: account.userId });
+  });
+
+  it('stops working once its time is over, a new code replaces it, or the address changes', async () => {
+    const late = await signUp();
+    expect(await send(late)).toEqual({ ok: true, sent: true });
+    const expired = await linkIn(late.email);
+    await age(late.userId, (EMAIL_CODE.ttlMinutes + 1) * 60);
+    expect(await confirmEmailLink(expired)).toEqual({ ok: false });
+    expect((await userOf(late.userId)).emailVerifiedAt).toBeNull();
+
+    const again = await signUp();
+    expect(await send(again)).toEqual({ ok: true, sent: true });
+    const first = await linkIn(again.email);
+    await age(again.userId, EMAIL_CODE.resendAfterSeconds + 1);
+    expect(await send(again)).toEqual({ ok: true, sent: true });
+    const second = await linkIn(again.email);
+    expect(second).not.toBe(first);
+    expect(await confirmEmailLink(first)).toEqual({ ok: false });
+    expect(await confirmEmailLink(second)).toEqual({ ok: true, userId: again.userId });
+
+    const moved = await signUp();
+    expect(await send(moved)).toEqual({ ok: true, sent: true });
+    const before = await linkIn(moved.email);
+    expect(await changeAddressToConfirm(moved.userId, { email: newEmail(), password: moved.password, address: newAddress() })).toEqual({ ok: true });
+    expect(await confirmEmailLink(before)).toEqual({ ok: false });
+    expect((await userOf(moved.userId)).emailVerifiedAt).toBeNull();
+  });
+
+  it('is refused when a letter of it changes, and once its code was mistyped too often', async () => {
+    const account = await signUp();
+    expect(await send(account)).toEqual({ ok: true, sent: true });
+    const token = await linkIn(account.email);
+    const changed = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
+    expect(await confirmEmailLink(changed)).toEqual({ ok: false });
+    expect(await confirmEmailLink(token.slice(0, -1))).toEqual({ ok: false });
+    expect(await confirmEmailLink('not-a-token')).toEqual({ ok: false });
+    const code = await lastCode(account.email);
+    for (let i = 0; i < EMAIL_CODE.maxAttempts; i++) await confirmEmailCode(account.userId, otherThan(code));
+    expect(await confirmEmailLink(token)).toEqual({ ok: false });
+    expect((await userOf(account.userId)).emailVerifiedAt).toBeNull();
   });
 });
 

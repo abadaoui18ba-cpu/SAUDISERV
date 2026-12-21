@@ -6,7 +6,7 @@ import { html, markup, type Html } from './documents/html';
 import { emailTexts } from './i18n';
 
 /*
- * What Khayt's two emails say (decision 271), in the language of the page that asked: an HTML
+ * What Khayt's two emails say (decisions 271 and 301), in the language of the page that asked: an HTML
  * version and a text version of each. Every value is escaped by the `html` tag. The markup is
  * what email programs read: tables, inline styles, the brand's light colours, system fonts.
  */
@@ -75,16 +75,20 @@ interface Common {
   site: string;
 }
 
-/** The code that confirms an address (decision 267). */
-export function confirmationEmail(input: Common & { code: string }): EmailContent {
+/** The code that confirms an address (decision 267), and the link that does it in one click (decision 301). */
+export function confirmationEmail(input: Common & { code: string; url: string }): EmailContent {
   const t = emailTexts(input.locale);
   const minutes = EMAIL_CODE.ttlMinutes;
   const subject = t('code.subject', { code: input.code });
   const footer = t('footer', { site: input.site });
+  const button = html`<a href="${input.url}" style="display:inline-block;padding:12px 24px;background:${COLOR.ink};color:${COLOR.onInk};border-radius:999px;font-weight:bold;text-decoration:none;">${t('code.button')}</a>`;
   const body = html`${paragraph(hello(t, input.name))}${paragraph(t('code.lead'))}${paragraph(
     html`<span dir="ltr" style="display:inline-block;padding:12px 22px;background:${COLOR.soft};border-radius:10px;font-family:${MONO};font-size:30px;font-weight:bold;letter-spacing:6px;color:${COLOR.ink};">${input.code}</span>`,
-  )}${paragraph(t('code.valid', { minutes }))}${paragraph(t('code.ignore'), `margin:0;font-size:14px;color:${COLOR.muted};`)}`;
-  const text = [hello(t, input.name), t('code.lead'), input.code, t('code.valid', { minutes }), t('code.ignore'), `--\n${footer}`].join('\n\n');
+  )}${paragraph(t('code.orButton'))}${paragraph(button)}${paragraph(t('code.valid', { minutes }))}${paragraph(
+    html`${t('code.copy')}<br><a href="${input.url}" dir="ltr" style="color:${COLOR.ink};word-break:break-all;">${input.url}</a>`,
+    `font-size:14px;color:${COLOR.muted};`,
+  )}${paragraph(t('code.ignore'), `margin:0;font-size:14px;color:${COLOR.muted};`)}`;
+  const text = [hello(t, input.name), t('code.lead'), input.code, t('code.orButton'), input.url, t('code.valid', { minutes }), t('code.ignore'), `--\n${footer}`].join('\n\n');
   return { subject, html: page(input.locale, { subject, preview: t('code.valid', { minutes }), body, footer }), text: `${text}\n` };
 }
 

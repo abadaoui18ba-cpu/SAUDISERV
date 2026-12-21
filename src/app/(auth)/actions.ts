@@ -3,7 +3,7 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
-import { INVITE_DAYS, PASSWORD, RESET_LINK_MINUTES, safeNext } from '@/domain/accounts';
+import { INVITE_DAYS, PASSWORD, RESET_LINK_MINUTES, safeNext, WELCOME_PATH } from '@/domain/accounts';
 import { confirmPath } from '@/domain/email';
 import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
 import { MAX_SHOPS_PER_PERSON, NAME_MAX } from '@/domain/shop';
@@ -73,7 +73,8 @@ async function refusedAccount(form: FormReader, result: Exclude<NewAccountResult
 
 /**
  * Sign-up (decision 254): the owner's full name, the shop's name, an email address and a
- * password make the account, the shop with its first branch, and the owner's place in it.
+ * password make the account, the shop with its first branch and its 3 free days (decision 293),
+ * and the owner's place in it.
  */
 export async function signUpAction(_: FormState, formData: FormData): Promise<FormState> {
   if (await signedInAtAll()) redirect('/sign-up');
@@ -89,7 +90,8 @@ export async function signUpAction(_: FormState, formData: FormData): Promise<Fo
   const created = await createPasswordAccount({ name, email, password, address: await clientAddress() });
   if (!created.ok) return refusedAccount(form, created, '/sign-in');
   const shop = await createShop({ userId: created.userId, mobile: null }, { shopNameAr: shopName, shopNameEn: null, ownerNameAr: name });
-  return enter(created.userId, { tenantId: shop.ok ? shop.tenantId : null });
+  // The new shop opens on its welcome page (decision 300), once the address is confirmed when emails are on.
+  return enter(created.userId, shop.ok ? { tenantId: shop.tenantId, next: WELCOME_PATH } : {});
 }
 
 /** Sign-in with an email address and a password. `next`: the invitation page that asked for it. */
@@ -292,7 +294,8 @@ export async function chooseShopAction(formData: FormData): Promise<void> {
 
 /**
  * A shop for an account that is signed in (one made with Google, or a person adding a shop): its
- * name, its first branch, and the person as its owner. The English name waits in Setup.
+ * name, its first branch, its 3 free days, and the person as its owner. It opens on its welcome
+ * page (decision 300). The English name waits in Setup.
  */
 export async function createShopAction(_: FormState, formData: FormData): Promise<FormState> {
   const session = await signedIn();
@@ -310,7 +313,7 @@ export async function createShopAction(_: FormState, formData: FormData): Promis
     return form.refused((await getTranslations('auth.errors'))('tooManyShops', { max: MAX_SHOPS_PER_PERSON }));
   }
   await setActiveShop(session.id, created.tenantId);
-  redirect('/');
+  redirect(WELCOME_PATH);
 }
 
 /** Signs this device out, then opens the sign-in page, or the invitation page it was on. */

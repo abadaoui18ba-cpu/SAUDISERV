@@ -137,13 +137,17 @@ export function inviteEnds(madeAt: Date): Date {
 /** An invitation link's address: /join/ and its token (43 base64url characters). */
 const JOIN_PATH = /^\/join\/[A-Za-z0-9_-]{43}$/;
 
+/** The page a new shop opens on (decision 300): the trial ticket, then the shop. */
+export const WELCOME_PATH = '/welcome';
+
 /**
  * Where a sign-in may go next, from the address or a form: only an invitation's page, which
- * sent the person to sign in. Anything else (another site, a page of the app) is ignored, so a
- * link can't send someone who signs in elsewhere.
+ * sent the person to sign in, or the welcome page a new shop opens on once its owner's address is
+ * confirmed. Anything else (another site, another page of the app) is ignored, so a link can't send
+ * someone who signs in elsewhere.
  */
 export function safeNext(value: unknown): string | null {
-  return typeof value === 'string' && JOIN_PATH.test(value) ? value : null;
+  return typeof value === 'string' && (JOIN_PATH.test(value) || value === WELCOME_PATH) ? value : null;
 }
 
 /** A password-reset link works for this long after Khayt's team made it. */

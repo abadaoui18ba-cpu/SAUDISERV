@@ -121,9 +121,10 @@ describe('invitation links', () => {
 describe('where a sign-in goes next', () => {
   const token = 'a'.repeat(43);
 
-  it('is only an invitation’s page', () => {
+  it('is only an invitation’s page, or the welcome page of a new shop', () => {
     expect(safeNext(`/join/${token}`)).toBe(`/join/${token}`);
-    for (const value of ['/', '/dashboard', '//evil.example/x', 'https://evil.example', `/join/${token}/x`, `/join/${token}?x=1`, '/join/short', null, undefined]) {
+    expect(safeNext('/welcome')).toBe('/welcome');
+    for (const value of ['/', '/dashboard', '//evil.example/x', 'https://evil.example', `/join/${token}/x`, `/join/${token}?x=1`, '/join/short', '/welcome/x', '/welcome?x=1', null, undefined]) {
       expect(safeNext(value), String(value)).toBeNull();
     }
   });

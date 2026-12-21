@@ -24,6 +24,23 @@ const DAY_MS = 24 * HOUR_MS;
 /** A code is bound to the account and the address it went to: a changed address voids it. */
 const codeHash = (userId: string, email: string, code: string) => keyedHash('email-code', `${userId}:${email}:${code}`);
 
+/*
+ * The link beside the code (decision 301): the code's row id and a keyed hash of the row, the account
+ * and the address. It lives and dies with its code: used once, within the code's time, voided by a
+ * new code or a changed address. It confirms the address only; it never signs anyone in.
+ */
+const LINK_TOKEN = /^([0-9a-f]{32})([A-Za-z0-9_-]{43})$/;
+const linkMac = (id: string, userId: string, email: string) => keyedHash('email-link', `${id}:${userId}:${email}`);
+
+function linkToken(row: { id: string; userId: string; email: string }): string {
+  return `${row.id.replace(/-/g, '')}${linkMac(row.id, row.userId, row.email)}`;
+}
+
+/** The address of the link that confirms the address a code went to. */
+function confirmLinkUrl(row: { id: string; userId: string; email: string }): string {
+  return new URL(`/confirm/link/${linkToken(row)}`, env().APP_URL).toString();
+}
+
 /** The address people know Khayt by, which the emails name. */
 const site = () => new URL(env().APP_URL).host;
 
@@ -112,7 +129,8 @@ export async function sendConfirmationCode(input: { userId: string; address: str
   });
   if (!made.ok || !('id' in made)) return made;
 
-  const sent = await sendEmail({ to: made.email, ...confirmationEmail({ locale: input.locale, code, name: made.name, site: site() }) }, `email-code-${made.id}`, driver);
+  const url = confirmLinkUrl({ id: made.id, userId, email: made.email });
+  const sent = await sendEmail({ to: made.email, ...confirmationEmail({ locale: input.locale, code, url, name: made.name, site: site() }) }, `email-code-${made.id}`, driver);
   const now = new Date();
   if (!sent.ok) {
     await db().emailCode.update({ where: { id: made.id }, data: { expiresAt: now } });
@@ -164,6 +182,35 @@ export async function confirmEmailCode(userId: string, typed: string): Promise<C
     await tx.emailCode.update({ where: { id: row.id }, data: { consumedAt: now } });
     await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: now } });
     return { ok: true };
+  });
+}
+
+export type ConfirmLinkResult = { ok: true; userId: string } | { ok: false };
+
+/**
+ * The link in a confirmation email (decision 301): confirms the address the code went to, if the
+ * code still works and the account still has that address. Once the address is confirmed, the link
+ * answers the same again, so a mail scanner that opened it first changes nothing for the person.
+ */
+export async function confirmEmailLink(token: string, now: Date = new Date()): Promise<ConfirmLinkResult> {
+  const match = LINK_TOKEN.exec(token);
+  if (!match) return { ok: false };
+  const hex = match[1]!;
+  const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  const row = await db().emailCode.findUnique({ where: { id }, select: { userId: true, email: true } });
+  if (!row || !sameHash(match[2]!, linkMac(id, row.userId, row.email))) return { ok: false };
+  const { userId } = row;
+  return db().$transaction(async (tx): Promise<ConfirmLinkResult> => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.emailCodeAccount}::int, hashtext(${userId}))`;
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
+    if (!user || user.email !== row.email) return { ok: false };
+    // Already confirmed (by this link, its code or another): the same answer again.
+    if (user.emailVerifiedAt) return { ok: true, userId };
+    const code = await tx.emailCode.findUniqueOrThrow({ where: { id }, select: { consumedAt: true, expiresAt: true, attempts: true } });
+    if (code.consumedAt || code.expiresAt <= now || code.attempts >= EMAIL_CODE.maxAttempts) return { ok: false };
+    await tx.emailCode.update({ where: { id }, data: { consumedAt: now } });
+    await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: now } });
+    return { ok: true, userId };
   });
 }
 

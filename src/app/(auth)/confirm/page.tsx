@@ -2,12 +2,15 @@ import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import { signOutAction } from '@/app/(auth)/actions';
+import { MovesOn } from '@/components/auth/MovesOn';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { PasswordField, SubmitButton, TextField } from '@/components/forms/fields';
 import { buttonClass } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
 import { Panel } from '@/components/ui/Panel';
-import { EMAIL_MAX, safeNext } from '@/domain/accounts';
+import { EMAIL_MAX, safeNext, WELCOME_PATH } from '@/domain/accounts';
 import { EMAIL_CODE } from '@/domain/email';
+import { TRIAL_DAYS } from '@/domain/subscription';
 import { ltr } from '@/i18n/text';
 import { confirmState } from '@/server/auth/emails';
 import { currentSession, sessionToConfirm } from '@/server/auth/session';
@@ -22,7 +25,10 @@ type Props = { searchParams: Promise<{ next?: string | string[] }> };
 /**
  * Confirming the account's email address (decision 267): the only page an account that hasn't
  * confirmed it reaches once signed in. The code goes when the person signs in or presses "Send
- * the code", never just because the page opened. `next`: the invitation page the person was on.
+ * the code", never just because the page opened. `next`: the invitation page the person was on,
+ * or, right after sign-up, the welcome page: the page then says the account is made, and where
+ * the person is in signing up (decision 300). Confirmed elsewhere, with the email's button, it
+ * moves on by itself.
  */
 export default async function ConfirmPage({ searchParams }: Props) {
   const next = safeNext((await searchParams).next);
@@ -35,12 +41,36 @@ export default async function ConfirmPage({ searchParams }: Props) {
   const email = ltr(state.email);
   const sent = state.codeEndsAt !== null;
   const nextField = next ? <input type="hidden" name="next" value={next} /> : null;
+  const created = next === WELCOME_PATH;
   const lead = sent
-    ? t('sentTo', { length: EMAIL_CODE.length, email, minutes: EMAIL_CODE.ttlMinutes })
+    ? t(created ? 'created.lead' : 'sentTo', { length: EMAIL_CODE.length, email, minutes: EMAIL_CODE.ttlMinutes })
     : t('toSend', { length: EMAIL_CODE.length, email });
 
   return (
-    <Panel title={t('title')} lead={lead}>
+    <Panel title={created ? t('created.title') : t('title')} lead={lead} mark={created ? <Icon name="check" size={22} /> : undefined}>
+      <MovesOn />
+      {created ? (
+        <ol aria-label={t('created.steps.label')} className="m-0 flex list-none flex-col gap-2 rounded-[12px] bg-surface-2 p-3 text-[14.5px]">
+          <li className="flex items-center gap-2.5">
+            <span aria-hidden="true" className="grid size-6 flex-none place-items-center rounded-full bg-good text-surface">
+              <Icon name="check" size={14} />
+            </span>
+            {t('created.steps.account')}
+          </li>
+          <li aria-current="step" className="flex items-center gap-2.5 font-semibold">
+            <span aria-hidden="true" className="grid size-6 flex-none place-items-center rounded-full bg-ink text-[12.5px] text-bg">
+              2
+            </span>
+            {t('created.steps.confirm')}
+          </li>
+          <li className="flex items-center gap-2.5 text-muted">
+            <span aria-hidden="true" className="grid size-6 flex-none place-items-center rounded-full border border-line text-[12.5px]">
+              3
+            </span>
+            {t('created.steps.trial', { days: TRIAL_DAYS })}
+          </li>
+        </ol>
+      ) : null}
       {sent ? (
         <ActionForm action={confirmEmailAction} className="flex flex-col gap-4">
           {nextField}
@@ -64,6 +94,7 @@ export default async function ConfirmPage({ searchParams }: Props) {
         <SubmitButton variant={sent ? 'secondary' : 'primary'}>{sent ? t('resend') : t('send')}</SubmitButton>
         <FormMessage />
       </ActionForm>
+      {sent && created ? <p className="m-0 text-[13.5px] text-muted">{t('created.button')}</p> : null}
       {sent ? <p className="m-0 text-[13.5px] text-muted">{t('spam')}</p> : null}
 
       {state.hasPassword ? (

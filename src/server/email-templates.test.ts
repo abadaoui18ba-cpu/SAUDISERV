@@ -3,10 +3,11 @@ import { confirmationEmail, resetEmail } from './email-templates';
 
 const SITE = 'usekhayt.com';
 const URL_ = 'https://usekhayt.com/password/AbC_dEf-123?x=1&y=2';
+const LINK = 'https://usekhayt.com/confirm/link/0193f3c2a1b47c00a1b2c3d4e5f60718AbC_dEf-123';
 
 describe('the email with a code', () => {
   it('is in Arabic, right to left, with the code in its subject, its markup and its text', () => {
-    const email = confirmationEmail({ locale: 'ar', code: '042917', name: 'ماجد', site: SITE });
+    const email = confirmationEmail({ locale: 'ar', code: '042917', url: LINK, name: 'ماجد', site: SITE });
     expect(email.subject).toBe('رمز التأكيد في خيط: 042917');
     expect(email.html).toMatch(/^<!doctype html>\n<html lang="ar" dir="rtl">/);
     expect(email.html).toContain('>042917</span>');
@@ -16,16 +17,25 @@ describe('the email with a code', () => {
     expect(email.text).toContain(SITE);
   });
 
+  it('has a button that confirms in one click, linked twice, after the code (decision 301)', () => {
+    const email = confirmationEmail({ locale: 'ar', code: '042917', url: LINK, name: null, site: SITE });
+    expect(email.html.match(new RegExp(`href="${LINK}"`, 'g'))).toHaveLength(2);
+    expect(email.html).toContain('>أكّد بريدي الإلكتروني</a>');
+    expect(email.html.indexOf('042917')).toBeLessThan(email.html.indexOf(LINK));
+    expect(email.text).toContain(`\n\n${LINK}\n\n`);
+    expect(email.text.indexOf('042917')).toBeLessThan(email.text.indexOf(LINK));
+  });
+
   it('is in English, left to right, and greets without a name when the account has none', () => {
-    const email = confirmationEmail({ locale: 'en', code: '000123', name: null, site: SITE });
+    const email = confirmationEmail({ locale: 'en', code: '000123', url: LINK, name: null, site: SITE });
     expect(email.subject).toBe('Your Khayt code: 000123');
     expect(email.html).toContain('<html lang="en" dir="ltr">');
     expect(email.text.startsWith('Hello,\n\n')).toBe(true);
-    expect(email.text).toContain('It works once, within 15 minutes.');
+    expect(email.text).toContain('The code and the button work once, within 15 minutes.');
   });
 
   it('escapes what a person typed', () => {
-    const email = confirmationEmail({ locale: 'en', code: '123456', name: '<img src=x onerror=alert(1)> & co', site: SITE });
+    const email = confirmationEmail({ locale: 'en', code: '123456', url: LINK, name: '<img src=x onerror=alert(1)> & co', site: SITE });
     expect(email.html).not.toContain('<img');
     expect(email.html).toContain('&lt;img src=x onerror=alert(1)&gt; &amp; co');
   });
