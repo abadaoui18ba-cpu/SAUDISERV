@@ -344,6 +344,11 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       return done(t('entries.shop.logoChanged'), '/settings/shop');
     case 'shop.logo.removed':
       return done(t('entries.shop.logoRemoved'), '/settings/shop');
+    // Khayt's team (decision 281): the actor is Khayt.
+    case 'shop.paused':
+      return done(t('entries.shop.paused'));
+    case 'shop.resumed':
+      return done(t('entries.shop.resumed'));
     case 'branch.created':
     case 'branch.updated': {
       const known = (id ? names.branches[id] : undefined) ?? shopName(after);

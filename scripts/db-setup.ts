@@ -14,7 +14,7 @@ import pg from 'pg';
  * foreign key's cascade, which runs as the owner. An order's timeline and its payments stay, and
  * so does every cash close.
  */
-const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'cash_closes', 'cash_close_payments', 'invoices'];
+const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'cash_closes', 'cash_close_payments', 'invoices', 'admin_notes', 'admin_events'];
 /** Tables the app may change but never delete from: an order is cancelled, never removed. */
 const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items'];
 /**
@@ -29,7 +29,7 @@ const HIDDEN_TABLES = ['_prisma_migrations'];
  * and deleting a shop's access-log entries once they are two years old; for the leads screens
  * (migration "visits"), the shops of some accounts and the names of some shops.
  */
-const APP_FUNCTIONS = ['app_shop_ids()', 'app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_names(uuid[])'];
+const APP_FUNCTIONS = ['app_shop_ids()', 'app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_names(uuid[])', 'app_admin_shops(uuid)'];
 /** Schema owned by the app role, where pg-boss keeps its job queue. */
 const QUEUE_SCHEMA = 'pgboss';
 

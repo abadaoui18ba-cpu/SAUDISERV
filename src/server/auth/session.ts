@@ -79,11 +79,12 @@ const loadSession = cache(async (): Promise<LoadedSession | null> => {
       createdAt: true,
       lastSeenAt: true,
       expiresAt: true,
-      user: { select: { mobile: true, email: true, emailVerifiedAt: true, locale: true, theme: true } },
+      user: { select: { mobile: true, email: true, emailVerifiedAt: true, locale: true, theme: true, disabledAt: true } },
     },
   });
   const now = Date.now();
-  if (!row || row.expiresAt.getTime() <= now) return null;
+  // An account Khayt's team turned off has no session (decision 282): turning it off deleted them anyway.
+  if (!row || row.expiresAt.getTime() <= now || row.user.disabledAt) return null;
 
   if (now - row.lastSeenAt.getTime() > DAY_MS) {
     const latest = row.createdAt.getTime() + MAX_DAYS * DAY_MS;

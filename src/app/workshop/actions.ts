@@ -17,7 +17,7 @@ import { currentDevice, deviceActor, lockDevice, unlockWorker } from '@/server/w
 /** A worker opens their screen with their PIN. */
 export async function unlockAction(_state: FormState, data: FormData): Promise<FormState> {
   const device = await currentDevice();
-  if (!device) redirect('/workshop');
+  if (!device || device.paused) redirect('/workshop');
   const result = await unlockWorker(device, String(data.get('staffId') ?? ''), String(data.get('pin') ?? ''));
   if (result.ok) redirect('/workshop');
   const [t, locale] = await Promise.all([getTranslations('production.workshop.answers'), getLocale()]);

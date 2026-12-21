@@ -29,7 +29,9 @@ export type StopNote =
   /** Someone at the shop stopped it in the outbox */
   | 'stopped'
   /** The sender stopped while it was going: nobody can tell whether it went */
-  | 'interrupted';
+  | 'interrupted'
+  /** Khayt's team paused the shop (decision 281) */
+  | 'shopPaused';
 
 /** Queues the message's job in the transaction that adds it: both are saved, or neither. */
 export async function enqueue(tx: TenantDb, tenantId: string, jobs: { messageId: string; sendAt: Date }[]): Promise<void> {
@@ -90,7 +92,7 @@ const SENDING_SELECT = {
   fitting: { select: { status: true } },
   orderLink: { select: { id: true, tokenHash: true, expiresAt: true, revokedAt: true } },
   designLink: { select: { id: true, tokenHash: true, expiresAt: true, revokedAt: true } },
-  tenant: { select: { nameAr: true, nameEn: true, isDemo: true } },
+  tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true } },
 } as const satisfies Prisma.OutboundMessageSelect;
 type SendingRow = Prisma.OutboundMessageGetPayload<{ select: typeof SENDING_SELECT }>;
 
@@ -105,6 +107,7 @@ function openToken(kind: 'order' | 'design', link: Link | null, now: Date): stri
 
 /** Why a waiting message should no longer go, checked again as it goes; null when it should. */
 function stopReason(m: SendingRow, now: Date): StopNote | null {
+  if (m.tenant.suspendedAt) return 'shopPaused';
   const route = messageChannel(m.kind, recipientOf(m.customer), { enabled: true });
   if (!route.ok) return route.reason === 'noConsent' ? 'optedOut' : route.reason;
   if (m.order?.cancelledAt) return 'outdated';

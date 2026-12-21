@@ -46,7 +46,7 @@ describe('row-level security coverage', () => {
     const shopTables = await tenantTables();
     const others = tables.filter((t) => !shopTables.includes(t) && t !== 'tenants').sort();
     // A new table without tenant_id must be added here and to GLOBAL_MODELS on purpose.
-    expect(others).toEqual(['admins', 'auth_attempts', 'dev_outbox', 'email_codes', 'hijri_months', 'page_views', 'sessions', 'sign_in_codes', 'users', 'visitors']);
+    expect(others).toEqual(['admin_events', 'admin_notes', 'admins', 'auth_attempts', 'dev_outbox', 'email_codes', 'hijri_months', 'page_views', 'sessions', 'sign_in_codes', 'users', 'visitors']);
     expect(GLOBAL_MODELS).toHaveLength(others.length);
   });
 
@@ -109,7 +109,7 @@ describe('app database role', () => {
     expect(rights).toEqual({ schema: false, database: false });
   });
 
-  it('can call only the functions that run as the owner on purpose: the two of the retention job and the two of the leads screens', async () => {
+  it('can call only the functions that run as the owner on purpose: the two of the retention job, the two of the leads screens and the admin console’s', async () => {
     const fns = await asOwner(async (client) => {
       const res = await client.query<{ name: string }>(
         `SELECT p.oid::regprocedure::text AS name FROM pg_proc p
@@ -118,11 +118,11 @@ describe('app database role', () => {
       );
       return res.rows.map((r) => r.name).sort();
     });
-    expect(fns).toEqual(['app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_ids()', 'app_shop_names(uuid[])']);
+    expect(fns).toEqual(['app_admin_shops(uuid)', 'app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_ids()', 'app_shop_names(uuid[])']);
   });
 
-  it('can only add to the logs, measurement sets, design history, order timelines and payments, never change or delete them', async () => {
-    const tables = ['access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments'];
+  it('can only add to the logs, measurement sets, design history, order timelines, payments and Khayt’s own notes and record, never change or delete them', async () => {
+    const tables = ['access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'admin_notes', 'admin_events'];
     const can = await asOwner(async (client) => {
       const q = async (table: string, privilege: string) =>
         (await client.query('SELECT has_table_privilege($1, $2, $3) AS ok', [appRole, table, privilege])).rows[0].ok as boolean;

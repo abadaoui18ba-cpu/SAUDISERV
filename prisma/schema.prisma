@@ -36,6 +36,10 @@ model Tenant {
   isDemo    Boolean  @default(false) @map("is_demo")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// When Khayt's team paused the shop's access (decision 281); none while it is open
+  suspendedAt     DateTime? @map("suspended_at") @db.Timestamptz(3)
+  /// Why, for Khayt's team only
+  suspendedReason String?   @map("suspended_reason")
 
   branches          Branch[]
   staff             Staff[]
@@ -66,6 +70,8 @@ model Tenant {
   orderLinks        OrderLink[]
   outboundMessages  OutboundMessage[]
   pageViews         PageView[]
+  adminNotes        AdminNote[]
+  adminEvents       AdminEvent[]
 
   @@map("tenants")
 }
@@ -1278,13 +1284,18 @@ model User {
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   lastSignInAt    DateTime? @map("last_sign_in_at") @db.Timestamptz(3)
+  /// When Khayt's team turned the account off (decision 282); none while it is on
+  disabledAt      DateTime? @map("disabled_at") @db.Timestamptz(3)
 
-  sessions   Session[]
-  staff      Staff[]
-  visitors   Visitor[]
-  pageViews  PageView[]
-  admin      Admin?
-  emailCodes EmailCode[]
+  sessions      Session[]
+  staff         Staff[]
+  visitors      Visitor[]
+  pageViews     PageView[]
+  admin         Admin?
+  emailCodes    EmailCode[]
+  adminNotes    AdminNote[]  @relation("NoteAuthor")
+  adminActions  AdminEvent[] @relation("EventAdmin")
+  adminEventsOn AdminEvent[] @relation("EventAccount")
 
   @@map("users")
 }
@@ -1407,6 +1418,47 @@ model Admin {
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("admins")
+}
+
+/// Khayt's team's notes on a shop (decision 284): Khayt's own record, never shown to the shop. Append-only.
+model AdminNote {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  shopId    String   @map("shop_id") @db.Uuid
+  /// The admin who wrote it
+  authorId  String?  @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  shop   Tenant @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  author User?  @relation("NoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([shopId, createdAt])
+  @@map("admin_notes")
+}
+
+/// What Khayt's admins did in the console (decision 285). Append-only.
+model AdminEvent {
+  id      String   @id @default(uuid(7)) @db.Uuid
+  at      DateTime @default(now()) @db.Timestamptz(3)
+  /// The admin who did it
+  adminId String?  @map("admin_id") @db.Uuid
+  /// e.g. "shop.pause", "account.disable" (src/domain/admin.ts)
+  action  String
+  /// The shop it was about
+  shopId  String?  @map("shop_id") @db.Uuid
+  /// The account it was about
+  userId  String?  @map("user_id") @db.Uuid
+  /// The reason given, or what the note said
+  details Json?
+
+  admin User?   @relation("EventAdmin", fields: [adminId], references: [id], onDelete: SetNull)
+  shop  Tenant? @relation(fields: [shopId], references: [id], onDelete: SetNull)
+  user  User?   @relation("EventAccount", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([at])
+  @@index([shopId, at])
+  @@index([userId, at])
+  @@map("admin_events")
 }
 
 /// A browser that opened Khayt: the random id in its khayt_visitor cookie. Nothing about the person

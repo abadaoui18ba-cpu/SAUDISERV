@@ -10,8 +10,9 @@ import { withTenant } from './tenant';
 export { assertCanManageShop, PermissionError, type Viewer } from './permissions';
 
 /**
- * The viewer of this request, or null when nobody is signed in, no shop is chosen, or the
- * person no longer has an active place in that shop (removed or deactivated by the owner).
+ * The viewer of this request, or null when nobody is signed in, no shop is chosen, the person no
+ * longer has an active place in that shop (removed or deactivated by the owner), or Khayt's team
+ * paused the shop (decision 281: the shop choice then says so).
  */
 export const getViewer = cache(async (): Promise<Viewer | null> => {
   const session = await currentSession();
@@ -26,11 +27,11 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
         branchId: true,
         nameAr: true,
         nameEn: true,
-        tenant: { select: { nameAr: true, nameEn: true, isDemo: true } },
+        tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true } },
       },
     }),
   );
-  if (!seat) return null;
+  if (!seat || seat.tenant.suspendedAt) return null;
   return {
     userId: session.userId,
     sessionId: session.id,

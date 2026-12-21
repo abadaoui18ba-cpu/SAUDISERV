@@ -51,6 +51,14 @@ export default async function WorkshopPage({ searchParams }: { searchParams: Sea
     );
   }
 
+  if (device.paused) {
+    return (
+      <Card title={tw('shopPaused')}>
+        <p className="m-0">{tw('shopPausedBody')}</p>
+      </Card>
+    );
+  }
+
   const actor = tabletViewer(device);
   if (actor && device.worker) {
     const [queue, unit] = await Promise.all([workerQueue(actor, actor.staffId), measurementUnit()]);

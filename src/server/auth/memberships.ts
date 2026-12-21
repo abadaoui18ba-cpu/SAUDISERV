@@ -10,6 +10,8 @@ export interface Membership {
   shopNameAr: string;
   shopNameEn: string | null;
   isDemo: boolean;
+  /** Paused by Khayt's team (decision 281): shown, but it doesn't open */
+  paused: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ export async function listMemberships(account: { userId: string }): Promise<Memb
     await tx.$executeRaw`SELECT set_config('app.user_id', ${account.userId}, true)`;
     return tx.staff.findMany({
       where: { active: true, userId: account.userId },
-      select: { id: true, tenantId: true, role: true, tenant: { select: { nameAr: true, nameEn: true, isDemo: true } } },
+      select: { id: true, tenantId: true, role: true, tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true } } },
       orderBy: { createdAt: 'asc' },
     });
   });
@@ -33,5 +35,6 @@ export async function listMemberships(account: { userId: string }): Promise<Memb
     shopNameAr: r.tenant.nameAr,
     shopNameEn: r.tenant.nameEn,
     isDemo: r.tenant.isDemo,
+    paused: r.tenant.suspendedAt !== null,
   }));
 }

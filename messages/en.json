@@ -164,6 +164,9 @@
       "lead": "You are signed in as {account}.",
       "yours": "Your shops",
       "open": "Open",
+      "paused": "Paused",
+      "pausedNote": "Khayt’s team paused this shop, so it doesn’t open for now. Its data is kept, and its customers’ links still work.",
+      "pausedWrite": "To ask why, write to us at:",
       "none": "Your account isn’t on a shop’s team yet. If you work at a shop, ask its owner for an invitation link.",
       "create": "Create a new shop",
       "notYou": "Not your account?"
@@ -253,6 +256,13 @@
       "emailFailed": "The email couldn’t be sent. Try again in a few minutes.",
       "sameEmail": "This is already your account’s address.",
       "codeFirst": "Ask for a code first."
+    },
+    "off": {
+      "title": "This account is turned off",
+      "lead": "Khayt’s team turned this account off, so it can’t sign in for now.",
+      "write": "To ask why, or to have it turned back on, write to us at:",
+      "ask": "To ask why, or to have it turned back on, contact Khayt’s team.",
+      "back": "Back to sign in"
     }
   },
   "forms": {
@@ -1826,6 +1836,8 @@
       "device": "{device} · {shop}",
       "notTablet": "This device isn’t a workshop tablet",
       "notTabletBody": "The shop’s owner sets a tablet up once, on the tablet itself: Setup, Team, Workshop tablets.",
+      "shopPaused": "This shop is paused",
+      "shopPausedBody": "Khayt’s team paused the shop, so the tablet can’t be used for now. Ask the shop’s owner.",
       "signIn": "Sign in",
       "who": "Who is working?",
       "whoHint": "Tap your name, then type your 4-digit PIN.",
@@ -2224,6 +2236,7 @@
       "optedOut": "The customer stopped offers.",
       "stopped": "Stopped from the outbox.",
       "interrupted": "Sending stopped halfway: it may or may not have arrived.",
+      "shopPaused": "Khayt’s team paused the shop before it went.",
       "notDelivered": "The provider reports it didn’t arrive.",
       "provider": "The provider didn’t take it: {error}"
     },
@@ -2581,7 +2594,9 @@
         "created": "Shop opened on Khayt",
         "updated": "Shop details changed",
         "logoChanged": "Logo changed",
-        "logoRemoved": "Logo removed"
+        "logoRemoved": "Logo removed",
+        "paused": "Shop paused",
+        "resumed": "Shop resumed"
       },
       "branch": {
         "created": "Branch {branch} added",

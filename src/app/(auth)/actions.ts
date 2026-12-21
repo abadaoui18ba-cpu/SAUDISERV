@@ -9,7 +9,7 @@ import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
 import { MAX_SHOPS_PER_PERSON, NAME_MAX } from '@/domain/shop';
 import { cleanCode, SIGN_IN_CODE } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
-import { createPasswordAccount, resetAccount, resetPassword, signInWithPassword, type NewAccountResult } from '@/server/auth/accounts';
+import { accountIsOff, createPasswordAccount, resetAccount, resetPassword, signInWithPassword, type NewAccountResult } from '@/server/auth/accounts';
 import { pendingCodeMobile, requestSignInCode, verifySignInCode, type RequestCodeResult } from '@/server/auth/codes';
 import { accountMustConfirm, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
 import { listMemberships } from '@/server/auth/memberships';
@@ -28,15 +28,17 @@ async function locale() {
 
 /**
  * Signs this browser in to a verified account, then opens: the invitation page it came from, the
- * shop it just made or joined, its only shop, or the choice of shops. An account whose address
- * must be confirmed first (decision 267) gets its code, unless one still works, and the
- * confirmation page, which then goes on to the same place.
+ * shop it just made or joined, its only shop (unless paused), or the choice of shops. An account
+ * whose address must be confirmed first (decision 267) gets its code, unless one still works, and
+ * the confirmation page, which then goes on to the same place. An account Khayt's team turned off
+ * gets no session, only the page that says so (decision 282).
  */
 async function enter(userId: string, to: { next?: string | null; tenantId?: string | null } = {}): Promise<never> {
+  if (await accountIsOff(userId)) redirect('/sign-in/off');
   let tenantId = to.tenantId ?? null;
   if (!tenantId && !to.next) {
     const memberships = await listMemberships({ userId });
-    tenantId = memberships.length === 1 ? (memberships[0]?.tenantId ?? null) : null;
+    tenantId = memberships.length === 1 && !memberships[0]?.paused ? (memberships[0]?.tenantId ?? null) : null;
   }
   await startSession({ userId, userAgent: await userAgent(), activeTenantId: tenantId });
   await syncPreferencesAtSignIn(userId);
@@ -277,13 +279,13 @@ async function signedIn() {
   return session;
 }
 
-/** Opens one of the person's shops (checked against their memberships, not the form). */
+/** Opens one of the person's shops (checked against their memberships, not the form), unless Khayt's team paused it. */
 export async function chooseShopAction(formData: FormData): Promise<void> {
   const session = await signedIn();
   const tenantId = formData.get('tenantId');
   const memberships = await listMemberships({ userId: session.userId });
   const chosen = memberships.find((m) => m.tenantId === tenantId);
-  if (!chosen) redirect('/sign-in/shop');
+  if (!chosen || chosen.paused) redirect('/sign-in/shop');
   await setActiveShop(session.id, chosen.tenantId);
   redirect('/');
 }

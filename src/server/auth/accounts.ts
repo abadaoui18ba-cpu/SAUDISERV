@@ -41,6 +41,15 @@ export async function accountDetails(userId: string): Promise<AccountDetails> {
   return { name: user.name, email: user.email, mobile: user.mobile, hasPassword: user.passwordHash !== null, google: user.googleSub !== null };
 }
 
+/**
+ * Whether Khayt's team turned the account off (decision 282). Asked once the person has proved who
+ * they are, so that only they learn it: such an account can't sign in by any way.
+ */
+export async function accountIsOff(userId: string): Promise<boolean> {
+  const user = await db().user.findUnique({ where: { id: userId }, select: { disabledAt: true } });
+  return Boolean(user?.disabledAt);
+}
+
 /** How the team page names a person's account: its email address, or its number. */
 export async function accountLabels(userIds: readonly string[]): Promise<Map<string, { email: string | null; mobile: string | null }>> {
   const ids = userIds.filter(isUuid);

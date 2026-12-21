@@ -11,13 +11,17 @@ import { currentAdmin } from '@/server/admins';
 import { listMemberships } from '@/server/auth/memberships';
 import { confirmFirst } from '@/server/auth/confirm-first';
 import { currentSession } from '@/server/auth/session';
+import { env } from '@/server/env';
 import { chooseShopAction, signOutAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('auth.shops'))('title') };
 }
 
-/** After signing in: the person's shops, or a new one. A person joins a shop with an invitation link (/join). */
+/**
+ * After signing in: the person's shops, or a new one. A person joins a shop with an invitation link
+ * (/join). A shop Khayt's team paused is shown, saying so, but doesn't open (decision 281).
+ */
 export default async function ChooseShopPage() {
   const session = await currentSession();
   if (!session) {
@@ -26,6 +30,7 @@ export default async function ChooseShopPage() {
   }
   const [t, locale] = await Promise.all([getTranslations(), getLocale()]);
   const [shops, admin] = await Promise.all([listMemberships({ userId: session.userId }), currentAdmin()]);
+  const support = env().SUPPORT_EMAIL;
 
   return (
     <Panel title={t('auth.shops.title')} lead={t('auth.shops.lead', { account: ltr(accountName(session)) })}>
@@ -35,7 +40,28 @@ export default async function ChooseShopPage() {
             {t('auth.shops.yours')}
           </h2>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {shops.map((shop) => (
+            {shops.map((shop) =>
+              shop.paused ? (
+                <li key={shop.tenantId} className="flex flex-col gap-2 rounded-[10px] border border-line bg-surface-2 p-4">
+                  <div className="flex items-center gap-3">
+                    <Icon name="store" size={20} className="text-muted" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="font-semibold">{localName(locale, shop.shopNameAr, shop.shopNameEn)}</span>
+                      <span className="text-[12.5px] text-muted">{t(`roles.${shop.role}`)}</span>
+                    </span>
+                    <Chip tone="late">{t('auth.shops.paused')}</Chip>
+                  </div>
+                  <p className="m-0 text-[13.5px]">{t('auth.shops.pausedNote')}</p>
+                  {support ? (
+                    <p className="m-0 text-[13.5px]">
+                      {t('auth.shops.pausedWrite')}{' '}
+                      <a href={`mailto:${support}`} dir="ltr" className="font-semibold text-ink underline underline-offset-4 hover:no-underline">
+                        {support}
+                      </a>
+                    </p>
+                  ) : null}
+                </li>
+              ) : (
               <li key={shop.tenantId}>
                 <form action={chooseShopAction}>
                   <input type="hidden" name="tenantId" value={shop.tenantId} />
@@ -55,7 +81,8 @@ export default async function ChooseShopPage() {
                   </button>
                 </form>
               </li>
-            ))}
+              ),
+            )}
           </ul>
         </section>
       ) : null}
@@ -69,7 +96,7 @@ export default async function ChooseShopPage() {
         </ButtonLink>
         {admin ? (
           // Khayt's own team only (pnpm admin).
-          <ButtonLink href="/admin/leads" prefetch={false}>
+          <ButtonLink href="/admin" prefetch={false}>
             {t('leads.link')}
           </ButtonLink>
         ) : null}

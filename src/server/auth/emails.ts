@@ -215,8 +215,9 @@ export async function requestPasswordEmail(input: { email: string; address: stri
   });
   if (!counted.ok) return counted;
 
-  const user = await db().user.findUnique({ where: { email: input.email }, select: { id: true, name: true, email: true, passwordHash: true } });
-  if (!user?.email) return { ok: true };
+  const user = await db().user.findUnique({ where: { email: input.email }, select: { id: true, name: true, email: true, passwordHash: true, disabledAt: true } });
+  // A turned-off account (decision 282) gets none: it couldn't sign in with it. The answer stays the same.
+  if (!user?.email || user.disabledAt) return { ok: true };
   const { url } = resetUrl(user, 'email');
   const sent = await sendEmail({ to: user.email, ...resetEmail({ locale: input.locale, url, email: user.email, name: user.name, site: site() }) }, `password-${counted.id}`, driver);
   return sent.ok ? { ok: true } : { ok: false, reason: 'failed' };

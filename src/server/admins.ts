@@ -28,3 +28,41 @@ export async function requireAdmin(): Promise<Admin> {
   if (!admin) notFound();
   return admin;
 }
+
+export interface AdminListed {
+  id: string;
+  since: Date;
+  /** The account on the list, or the number on it (signing in with a code) */
+  userId: string | null;
+  name: string | null;
+  email: string | null;
+  mobile: string | null;
+  /** When the account last signed in; null for a number that never has */
+  lastSignInAt: Date | null;
+}
+
+/**
+ * Khayt's admins, for the console's Admins page (decision 286): read only. The list changes on the
+ * server, with `pnpm admin add`, `list` and `remove`.
+ */
+export async function listAdmins(): Promise<AdminListed[]> {
+  const rows = await db().admin.findMany({
+    select: { id: true, mobile: true, userId: true, createdAt: true, user: { select: { name: true, email: true, mobile: true, lastSignInAt: true } } },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  // An admin listed by number signs in with a code, to the account that has that number.
+  const byNumber = rows.flatMap((r) => (r.mobile && !r.user ? [r.mobile] : []));
+  const numbered = byNumber.length ? await db().user.findMany({ where: { mobile: { in: byNumber } }, select: { mobile: true, name: true, lastSignInAt: true } }) : [];
+  return rows.map((r) => {
+    const account = r.user ?? numbered.find((u) => u.mobile === r.mobile) ?? null;
+    return {
+      id: r.id,
+      since: r.createdAt,
+      userId: r.userId,
+      name: account?.name ?? null,
+      email: r.user?.email ?? null,
+      mobile: r.user?.mobile ?? r.mobile,
+      lastSignInAt: account?.lastSignInAt ?? null,
+    };
+  });
+}

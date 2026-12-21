@@ -150,6 +150,8 @@ const FIXTURES: Record<string, ActivityEntry> = {
   ),
   'shop.logo.changed': entry('shop.logo.changed', 'tenant', IDS.tenant),
   'shop.logo.removed': entry('shop.logo.removed', 'tenant', IDS.tenant),
+  'shop.paused': entry('shop.paused', 'tenant', IDS.tenant, undefined, undefined, null),
+  'shop.resumed': entry('shop.resumed', 'tenant', IDS.tenant, undefined, undefined, null),
   'branch.created': entry('branch.created', 'branch', IDS.branch, { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: null, address: null, active: true }),
   'branch.updated': entry(
     'branch.updated',
