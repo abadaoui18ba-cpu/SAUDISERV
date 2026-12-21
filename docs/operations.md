@@ -277,30 +277,63 @@ customers stop, and nothing is deleted. Its owner pays by bank transfer and send
 Khayt's team then opens the shop in the console. Khayt's demo shop never locks. Shops that existed
 before this update got their 3 days from the moment the update reached the server.
 
-Once, before the first shop subscribes, type what shops see on their subscription page in the
-console's **Subscription** section: the price of a month and of a year (in riyals, VAT included),
-the bank's name, the account holder's name, the IBAN, and the email address and WhatsApp number
-that receive the receipts. What is left empty doesn't show: without a price or an IBAN the page asks
-the owner to write to Khayt, and without an email address it uses `SUPPORT_EMAIL`. A change shows on
-every shop's page at once.
+Once, before the first shop subscribes, set up what shops see on their subscription page in the
+console's **Subscription** section (decisions 312 to 324):
+
+- **The plans**, with **New plan**: a name in Arabic (and in English), a line saying who it is for,
+  the price of a month and of a year in riyals, VAT included (a period left empty is "price on
+  request": the shop is asked to write to Khayt for it), and what the plan covers: points of sale
+  (the shop's open showrooms), workshops (its open workshop branches), people in the team and
+  workshop tablets, each left empty for no limit. A **flexible plan** also prices each point of sale
+  or workshop beyond those it includes, for a month and for a year: "one workshop, several points of
+  sale" is 1 workshop with no extra price, and 1 point of sale with a price for each other one. A
+  plan is shown on every shop's subscription page, or not shown, for Khayt's team to give (a plan
+  made for one shop at its own price). A change counts from then on: a shop keeps what it paid for
+  until its next payment. A plan is never deleted: **Retire** it, and it is no longer shown or given,
+  while the shops on it keep it until their paid time ends.
+- **The bank account and the contact**, below the plans: the bank's name, the account holder's
+  name, the IBAN, and the email address and WhatsApp number that receive the receipts. What is left
+  empty doesn't show: without an IBAN the page asks the owner to write to Khayt, and without an email
+  address it uses `SUPPORT_EMAIL`. A change shows on every shop's page at once.
+
+The update that brought plans made a first plan, "Basic" (الأساسية), from the price typed before,
+without limits, and put the shops that had paid on it, so nothing they have changes. With no price
+typed and no payment before it, there is no plan until one is made, and a locked shop is asked to
+write to Khayt for the price.
 
 When a shop's transfer arrives, open the shop in the console (Shops, then its name; the filters find
-the locked ones and those in their free days) and, under **Confirm a payment**, choose a month or a
-year and type the bank's reference. The shop opens at once. The time paid for follows on from what
-the shop already has (the rest of its free days or of its paid time), so paying early loses nothing.
-**Add free days** gives a shop with no paid time running 1 to 30 more days. Both are kept in
-Khayt's record (Activity), with the price at that moment and the dates. The console has no undo: a
-payment confirmed by mistake is taken back as the database's owner, putting the shop's paid time
-back to empty if it was its first payment, or to the date the payment before it ran to (both are in
-Khayt's record), with a note on the shop saying why. The shop's id is in its address in the console.
-On the server, from `/srv/khayt`:
+the locked ones, those in their free days and those on a plan) and, under **Confirm a payment**,
+choose the plan; for a flexible plan, how many points of sale and workshops the shop pays for (it
+starts at what the shop has open, and fewer is refused); a month or a year; and type the bank's
+reference. The console shows the price as you choose. The shop opens at once. The time paid for
+follows on from what the shop already has (the rest of its free days or of its paid time), so paying
+early loses nothing. While a shop's paid time runs, **Change the plan** moves it to another plan or
+other numbers (an extra point of sale in the middle of a year, a move to a bigger plan): it applies
+at once and the paid time keeps its end; what it costs is agreed with the shop and transferred
+outside the app, so type its reference. **Add free days** gives a shop with no paid time running 1
+to 30 more days. All three are kept in Khayt's record (Activity), with the plan, the price at that
+moment and the dates.
+
+While its paid time runs, a shop opens no more than its plan covers: opening a showroom or a
+workshop, adding or bringing back a person, or setting up a workshop tablet beyond the plan's
+numbers is refused, on the server, with what the plan covers, and Setup shows how much of it is
+used and a way to change the plan. During the free days, and in Khayt's demo shop, nothing is
+limited.
+
+The console has no undo: a payment confirmed by mistake is taken back as the database's owner,
+putting the shop's paid time back to empty, without a plan, if it was its first payment, or to the
+date the payment before it ran to (both are in Khayt's record; a plan it changed is put back with
+**Change the plan**), with a note on the shop saying why. The shop's id is in its address in the
+console. On the server, from `/srv/khayt`:
 
 ```bash
 docker compose run --rm tools sh -c 'psql "$DATABASE_OWNER_URL"'
 ```
 
 ```sql
-UPDATE tenants SET paid_until = NULL WHERE id = '<shop id>';  -- a renewal: SET paid_until = '<that date>'
+-- A first payment. A renewal: UPDATE tenants SET paid_until = '<that date>' WHERE id = '<shop id>';
+UPDATE tenants SET paid_until = NULL, pack_id = NULL, pack_points_of_sale = NULL, pack_workshops = NULL, pack_team = NULL, pack_tablets = NULL
+ WHERE id = '<shop id>';
 ```
 
 The owner sees how long is left at the top of every page during the free days, and in the last 7
