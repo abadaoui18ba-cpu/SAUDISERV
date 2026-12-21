@@ -12,7 +12,7 @@ import { EMAIL_CODE, RESET_EMAIL } from '@/domain/email';
 import { changeAddressToConfirm, resetAccount, resetLinkFor, resetPassword, signInWithGoogle, signInWithPassword } from '@/server/auth/accounts';
 import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { keyedHash } from '@/server/auth/crypto';
-import { accountMustConfirm, confirmEmailCode, confirmState, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
+import { accountMustConfirm, confirmAddressByHand, confirmEmailCode, confirmState, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
 import { db } from '@/server/db';
 import { asOwner } from './helpers';
 import { codeIn, testPeople, type EmailAccount } from './people';
@@ -351,6 +351,16 @@ describe('Google and confirmed addresses (decision 269)', () => {
     expect((await userOf(account.userId)).googleSub).toBe(sub);
     // Another Google account with the same address can't take it.
     expect(await signInWithGoogle({ sub: `g-${randomBytes(8).toString('hex')}`, email: account.email, name: null })).toEqual({ ok: false, reason: 'emailTaken' });
+  });
+});
+
+describe('confirmed by Khayt’s team (decision 277)', () => {
+  it('confirms an account’s address by hand, and says when there is nothing to do', async () => {
+    const account = await signUp();
+    expect(await confirmAddressByHand(account.email)).toBe('confirmed');
+    expect(await accountMustConfirm(account.userId)).toBe(false);
+    expect(await confirmAddressByHand(account.email)).toBe('already');
+    expect(await confirmAddressByHand(newEmail())).toBe('none');
   });
 });
 

@@ -167,6 +167,16 @@ export async function confirmEmailCode(userId: string, typed: string): Promise<C
   });
 }
 
+/**
+ * Khayt's team confirms an address by hand (`pnpm account confirm`, decision 277): for an address
+ * it knows is the owner's but whose inbox can't receive the code yet. Changes nothing else.
+ */
+export async function confirmAddressByHand(email: string, now: Date = new Date()): Promise<'confirmed' | 'already' | 'none'> {
+  const confirmed = await db().user.updateMany({ where: { email, emailVerifiedAt: null }, data: { emailVerifiedAt: now } });
+  if (confirmed.count) return 'confirmed';
+  return (await db().user.count({ where: { email } })) ? 'already' : 'none';
+}
+
 export type ResetEmailResult = { ok: true } | Exclude<ResetEmailDecision, { ok: true }> | { ok: false; reason: 'failed' | 'off' };
 
 /**
