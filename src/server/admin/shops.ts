@@ -118,13 +118,24 @@ export interface ShopList {
   counts: Record<ShopFilter, number>;
 }
 
-/** One page of the shops list: a filter, then a search on the shop's and its owner's names, address and number. */
-export async function listShops(input: { filter: ShopFilter; search: string | undefined; page: number }, now: Date = new Date()): Promise<ShopList> {
+type ShopSearch = { filter: ShopFilter; search: string | undefined };
+
+/** The shops a filter shows, then those a search finds by the shop's and its owner's names, address and number. */
+function matching(all: AdminShop[], input: ShopSearch, now: Date): AdminShop[] {
+  const query = adminQuery(input.search);
+  return all.filter((s) => shopInFilter(s, input.filter, now) && (!query || matchesQuery(query, [s.nameAr, s.nameEn, s.ownerName, s.ownerEmail, s.ownerMobile])));
+}
+
+/** One page of the shops list, with how many shops each filter shows. */
+export async function listShops(input: ShopSearch & { page: number }, now: Date = new Date()): Promise<ShopList> {
   const all = await figures(null);
   const counts = Object.fromEntries(SHOP_FILTERS.map((f) => [f, all.filter((s) => shopInFilter(s, f, now)).length])) as Record<ShopFilter, number>;
-  const query = adminQuery(input.search);
-  const rows = all.filter((s) => shopInFilter(s, input.filter, now) && (!query || matchesQuery(query, [s.nameAr, s.nameEn, s.ownerName, s.ownerEmail, s.ownerMobile])));
-  return { ...pageSlice(rows, input.page), counts };
+  return { ...pageSlice(matching(all, input, now), input.page), counts };
+}
+
+/** Every shop the list shows for a filter and a search, for its spreadsheet file. */
+export async function exportShops(input: ShopSearch, now: Date = new Date()): Promise<AdminShop[]> {
+  return matching(await figures(null), input, now);
 }
 
 export interface ShopMember {

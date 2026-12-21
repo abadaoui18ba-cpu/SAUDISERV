@@ -97,7 +97,7 @@ export default async function ChooseShopPage() {
         {admin ? (
           // Khayt's own team only (pnpm admin).
           <ButtonLink href="/admin" prefetch={false}>
-            {t('leads.link')}
+            {t('admin.link')}
           </ButtonLink>
         ) : null}
         <form action={signOutAction} className="ms-auto flex items-center gap-1">

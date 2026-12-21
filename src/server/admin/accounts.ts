@@ -1,5 +1,6 @@
 import 'server-only';
 import { accountActions, accountInFilter, adminQuery, ACCOUNT_FILTERS, matchesQuery, pageSlice, type AccountAction, type AccountFilter } from '@/domain/admin';
+import { isRole, type Role } from '@/domain/roles';
 import { deviceOf, type Device } from '@/domain/tracking';
 import { isLocale } from '@/i18n/config';
 import type { Admin } from '../admins';
@@ -21,7 +22,7 @@ export interface AccountPlace {
   shopId: string;
   nameAr: string;
   nameEn: string | null;
-  role: string;
+  role: Role;
   active: boolean;
   isDemo: boolean;
 }
@@ -80,6 +81,7 @@ async function accounts(only: string | null): Promise<AdminAccount[]> {
   const places = await db().$queryRaw<PlaceRow[]>`SELECT user_id, shop_id, role, active, name_ar, name_en, is_demo FROM app_lead_shops(${rows.map((r) => r.id)}::uuid[])`;
   const byUser = new Map<string, AccountPlace[]>();
   for (const p of places) {
+    if (!isRole(p.role)) continue;
     const list = byUser.get(p.user_id) ?? [];
     list.push({ shopId: p.shop_id, nameAr: p.name_ar, nameEn: p.name_en, role: p.role, active: p.active, isDemo: p.is_demo });
     byUser.set(p.user_id, list);

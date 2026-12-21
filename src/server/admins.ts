@@ -34,6 +34,8 @@ export interface AdminListed {
   since: Date;
   /** The account on the list, or the number on it (signing in with a code) */
   userId: string | null;
+  /** The account the admin signs in to: the one on the list, or the one with the number on it */
+  accountId: string | null;
   name: string | null;
   email: string | null;
   mobile: string | null;
@@ -52,16 +54,19 @@ export async function listAdmins(): Promise<AdminListed[]> {
   });
   // An admin listed by number signs in with a code, to the account that has that number.
   const byNumber = rows.flatMap((r) => (r.mobile && !r.user ? [r.mobile] : []));
-  const numbered = byNumber.length ? await db().user.findMany({ where: { mobile: { in: byNumber } }, select: { mobile: true, name: true, lastSignInAt: true } }) : [];
+  const numbered = byNumber.length
+    ? await db().user.findMany({ where: { mobile: { in: byNumber } }, select: { id: true, mobile: true, name: true, email: true, lastSignInAt: true } })
+    : [];
   return rows.map((r) => {
-    const account = r.user ?? numbered.find((u) => u.mobile === r.mobile) ?? null;
+    const account = r.user && r.userId ? { id: r.userId, ...r.user } : (numbered.find((u) => u.mobile === r.mobile) ?? null);
     return {
       id: r.id,
       since: r.createdAt,
       userId: r.userId,
+      accountId: account?.id ?? null,
       name: account?.name ?? null,
-      email: r.user?.email ?? null,
-      mobile: r.user?.mobile ?? r.mobile,
+      email: account?.email ?? null,
+      mobile: account?.mobile ?? r.mobile,
       lastSignInAt: account?.lastSignInAt ?? null,
     };
   });

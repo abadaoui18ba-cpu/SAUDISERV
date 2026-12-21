@@ -11,7 +11,7 @@ import { needsHelp, NOTE_MAX, REASON_MAX } from '@/domain/admin';
 import { adminEvents } from '@/server/admin/activity';
 import { accountDetail, confirmAccountAddress, disableAccount, emailPasswordLink, enableAccount, listAccounts, signOutEverywhere } from '@/server/admin/accounts';
 import { adminOverview } from '@/server/admin/overview';
-import { addShopNote, allShops, listShops, pauseShop, resumeShop, shopDetail } from '@/server/admin/shops';
+import { addShopNote, allShops, exportShops, listShops, pauseShop, resumeShop, shopDetail } from '@/server/admin/shops';
 import { listAdmins, type Admin } from '@/server/admins';
 import { accountIsOff } from '@/server/auth/accounts';
 import { newToken, tokenHash } from '@/server/auth/crypto';
@@ -143,6 +143,9 @@ describe('the shops’ figures', () => {
     expect(list.rows.map((s) => s.id)).toEqual([shopId]);
     expect(list.counts.starting).toBeGreaterThanOrEqual(1);
     expect((await listShops({ filter: 'paused', search: owner.email, page: 1 })).rows).toEqual([]);
+    // The spreadsheet file holds the same shops, all of them, unpaged.
+    expect((await exportShops({ filter: 'starting', search: owner.email })).map((s) => s.id)).toEqual([shopId]);
+    expect((await exportShops({ filter: 'all', search: undefined })).length).toBe((await allShops()).length);
   });
 });
 
@@ -279,7 +282,9 @@ describe('turning an account off', () => {
     expect(await signOutEverywhere(admin, other.userId)).toEqual({ ok: false, reason: 'notAllowed' });
     expect(await disableAccount(admin, randomUUID())).toEqual({ ok: false, reason: 'notFound' });
     expect((await accountDetail(other.userId))?.actions).toEqual([]);
-    expect((await listAdmins()).map((a) => a.userId)).toEqual(expect.arrayContaining([admin.userId, other.userId]));
+    const admins = await listAdmins();
+    expect(admins.map((a) => a.userId)).toEqual(expect.arrayContaining([admin.userId, other.userId]));
+    expect(admins.find((a) => a.userId === other.userId)).toMatchObject({ accountId: other.userId, email: other.email });
   });
 });
 

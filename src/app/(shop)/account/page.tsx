@@ -75,8 +75,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Prom
         {admin ? (
           // Khayt's own team only (pnpm admin).
           <Card title={t('leads.team')}>
-            <ButtonLink href="/admin/leads" prefetch={false} className="self-start">
-              {t('leads.link')}
+            <ButtonLink href="/admin" prefetch={false} className="self-start">
+              {t('admin.link')}
             </ButtonLink>
           </Card>
         ) : null}
