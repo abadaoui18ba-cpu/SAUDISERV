@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from './support/test';
 import { asOwner, DEMO_TENANT_ID, testMobile } from './support/db';
-import { createCustomer, drawSignature, expectNoSidewaysScroll, expectPdf, MEASURES, saveFirstMeasures, signInAsDemoOwner, uniqueName } from './support/flows';
+import { createCustomer, drawSignature, expectNoSidewaysScroll, expectPdf, figureHeight, MEASURES, saveFirstMeasures, signInAsDemoOwner, uniqueName } from './support/flows';
 
 /**
  * M8: an order taken on the phone in four steps (the prototype's phone app), in the demo shop,
@@ -49,9 +49,15 @@ test.describe('in the demo shop', () => {
     await expectNoSidewaysScroll(page);
     await page.getByRole('button', { name: 'إنشاء الملف وأخذ المقاسات' }).click();
 
-    // Step 2: the nine measures typed, then half a centimetre either way with plus and minus.
+    // Step 2: the nine measures typed, the figure following each one (the length alone makes it
+    // taller), then half a centimetre either way with plus and minus.
     await expect(page).toHaveURL(/\/take\/[0-9a-f-]{36}\/[0-9a-f-]{36}\/measure$/);
     await expect(page.getByRole('heading', { level: 1, name: 'المقاسات' })).toBeVisible();
+    const figure = page.getByRole('img', { name: `مجسم الثوب بمقاسات ${name}` });
+    await expect.poll(() => figureHeight(figure)).toBeGreaterThan(0);
+    const before = await figureHeight(figure);
+    await page.getByLabel('الطول', { exact: true }).fill('160');
+    await expect.poll(() => figureHeight(figure)).toBeGreaterThan(before);
     for (const [label, value] of Object.entries(MEASURES)) await page.getByLabel(label, { exact: true }).fill(value);
     await page.getByRole('button', { name: 'الطول زائد 0.5 سم' }).click();
     await expect(page.getByLabel('الطول', { exact: true })).toHaveValue('150.5');

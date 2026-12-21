@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useId, useMemo, useState } from 'react';
 import { ActionForm, FormMessage, useActionForm } from '@/components/forms/ActionForm';
 import { SelectField, SubmitButton } from '@/components/forms/fields';
+import { useSettled } from '@/components/forms/settled';
 import type { FormAction } from '@/components/forms/state';
 import type { FigureLabel } from '@/components/thobe/compose';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
@@ -66,7 +67,8 @@ function Sheet({ unit, shown, previous, personName, mode }: Props) {
     setTyped(valuesOf(shown, unit));
   }
 
-  // What the figure and the warnings show: typed values that read as measures, else the saved ones.
+  // What the figure and the warnings show: typed values that read as measures, else the saved
+  // ones. A first set shows each measure as it is typed, not only once all nine are.
   const live = useMemo(() => {
     const values: Partial<Measurements> = {};
     for (const m of MEASURES) {
@@ -74,7 +76,7 @@ function Sheet({ unit, shown, previous, personName, mode }: Props) {
       if (check.ok) values[m] = check.mm;
       else if (shown) values[m] = shown.values[m];
     }
-    return MEASURES.every((m) => values[m] !== undefined) ? (values as Measurements) : null;
+    return values;
   }, [typed, unit, shown]);
   const labels = useMemo<FigureLabel[]>(
     () =>
@@ -84,7 +86,9 @@ function Sheet({ unit, shown, previous, personName, mode }: Props) {
       }),
     [typed, t],
   );
-  const warnings = live ? measurementWarnings(live) : [];
+  // The figure's shape and the warnings catch up once typing pauses; the labels show each key.
+  const settled = useSettled(live);
+  const warnings = measurementWarnings(settled);
   const unitLabel = t(`units.${unit}`);
 
   return (
@@ -93,7 +97,7 @@ function Sheet({ unit, shown, previous, personName, mode }: Props) {
       <input type="hidden" name="basedOn" value={shown?.id ?? ''} />
       <div className="flex flex-wrap items-center gap-5">
         <div className="mx-auto w-full max-w-[300px] flex-[0_1_300px] overflow-hidden rounded-card bg-stage">
-          <ThobeFigure measurements={live} labels={labels} label={t('measurements.figure', { name: personName })} />
+          <ThobeFigure measurements={settled} labels={labels} label={t('measurements.figure', { name: personName })} />
         </div>
         <div className="grid min-w-0 flex-[1_1_320px] grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-x-5 gap-y-2">
           {MEASURES.map((m, i) => {

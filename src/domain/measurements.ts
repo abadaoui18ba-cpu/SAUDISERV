@@ -89,17 +89,19 @@ const CHILD_LENGTH_MM = 1350;
 
 /**
  * The sanity check of the prototype (measWarn in ai.js): proportions that suggest a
- * mistyped or misread measure. They warn before cutting and never block saving.
+ * mistyped or misread measure. They warn before cutting and never block saving. Each check
+ * runs once the measures it compares are known, so a sheet warns while it is being filled.
  */
-export function measurementWarnings(m: Measurements): Warning[] {
+export function measurementWarnings(m: Partial<Measurements>): Warning[] {
+  const { length, shoulder, sleeve, chest, waist, hip, neck, cuff, hem } = m;
   const warnings: Warning[] = [];
-  const child = m.length < CHILD_LENGTH_MM;
-  if (m.sleeve / m.length > 0.5 || m.sleeve / m.length < 0.33) warnings.push('sleeve');
-  if (m.chest / m.shoulder < 1.9 || m.chest / m.shoulder > 2.9) warnings.push('chestShoulder');
-  if (m.neck / m.chest < 0.28 || m.neck / m.chest > 0.48) warnings.push('neck');
-  if (m.hem < m.hip / 2 - 10) warnings.push('hem');
-  if (!child && (m.cuff < 180 || m.cuff > 340)) warnings.push('cuff');
-  if (m.waist > m.chest + 300) warnings.push('waist');
+  if (sleeve !== undefined && length !== undefined && (sleeve / length > 0.5 || sleeve / length < 0.33)) warnings.push('sleeve');
+  if (chest !== undefined && shoulder !== undefined && (chest / shoulder < 1.9 || chest / shoulder > 2.9)) warnings.push('chestShoulder');
+  if (neck !== undefined && chest !== undefined && (neck / chest < 0.28 || neck / chest > 0.48)) warnings.push('neck');
+  if (hem !== undefined && hip !== undefined && hem < hip / 2 - 10) warnings.push('hem');
+  // The adult range, once the length says it isn't a child's thobe.
+  if (cuff !== undefined && length !== undefined && length >= CHILD_LENGTH_MM && (cuff < 180 || cuff > 340)) warnings.push('cuff');
+  if (waist !== undefined && chest !== undefined && waist > chest + 300) warnings.push('waist');
   return warnings;
 }
 

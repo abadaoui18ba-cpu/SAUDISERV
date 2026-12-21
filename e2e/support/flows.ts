@@ -139,6 +139,29 @@ export async function typeMeasures(page: Page, values: Record<string, string>): 
   for (const [label, value] of Object.entries(values)) await measureSheet(page).getByLabel(label, { exact: true }).fill(value);
 }
 
+/**
+ * How tall the thobe stands on a figure, in the canvas's own pixels: its white cloth, top to
+ * bottom (the labels are cream, the lines gold). Below zero while nothing is drawn yet.
+ */
+export async function figureHeight(figure: Locator): Promise<number> {
+  return figure.evaluate((canvas: HTMLCanvasElement) => {
+    const { data, width, height } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let top = height;
+    let bottom = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x += 4) {
+        const p = (y * width + x) * 4;
+        if (data[p + 3]! > 200 && data[p]! > 225 && data[p + 1]! > 225 && data[p + 2]! > 225) {
+          top = Math.min(top, y);
+          bottom = y;
+          break;
+        }
+      }
+    }
+    return bottom - top;
+  });
+}
+
 /** The first measurements of the person shown on a customer's page. */
 export async function saveFirstMeasures(page: Page): Promise<void> {
   await typeMeasures(page, MEASURES);

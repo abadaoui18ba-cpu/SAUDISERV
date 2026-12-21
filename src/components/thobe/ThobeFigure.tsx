@@ -40,7 +40,8 @@ export function ThobeFigure({
   contain = false,
 }: {
   look?: ThobeLook;
-  measurements: Measurements | null;
+  /** The person's measurements, or those typed so far: each shapes its part of the figure. */
+  measurements: Partial<Measurements> | null;
   labels?: FigureLabel[];
   /** What the figure shows, for screen readers; none when the text beside it says it. */
   label?: string;

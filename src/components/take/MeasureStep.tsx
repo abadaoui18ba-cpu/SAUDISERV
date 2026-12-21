@@ -3,6 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useId, useMemo, useState } from 'react';
 import { ActionForm, FormMessage, useActionForm } from '@/components/forms/ActionForm';
+import { useSettled } from '@/components/forms/settled';
 import type { FormAction } from '@/components/forms/state';
 import type { FigureLabel } from '@/components/thobe/compose';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
@@ -55,13 +56,15 @@ function Sheet({ unit, latest, valid, hint, personName }: Props) {
     () => Object.fromEntries(MEASURES.map((m) => [m, ((c) => (c.ok ? c.mm : null))(checkMeasure(typed[m], unit, latest?.values[m] ?? null, toLatinDigits))])) as Record<Measure, number | null>,
     [typed, unit, latest],
   );
+  // What the figure and the warnings show: each value that reads as a measure, else the saved
+  // one; a first set, each measure as it is typed.
   const live = useMemo(() => {
     const values: Partial<Measurements> = {};
     for (const m of MEASURES) {
       const mm = read[m] ?? latest?.values[m];
       if (mm !== undefined) values[m] = mm;
     }
-    return MEASURES.every((m) => values[m] !== undefined) ? (values as Measurements) : null;
+    return values;
   }, [read, latest]);
   const labels = useMemo<FigureLabel[]>(
     () =>
@@ -73,7 +76,9 @@ function Sheet({ unit, latest, valid, hint, personName }: Props) {
   );
   const changedOf = (m: Measure) => !latest || read[m] !== latest.values[m];
   const changed = MEASURES.some(changedOf);
-  const warnings = live ? measurementWarnings(live) : [];
+  // The figure's shape and the warnings catch up once typing pauses; the labels show each key.
+  const settled = useSettled(live);
+  const warnings = measurementWarnings(settled);
   const unitLabel = t(`customers.units.${unit}`);
   const step = (m: Measure, direction: 1 | -1) => {
     const next = stepMeasure(typed[m], direction, unit, toLatinDigits);
@@ -85,7 +90,7 @@ function Sheet({ unit, latest, valid, hint, personName }: Props) {
       <input type="hidden" name="unit" value={unit} />
       <input type="hidden" name="basedOn" value={latest?.id ?? ''} />
       <div className="k-stage grid place-items-center rounded-card px-[30px] py-1">
-        <ThobeFigure measurements={live} labels={labels} label={t('customers.measurements.figure', { name: personName })} contain className="max-h-[300px]" />
+        <ThobeFigure measurements={settled} labels={labels} label={t('customers.measurements.figure', { name: personName })} contain className="max-h-[300px]" />
       </div>
       <p className="m-0 text-[13px] text-muted">{hint}</p>
 
