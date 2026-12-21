@@ -18,6 +18,32 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Visits and leads (the owner’s request, after the landing page) | Done |
 | The server (Hostinger VPS, usekhayt.com) | Live at https://usekhayt.com |
 | Email and Google sign-up (the owner's request, after the server) | Done; live after the server's next update |
+| Emails: confirming an address, and a forgotten password (the owner's request) | Done; on the live site once the owner has a Resend account and runs `deploy/set-email.sh` |
+
+## Emails
+
+The owner's request (December 2026): emails that confirm an account's address and reset a forgotten password, through a good provider. Decisions 266 to 277; setting it up on the server is in docs/operations.md, "Emails".
+
+**Works**
+- One setting turns emails on: `EMAIL_DRIVER=resend` sends them through Resend, the provider recommended to the owner; `dev` keeps them in `/dev/outbox` (locally and in the tests); unset, Khayt sends none and asks nobody to confirm anything, as before. On the server, `deploy/set-email.sh` asks for Resend's API key without showing it, and for the sender (`Khayt <no-reply@usekhayt.com>` unless another is typed), writes them into `/srv/khayt/.env` and restarts the app; if the app doesn't start, the earlier settings are put back.
+- With emails on, an account confirms its address before anything else opens: once signed in it reaches only `/confirm`, and the server treats it as signed out everywhere else. A 6-digit code goes to the address at sign-up, at sign-in, when an address is added in My account, and when the person presses "Send the code" (an account made before emails were on, at its next visit). The page sends a new code, corrects a mistyped address (with the account's password; the new address gets its code at once), and signs out. A code works 15 minutes, with 5 tries; Arabic digits work too.
+- Forgot your password: the page asks for the address and emails it a link that sets a new password, once, within an hour, and signs the account out everywhere. It answers the same whether or not an account has the address. A password chosen through an emailed link confirms the address; a link from Khayt's team doesn't.
+- Google signs in to an account whose address is confirmed, and is linked to it from then on (decision 269).
+- Limits: a minute between codes to one address; 5 an hour and 10 a day per account and per address; 15 wrong codes a day per account; 20 an hour from one network address; 200 an hour across Khayt. Links: 3 an hour and 10 a day per address typed, 10 an hour from one network address, 200 an hour across Khayt, counted apart from the codes.
+- The emails are in the language of the page that asked, in plain text and HTML: they name Khayt and the address, say how long the code or the link works, and what to do if the person didn't ask. Replies go to `SUPPORT_EMAIL` when it is set. The privacy notice names Resend while emails go through it.
+- `pnpm account confirm <email>` confirms an address by hand, for an inbox that can't receive the code yet (decision 277).
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 41 files, 539 tests (new: the code and link limits, the emails' texts and markup, the Resend driver against a stand-in for its API, the settings). Database tests: 22 files, 293 tests (new: 22 for emails: who must confirm, sending, typing and voiding codes, every limit, a mistyped address corrected, links by email and the address they confirm, a team link that doesn't, Google's linking, confirming by hand, the clean-up).
+- Browser flows: 122 (61 at 1440 px, 61 on a 390 px phone), 118 passed and 4 skipped as before, against the production build with emails kept in the outbox. New or rewritten: sign-up through `/confirm` (a wrong code, then the right one in Arabic digits); a forgotten password by email (the link works once and confirms the address); an account made before emails were on, confirming at its next visit after correcting a mistyped address; joining a shop with a new account; an account made with a mobile number adding an email address.
+- Looked at in Arabic and English, at 1440 px and on a 390 px phone: `/confirm` (before the code, after it, and with a wrong code and the address form open), forgot password (the form, its answer, and the limit's message), a spent password link, My account's hint, and the development outbox with emails. No sideways scroll, the right direction, no console errors.
+- Found and fixed while testing: the job worker stopped at start, because a sign-in module it loads imported Next's navigation (CI's browser flows caught it); a corrected address waited a minute for its code; "We sent a new code" showed after the first code too; on a phone, the outbox's messages pushed the page sideways when they held a long link.
+- `deploy/set-email.sh`: shellcheck clean (CI runs it too); run here against a copy of the settings with a stand-in for Docker: emails on with the default sender (the file stays readable by root only), the earlier settings put back when the app doesn't start, emails off with an empty key, and a wrong key or sender refused without touching the file.
+
+**Not checked yet**
+- Real emails: this session can't reach resend.com, so the Resend driver is tested against a stand-in that answers as Resend's API documents. Whether emails arrive, and land in the inbox rather than spam, shows once the owner's domain is verified at Resend and the script has run.
+- On the live site, until the server's next update (`bash /srv/khayt/deploy/setup-server.sh`) and `deploy/set-email.sh`.
+- A real phone, and Safari on an iPhone.
 
 ## Email and Google sign-up
 
@@ -28,7 +54,7 @@ The owner's request (December 2026): a shop signs up with a full name, the shop'
 - `/sign-in`: the email address and the password, or Google. A wrong address and a wrong password get the same answer. Too many tries make it wait: 5 wrong passwords for an address in 15 minutes (20 in a day), or 30 from one network address in an hour. New accounts: 10 an hour from one network address, 100 an hour across Khayt.
 - Passwords: 8 to 128 characters, not one of the most used, not the email address; kept as scrypt hashes, never sent back to the page; a button shows what was typed.
 - My account shows the email address and changes the password, given the current one (the other devices are signed out). A Google account can add a password, and an account made with a mobile number an email address and a password, within 15 minutes of signing in.
-- Forgot your password: Khayt sends no emails yet, so the page says to write to Khayt's team (at `SUPPORT_EMAIL`, when set), and `pnpm account reset-link <email>` prints a link that sets a new password, once, within an hour, and signs the account out everywhere.
+- Forgot your password: with emails off, the page says to write to Khayt's team (at `SUPPORT_EMAIL`, when set), and `pnpm account reset-link <email>` prints a link that sets a new password, once, within an hour, and signs the account out everywhere. With emails on, the page emails the link (see Emails).
 - The team: the owner makes an invitation link on the person's page in Setup, Team, and sends it (copied, or on WhatsApp from their own phone). It works once, within 7 days; a new link replaces the old one. Its page shows the shop and the role, and joins the account signed in, or one made there (name, email and password, or Google). Changing a person's number no longer disconnects their account.
 - Google never takes over an account made with a password: an address that already has one is refused on the Google side, and its owner signs in with the password (decision 258).
 - Accounts made with a mobile number sign in with a code at `/sign-in/mobile` (the sign-in page links to it only in development).
@@ -44,7 +70,7 @@ The owner's request (December 2026): a shop signs up with a full name, the shop'
 
 **Not checked yet**
 - Google with a real Google client: the tests stand in for Google's page; Khayt's side (the redirect, the answer's checks) is tested. The button shows once the owner makes the client and runs `deploy/set-google.sh`.
-- Addresses aren't checked and a forgotten password goes through Khayt's team, until Khayt sends emails (an email provider is the owner's choice).
+- Addresses are checked, and a forgotten password is reset by email, once emails are on (see Emails); until then both go through Khayt's team.
 - On the live server, until its next update (`bash /srv/khayt/deploy/setup-server.sh`) and `pnpm admin add` with the owner's address.
 - A real phone, and Safari on an iPhone.
 

@@ -37,8 +37,9 @@ elsewhere). Caddy gets the certificate from Let's Encrypt by itself once they po
 ### The server's secrets
 
 `/srv/khayt/.env` holds them: the database owner's and the app's passwords, the storage key,
-`AUTH_SECRET` and `DEV_OUTBOX_KEY`, and Google's client secret once Google sign-in is on. They are
-made on the server (`openssl rand`, or typed into `deploy/set-google.sh`), the file is readable by
+`AUTH_SECRET` and `DEV_OUTBOX_KEY`, Google's client secret once Google sign-in is on, and Resend's
+API key once emails are on. They are made on the server (`openssl rand`, or typed into
+`deploy/set-google.sh` and `deploy/set-email.sh`), the file is readable by
 root only, and they go nowhere else: not into the repository, not into a chat. Keep a
 copy of the file somewhere safe: a backup restored with another `AUTH_SECRET` loses the customers'
 links and the workers' PINs ("Settings"). The script never changes an existing `.env`, except the
@@ -63,6 +64,7 @@ docker compose ps                                                        # what 
 docker compose logs --tail 100 app                                       # the app's log (also worker, proxy, db, storage)
 docker compose run --rm tools pnpm admin add you@example.com             # an admin for the visits (also list, remove)
 docker compose run --rm tools pnpm account reset-link their@example.com  # a new password for someone who forgot theirs
+docker compose run --rm tools pnpm account confirm their@example.com     # an address confirmed by hand ("Emails")
 grep DEV_OUTBOX_KEY .env                                                 # the key of /dev/outbox
 ```
 
@@ -113,15 +115,18 @@ password, or with "Continue with Google" when it is on (below), and signs in at 
 way (decisions 254 to 265). The owner adds their team from Setup, Team: each person's page makes an
 invitation link, which the owner sends (copied, or on WhatsApp); it works once, for 7 days.
 
-Khayt sends no emails yet, so an address typed at sign-up isn't checked, and nothing is given on
-the strength of an address alone: a new password, and an admin, go through the people who run
-Khayt (below).
+Until emails are on ("Emails", below), an address typed at sign-up isn't checked, and nothing is
+given on the strength of an address alone: a new password, and an admin, go through the people who
+run Khayt. Once they are on, every address is confirmed with an emailed code before its account
+opens Khayt, and the forgot-password page emails the link itself.
 
 ### A forgotten password
 
-The page "Forgot your password?" tells the person to write to Khayt's team, at `SUPPORT_EMAIL`
-when it is set. Once you know it is the account's owner who asks (call the shop's number, for
-example), make them a link and send it to them yourself:
+With emails on, the page "Forgot your password?" asks for the account's address and emails it a
+link (decision 268). Without them, it tells the person to write to Khayt's team, at
+`SUPPORT_EMAIL` when it is set. Either way, Khayt's team can make a link: once you know it is the
+account's owner who asks (call the shop's number, for example), make it and send it to them
+yourself:
 
 ```bash
 docker compose run --rm tools pnpm account reset-link their@example.com
@@ -157,9 +162,51 @@ bash /srv/khayt/deploy/set-google.sh
 ```
 
 It restarts the app; the sign-in and sign-up pages then show "Continue with Google". Run it again
-to change them; leave both empty to turn it off. Google makes a new account for a new address; an
-address that already has an account (made with a password) is refused there, and the person signs
-in with that account's password (decision 258).
+to change them; leave both empty to turn it off. Google makes a new account for a new address. An
+address that already has an account made with a password signs in to that account when the address
+was confirmed (decision 269); otherwise Google is refused there, and the person signs in with the
+account's password (decision 258).
+
+### Emails
+
+Khayt emails two things only (decisions 266 to 277): a 6-digit code that confirms an account's
+email address, and a link to choose a new password. A shop's messages to its customers stay on SMS
+and WhatsApp. `EMAIL_DRIVER` chooses how: unset, no emails, and nobody is asked to confirm
+anything; `dev` keeps them on `/dev/outbox` (development and the tests); `resend` sends them
+through Resend (free up to 3,000 emails a month and 100 a day, then $20 a month for 50,000; its
+data is kept in the United States).
+
+To turn them on, once, with Khayt's own Resend account:
+
+1. At https://resend.com, make the account. Under Domains, add `usekhayt.com`.
+2. In Hostinger's DNS for `usekhayt.com`, add the records Resend lists, exactly as shown: a TXT
+   record on `resend._domainkey`, and an MX and a TXT record on `send` (sometimes a fourth, for
+   DMARC). They change nothing for the site or any mailbox of the domain.
+3. Wait until Resend says "Verified" for the domain (minutes, sometimes a few hours).
+4. Under API Keys, make a key with "Sending access" for `usekhayt.com`. Keep the window open: the
+   key is shown once.
+5. On the server, run this, paste the key when it asks (it isn't shown, and goes only into
+   `/srv/khayt/.env`), and press Enter for the sender `Khayt <no-reply@usekhayt.com>`:
+
+```bash
+bash /srv/khayt/deploy/set-email.sh
+```
+
+It restarts the app, and puts the earlier settings back if the app doesn't start with the new ones.
+From then on, a new account confirms its address before it opens Khayt; an account made earlier is
+asked at its next visit, and presses "Send the code" (the page also corrects a mistyped address,
+with the account's password). Replies to Khayt's emails go to `SUPPORT_EMAIL` when it is set. Run
+the script again to change the key or the sender; leave the key empty to turn emails off.
+
+An account whose address you know is right, but whose inbox can't receive the code yet (an address
+on `usekhayt.com` before its mailbox works, say), can be confirmed by hand:
+
+```bash
+docker compose run --rm tools pnpm account confirm their@example.com
+```
+
+Resend's dashboard (Emails) shows each email sent, delivered or bounced. A failure the app sees is
+in its log (`[email] not sent through Resend`), and the person is told on the page to try again.
 
 ## The Hijri months
 
@@ -193,8 +240,8 @@ pnpm admin remove you@example.com
 
 When no account has that address yet, `add` makes one, without a password, and prints a link to
 choose it (it works once, for an hour; `pnpm account reset-link` makes another). Run it before the
-person signs up with that address: Khayt doesn't check addresses yet, so an account that already
-has it is added with a warning (whoever signed up first with the address may not own it). The person then
+person signs up with that address: an account that already has it, and hasn't confirmed it, is
+added with a warning (whoever signed up first with the address may not own it). The person then
 signs in with that account as usual: a button on My account, and on the page for choosing a shop,
 opens the visits. Anyone else gets "not found" there. The nightly retention job
 deletes each page 13 months after it was opened. The privacy notice tells visitors what is recorded
