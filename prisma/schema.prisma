@@ -46,6 +46,16 @@ model Tenant {
   trialEndsAt     DateTime  @default(dbgenerated("(now() + '3 days'::interval)")) @map("trial_ends_at") @db.Timestamptz(3)
   /// When the time its confirmed payments cover ends (decision 297); none until Khayt's team confirms one
   paidUntil       DateTime? @map("paid_until") @db.Timestamptz(3)
+  /// The plan its paid time is on (decisions 315 and 316); none before its first payment
+  packId           String?  @map("pack_id") @db.Uuid
+  /// What it paid for (decision 321), copied from the plan and the extras chosen: open showrooms,
+  /// open workshops, active people and workshop tablets; none is no limit
+  packPointsOfSale Int?     @map("pack_points_of_sale")
+  packWorkshops    Int?     @map("pack_workshops")
+  packTeam         Int?     @map("pack_team")
+  packTablets      Int?     @map("pack_tablets")
+
+  pack              Pack?     @relation(fields: [packId], references: [id], onDelete: Restrict)
 
   branches          Branch[]
   staff             Staff[]
@@ -1446,9 +1456,6 @@ model AdminNote {
 model SubscriptionSettings {
   /// Always 1: the table has one row
   id           Int      @id @default(1)
-  /// The price of a month and of a year, VAT included, in halalas
-  monthPrice   Int?     @map("month_price")
-  yearPrice    Int?     @map("year_price")
   bankName     String?  @map("bank_name")
   accountName  String?  @map("account_name")
   /// "SA" and 22 digits, its check digits right
@@ -1460,6 +1467,40 @@ model SubscriptionSettings {
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("subscription_settings")
+}
+
+/// A plan Khayt sells (decisions 312 to 314; src/domain/packs.ts). Khayt's own: read only by
+/// src/server/subscription.ts, written only by src/server/admin/subscription.ts, never deleted.
+model Pack {
+  id                    String    @id @default(uuid(7)) @db.Uuid
+  nameAr                String    @map("name_ar")
+  nameEn                String?   @map("name_en")
+  /// Whom it is for, in a line
+  lineAr                String?   @map("line_ar")
+  lineEn                String?   @map("line_en")
+  /// The price of a month and of a year, VAT included, in halalas; none is "on request"
+  monthPrice            Int?      @map("month_price")
+  yearPrice             Int?      @map("year_price")
+  /// What it includes: open showrooms (points of sale), open workshops, active people, workshop tablets; none is no limit
+  pointsOfSale          Int?      @map("points_of_sale")
+  workshops             Int?
+  team                  Int?
+  tablets               Int?
+  /// The price of each point of sale and workshop beyond those included (decision 313), for a month and a year
+  extraPointOfSaleMonth Int?      @map("extra_point_of_sale_month")
+  extraPointOfSaleYear  Int?      @map("extra_point_of_sale_year")
+  extraWorkshopMonth    Int?      @map("extra_workshop_month")
+  extraWorkshopYear     Int?      @map("extra_workshop_year")
+  /// On the shops' subscription page; otherwise only Khayt's team gives it
+  shown                 Boolean   @default(true)
+  /// No longer shown nor given; the shops on it keep it until their paid time ends
+  retiredAt             DateTime? @map("retired_at") @db.Timestamptz(3)
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  shops Tenant[]
+
+  @@map("packs")
 }
 
 /// What Khayt's admins did in the console (decision 285). Append-only.

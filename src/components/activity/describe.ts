@@ -350,13 +350,20 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       return done(t('entries.shop.paused'));
     case 'shop.resumed':
       return done(t('entries.shop.resumed'));
-    // The subscription (decisions 297 and 298): Khayt's team confirmed a payment, or added free days.
+    // The subscription (decisions 297, 298, 315 and 316): Khayt's team confirmed a payment, on a plan,
+    // added free days, or changed the plan.
     case 'shop.subscribed':
     case 'shop.trial_extended': {
       const until = str(after.until);
       const at = until ? new Date(until) : null;
       const day = at && !Number.isNaN(at.getTime()) ? f.day(riyadhDay(at)) : '—';
-      return done(t(entry.action === 'shop.subscribed' ? 'entries.shop.subscribed' : 'entries.shop.trialExtended', { date: isolate(day) }), '/settings/shop');
+      const plan = str(after.plan);
+      const details = entry.action === 'shop.subscribed' && plan ? [t('details.plan', { plan: isolate(local({ nameAr: plan, nameEn: str(after.planEn) })) })] : [];
+      return done(t(entry.action === 'shop.subscribed' ? 'entries.shop.subscribed' : 'entries.shop.trialExtended', { date: isolate(day) }), '/settings/shop', details);
+    }
+    case 'shop.plan_changed': {
+      const plan = str(after.plan);
+      return done(t('entries.shop.planChanged', { plan: isolate(plan ? local({ nameAr: plan, nameEn: str(after.planEn) }) : '—') }), '/settings/shop');
     }
     case 'branch.created':
     case 'branch.updated': {

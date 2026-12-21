@@ -93,6 +93,7 @@ afterAll(async () => {
 });
 
 describe('the shops’ figures', () => {
+  // A shop's plan is an id and the numbers it paid for (decision 319): no price, no amount.
   it('are names, dates and counts, never a customer or money', async () => {
     const columns = await asAppRole(async (c) => (await c.query('SELECT * FROM app_admin_shops(NULL) LIMIT 0')).fields.map((f) => f.name));
     expect(columns.sort()).toEqual(
@@ -106,10 +107,18 @@ describe('the shops’ figures', () => {
         'trial_starts_at',
         'trial_ends_at',
         'paid_until',
+        'pack_id',
+        'pack_points_of_sale',
+        'pack_workshops',
+        'pack_team',
+        'pack_tablets',
         'owner_id',
         'owner_name',
         'branches',
+        'points_of_sale',
+        'workshops',
         'team',
+        'tablets',
         'joined',
         'customers',
         'designs',

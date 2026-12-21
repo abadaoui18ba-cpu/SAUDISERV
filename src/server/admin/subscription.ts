@@ -1,47 +1,172 @@
 import 'server-only';
-import { addedDays, canAddDays, EXTRA_DAYS, paidTime, periodPrice, REFERENCE_MAX, type Period, type SubscriptionSettings } from '@/domain/subscription';
+import { chooseNumbers, itemsOver, packPrice, type ExtraItem, type Pack, type PackInput, type PackItem, type PackLimits } from '@/domain/packs';
+import { addedDays, canAddDays, EXTRA_DAYS, paidTime, REFERENCE_MAX, shopAccess, type Period, type SubscriptionSettings } from '@/domain/subscription';
 import type { Admin } from '../admins';
 import { audit } from '../audit';
 import { db } from '../db';
 import { isUuid } from '../ids';
-import { subscriptionSettings } from '../subscription';
-import { withTenant } from '../tenant';
+import { lockPlan, shopCounts } from '../limits';
+import { packById } from '../subscription';
+import { withTenant, type TenantDb } from '../tenant';
 import { recordAdmin } from './record';
 
 /*
- * What Khayt's team does about a shop's subscription in the console (decisions 297 and 298), and
- * Khayt's subscription settings (decision 296). Only for src/app/admin, behind requireAdmin(). A
- * change is written in the shop's own transaction: its row, its activity record (the shop sees
- * that Khayt's team opened it until a date), and Khayt's record of who did it, with what.
+ * What Khayt's team does about a shop's subscription in the console (decisions 297, 298, 315 and
+ * 316), Khayt's plans (decisions 312 to 314) and its subscription settings (decision 296). Only
+ * for src/app/admin, behind requireAdmin(). A change to a shop is written in the shop's own
+ * transaction: its row, its activity record (the shop sees that Khayt's team opened it until a
+ * date, or changed its plan), and Khayt's record of who did it, with what.
  */
 
-export type SubscriptionChange = { ok: true; until: Date } | { ok: false; reason: 'notFound' | 'demo' | 'paid' | 'days' | 'reference' };
+export type SubscriptionChange = { ok: true; until: Date } | { ok: false; reason: 'notFound' | 'demo' | 'paid' | 'days' };
+
+/** Why a payment or a plan change was refused. */
+export type PlanRefusal =
+  | { ok: false; reason: 'notFound' | 'demo' | 'reference' | 'pack' | 'notPaid' }
+  /** A number of extras isn't one the plan sells */
+  | { ok: false; reason: 'numbers'; problems: Partial<Record<ExtraItem, { min: number }>> }
+  /** The shop has more open than those numbers cover */
+  | { ok: false; reason: 'over'; items: PackItem[] };
+
+/** The plan and the numbers Khayt's admin chose: the numbers as typed, for a flexible plan. */
+export interface PlanChoice {
+  packId: string;
+  numbers: Partial<Record<ExtraItem, string>>;
+}
 
 const PLAN = { isDemo: true, trialStartsAt: true, trialEndsAt: true, paidUntil: true } as const;
 
+function referenceOf(typed: string): { ok: true; reference: string | null } | { ok: false } {
+  const reference = typed.trim().replace(/\s+/g, ' ') || null;
+  return reference && reference.length > REFERENCE_MAX ? { ok: false } : { ok: true, reference };
+}
+
+/** The plan chosen, if it may be given, and its numbers. */
+async function chosen(choice: PlanChoice): Promise<{ ok: true; pack: Pack; limits: PackLimits } | PlanRefusal> {
+  const pack = await packById(choice.packId);
+  if (!pack || pack.retired) return { ok: false, reason: 'pack' };
+  const numbers = chooseNumbers(pack, choice.numbers);
+  if (!numbers.ok) return { ok: false, reason: 'numbers', problems: numbers.problems };
+  return { ok: true, pack, limits: numbers.limits };
+}
+
 /**
- * A payment Khayt's team confirmed: the shop is open for a month or a year more, following on
- * from its free days or paid time. Keeps that period's price as it is now, and the transfer's
- * reference when typed.
+ * Locks the shop's plan and its row (in that order, as the branch, team and tablet services lock
+ * the plan first), and checks that what it has open fits the numbers.
  */
-export async function confirmPayment(admin: Admin, shopId: string, period: Period, typedReference: string, now: Date = new Date()): Promise<SubscriptionChange> {
+async function lockedShop(tx: TenantDb, shopId: string, limits: PackLimits, now: Date) {
+  await lockPlan(tx, shopId);
+  await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${shopId}::uuid FOR UPDATE`;
+  const shop = await tx.tenant.findUnique({ where: { id: shopId }, select: { ...PLAN, packId: true } });
+  const over = shop ? itemsOver(limits, await shopCounts(tx, now)) : [];
+  return { shop, over };
+}
+
+const packColumns = (pack: Pack, limits: PackLimits) => ({
+  packId: pack.id,
+  packPointsOfSale: limits.pointsOfSale,
+  packWorkshops: limits.workshops,
+  packTeam: limits.team,
+  packTablets: limits.tablets,
+});
+
+/** The plan as Khayt's record keeps it: its name then, and the numbers given. */
+const planDetails = (pack: Pack, limits: PackLimits) => ({ id: pack.id, nameAr: pack.nameAr, nameEn: pack.nameEn, limits });
+
+/**
+ * A payment Khayt's team confirmed (decision 315): the shop is on the plan chosen, with the
+ * numbers chosen, for a month or a year more, following on from its free days or paid time.
+ * Keeps the price those make now, and the transfer's reference when typed.
+ */
+export async function confirmPayment(
+  admin: Admin,
+  shopId: string,
+  period: Period,
+  choice: PlanChoice,
+  typedReference: string,
+  now: Date = new Date(),
+): Promise<{ ok: true; until: Date } | PlanRefusal> {
   if (!isUuid(shopId)) return { ok: false, reason: 'notFound' };
-  const reference = typedReference.trim().replace(/\s+/g, ' ') || null;
-  if (reference && reference.length > REFERENCE_MAX) return { ok: false, reason: 'reference' };
-  const price = periodPrice(await subscriptionSettings(), period);
+  const reference = referenceOf(typedReference);
+  if (!reference.ok) return { ok: false, reason: 'reference' };
+  const plan = await chosen(choice);
+  if (!plan.ok) return plan;
+  const { pack, limits } = plan;
   return withTenant(shopId, async (tx) => {
-    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${shopId}::uuid FOR UPDATE`;
-    const shop = await tx.tenant.findUnique({ where: { id: shopId }, select: PLAN });
-    if (!shop) return { ok: false, reason: 'notFound' };
-    if (shop.isDemo) return { ok: false, reason: 'demo' };
+    const { shop, over } = await lockedShop(tx, shopId, limits, now);
+    if (!shop) return { ok: false, reason: 'notFound' } as const;
+    if (shop.isDemo) return { ok: false, reason: 'demo' } as const;
+    if (over.length) return { ok: false, reason: 'over', items: over } as const;
     const { from, until } = paidTime(shop, period, now);
-    await tx.tenant.update({ where: { id: shopId }, data: { paidUntil: until } });
-    await audit(tx, { actorId: null, action: 'shop.subscribed', entity: 'tenant', entityId: shopId, after: { until: until.toISOString() } });
+    await tx.tenant.update({ where: { id: shopId }, data: { paidUntil: until, ...packColumns(pack, limits) } });
+    await audit(tx, {
+      actorId: null,
+      action: 'shop.subscribed',
+      entity: 'tenant',
+      entityId: shopId,
+      after: { until: until.toISOString(), plan: pack.nameAr, planEn: pack.nameEn },
+    });
     await recordAdmin(tx, admin, 'shop.payment', {
       shopId,
-      details: { period, amount: price, reference, from: from.toISOString(), until: until.toISOString() },
+      details: {
+        period,
+        amount: packPrice(pack, period, limits),
+        reference: reference.reference,
+        from: from.toISOString(),
+        until: until.toISOString(),
+        plan: planDetails(pack, limits),
+      },
     });
-    return { ok: true, until };
+    return { ok: true, until } as const;
+  });
+}
+
+/**
+ * Moves a shop whose paid time runs to another plan, or other numbers (decision 316): at once, its
+ * paid time keeping its end. What it costs is agreed and transferred outside the app; its
+ * reference is kept in Khayt's record.
+ */
+export async function changePlan(admin: Admin, shopId: string, choice: PlanChoice, typedReference: string, now: Date = new Date()): Promise<{ ok: true } | PlanRefusal> {
+  if (!isUuid(shopId)) return { ok: false, reason: 'notFound' };
+  const reference = referenceOf(typedReference);
+  if (!reference.ok) return { ok: false, reason: 'reference' };
+  const plan = await chosen(choice);
+  if (!plan.ok) return plan;
+  const { pack, limits } = plan;
+  return withTenant(shopId, async (tx) => {
+    const { shop, over } = await lockedShop(tx, shopId, limits, now);
+    if (!shop) return { ok: false, reason: 'notFound' } as const;
+    if (shop.isDemo) return { ok: false, reason: 'demo' } as const;
+    if (shopAccess(shop, now).state !== 'paid') return { ok: false, reason: 'notPaid' } as const;
+    if (over.length) return { ok: false, reason: 'over', items: over } as const;
+    const before = await tx.tenant.findUniqueOrThrow({
+      where: { id: shopId },
+      select: { packId: true, packPointsOfSale: true, packWorkshops: true, packTeam: true, packTablets: true },
+    });
+    await tx.tenant.update({ where: { id: shopId }, data: packColumns(pack, limits) });
+    const was = await packById(before.packId);
+    await audit(tx, {
+      actorId: null,
+      action: 'shop.plan_changed',
+      entity: 'tenant',
+      entityId: shopId,
+      before: { plan: was?.nameAr ?? null, planEn: was?.nameEn ?? null },
+      after: { plan: pack.nameAr, planEn: pack.nameEn },
+    });
+    await recordAdmin(tx, admin, 'shop.plan', {
+      shopId,
+      details: {
+        reference: reference.reference,
+        before: {
+          id: before.packId,
+          nameAr: was?.nameAr ?? null,
+          nameEn: was?.nameEn ?? null,
+          limits: { pointsOfSale: before.packPointsOfSale, workshops: before.packWorkshops, team: before.packTeam, tablets: before.packTablets },
+        },
+        plan: planDetails(pack, limits),
+      },
+    });
+    return { ok: true } as const;
   });
 }
 
@@ -67,5 +192,51 @@ export async function saveSubscriptionSettings(admin: Admin, settings: Subscript
   await db().$transaction(async (tx) => {
     await tx.subscriptionSettings.upsert({ where: { id: 1 }, create: { id: 1, ...settings }, update: settings });
     await recordAdmin(tx, admin, 'settings.subscription', { details: { ...settings } });
+  });
+}
+
+/* ------------------------------------------------------------------ Plans */
+
+const packRow = (pack: PackInput) => ({
+  nameAr: pack.nameAr,
+  nameEn: pack.nameEn,
+  lineAr: pack.lineAr,
+  lineEn: pack.lineEn,
+  monthPrice: pack.prices.month,
+  yearPrice: pack.prices.year,
+  pointsOfSale: pack.limits.pointsOfSale,
+  workshops: pack.limits.workshops,
+  team: pack.limits.team,
+  tablets: pack.limits.tablets,
+  extraPointOfSaleMonth: pack.extras.pointsOfSale.month,
+  extraPointOfSaleYear: pack.extras.pointsOfSale.year,
+  extraWorkshopMonth: pack.extras.workshops.month,
+  extraWorkshopYear: pack.extras.workshops.year,
+  shown: pack.shown,
+});
+
+/**
+ * A plan made (id null) or changed, as typed (checked by the action): what it gives from then on
+ * (decision 314). Shops on it keep what they paid for until their next payment.
+ */
+export async function savePack(admin: Admin, id: string | null, pack: PackInput): Promise<{ ok: true; id: string } | { ok: false; reason: 'notFound' }> {
+  if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
+  return db().$transaction(async (tx) => {
+    if (id !== null && !(await tx.pack.findUnique({ where: { id }, select: { id: true } }))) return { ok: false, reason: 'notFound' } as const;
+    const row = id === null ? await tx.pack.create({ data: packRow(pack), select: { id: true } }) : await tx.pack.update({ where: { id }, data: packRow(pack), select: { id: true } });
+    await recordAdmin(tx, admin, id === null ? 'plan.create' : 'plan.update', { details: { id: row.id, ...pack } });
+    return { ok: true, id: row.id } as const;
+  });
+}
+
+/** A plan retired (no longer shown nor given) or brought back (decision 314). */
+export async function retirePack(admin: Admin, id: string, retire: boolean, now: Date = new Date()): Promise<boolean> {
+  if (!isUuid(id)) return false;
+  return db().$transaction(async (tx) => {
+    const pack = await tx.pack.findUnique({ where: { id }, select: { nameAr: true, nameEn: true, retiredAt: true } });
+    if (!pack || (pack.retiredAt !== null) === retire) return false;
+    await tx.pack.update({ where: { id }, data: { retiredAt: retire ? now : null } });
+    await recordAdmin(tx, admin, retire ? 'plan.retire' : 'plan.restore', { details: { id, nameAr: pack.nameAr, nameEn: pack.nameEn } });
+    return true;
   });
 }

@@ -50,7 +50,7 @@ export const TENANT_MODELS = [
  * writes through db(); the Hijri months, which src/server/seasons.ts only reads; and Khayt's own
  * visits data (admins, visitors, page views), which only src/server/tracking.ts and leads.ts use.
  */
-export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'EmailCode', 'AuthAttempt', 'DevOutboxMessage', 'HijriMonth', 'Admin', 'Visitor', 'PageView', 'AdminNote', 'AdminEvent', 'SubscriptionSettings'] as const satisfies readonly Prisma.ModelName[];
+export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'EmailCode', 'AuthAttempt', 'DevOutboxMessage', 'HijriMonth', 'Admin', 'Visitor', 'PageView', 'AdminNote', 'AdminEvent', 'SubscriptionSettings', 'Pack'] as const satisfies readonly Prisma.ModelName[];
 
 const TENANT_MODEL_SET = new Set<string>(TENANT_MODELS);
 

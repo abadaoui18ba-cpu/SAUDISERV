@@ -1,6 +1,8 @@
 import 'server-only';
+import type { PackItem } from '@/domain/packs';
 import { audit } from './audit';
 import { isUuid } from './ids';
+import { overLimit, type PlanLimit } from './limits';
 import { withTenant } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
@@ -58,14 +60,24 @@ export type SaveBranchResult =
   /** People still work there: move them first. */
   | { ok: false; reason: 'hasPeople'; people: number }
   /** A shop keeps at least one active branch. */
-  | { ok: false; reason: 'lastBranch' };
+  | { ok: false; reason: 'lastBranch' }
+  /** The shop's plan covers no more of this kind (decision 317). */
+  | ({ ok: false } & PlanLimit);
 
-/** Adds a branch (id null) or changes one. */
+/** What a branch of a kind counts as in a plan. */
+const PLAN_ITEM = { showroom: 'pointsOfSale', workshop: 'workshops' } as const satisfies Record<BranchKind, PackItem>;
+
+/**
+ * Adds a branch (id null) or changes one. Opening one (adding it open, opening a closed one, or
+ * changing an open one's kind) is refused beyond what the shop's plan covers.
+ */
 export async function saveBranch(viewer: Viewer, id: string | null, input: BranchInput): Promise<SaveBranchResult> {
   assertCanManageShop(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
   return withTenant(viewer.tenantId, async (tx): Promise<SaveBranchResult> => {
     if (id === null) {
+      const over = input.active ? await overLimit(tx, viewer.tenantId, PLAN_ITEM[input.kind]) : null;
+      if (over) return { ok: false, ...over };
       const last = await tx.branch.aggregate({ _max: { sortOrder: true } });
       const created = await tx.branch.create({ data: { ...input, sortOrder: (last._max.sortOrder ?? 0) + 1 } });
       await audit(tx, { actorId: viewer.staffId, action: 'branch.created', entity: 'branch', entityId: created.id, after: { ...input } });
@@ -77,6 +89,10 @@ export async function saveBranch(viewer: Viewer, id: string | null, input: Branc
       select: { nameAr: true, nameEn: true, kind: true, phone: true, address: true, active: true },
     });
     if (!before) return { ok: false, reason: 'notFound' };
+    if (input.active && (!before.active || before.kind !== input.kind)) {
+      const over = await overLimit(tx, viewer.tenantId, PLAN_ITEM[input.kind]);
+      if (over) return { ok: false, ...over };
+    }
     if (before.active && !input.active) {
       const people = await tx.staff.count({ where: { branchId: id, active: true } });
       if (people > 0) return { ok: false, reason: 'hasPeople', people };

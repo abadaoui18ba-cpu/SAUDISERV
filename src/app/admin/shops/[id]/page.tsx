@@ -20,7 +20,7 @@ import { localName } from '@/i18n/text';
 import { adminEvents } from '@/server/admin/activity';
 import { shopDetail } from '@/server/admin/shops';
 import { requireAdmin } from '@/server/admins';
-import { subscriptionSettings } from '@/server/subscription';
+import { listPacks } from '@/server/subscription';
 import { pauseShopAction, resumeShopAction, shopNoteAction } from '../../actions';
 
 /** What the shop's page shows of Khayt's record; the rest is on the activity page. */
@@ -34,10 +34,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * One shop in the console (decisions 279, 281, 284 and 297 to 303): what it is and how much it is
- * used, never its customers or its money; its subscription, with the payments and free days Khayt's
- * team records; its team and their accounts; Khayt's notes about it; pausing and resuming it; and
- * what Khayt's team did to it.
+ * One shop in the console (decisions 279, 281, 284, 297 to 303, 315 and 316): what it is and how
+ * much it is used, never its customers or its money; its subscription and plan, with the payments,
+ * plan changes and free days Khayt's team records; its team and their accounts; Khayt's notes about
+ * it; pausing and resuming it; and what Khayt's team did to it.
  */
 export default async function AdminShopPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: Param }> }) {
   await requireAdmin();
@@ -46,12 +46,12 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
   if (!detail) notFound();
   const { shop } = detail;
   const now = new Date();
-  const [t, root, locale, events, settings] = await Promise.all([
+  const [t, root, locale, events, packs] = await Promise.all([
     getTranslations('admin'),
     getTranslations(),
     getLocale(),
     adminEvents({ shopId: shop.id, size: EVENTS }),
-    subscriptionSettings(),
+    listPacks('all'),
   ]);
   const name = localName(locale, shop.nameAr, shop.nameEn);
   const other = locale === 'en' ? (shop.nameEn ? shop.nameAr : null) : shop.nameEn;
@@ -100,7 +100,7 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
         <Kpi label={t('shop.teamCount')} value={countText(shop.team)} sub={t('shop.joined', { count: countText(shop.joined) })} />
       </KpiList>
 
-      <ShopPlanCard shopId={shop.id} plan={shop} settings={settings} now={now} />
+      <ShopPlanCard shop={shop} packs={packs} now={now} />
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] items-start gap-4">
         <Card title={t('shop.facts')} titleId="admin-shop-facts">

@@ -1,26 +1,31 @@
 /**
- * The free trial and the subscription (decisions 293 to 303), through the server services on the
- * app's database role: a new shop's 3 free days, what a locked shop stops (the team's screens, the
- * workshop tablet, the messages) and what it keeps (its owner's place, the shop choice saying so),
- * a payment confirmed and free days added by Khayt's team (dates, the shop's activity, Khayt's
- * record, refusals), Khayt's subscription settings, and the console's figures and filters.
+ * The free trial and the subscription (decisions 293 to 303 and 312 to 324), through the server
+ * services on the app's database role: a new shop's 3 free days, what a locked shop stops (the
+ * team's screens, the workshop tablet, the messages) and what it keeps (its owner's place, the shop
+ * choice saying so), a payment confirmed on a plan and free days added by Khayt's team (dates, the
+ * shop's activity, Khayt's record, refusals), plans made, retired and changed, what a plan covers
+ * enforced while paid time runs, Khayt's subscription settings, and the console's figures and filters.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NO_LIMITS, type PackInput } from '@/domain/packs';
 import { REFERENCE_MAX, TRIAL_DAYS, type SubscriptionSettings } from '@/domain/subscription';
 import { adminEvents } from '@/server/admin/activity';
-import { allShops, listShops } from '@/server/admin/shops';
-import { addFreeDays, confirmPayment, saveSubscriptionSettings } from '@/server/admin/subscription';
+import { allShops, listShops, shopsPerPack } from '@/server/admin/shops';
+import { addFreeDays, changePlan, confirmPayment, retirePack, savePack, saveSubscriptionSettings, type PlanChoice } from '@/server/admin/subscription';
 import type { Admin } from '@/server/admins';
 import { newToken, tokenHash } from '@/server/auth/crypto';
 import { confirmAddressByHand } from '@/server/auth/emails';
 import { listMemberships } from '@/server/auth/memberships';
+import { saveBranch } from '@/server/branches';
 import { db } from '@/server/db';
+import { planUse } from '@/server/limits';
 import { dispatchMessage } from '@/server/sending';
-import { subscriptionSettings } from '@/server/subscription';
+import { listPacks, packById, subscriptionSettings } from '@/server/subscription';
+import { saveStaff } from '@/server/team';
 import { withTenant } from '@/server/tenant';
 import { currentSeat, getViewer } from '@/server/viewer';
-import { deviceByToken, unlockWorker } from '@/server/workshop';
+import { createDevice, deviceByToken, unlockWorker } from '@/server/workshop';
 import { asAppRole, asOwner, createShop, dropShops, type TestShop } from './helpers';
 import { testPeople, type EmailAccount } from './people';
 
@@ -35,7 +40,7 @@ vi.mock('next/headers', () => ({
   headers: async () => new Headers(),
 }));
 
-const { signUp, newShop, cleanup } = testPeople();
+const { signUp, newShop, viewerOf, cleanup } = testPeople();
 
 /** An account whose address is confirmed: with emails on, only those have sessions that count. */
 async function confirmedPerson(name?: string): Promise<EmailAccount> {
@@ -45,6 +50,8 @@ async function confirmedPerson(name?: string): Promise<EmailAccount> {
 }
 const helperShops: string[] = [];
 const people: string[] = [];
+/** The plans these tests make: the app can't delete plans, the owner removes them after the shops on them. */
+const plans: string[] = [];
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
@@ -86,6 +93,38 @@ async function setPlan(tenantId: string, plan: { started: number; ends: number; 
   );
 }
 
+/** A plan as Khayt's team would make it in the console; its numbers and prices as asked. */
+function packInput(over: Partial<PackInput> = {}): PackInput {
+  return {
+    nameAr: `باقة ${randomUUID().slice(0, 6)}`,
+    nameEn: 'Test plan',
+    lineAr: null,
+    lineEn: null,
+    prices: { month: 19_900, year: 199_000 },
+    limits: NO_LIMITS,
+    extras: { pointsOfSale: { month: null, year: null }, workshops: { month: null, year: null } },
+    shown: true,
+    ...over,
+  };
+}
+
+async function newPack(admin: Admin, over: Partial<PackInput> = {}): Promise<string> {
+  const saved = await savePack(admin, null, packInput(over));
+  if (!saved.ok) throw new Error(saved.reason);
+  plans.push(saved.id);
+  return saved.id;
+}
+
+/** "One workshop, several points of sale": 1 point of sale and 1 workshop included, each more point of sale 49 SAR a month, 490 a year. */
+const FLEXIBLE: Partial<PackInput> = {
+  prices: { month: 19_900, year: 199_000 },
+  limits: { pointsOfSale: 1, workshops: 1, team: 5, tablets: 1 },
+  extras: { pointsOfSale: { month: 4_900, year: 49_000 }, workshops: { month: null, year: null } },
+};
+
+/** A plan without limits, for the payments whose plan doesn't matter. */
+let anyPlan: PlanChoice;
+
 const planOf = (tenantId: string) =>
   withTenant(tenantId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { createdAt: true, trialStartsAt: true, trialEndsAt: true, paidUntil: true } }));
 const shopAudit = (tenantId: string) => withTenant(tenantId, (tx) => tx.auditLog.findMany({ where: { action: { startsWith: 'shop.' } }, orderBy: { at: 'asc' } }));
@@ -95,6 +134,7 @@ beforeAll(async () => {
   const row = await db().subscriptionSettings.findUnique({ where: { id: 1 } });
   hadSettings = row !== null;
   savedSettings = await subscriptionSettings();
+  anyPlan = { packId: await newPack(await newAdmin()), numbers: {} };
 });
 
 beforeEach(() => {
@@ -106,16 +146,20 @@ afterAll(async () => {
     await c.query('DELETE FROM admin_events WHERE admin_id = ANY($1) OR shop_id = ANY($2)', [people, helperShops]);
     if (hadSettings && savedSettings) {
       const s = savedSettings;
-      await c.query(
-        `UPDATE subscription_settings SET month_price = $1, year_price = $2, bank_name = $3, account_name = $4, iban = $5, contact_email = $6, whatsapp = $7 WHERE id = 1`,
-        [s.monthPrice, s.yearPrice, s.bankName, s.accountName, s.iban, s.contactEmail, s.whatsapp],
-      );
+      await c.query(`UPDATE subscription_settings SET bank_name = $1, account_name = $2, iban = $3, contact_email = $4, whatsapp = $5 WHERE id = 1`, [
+        s.bankName,
+        s.accountName,
+        s.iban,
+        s.contactEmail,
+        s.whatsapp,
+      ]);
     } else {
       await c.query('DELETE FROM subscription_settings');
     }
   });
   await dropShops(helperShops);
   await cleanup();
+  await asOwner((c) => c.query('DELETE FROM packs WHERE id = ANY($1)', [plans]));
 });
 
 describe('a new shop', () => {
@@ -150,7 +194,7 @@ describe('a locked shop', () => {
     expect(await currentSeat()).toMatchObject({ tenantId: shopId, role: 'owner', paused: false, plan: { isDemo: false, paidUntil: null } });
     expect(await listMemberships({ userId: owner.userId })).toMatchObject([{ tenantId: shopId, locked: true, paused: false }]);
 
-    const paid = await confirmPayment(admin, shopId, 'month', '');
+    const paid = await confirmPayment(admin, shopId, 'month', anyPlan, '');
     expect(paid.ok).toBe(true);
     expect((await getViewer())?.tenantId).toBe(shopId);
     expect(await listMemberships({ userId: owner.userId })).toMatchObject([{ locked: false }]);
@@ -179,31 +223,80 @@ describe('a locked shop', () => {
 });
 
 describe('a payment Khayt’s team confirms', () => {
-  it('opens a locked shop for a month from today, with the price and the transfer’s reference in Khayt’s record', async () => {
+  it('opens a locked shop for a month from today on its plan, with the price and the transfer’s reference in Khayt’s record', async () => {
     const admin = await newAdmin();
     const owner = await signUp();
     const shopId = await newShop(owner, 'محل يدفع');
     const now = new Date('2027-03-10T09:00:00Z');
     await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY }, now);
-    const price = (await subscriptionSettings()).monthPrice;
+    const plan = await packById(anyPlan.packId);
 
-    expect(await confirmPayment(admin, shopId, 'month', '  تحويل   رقم 7781 ', now)).toEqual({ ok: true, until: new Date('2027-04-10T09:00:00Z') });
+    expect(await confirmPayment(admin, shopId, 'month', anyPlan, '  تحويل   رقم 7781 ', now)).toEqual({ ok: true, until: new Date('2027-04-10T09:00:00Z') });
     expect((await planOf(shopId)).paidUntil).toEqual(new Date('2027-04-10T09:00:00Z'));
-    // The shop's own activity says Khayt opened it until a date; Khayt's record says who, for what.
+    expect(await planUse({ tenantId: shopId }, now)).toMatchObject({ packId: anyPlan.packId, limits: NO_LIMITS, paid: NO_LIMITS });
+    // The shop's own activity says Khayt opened it until a date, on a plan; Khayt's record says who, for what.
     expect((await shopAudit(shopId)).map((e) => [e.action, e.actorId, e.after])).toEqual([
       ['shop.created', expect.any(String), expect.anything()],
-      ['shop.subscribed', null, { until: '2027-04-10T09:00:00.000Z' }],
+      ['shop.subscribed', null, { until: '2027-04-10T09:00:00.000Z', plan: plan?.nameAr, planEn: plan?.nameEn }],
     ]);
     expect(await eventsOf(shopId)).toMatchObject([
       {
         action: 'shop.payment',
         admin: { id: admin.userId },
-        subscription: { period: 'month', amount: price, reference: 'تحويل رقم 7781', days: null, until: new Date('2027-04-10T09:00:00Z') },
+        subscription: { period: 'month', amount: 19_900, reference: 'تحويل رقم 7781', days: null, until: new Date('2027-04-10T09:00:00Z') },
+        plan: { id: anyPlan.packId, nameAr: plan?.nameAr },
       },
     ]);
-    // The time it follows on from is in Khayt's record too.
+    // The time it follows on from is in Khayt's record too, and the numbers paid for.
     const [details] = await asOwner(async (c) => (await c.query("SELECT details FROM admin_events WHERE shop_id = $1 AND action = 'shop.payment'", [shopId])).rows);
-    expect(details?.details).toMatchObject({ from: '2027-03-10T09:00:00.000Z', until: '2027-04-10T09:00:00.000Z' });
+    expect(details?.details).toMatchObject({ from: '2027-03-10T09:00:00.000Z', until: '2027-04-10T09:00:00.000Z', plan: { id: anyPlan.packId, limits: NO_LIMITS } });
+  });
+
+  it('on a flexible plan, pays for the points of sale chosen, and keeps those numbers whatever the plan becomes', async () => {
+    const admin = await newAdmin();
+    const owner = await signUp();
+    const shopId = await newShop(owner, 'محل مرن');
+    const flexible = await newPack(admin, FLEXIBLE);
+    const now = new Date('2027-03-10T09:00:00Z');
+    await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY }, now);
+
+    // Fewer than the plan includes is refused; three points of sale is the plan and two extras.
+    expect(await confirmPayment(admin, shopId, 'year', { packId: flexible, numbers: { pointsOfSale: '0' } }, '', now)).toEqual({
+      ok: false,
+      reason: 'numbers',
+      problems: { pointsOfSale: { min: 1 } },
+    });
+    expect(await confirmPayment(admin, shopId, 'year', { packId: flexible, numbers: { pointsOfSale: '٣' } }, 'سنة مرنة', now)).toMatchObject({ ok: true });
+    const limits = { pointsOfSale: 3, workshops: 1, team: 5, tablets: 1 };
+    expect(await planUse({ tenantId: shopId }, now)).toMatchObject({ packId: flexible, limits, paid: limits });
+    expect((await eventsOf(shopId))[0]?.subscription).toMatchObject({ period: 'year', amount: 199_000 + 2 * 49_000 });
+
+    // Khayt changes what the plan gives: the shop keeps what it paid for.
+    const saved = await savePack(admin, flexible, packInput({ ...FLEXIBLE, limits: { pointsOfSale: 1, workshops: 0, team: 2, tablets: 0 } }));
+    expect(saved).toEqual({ ok: true, id: flexible });
+    expect((await planUse({ tenantId: shopId }, now)).paid).toEqual(limits);
+  });
+
+  it('is refused on a plan that covers less than the shop has open, and on a retired or unknown plan', async () => {
+    const admin = await newAdmin();
+    const owner = await signUp();
+    const shopId = await newShop(owner);
+    const viewer = await viewerOf(owner, shopId);
+    // The shop opens a second showroom and a workshop during its free days: no limits then.
+    expect(await saveBranch(viewer, null, { nameAr: 'المعرض الثاني', nameEn: null, kind: 'showroom', phone: null, address: null, active: true })).toMatchObject({ ok: true });
+    expect(await saveBranch(viewer, null, { nameAr: 'الورشة', nameEn: null, kind: 'workshop', phone: null, address: null, active: true })).toMatchObject({ ok: true });
+    const small = await newPack(admin, { limits: { pointsOfSale: 1, workshops: 0, team: 3, tablets: 0 } });
+    expect(await confirmPayment(admin, shopId, 'month', { packId: small, numbers: {} }, '')).toEqual({ ok: false, reason: 'over', items: ['pointsOfSale', 'workshops'] });
+    // Taking enough extras fits it: the plan sells points of sale, not workshops.
+    const flexible = await newPack(admin, FLEXIBLE);
+    expect(await confirmPayment(admin, shopId, 'month', { packId: flexible, numbers: { pointsOfSale: '1' } }, '')).toEqual({ ok: false, reason: 'over', items: ['pointsOfSale'] });
+    expect(await confirmPayment(admin, shopId, 'month', { packId: flexible, numbers: { pointsOfSale: '2' } }, '')).toMatchObject({ ok: true });
+
+    expect(await retirePack(admin, small, true)).toBe(true);
+    expect(await confirmPayment(admin, shopId, 'month', { packId: small, numbers: {} }, '')).toEqual({ ok: false, reason: 'pack' });
+    expect(await confirmPayment(admin, shopId, 'month', { packId: randomUUID(), numbers: {} }, '')).toEqual({ ok: false, reason: 'pack' });
+    expect(await confirmPayment(admin, shopId, 'month', { packId: 'not-an-id', numbers: {} }, '')).toEqual({ ok: false, reason: 'pack' });
+    expect((await eventsOf(shopId)).filter((e) => e.action === 'shop.payment')).toHaveLength(1);
   });
 
   it('follows on from the free days left, or from the paid time left, so no day is lost', async () => {
@@ -213,9 +306,9 @@ describe('a payment Khayt’s team confirms', () => {
     const now = new Date('2027-01-30T21:00:00Z');
     // Free days until 31 January, 2 am in Riyadh: a month more is 28 February (it has no 31st), 2 am.
     await setPlan(shopId, { started: -DAY, ends: 2 * HOUR }, now);
-    expect(await confirmPayment(admin, shopId, 'month', '', now)).toEqual({ ok: true, until: new Date('2027-02-27T23:00:00Z') });
+    expect(await confirmPayment(admin, shopId, 'month', anyPlan, '', now)).toEqual({ ok: true, until: new Date('2027-02-27T23:00:00Z') });
     // Then a year more, from the end of that month.
-    expect(await confirmPayment(admin, shopId, 'year', 'سنة', now)).toEqual({ ok: true, until: new Date('2028-02-27T23:00:00Z') });
+    expect(await confirmPayment(admin, shopId, 'year', anyPlan, 'سنة', now)).toEqual({ ok: true, until: new Date('2028-02-27T23:00:00Z') });
     expect((await eventsOf(shopId)).map((e) => e.subscription)).toMatchObject([
       { period: 'year', until: new Date('2028-02-27T23:00:00Z'), reference: 'سنة' },
       { period: 'month', until: new Date('2027-02-27T23:00:00Z'), reference: null },
@@ -226,11 +319,11 @@ describe('a payment Khayt’s team confirms', () => {
     const admin = await newAdmin();
     const owner = await signUp();
     const shopId = await newShop(owner);
-    expect(await confirmPayment(admin, randomUUID(), 'month', '')).toEqual({ ok: false, reason: 'notFound' });
-    expect(await confirmPayment(admin, 'not-an-id', 'month', '')).toEqual({ ok: false, reason: 'notFound' });
-    expect(await confirmPayment(admin, shopId, 'month', 'x'.repeat(REFERENCE_MAX + 1))).toEqual({ ok: false, reason: 'reference' });
+    expect(await confirmPayment(admin, randomUUID(), 'month', anyPlan, '')).toEqual({ ok: false, reason: 'notFound' });
+    expect(await confirmPayment(admin, 'not-an-id', 'month', anyPlan, '')).toEqual({ ok: false, reason: 'notFound' });
+    expect(await confirmPayment(admin, shopId, 'month', anyPlan, 'x'.repeat(REFERENCE_MAX + 1))).toEqual({ ok: false, reason: 'reference' });
     await asOwner((c) => c.query('UPDATE tenants SET is_demo = true WHERE id = $1', [shopId]));
-    expect(await confirmPayment(admin, shopId, 'year', '')).toEqual({ ok: false, reason: 'demo' });
+    expect(await confirmPayment(admin, shopId, 'year', anyPlan, '')).toEqual({ ok: false, reason: 'demo' });
     await asOwner((c) => c.query('UPDATE tenants SET is_demo = false WHERE id = $1', [shopId]));
     expect((await planOf(shopId)).paidUntil).toBeNull();
     expect(await eventsOf(shopId)).toEqual([]);
@@ -275,12 +368,178 @@ describe('free days Khayt’s team adds', () => {
   });
 });
 
+describe('changing a shop’s plan', () => {
+  it('applies at once while paid time runs, keeps its end, and is in the shop’s activity and Khayt’s record', async () => {
+    const admin = await newAdmin();
+    const owner = await signUp();
+    const shopId = await newShop(owner, 'محل يغير باقته');
+    const now = new Date('2027-06-01T09:00:00Z');
+    await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY }, now);
+    const flexible = await newPack(admin, { ...FLEXIBLE, nameAr: 'المرنة', nameEn: 'Flexible' });
+
+    // Not before a paid time runs: that is a payment.
+    expect(await changePlan(admin, shopId, { packId: flexible, numbers: { pointsOfSale: '1' } }, '', now)).toEqual({ ok: false, reason: 'notPaid' });
+    expect(await confirmPayment(admin, shopId, 'month', anyPlan, '', now)).toMatchObject({ ok: true });
+    const until = (await planOf(shopId)).paidUntil;
+
+    // A second point of sale in the middle of the month, agreed and transferred outside the app.
+    expect(await changePlan(admin, shopId, { packId: flexible, numbers: { pointsOfSale: '2' } }, 'تحويل 55', now)).toEqual({ ok: true });
+    expect((await planOf(shopId)).paidUntil).toEqual(until);
+    expect(await planUse({ tenantId: shopId }, now)).toMatchObject({ packId: flexible, limits: { pointsOfSale: 2, workshops: 1, team: 5, tablets: 1 } });
+    const before = await packById(anyPlan.packId);
+    expect((await shopAudit(shopId)).at(-1)).toMatchObject({
+      action: 'shop.plan_changed',
+      actorId: null,
+      before: { plan: before?.nameAr, planEn: before?.nameEn },
+      after: { plan: 'المرنة', planEn: 'Flexible' },
+    });
+    expect((await eventsOf(shopId))[0]).toMatchObject({ action: 'shop.plan', planReference: 'تحويل 55', plan: { id: flexible, nameAr: 'المرنة' } });
+  });
+
+  it('is refused for the demo shop, an unknown shop and a plan that covers less than the shop has open', async () => {
+    const admin = await newAdmin();
+    const owner = await signUp();
+    const shopId = await newShop(owner);
+    await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY, paid: 20 * DAY });
+    const tiny = await newPack(admin, { limits: { pointsOfSale: 1, workshops: 0, team: 1, tablets: 0 } });
+    const viewer = await viewerOf(owner, shopId);
+    expect(await saveStaff(viewer, null, { nameAr: 'خياط', nameEn: null, mobile: null, role: 'tailor', branchId: viewer.branchId, dailyCapacity: 4, active: true })).toMatchObject({ ok: true });
+    expect(await changePlan(admin, shopId, { packId: tiny, numbers: {} }, '')).toEqual({ ok: false, reason: 'over', items: ['team'] });
+    expect(await changePlan(admin, randomUUID(), { packId: tiny, numbers: {} }, '')).toEqual({ ok: false, reason: 'notFound' });
+    await asOwner((c) => c.query('UPDATE tenants SET is_demo = true WHERE id = $1', [shopId]));
+    expect(await changePlan(admin, shopId, anyPlan, '')).toEqual({ ok: false, reason: 'demo' });
+    await asOwner((c) => c.query('UPDATE tenants SET is_demo = false WHERE id = $1', [shopId]));
+    expect(await eventsOf(shopId)).toEqual([]);
+  });
+});
+
+describe('what a plan covers', () => {
+  /** A shop paid on a plan of 1 point of sale, no workshop, 2 people and 1 tablet; its owner's viewer. */
+  async function paidShop(admin: Admin, paid = true) {
+    const owner = await signUp();
+    const shopId = await newShop(owner);
+    const packId = await newPack(admin, { limits: { pointsOfSale: 1, workshops: 0, team: 2, tablets: 1 } });
+    await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY });
+    expect(await confirmPayment(admin, shopId, 'month', { packId, numbers: {} }, '')).toMatchObject({ ok: true });
+    if (!paid) await setPlan(shopId, { started: -DAY, ends: 2 * DAY });
+    return { shopId, viewer: await viewerOf(owner, shopId) };
+  }
+  const branch = (kind: 'showroom' | 'workshop', active = true) => ({ nameAr: kind === 'showroom' ? 'معرض' : 'ورشة', nameEn: null, kind, phone: null, address: null, active });
+
+  it('stops a branch, a person or a tablet past its numbers while paid time runs, and never what the shop has', async () => {
+    const admin = await newAdmin();
+    const { shopId, viewer } = await paidShop(admin);
+    expect(await saveBranch(viewer, null, branch('showroom'))).toEqual({ ok: false, reason: 'planLimit', item: 'pointsOfSale', limit: 1 });
+    expect(await saveBranch(viewer, null, branch('workshop'))).toEqual({ ok: false, reason: 'planLimit', item: 'workshops', limit: 0 });
+    // A closed branch can be added, but not opened, nor its kind changed to one that is full.
+    const closed = await saveBranch(viewer, null, branch('showroom', false));
+    if (!closed.ok) throw new Error(closed.reason);
+    expect(await saveBranch(viewer, closed.id, branch('showroom'))).toEqual({ ok: false, reason: 'planLimit', item: 'pointsOfSale', limit: 1 });
+    expect(await saveBranch(viewer, closed.id, branch('workshop'))).toEqual({ ok: false, reason: 'planLimit', item: 'workshops', limit: 0 });
+    // The open showroom can still be edited.
+    const open = await withTenant(shopId, (tx) => tx.branch.findFirstOrThrow({ where: { active: true } }));
+    expect(await saveBranch(viewer, open.id, { ...branch('showroom'), nameAr: 'المعرض الرئيسي' })).toEqual({ ok: true, id: open.id });
+
+    const person = { nameAr: 'خياط', nameEn: null, mobile: null, role: 'tailor' as const, branchId: viewer.branchId, dailyCapacity: 4, active: true };
+    const second = await saveStaff(viewer, null, person);
+    expect(second).toMatchObject({ ok: true });
+    expect(await saveStaff(viewer, null, person)).toEqual({ ok: false, reason: 'planLimit', item: 'team', limit: 2 });
+    // Someone who left can be added as such, and comes back only with room.
+    const left = await saveStaff(viewer, null, { ...person, active: false });
+    if (!left.ok) throw new Error(left.reason);
+    expect(await saveStaff(viewer, left.id, person)).toEqual({ ok: false, reason: 'planLimit', item: 'team', limit: 2 });
+
+    expect(await createDevice(viewer, 'الجهاز الأول')).toMatchObject({ ok: true });
+    expect(await createDevice(viewer, 'الجهاز الثاني')).toEqual({ ok: false, reason: 'planLimit', item: 'tablets', limit: 1 });
+    expect(await planUse(viewer)).toMatchObject({ counts: { pointsOfSale: 1, workshops: 0, team: 2, tablets: 1 } });
+  });
+
+  it('stops nothing during the free days, nor for Khayt’s demo shop', async () => {
+    const admin = await newAdmin();
+    const { shopId, viewer } = await paidShop(admin, false);
+    expect((await planUse(viewer)).limits).toBeNull();
+    expect(await saveBranch(viewer, null, branch('workshop'))).toMatchObject({ ok: true });
+    expect(await createDevice(viewer, 'جهاز 1')).toMatchObject({ ok: true });
+    expect(await createDevice(viewer, 'جهاز 2')).toMatchObject({ ok: true });
+
+    await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY, paid: 20 * DAY });
+    await asOwner((c) => c.query('UPDATE tenants SET is_demo = true WHERE id = $1', [shopId]));
+    expect(await saveBranch(viewer, null, branch('showroom'))).toMatchObject({ ok: true });
+    await asOwner((c) => c.query('UPDATE tenants SET is_demo = false WHERE id = $1', [shopId]));
+  });
+
+  it('lets only one of three tablets set up at once take the last place', async () => {
+    const admin = await newAdmin();
+    const { viewer } = await paidShop(admin);
+    const results = await Promise.all([createDevice(viewer, 'أ'), createDevice(viewer, 'ب'), createDevice(viewer, 'ج')]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+  });
+});
+
+describe('plans Khayt’s team makes', () => {
+  it('are listed cheapest first, shown or kept for one shop, retired and brought back, with Khayt’s record', async () => {
+    const admin = await newAdmin();
+    const dear = await newPack(admin, { prices: { month: 999_900, year: null } });
+    const kept = await newPack(admin, { prices: { month: 1, year: 1 }, shown: false });
+    const onRequest = await newPack(admin, { prices: { month: null, year: null } });
+    const ids = (await listPacks('all')).map((p) => p.id);
+    expect(ids.indexOf(kept)).toBeLessThan(ids.indexOf(dear));
+    expect(ids.indexOf(dear)).toBeLessThan(ids.indexOf(onRequest));
+    expect((await listPacks('shown')).map((p) => p.id)).not.toContain(kept);
+
+    expect(await retirePack(admin, dear, true)).toBe(true);
+    expect((await listPacks('shown')).map((p) => p.id)).not.toContain(dear);
+    // Retired plans come after every plan still given.
+    const after = (await listPacks('all')).map((p) => p.id);
+    expect(after.indexOf(dear)).toBeGreaterThan(after.indexOf(onRequest));
+    expect(await packById(dear)).toMatchObject({ retired: true });
+    expect(await retirePack(admin, dear, false)).toBe(true);
+    expect(await packById(dear)).toMatchObject({ retired: false });
+    expect(await retirePack(admin, randomUUID(), true)).toBe(false);
+    expect(await savePack(admin, randomUUID(), packInput())).toEqual({ ok: false, reason: 'notFound' });
+
+    const events = (await adminEvents({})).rows.filter((e) => e.admin?.id === admin.userId).map((e) => [e.action, e.plan?.id]);
+    expect(events).toEqual([
+      ['plan.restore', dear],
+      ['plan.retire', dear],
+      ['plan.create', onRequest],
+      ['plan.create', kept],
+      ['plan.create', dear],
+    ]);
+  });
+
+  it('count the shops on them, and those paying now', async () => {
+    const admin = await newAdmin();
+    const packId = await newPack(admin);
+    const paying = await newShop(await signUp());
+    const over = await newShop(await signUp());
+    for (const shopId of [paying, over]) {
+      await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY });
+      expect(await confirmPayment(admin, shopId, 'month', { packId, numbers: {} }, '')).toMatchObject({ ok: true });
+    }
+    await setPlan(over, { started: -60 * DAY, ends: -57 * DAY, paid: -DAY });
+    expect((await shopsPerPack()).get(packId)).toEqual({ all: 2, paying: 1 });
+    expect((await listShops({ filter: 'all', search: '', page: 1, pack: packId })).rows.map((r) => r.id).sort()).toEqual([paying, over].sort());
+  });
+
+  it('keep to their forms in the database, and the app can’t delete them', async () => {
+    const admin = await newAdmin();
+    const packId = await newPack(admin);
+    await asAppRole(async (c) => {
+      await expect(c.query("UPDATE packs SET name_ar = '' WHERE id = $1", [packId])).rejects.toThrow(/packs_names_check/);
+      await expect(c.query('UPDATE packs SET month_price = 0 WHERE id = $1', [packId])).rejects.toThrow(/packs_prices_check/);
+      await expect(c.query('UPDATE packs SET team = 0 WHERE id = $1', [packId])).rejects.toThrow(/packs_numbers_check/);
+      // An extra's price only for an item the plan has a number for.
+      await expect(c.query('UPDATE packs SET points_of_sale = NULL, extra_point_of_sale_month = 4900 WHERE id = $1', [packId])).rejects.toThrow(/packs_extras_check/);
+      await expect(c.query('DELETE FROM packs WHERE id = $1', [packId])).rejects.toThrow(/permission denied/);
+    });
+  });
+});
+
 describe('Khayt’s subscription settings', () => {
   it('are one row, saved as typed, with Khayt’s record of the change', async () => {
     const admin = await newAdmin();
     const settings: SubscriptionSettings = {
-      monthPrice: 14_900,
-      yearPrice: 149_000,
       bankName: 'مصرف الإنماء',
       accountName: 'شركة خيط',
       iban: 'SA0380000000608010167519',
@@ -289,8 +548,8 @@ describe('Khayt’s subscription settings', () => {
     };
     await saveSubscriptionSettings(admin, settings);
     expect(await subscriptionSettings()).toEqual(settings);
-    await saveSubscriptionSettings(admin, { ...settings, yearPrice: null, whatsapp: null });
-    expect(await subscriptionSettings()).toEqual({ ...settings, yearPrice: null, whatsapp: null });
+    await saveSubscriptionSettings(admin, { ...settings, accountName: null, whatsapp: null });
+    expect(await subscriptionSettings()).toEqual({ ...settings, accountName: null, whatsapp: null });
     const events = (await adminEvents({})).rows.filter((e) => e.action === 'settings.subscription' && e.admin?.id === admin.userId);
     expect(events).toHaveLength(2);
   });
@@ -300,7 +559,6 @@ describe('Khayt’s subscription settings', () => {
       await expect(c.query('INSERT INTO subscription_settings (id) VALUES (2)')).rejects.toThrow(/subscription_settings_one_row|duplicate key|permission denied/);
       await expect(c.query("UPDATE subscription_settings SET iban = 'SA03' WHERE id = 1")).rejects.toThrow(/subscription_settings_iban_check/);
       await expect(c.query("UPDATE subscription_settings SET whatsapp = '0509000002' WHERE id = 1")).rejects.toThrow(/subscription_settings_whatsapp_check/);
-      await expect(c.query('UPDATE subscription_settings SET month_price = 0 WHERE id = 1')).rejects.toThrow(/subscription_settings_prices_check/);
       await expect(c.query('DELETE FROM subscription_settings')).rejects.toThrow(/permission denied/);
     });
   });
@@ -314,7 +572,7 @@ describe('the console’s figures', () => {
     const subscribed = await newShop(await signUp(), 'محل مشترك');
     await setPlan(locked, { started: -5 * DAY, ends: -2 * DAY });
     await setPlan(subscribed, { started: -5 * DAY, ends: -2 * DAY });
-    expect((await confirmPayment(admin, subscribed, 'month', '')).ok).toBe(true);
+    expect((await confirmPayment(admin, subscribed, 'month', anyPlan, '')).ok).toBe(true);
 
     const rows = (await allShops()).filter((s) => [trial, locked, subscribed].includes(s.id));
     expect(rows.find((r) => r.id === trial)).toMatchObject({ paidUntil: null });

@@ -26,6 +26,7 @@ export const ADMIN_ACTIONS = [
   'shop.resume',
   'shop.note',
   'shop.payment',
+  'shop.plan',
   'shop.add_days',
   'account.disable',
   'account.enable',
@@ -33,6 +34,10 @@ export const ADMIN_ACTIONS = [
   'account.confirm',
   'account.password_email',
   'settings.subscription',
+  'plan.create',
+  'plan.update',
+  'plan.retire',
+  'plan.restore',
 ] as const;
 export type AdminAction = (typeof ADMIN_ACTIONS)[number];
 

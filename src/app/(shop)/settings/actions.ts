@@ -35,6 +35,7 @@ import { hideChecklist, removeShopLogo, setShopLogo, updateShopProfile } from '@
 import { getTeamMember, inviteStaff, removeAccess, saveStaff } from '@/server/team';
 import { requireViewer, type Viewer } from '@/server/viewer';
 import { setUpDevice, setWorkerPin, signOutDevice } from '@/server/workshop';
+import type { PlanLimit } from '@/server/limits';
 
 const BRANCH_KINDS: readonly BranchKind[] = ['showroom', 'workshop'];
 const MAX_DAILY_CAPACITY = 500;
@@ -43,6 +44,11 @@ const MAX_DAILY_CAPACITY = 500;
  * Setup actions start here. The services check the owner rule again; this only turns a
  * refusal into a message instead of an error page.
  */
+/** What the shop's plan covers, when it covers no more of something (decision 317). */
+async function planLimitText(limit: PlanLimit): Promise<string> {
+  return (await getTranslations('packs.refused'))(limit.item, { limit: limit.limit });
+}
+
 async function owner(): Promise<Viewer | FormState> {
   const viewer = await requireViewer();
   if (canManageShop(viewer.role)) return viewer;
@@ -72,6 +78,7 @@ export async function savePersonAction(id: string | null, _: FormState, formData
 
   const result = await saveStaff(viewer, id, { nameAr, nameEn, mobile, role, branchId, dailyCapacity, active });
   if (!result.ok) {
+    if (result.reason === 'planLimit') return form.refused(await planLimitText(result));
     const t = await getTranslations('team.errors');
     if (result.reason === 'mobileTaken') form.fail('mobile', t('mobileTaken'));
     if (result.reason === 'branchInactive') form.fail('branchId', t('branchInactive'));
@@ -135,6 +142,7 @@ export async function saveBranchAction(id: string | null, _: FormState, formData
 
   const result = await saveBranch(viewer, id, { nameAr, nameEn, kind, phone, address, active });
   if (!result.ok) {
+    if (result.reason === 'planLimit') return form.refused(await planLimitText(result));
     const t = await getTranslations('branches.errors');
     return form.refused(result.reason === 'hasPeople' ? t('hasPeople', { count: result.people }) : t(result.reason));
   }
@@ -393,6 +401,7 @@ export async function setUpTabletAction(_: FormState, formData: FormData): Promi
   const typed = String(formData.get('name') ?? '');
   const result = await setUpDevice(viewer, typed);
   if (!result.ok) {
+    if (result.reason === 'planLimit') return { status: 'error', message: await planLimitText(result), values: { name: typed } };
     const message = (await getTranslations('team.tablets'))('nameInvalid', { max: DEVICE_NAME_MAX });
     return { status: 'error', errors: { name: message }, values: { name: typed } };
   }

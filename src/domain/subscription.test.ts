@@ -13,7 +13,6 @@ import {
   NO_SETTINGS,
   normalizeIban,
   paidTime,
-  periodPrice,
   planNotice,
   planPriceOf,
   shopAccess,
@@ -23,7 +22,6 @@ import {
   trialProgress,
   TRIAL_DAYS,
   whatsappUrl,
-  yearSaving,
   type ShopPlan,
 } from './subscription';
 
@@ -134,20 +132,9 @@ describe('a confirmed payment', () => {
     expect(addMonths(new Date('2026-12-21T12:00:00Z'), 1)).toEqual(new Date('2027-01-21T12:00:00Z'));
   });
 
-  it('knows its periods and their prices', () => {
+  it('knows its periods', () => {
     expect(isPeriod('month')).toBe(true);
     expect(isPeriod('week')).toBe(false);
-    const prices = { ...NO_SETTINGS, monthPrice: 19_900, yearPrice: null };
-    expect(periodPrice(prices, 'month')).toBe(19_900);
-    expect(periodPrice(prices, 'year')).toBeNull();
-  });
-
-  it('says what a year saves only when it costs less than twelve months', () => {
-    expect(yearSaving({ monthPrice: 9_900, yearPrice: 99_000 })).toBe(19_800);
-    expect(yearSaving({ monthPrice: 9_900, yearPrice: 118_800 })).toBeNull();
-    expect(yearSaving({ monthPrice: 9_900, yearPrice: 130_000 })).toBeNull();
-    expect(yearSaving({ monthPrice: null, yearPrice: 99_000 })).toBeNull();
-    expect(yearSaving({ monthPrice: 9_900, yearPrice: null })).toBeNull();
   });
 });
 
@@ -197,12 +184,10 @@ describe('the console’s settings', () => {
   });
 
   it('checks the console’s form field by field; empty is nothing to show', () => {
-    const empty = { monthPrice: '', yearPrice: ' ', bankName: '', accountName: '  ', iban: '', contactEmail: '', whatsapp: '' };
+    const empty = { bankName: '', accountName: '  ', iban: '', contactEmail: '', whatsapp: '' };
     expect(checkSettings(empty)).toEqual({ ok: true, settings: NO_SETTINGS });
     expect(
       checkSettings({
-        monthPrice: '٩٩',
-        yearPrice: '990.50',
         bankName: '  مصرف   الراجحي ',
         accountName: 'شركة خيط',
         iban: 'sa03 8000 0000 6080 1016 7519',
@@ -212,8 +197,6 @@ describe('the console’s settings', () => {
     ).toEqual({
       ok: true,
       settings: {
-        monthPrice: 9_900,
-        yearPrice: 99_050,
         bankName: 'مصرف الراجحي',
         accountName: 'شركة خيط',
         iban: 'SA0380000000608010167519',
@@ -222,8 +205,8 @@ describe('the console’s settings', () => {
       },
     });
     expect(
-      checkSettings({ ...empty, monthPrice: '0', yearPrice: 'free', bankName: 'x'.repeat(121), iban: 'SA04 8000 0000 6080 1016 7519', contactEmail: 'no-at-sign', whatsapp: '011 234 5678' }),
-    ).toEqual({ ok: false, problems: { monthPrice: 'price', yearPrice: 'price', bankName: 'tooLong', iban: 'iban', contactEmail: 'email', whatsapp: 'whatsapp' } });
+      checkSettings({ ...empty, bankName: 'x'.repeat(121), iban: 'SA04 8000 0000 6080 1016 7519', contactEmail: 'no-at-sign', whatsapp: '011 234 5678' }),
+    ).toEqual({ ok: false, problems: { bankName: 'tooLong', iban: 'iban', contactEmail: 'email', whatsapp: 'whatsapp' } });
   });
 
   it('opens WhatsApp on a Saudi mobile number', () => {

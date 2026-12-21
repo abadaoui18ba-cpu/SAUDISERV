@@ -156,10 +156,8 @@ export function extraDaysOf(value: unknown): number | null {
 
 /* ------------------------------------------------------------------ The console's settings */
 
-/** Khayt's subscription settings (decision 296), as kept: every field may be empty. */
+/** Khayt's subscription settings (decisions 296 and 320: the prices are the plans'), as kept: every field may be empty. */
 export interface SubscriptionSettings {
-  monthPrice: number | null;
-  yearPrice: number | null;
   bankName: string | null;
   accountName: string | null;
   iban: string | null;
@@ -168,26 +166,14 @@ export interface SubscriptionSettings {
   whatsapp: string | null;
 }
 
-export const NO_SETTINGS: SubscriptionSettings = { monthPrice: null, yearPrice: null, bankName: null, accountName: null, iban: null, contactEmail: null, whatsapp: null };
-
-/** The price of a period, when typed. */
-export function periodPrice(settings: Pick<SubscriptionSettings, 'monthPrice' | 'yearPrice'>, period: Period): number | null {
-  return period === 'month' ? settings.monthPrice : settings.yearPrice;
-}
-
-/** What a year saves against twelve months, in halalas, when the year is the cheaper: null otherwise. */
-export function yearSaving(settings: Pick<SubscriptionSettings, 'monthPrice' | 'yearPrice'>): number | null {
-  if (settings.monthPrice === null || settings.yearPrice === null) return null;
-  const saving = settings.monthPrice * 12 - settings.yearPrice;
-  return saving > 0 ? saving : null;
-}
+export const NO_SETTINGS: SubscriptionSettings = { bankName: null, accountName: null, iban: null, contactEmail: null, whatsapp: null };
 
 /** Whether the bank account is complete enough to pay into: the IBAN at least. */
 export function hasBankAccount(settings: SubscriptionSettings): boolean {
   return settings.iban !== null;
 }
 
-/** A price typed in riyals, to halalas: empty is no price; null when it isn't one. */
+/** A price typed in riyals, to halalas (a plan's, src/domain/packs.ts): empty is no price; refused when it isn't one. */
 export function planPriceOf(typed: string): { ok: true; value: number | null } | { ok: false } {
   if (!typed.trim()) return { ok: true, value: null };
   const halalas = parsePrice(typed);
@@ -218,25 +204,20 @@ export function whatsappUrl(mobile: string): string | null {
   return e164 ? `https://wa.me/${e164.slice(1)}` : null;
 }
 
-export const SETTINGS_FIELDS = ['monthPrice', 'yearPrice', 'bankName', 'accountName', 'iban', 'contactEmail', 'whatsapp'] as const;
+export const SETTINGS_FIELDS = ['bankName', 'accountName', 'iban', 'contactEmail', 'whatsapp'] as const;
 export type SettingsField = (typeof SETTINGS_FIELDS)[number];
 /** Why a field of the console's form was refused, as admin.errors names it. */
-export type SettingsProblem = 'price' | 'iban' | 'whatsapp' | 'email' | 'tooLong';
+export type SettingsProblem = 'iban' | 'whatsapp' | 'email' | 'tooLong';
 
 export type SettingsCheck = { ok: true; settings: SubscriptionSettings } | { ok: false; problems: Partial<Record<SettingsField, SettingsProblem>> };
 
 /**
- * The console's subscription form, checked (decision 296): prices in riyals, the bank's and the
- * holder's names, a Saudi IBAN, an email address and a Saudi mobile number for WhatsApp. Each may
- * be left empty, and then nothing shows for it; what is typed must be right.
+ * The console's subscription form, checked (decision 296): the bank's and the holder's names, a
+ * Saudi IBAN, an email address and a Saudi mobile number for WhatsApp. Each may be left empty, and
+ * then nothing shows for it; what is typed must be right. The prices are the plans' (decision 312).
  */
 export function checkSettings(typed: Record<SettingsField, string>): SettingsCheck {
   const problems: Partial<Record<SettingsField, SettingsProblem>> = {};
-  const price = (field: 'monthPrice' | 'yearPrice') => {
-    const read = planPriceOf(typed[field]);
-    if (!read.ok) problems[field] = 'price';
-    return read.ok ? read.value : null;
-  };
   const text = (field: 'bankName' | 'accountName') => {
     const value = typed[field].trim().replace(/\s+/g, ' ');
     if (value.length > BANK_TEXT_MAX) problems[field] = 'tooLong';
@@ -250,8 +231,6 @@ export function checkSettings(typed: Record<SettingsField, string>): SettingsChe
     return normal;
   };
   const settings: SubscriptionSettings = {
-    monthPrice: price('monthPrice'),
-    yearPrice: price('yearPrice'),
     bankName: text('bankName'),
     accountName: text('accountName'),
     iban: read('iban', 'iban', normalizeIban),

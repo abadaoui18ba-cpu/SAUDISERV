@@ -1,11 +1,15 @@
 import { getLocale, getTranslations } from 'next-intl/server';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { buttonClass } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
-import { ibanGroups, PERIODS, periodPrice, whatsappUrl, yearSaving, type SubscriptionSettings } from '@/domain/subscription';
+import { EXTRA_ITEMS, itemsOver, shopPrice, startingPack, type Pack, type PackCounts } from '@/domain/packs';
+import { ibanGroups, PERIODS, whatsappUrl, type SubscriptionSettings } from '@/domain/subscription';
 import { formatMoney } from '@/i18n/format';
+import { localName } from '@/i18n/text';
 import { CopyText } from './CopyText';
+import { coverLines } from './packText';
 
 /** Where a shop sends its receipt and its questions (src/server/subscription.ts contactOf). */
 export interface Contact {
@@ -31,20 +35,47 @@ export function contactLink(contact: Contact, subject: string): string | null {
 }
 
 /**
- * How a shop subscribes (decisions 295 and 296): the price, Khayt's bank account, and where to send
- * the receipt, as Khayt's admins typed them in the console, in three steps along a stitched thread.
- * What they haven't typed isn't made up: the shop is asked to write instead.
+ * How a shop subscribes (decisions 295, 296 and 318): the plan, chosen among those Khayt shows, with
+ * its prices for this shop; the amount and Khayt's bank account; and where to send the receipt, as
+ * Khayt's admins typed them in the console, in three steps along a stitched thread. What they
+ * haven't typed isn't made up: the shop is asked to write instead.
  */
-export async function HowToSubscribe({ shop, settings, contact, open }: { shop: string; settings: SubscriptionSettings; contact: Contact; open: boolean }) {
-  const [t, locale] = await Promise.all([getTranslations('subscription.how'), getLocale()]);
-  const prices = PERIODS.flatMap((period) => {
-    const price = periodPrice(settings, period);
-    return price === null ? [] : [{ period, price }];
-  });
-  const saving = yearSaving(settings);
-  const message = t('message', { shop });
+export async function HowToSubscribe({
+  shop,
+  settings,
+  contact,
+  open,
+  packs,
+  counts,
+  current,
+  wanted,
+}: {
+  shop: string;
+  settings: SubscriptionSettings;
+  contact: Contact;
+  open: boolean;
+  /** The plans the shop may choose: those shown, and its own while it is given */
+  packs: Pack[];
+  counts: PackCounts;
+  /** The shop's plan */
+  current: string | null;
+  /** The plan the owner chose on this page (?plan=) */
+  wanted: string | null;
+}) {
+  const [t, tp, locale] = await Promise.all([getTranslations('subscription.how'), getTranslations('packs'), getLocale()]);
+  const chosen = startingPack(packs, counts, wanted, current);
+  const priced = chosen ? shopPrice(chosen, counts) : null;
+  const plan = chosen ? localName(locale, chosen.nameAr, chosen.nameEn) : null;
+  const amounts = priced
+    ? PERIODS.flatMap((period) => {
+        const price = priced[period];
+        return price === null ? [] : [{ period, price }];
+      })
+    : [];
+  const message = plan ? t('messagePlan', { shop, plan }) : t('message', { shop });
   const whatsapp = contact.whatsapp ? whatsappTo(contact.whatsapp, message) : null;
   const ask = contactLink(contact, t('questionsSubject', { shop }));
+  const list = (items: string[]) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(items);
 
   return (
     <section id="how" aria-labelledby="how-title" className="flex scroll-mt-4 flex-col gap-5">
@@ -55,40 +86,120 @@ export async function HowToSubscribe({ shop, settings, contact, open }: { shop: 
         <p className="m-0 text-muted">{t('lead')}</p>
       </div>
       <ol className="m-0 flex list-none flex-col gap-6 p-0">
-        <Step n={1} title={t('prices')}>
-          {prices.length > 0 ? (
+        <Step n={1} title={t('plans')}>
+          {packs.length > 0 ? (
+            <>
+              <p className="m-0 text-[13.5px] text-muted">{t('plansLead')}</p>
+              <ul className="m-0 flex list-none flex-col gap-2 p-0">
+                {packs.map((pack) => {
+                  const price = shopPrice(pack, counts);
+                  const over = itemsOver(price.limits, counts);
+                  const extra = EXTRA_ITEMS.filter((item) => price.extras[item] > 0);
+                  const name = localName(locale, pack.nameAr, pack.nameEn);
+                  const line = locale === 'en' ? (pack.lineEn ?? pack.lineAr) : (pack.lineAr ?? pack.lineEn);
+                  const isChosen = pack.id === chosen?.id;
+                  const body = (
+                    <>
+                      <span
+                        aria-hidden="true"
+                        className={`mt-1 grid size-[18px] flex-none place-items-center rounded-full border-2 ${isChosen ? 'border-ink' : 'border-line'} ${over.length ? 'opacity-40' : ''}`}
+                      >
+                        {isChosen ? <span className="size-2 rounded-full bg-ink" /> : null}
+                      </span>
+                      <span className="flex min-w-0 flex-1 flex-col gap-1">
+                        <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <bdi className="text-[16px] font-bold">{name}</bdi>
+                            {pack.id === current ? <Chip tone="good">{t('yours')}</Chip> : null}
+                            {isChosen ? <span className="sr-only">{t('chosen')}</span> : null}
+                          </span>
+                          <span className="flex flex-col items-end text-end max-[359px]:items-start max-[359px]:text-start">
+                            {price.month === null && price.year === null ? (
+                              <span className="text-[14px] font-semibold text-muted">{tp('onRequest')}</span>
+                            ) : (
+                              PERIODS.map((period) =>
+                                price[period] === null ? null : (
+                                  <span key={period} className={period === 'month' || price.month === null ? 'text-[15px] font-bold whitespace-nowrap' : 'text-[13px] whitespace-nowrap text-muted'}>
+                                    {tp(period, { price: formatMoney(price[period], locale) })}
+                                  </span>
+                                ),
+                              )
+                            )}
+                          </span>
+                        </span>
+                        {line ? <span className="text-[13.5px] text-muted">{line}</span> : null}
+                        <span className="text-[13px] text-muted">{coverLines(tp, pack, locale).join(' · ')}</span>
+                        {extra.length && !over.length && (price.month !== null || price.year !== null) ? (
+                          <span className="text-[13px] font-semibold">{t('forShop', { items: list(extra.map((item) => tp(`count.${item}`, { count: counts[item] }))) })}</span>
+                        ) : null}
+                        {over.length ? (
+                          <span className="text-[13px] font-semibold text-bad">{t('fitsNot', { items: list(over.map((item) => tp(`count.${item}`, { count: counts[item] }))) })}</span>
+                        ) : null}
+                      </span>
+                    </>
+                  );
+                  const box = `flex items-start gap-3 rounded-xl border px-4 py-3 max-wide:px-3 ${isChosen ? 'border-ink bg-surface shadow-[0_0_0_1px_var(--ink)]' : 'border-line bg-bg'}`;
+                  return (
+                    <li key={pack.id}>
+                      {over.length ? (
+                        <div className={`${box} text-muted`}>{body}</div>
+                      ) : (
+                        <Link
+                          href={{ query: { plan: pack.id } }}
+                          scroll={false}
+                          replace
+                          prefetch={false}
+                          className={`${box} text-ink no-underline transition-colors hover:border-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink`}
+                        >
+                          {body}
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : (
+            <p className="m-0">{t('noPrice')}</p>
+          )}
+        </Step>
+        <Step n={2} title={t('amount')}>
+          {amounts.length > 0 ? (
             <div className="grid grid-cols-2 gap-2.5 max-[340px]:grid-cols-1">
-              {prices.map(({ period, price }) => (
+              {amounts.map(({ period, price }) => (
                 <div key={period} className="flex flex-col gap-0.5 rounded-xl border border-line bg-bg px-4 py-3 max-wide:px-3">
                   <span className="text-[13.5px] font-semibold text-muted">{t(period)}</span>
                   <b className="font-display text-[26px] leading-tight font-extrabold whitespace-nowrap [font-variant-numeric:tabular-nums] max-wide:text-[23px]">{formatMoney(price, locale)}</b>
                   <span className="text-[12.5px] text-muted">{t('vat')}</span>
-                  {period === 'year' && saving ? (
+                  {period === 'year' && priced?.saving ? (
                     <span className="mt-1.5 self-start">
-                      <Chip tone="good">{t('save', { amount: formatMoney(saving, locale) })}</Chip>
+                      <Chip tone="good">{t('save', { amount: formatMoney(priced.saving, locale) })}</Chip>
                     </span>
                   ) : null}
                 </div>
               ))}
             </div>
-          ) : (
+          ) : chosen && plan ? (
+            <AskPrice shop={shop} plan={plan} contact={contact} />
+          ) : packs.length > 0 ? (
             <p className="m-0">{t('noPrice')}</p>
-          )}
-        </Step>
-        <Step n={2} title={t('account')}>
+          ) : null}
           {settings.iban ? (
-            <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-x-4 gap-y-3 text-[15px]">
-              {settings.bankName ? <Fact label={t('bank')}>{settings.bankName}</Fact> : null}
-              {settings.accountName ? <Fact label={t('holder')}>{settings.accountName}</Fact> : null}
-              <Fact label={t('iban')} wide>
-                <span className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-bg py-2 ps-4 pe-2 max-wide:ps-3">
-                  <span id="iban" dir="ltr" className="text-[15.5px] font-bold tracking-[.02em] whitespace-nowrap [font-variant-numeric:tabular-nums] max-[359px]:text-[13.5px]">
-                    {ibanGroups(settings.iban)}
+            <>
+              <h4 className="m-0 mt-1 text-[14px] font-semibold text-muted">{t('account')}</h4>
+              <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-x-4 gap-y-3 text-[15px]">
+                {settings.bankName ? <Fact label={t('bank')}>{settings.bankName}</Fact> : null}
+                {settings.accountName ? <Fact label={t('holder')}>{settings.accountName}</Fact> : null}
+                <Fact label={t('iban')} wide>
+                  <span className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-bg py-2 ps-4 pe-2 max-wide:ps-3">
+                    <span id="iban" dir="ltr" className="text-[15.5px] font-bold tracking-[.02em] whitespace-nowrap [font-variant-numeric:tabular-nums] max-[359px]:text-[13.5px]">
+                      {ibanGroups(settings.iban)}
+                    </span>
+                    <CopyText value={settings.iban} label={t('copy')} copied={t('copied')} describedBy="iban" />
                   </span>
-                  <CopyText value={settings.iban} label={t('copy')} copied={t('copied')} describedBy="iban" />
-                </span>
-              </Fact>
-            </dl>
+                </Fact>
+              </dl>
+            </>
           ) : (
             <p className="m-0">{t('noBank')}</p>
           )}
@@ -129,6 +240,36 @@ export async function HowToSubscribe({ shop, settings, contact, open }: { shop: 
         ) : null}
       </div>
     </section>
+  );
+}
+
+/** A plan whose price is on request: the shop asks Khayt's team for it, by email or on WhatsApp. */
+async function AskPrice({ shop, plan, contact }: { shop: string; plan: string; contact: Contact }) {
+  const t = await getTranslations('subscription.how');
+  const words = t('askMessage', { shop, plan });
+  const whatsapp = contact.whatsapp ? whatsappTo(contact.whatsapp, words) : null;
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-bg px-4 py-3 max-wide:px-3">
+      <p className="m-0 font-semibold">{t('askFirst')}</p>
+      {contact.email || whatsapp ? (
+        <div className="flex flex-wrap gap-2">
+          {contact.email ? (
+            <a href={mailTo(contact.email, t('askSubject', { shop, plan }), words)} className={buttonClass('secondary')}>
+              <Icon name="send" size={16} />
+              {t('askPrice')}
+            </a>
+          ) : null}
+          {whatsapp ? (
+            <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
+              <Icon name="mobile" size={16} />
+              {t('whatsapp')}
+            </a>
+          ) : null}
+        </div>
+      ) : (
+        <p className="m-0">{t('noContact')}</p>
+      )}
+    </div>
   );
 }
 

@@ -24,6 +24,20 @@ export interface AdminEventRow {
   sessions: number | null;
   /** A payment confirmed or free days added (decisions 297 and 298): until when the shop opens, and with what */
   subscription: { until: Date; period: Period | null; amount: number | null; reference: string | null; days: number | null } | null;
+  /**
+   * The plan a payment or a change put the shop on, or the plan made, changed, retired or brought
+   * back (decisions 314 to 316): its name then
+   */
+  plan: { id: string | null; nameAr: string; nameEn: string | null } | null;
+  /** A plan change's transfer reference */
+  planReference: string | null;
+}
+
+/** A plan as the record keeps it: in details.plan for a shop's payment or change, in details for a plan's own action. */
+function planIn(action: AdminAction, details: Record<string, unknown>): AdminEventRow['plan'] {
+  const at = action.startsWith('plan.') ? details : details.plan && typeof details.plan === 'object' ? (details.plan as Record<string, unknown>) : null;
+  if (!at || typeof at.nameAr !== 'string') return null;
+  return { id: typeof at.id === 'string' ? at.id : null, nameAr: at.nameAr, nameEn: typeof at.nameEn === 'string' ? at.nameEn : null };
 }
 
 type EventRow = {
@@ -88,6 +102,8 @@ export async function adminEvents(
                 days: typeof details.days === 'number' ? details.days : null,
               }
             : null,
+        plan: planIn(r.action, details),
+        planReference: r.action === 'shop.plan' && typeof details.reference === 'string' ? details.reference : null,
       },
     ];
   });

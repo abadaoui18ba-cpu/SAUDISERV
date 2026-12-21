@@ -23,15 +23,33 @@ export async function DoneNote({ done }: { done: Done | null }) {
 }
 
 /**
- * A list's search box: a plain GET form, so the address keeps the search and the filter, and the
- * list can be shared or reloaded. Clearing keeps the filter.
+ * A list's search box: a plain GET form, so the address keeps the search and the filter (and the
+ * plan, for the shops), and the list can be shared or reloaded. Clearing keeps the filter.
  */
-export async function SearchBox({ action, label, hint, value, filter }: { action: string; label: string; hint: string; value: string; filter: string }) {
+export async function SearchBox({
+  action,
+  label,
+  hint,
+  value,
+  filter,
+  plan = null,
+}: {
+  action: string;
+  label: string;
+  hint: string;
+  value: string;
+  filter: string;
+  plan?: string | null;
+}) {
   const t = await getTranslations('admin.common');
-  const clear = filter === 'all' ? action : `${action}?filter=${filter}`;
+  const kept = new URLSearchParams();
+  if (filter !== 'all') kept.set('filter', filter);
+  if (plan) kept.set('plan', plan);
+  const clear = kept.size ? `${action}?${kept.toString()}` : action;
   return (
     <form role="search" action={action} method="get" className="flex flex-wrap items-end gap-2">
       {filter !== 'all' ? <input type="hidden" name="filter" value={filter} /> : null}
+      {plan ? <input type="hidden" name="plan" value={plan} /> : null}
       <div className="flex min-w-0 flex-[1_1_260px] flex-col gap-1">
         <label htmlFor="admin-search" className="text-xs font-semibold text-muted">
           {label}
@@ -92,8 +110,18 @@ export async function EventList({ rows, label }: { rows: AdminEventRow[]; label:
   return (
     <ol aria-label={label} className="m-0 flex list-none flex-col p-0">
       {rows.map((e) => {
-        // What it was done to opens on its page, while it still exists.
-        const href = e.action.startsWith('shop.') ? (e.shop ? `/admin/shops/${e.shop.id}` : null) : e.account ? `/admin/accounts/${e.account.id}` : null;
+        // What it was done to opens on its page, while it still exists (a plan is never deleted).
+        const href = e.action.startsWith('shop.')
+          ? e.shop
+            ? `/admin/shops/${e.shop.id}`
+            : null
+          : e.action.startsWith('plan.')
+            ? e.plan?.id
+              ? `/admin/subscription/plans/${e.plan.id}`
+              : null
+            : e.account
+              ? `/admin/accounts/${e.account.id}`
+              : null;
         const link = (chunks: ReactNode) =>
           href ? (
             <Link href={href} prefetch={false} className="font-semibold text-info underline underline-offset-[3px]">
@@ -104,17 +132,25 @@ export async function EventList({ rows, label }: { rows: AdminEventRow[]; label:
           );
         const shop = e.shop ? localName(locale, e.shop.nameAr, e.shop.nameEn) : t('goneShop');
         const account = e.account ? personLabel(e.account) : t('goneAccount');
+        const plan = e.plan ? localName(locale, e.plan.nameAr, e.plan.nameEn) : '';
         return (
           <li key={e.id} className="flex flex-col gap-0.5 border-b border-line py-2.5 first:pt-0 last:border-b-0 last:pb-0">
-            <span>{t.rich(`actions.${ACTION_KEY[e.action]}`, { shop, account, link })}</span>
+            <span>{t.rich(`actions.${ACTION_KEY[e.action]}`, { shop, account, plan, link })}</span>
             <span className="text-[12.5px] text-muted">
               {formatDateTime(e.at, locale)} · <bdi>{e.admin ? personLabel(e.admin) : t('someone')}</bdi>
               {e.admin?.name && (e.admin.email || e.admin.mobile) ? <span className="sr-only"> ({contactOf(e.admin)})</span> : null}
             </span>
             {e.reason ? <span className="text-[13px] whitespace-pre-line">{t('reason', { reason: e.reason })}</span> : null}
             {e.sessions !== null && e.action !== 'account.enable' ? <span className="text-[13px] text-muted">{t('sessions', { count: e.sessions })}</span> : null}
+            {e.action === 'shop.plan' && e.plan ? (
+              <span className="flex flex-wrap gap-x-2 text-[13px] text-muted">
+                <span>{t.rich('planNow', { plan, b: (c) => <bdi>{c}</bdi> })}</span>
+                {e.planReference ? <span className="[overflow-wrap:anywhere]">{t.rich('reference', { reference: e.planReference, b: (c) => <bdi>{c}</bdi> })}</span> : null}
+              </span>
+            ) : null}
             {e.subscription ? (
               <span className="flex flex-wrap gap-x-2 text-[13px] text-muted">
+                {e.plan ? <span>{t.rich('planNow', { plan, b: (c) => <bdi>{c}</bdi> })}</span> : null}
                 <span>
                   {e.subscription.days !== null
                     ? t('days', { days: e.subscription.days, date: formatDate(e.subscription.until, locale) })

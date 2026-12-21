@@ -2623,7 +2623,8 @@
         "paused": "Shop paused",
         "resumed": "Shop resumed",
         "subscribed": "Subscribed: open until {date}",
-        "trialExtended": "Free days added: open until {date}"
+        "trialExtended": "Free days added: open until {date}",
+        "planChanged": "Plan changed to {plan}"
       },
       "branch": {
         "created": "Branch {branch} added",
@@ -2676,7 +2677,8 @@
       "staffLeft": "No longer works at the shop",
       "branchOpen": "Open again",
       "branchClosed": "No longer open",
-      "stopped": "{count, plural, one {# waiting message stopped} other {# waiting messages stopped}}"
+      "stopped": "{count, plural, one {# waiting message stopped} other {# waiting messages stopped}}",
+      "plan": "Plan: {plan}"
     },
     "fields": {
       "customer": {
@@ -3316,9 +3318,13 @@
       "signedOut": "The account is signed out on every device.",
       "confirmed": "The email address is confirmed.",
       "emailed": "A link to choose a new password was emailed to the account.",
-      "paid": "The payment is recorded, and the shop is open until the end of the time paid for.",
+      "paid": "The payment is recorded: the shop is on its plan, open until the end of the time paid for.",
       "daysAdded": "The free days are added, and the shop is open until they end.",
-      "saved": "The subscription details are saved. Shops see them on their subscription page."
+      "saved": "The subscription details are saved. Shops see them on their subscription page.",
+      "planSaved": "The plan is saved. A change counts from now: each shop keeps what it paid for until its next payment.",
+      "planChanged": "The plan is changed, from now on. The paid time keeps its end.",
+      "retired": "The plan is retired: it isn’t shown or given any more.",
+      "restored": "The plan is back, as before."
     },
     "errors": {
       "notFound": "This shop or account no longer exists.",
@@ -3337,10 +3343,14 @@
       "period": "Choose a month or a year.",
       "days": "Write a number of days from {min} to {max}.",
       "paidRunning": "The shop has paid time running: free days can’t be added to it.",
-      "price": "Write a price in riyals, more than 0, or leave it empty.",
       "iban": "Write a Saudi IBAN: SA, then 22 digits.",
       "whatsapp": "Write a Saudi mobile number, or leave it empty.",
-      "email": "Write an email address, or leave it empty."
+      "email": "Write an email address, or leave it empty.",
+      "pack": "Choose a plan that is given now.",
+      "numbers": "{item}: a whole number from {min}.",
+      "over": "This shop has more open than the plan covers: {items}. Choose a bigger plan, or more of them.",
+      "notPaid": "The shop has no paid time running: confirm a payment instead.",
+      "planNotFound": "This plan was not found."
     },
     "overview": {
       "title": "Overview",
@@ -3431,8 +3441,11 @@
         "noOwner": "No owner",
         "plan": "Subscription",
         "until": "Until {date}",
-        "since": "Since {date}"
-      }
+        "since": "Since {date}",
+        "pack": "Plan"
+      },
+      "onPack": "On the plan {plan}",
+      "allPacks": "Every plan"
     },
     "shop": {
       "back": "All shops",
@@ -3495,11 +3508,19 @@
           "period": "Paid for",
           "month": "A month",
           "year": "A year",
-          "noPrice": "No price set",
           "until": "Open until {date}",
           "reference": "Transfer reference (optional)",
           "referenceHint": "The bank’s reference, or a note. Kept in Khayt’s record.",
-          "submit": "Confirm the payment"
+          "submit": "Confirm the payment",
+          "plan": "Plan",
+          "numbers": "How many, for this shop",
+          "numberHint": "{included} included; each one more costs {price}.",
+          "price": "This shop pays {prices}.",
+          "priceOnRequest": "No price is set for a period: it is agreed with the shop.",
+          "over": "This shop has more open than this covers: {items}.",
+          "noPacks": "Make a plan first, in Subscription.",
+          "retiredNote": "The shop’s plan, {plan}, is retired: choose another.",
+          "numberHintNone": "None included; each one costs {price}."
         },
         "days": {
           "title": "Add free days",
@@ -3508,6 +3529,17 @@
           "countHint": "From {min} to {max}.",
           "submit": "Add the days",
           "paid": "The shop has paid time running: free days can be added once it ends."
+        },
+        "pack": "Plan",
+        "noPack": "None yet",
+        "use": "Open now",
+        "usedOf": "{used} of {limit}",
+        "noLimit": "{used}, no limit",
+        "change": {
+          "title": "Change the plan",
+          "lead": "At once, the paid time keeping its end. What it costs is agreed with the shop and transferred outside the app: keep its reference here.",
+          "submit": "Change the plan",
+          "notPaid": "While the shop’s paid time runs. Otherwise, the next payment chooses the plan."
         }
       }
     },
@@ -3608,15 +3640,21 @@
         "confirm": "Confirmed the address of <link>{account}</link>",
         "passwordEmail": "Emailed <link>{account}</link> a password link",
         "payment": "Recorded a payment from <link>{shop}</link>",
+        "planChange": "Changed the plan of <link>{shop}</link>",
         "addDays": "Added free days to <link>{shop}</link>",
-        "settings": "Changed the subscription details"
+        "settings": "Changed the subscription details",
+        "planCreate": "Made the plan <link>{plan}</link>",
+        "planUpdate": "Changed the plan <link>{plan}</link>",
+        "planRetire": "Retired the plan <link>{plan}</link>",
+        "planRestore": "Brought back the plan <link>{plan}</link>"
       },
       "reason": "Reason: {reason}",
       "sessions": "{count, plural, =0 {It wasn’t signed in anywhere} one {Signed out of # device} other {Signed out of # devices}}",
       "payment": "{period, select, year {A year} other {A month}} until {date}",
       "amount": "Price at the time: {amount}",
       "reference": "Reference: <b>{reference}</b>",
-      "days": "{days, plural, one {# day} other {# days}}, until {date}"
+      "days": "{days, plural, one {# day} other {# days}}, until {date}",
+      "planNow": "Plan: <b>{plan}</b>"
     },
     "admins": {
       "title": "Admins",
@@ -3655,7 +3693,11 @@
         "demo": "Demo",
         "plan": "Subscription",
         "trialEnds": "Free days end",
-        "paidUntil": "Paid until"
+        "paidUntil": "Paid until",
+        "pack": "Plan",
+        "pointsOfSale": "Points of sale",
+        "workshops": "Workshops",
+        "tablets": "Workshop tablets"
       },
       "yes": "Yes",
       "no": "No"
@@ -3667,11 +3709,7 @@
     },
     "settings": {
       "title": "Subscription",
-      "lead": "What a shop sees when it subscribes: the prices, the account to transfer to, and how to reach Khayt’s team. What’s left empty doesn’t show.",
-      "prices": "Prices",
-      "pricesLead": "In riyals, VAT included. Empty: the shop is asked to write for the price.",
-      "monthPrice": "A month",
-      "yearPrice": "A year",
+      "lead": "What a shop sees when it subscribes: the plans, the account to transfer to, and how to reach Khayt’s team. What’s left empty doesn’t show.",
       "bank": "The bank account",
       "bankLead": "Empty IBAN: the shop is asked to write for the account.",
       "bankName": "Bank",
@@ -3686,7 +3724,70 @@
       "whatsapp": "WhatsApp number",
       "whatsappHint": "A Saudi mobile number. Empty: no WhatsApp button.",
       "submit": "Save",
-      "changed": "Last changed on {date}."
+      "changed": "Last changed on {date}.",
+      "details": "Bank account and contact"
+    },
+    "packs": {
+      "title": "Plans",
+      "lead": "What shops subscribe to, and at what price. A change applies from then on: a shop keeps what it paid for until its next payment.",
+      "new": "New plan",
+      "empty": "No plan yet. Shops see the plans shown on their subscription page: make the first.",
+      "list": "Plans",
+      "name": "Plan",
+      "price": "Price",
+      "covers": "What it covers",
+      "shops": "Shops",
+      "shopsCount": "{count, plural, =0 {No shop} one {# shop} other {# shops}}",
+      "paying": "{count} paying now",
+      "hidden": "Not shown",
+      "retired": "Retired",
+      "flexible": "Flexible",
+      "open": "Open {plan}",
+      "back": "Subscription",
+      "made": "Made {date}",
+      "changed": "Changed {date}",
+      "shopsOn": "The shops on it",
+      "form": {
+        "newTitle": "New plan",
+        "names": "Name",
+        "namesLead": "As shops see it, and whom it is for in a line.",
+        "nameAr": "Name in Arabic",
+        "nameEn": "Name in English",
+        "lineAr": "Whom it is for, in Arabic",
+        "lineEn": "Whom it is for, in English",
+        "prices": "Price, VAT included",
+        "pricesLead": "In riyals. Empty: that period is on request, and shops are asked to write for it.",
+        "monthPrice": "A month",
+        "yearPrice": "A year",
+        "covers": "What it covers",
+        "coversLead": "Empty: no limit. Points of sale are a shop’s open showrooms, where orders are taken and paid; workshops are its open workshop branches.",
+        "pointsOfSale": "Points of sale",
+        "workshops": "Workshops",
+        "team": "People on the team",
+        "tablets": "Workshop tablets",
+        "extras": "Extras: a flexible plan",
+        "extrasLead": "The price of each point of sale or workshop beyond those included, in riyals. Needs their number above. Empty: that number is a limit.",
+        "extraPointsOfSaleMonth": "Each more point of sale, a month",
+        "extraPointsOfSaleYear": "Each more point of sale, a year",
+        "extraWorkshopsMonth": "Each more workshop, a month",
+        "extraWorkshopsYear": "Each more workshop, a year",
+        "shown": "Shown on the shops’ subscription page",
+        "shownHint": "Otherwise only Khayt’s team gives it, such as a plan made for one shop.",
+        "create": "Make the plan",
+        "save": "Save the plan",
+        "retire": "Retire the plan",
+        "retireLead": "A retired plan isn’t shown or given any more. The shops on it keep it until their paid time ends.",
+        "restore": "Bring it back",
+        "restoreLead": "This plan is retired: it isn’t shown or given. Brought back, it is as before."
+      },
+      "errors": {
+        "empty": "Write the name in Arabic.",
+        "tooLong": "At most {max} characters.",
+        "price": "A price in riyals, more than 0, or empty.",
+        "number": "A whole number from {min} to {max}, or empty for no limit.",
+        "extraWithoutNumber": "Give the number included first: an extra is beyond it.",
+        "notFound": "This plan was not found."
+      }
     }
   },
   "subscription": {
@@ -3735,7 +3836,6 @@
       "title": "How to subscribe",
       "lead": "Pay by bank transfer, then send us the receipt. The Khayt team opens your shop once the payment is confirmed.",
       "early": "Paying before your time ends adds to it: no day is lost.",
-      "prices": "The price",
       "month": "A month",
       "year": "A year",
       "vat": "VAT included",
@@ -3758,7 +3858,19 @@
       "after": "Once the payment is confirmed, your shop opens at once, with everything as you left it.",
       "questions": "A question? Write to us",
       "questionsSubject": "Question about the Khayt subscription: {shop}",
-      "contact": "Contact us"
+      "contact": "Contact us",
+      "plans": "Choose a plan",
+      "plansLead": "Prices for your shop as it is now, VAT included.",
+      "yours": "Your plan",
+      "chosen": "Chosen",
+      "forShop": "The price covers what you have open: {items}.",
+      "fitsNot": "Covers less than you have open: {items}.",
+      "askFirst": "This plan’s price is on request: ask us for it first.",
+      "askPrice": "Ask for its price",
+      "askSubject": "Khayt plan {plan}: {shop}",
+      "askMessage": "Hello, we’d like the price of the {plan} plan for {shop}.",
+      "messagePlan": "Hello, here is the transfer receipt for the Khayt subscription of {shop}, on the {plan} plan.",
+      "amount": "Transfer the amount"
     },
     "banner": {
       "label": "Your subscription",
@@ -3776,7 +3888,54 @@
       "paid": "Subscribed until {date}.",
       "demo": "Khayt’s demo shop has no subscription.",
       "how": "How to subscribe",
-      "renew": "Renew the subscription"
+      "renew": "Renew or change the plan",
+      "plan": "Plan: {plan}",
+      "trialFree": "During the free days everything is open, without limits.",
+      "yourPlan": "Your plan, {plan}",
+      "yourPlanNone": "Your plan",
+      "change": "Change the plan"
     }
+  },
+  "packs": {
+    "items": {
+      "pointsOfSale": "Points of sale",
+      "workshops": "Workshops",
+      "team": "Team",
+      "tablets": "Workshop tablets"
+    },
+    "count": {
+      "pointsOfSale": "{count, plural, one {# point of sale} other {# points of sale}}",
+      "workshops": "{count, plural, =0 {No workshop} one {# workshop} other {# workshops}}",
+      "team": "{count, plural, one {# person on the team} other {# people on the team}}",
+      "tablets": "{count, plural, =0 {No workshop tablet} one {# workshop tablet} other {# workshop tablets}}"
+    },
+    "unlimited": {
+      "pointsOfSale": "Points of sale without limit",
+      "workshops": "Workshops without limit",
+      "team": "A team of any size",
+      "tablets": "Workshop tablets without limit"
+    },
+    "included": "Includes {what}",
+    "extra": {
+      "pointsOfSale": "each more point of sale {price}",
+      "workshops": "each more workshop {price}"
+    },
+    "month": "{price} a month",
+    "year": "{price} a year",
+    "onRequest": "Price on request",
+    "used": "{used} of {limit}",
+    "usedFree": "{used}, no limit",
+    "full": "Full",
+    "refused": {
+      "pointsOfSale": "Your plan covers {limit, plural, one {# point of sale} other {# points of sale}}, and they are open. To open another, change the plan.",
+      "workshops": "Your plan covers {limit, plural, =0 {no workshop} one {# workshop, and it is open} other {# workshops, and they are open}}. To open another, change the plan.",
+      "team": "Your plan covers {limit, plural, one {# person on the team} other {# people on the team}}, all active. To add another, change the plan.",
+      "tablets": "Your plan covers {limit, plural, =0 {no workshop tablet} one {# workshop tablet, and it is set up} other {# workshop tablets, all set up}}. To set up another, change the plan."
+    },
+    "extraOnly": {
+      "pointsOfSale": "Each point of sale {price}",
+      "workshops": "Each workshop {price}"
+    },
+    "either": "{first} or {second}"
   }
 }

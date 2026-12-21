@@ -24,6 +24,7 @@ import { pinHash } from './auth/pin-hash';
 import { db } from './db';
 import { env, secureCookies } from './env';
 import { isUuid } from './ids';
+import { overLimit, type PlanLimit } from './limits';
 import type { ProductionActor, StaffName } from './production';
 import { withTenant } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
@@ -49,7 +50,7 @@ const pinHashOf = (staffId: string, pin: string) => pinHash(env().AUTH_SECRET, s
 
 /* ---------- setting a tablet up ---------- */
 
-export type CreateDeviceResult = { ok: true; token: string } | { ok: false; reason: 'name' };
+export type CreateDeviceResult = { ok: true; token: string } | { ok: false; reason: 'name' } | ({ ok: false } & PlanLimit);
 
 /** Registers a workshop tablet for the shop; the token is what its cookie holds. The owner only. */
 export async function createDevice(viewer: Viewer, typedName: string): Promise<CreateDeviceResult> {
@@ -57,21 +58,25 @@ export async function createDevice(viewer: Viewer, typedName: string): Promise<C
   const name = typedName.trim().replace(/\s+/g, ' ');
   if (!name || name.length > DEVICE_NAME_MAX) return { ok: false, reason: 'name' };
   const token = newToken();
-  await withTenant(viewer.tenantId, async (tx) => {
+  // The shop's plan may cover no more tablets (decision 317).
+  const over = await withTenant(viewer.tenantId, async (tx) => {
+    const refused = await overLimit(tx, viewer.tenantId, 'tablets');
+    if (refused) return refused;
     const device = await tx.workshopDevice.create({
       data: { name, tokenHash: tokenHash(token), setUpById: viewer.staffId, expiresAt: new Date(Date.now() + DEVICE_IDLE_DAYS * DAY_MS) },
       select: { id: true },
     });
     await audit(tx, { actorId: viewer.staffId, action: 'device.set_up', entity: 'workshop_device', entityId: device.id, after: { name } });
+    return null;
   });
-  return { ok: true, token };
+  return over ? { ok: false, ...over } : { ok: true, token };
 }
 
 /**
  * Makes this browser the shop's workshop tablet. Only the owner does it; the caller then ends the
  * owner's own session on this device, so the shared tablet keeps none of the owner's powers.
  */
-export async function setUpDevice(viewer: Viewer, typedName: string): Promise<{ ok: true } | { ok: false; reason: 'name' }> {
+export async function setUpDevice(viewer: Viewer, typedName: string): Promise<{ ok: true } | Exclude<CreateDeviceResult, { ok: true }>> {
   const created = await createDevice(viewer, typedName);
   if (!created.ok) return created;
   (await cookies()).set(DEVICE_COOKIE, created.token, {

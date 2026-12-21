@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
+import { PlanRoom } from '@/components/subscription/PlanRoom';
 import { CheckboxField, SubmitButton, TextField } from '@/components/forms/fields';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card, DefinitionList } from '@/components/ui/Card';
@@ -12,6 +13,7 @@ import { PERCENT_SETTINGS, type PercentSetting } from '@/domain/settings';
 import { formatWeekday } from '@/i18n/format';
 import { localName, ltr } from '@/i18n/text';
 import { listBranches } from '@/server/branches';
+import { planUse } from '@/server/limits';
 import { getOrderSettings } from '@/server/settings';
 import { requireSection } from '@/server/viewer';
 import { saveOrderRulesAction } from '../actions';
@@ -25,13 +27,16 @@ const HINTS = { depositPercent: 'depositHint', rushPercent: 'rushPercentHint', r
   string
 >;
 
+/** What a plan counts of the branches: showrooms open are its points of sale, workshop branches its workshops (decision 322). */
+const BRANCH_ITEMS = ['pointsOfSale', 'workshops'] as const;
+
 /** A Sunday: day n of the week is n days after it (weekday names come from the browser's calendar data). */
 const A_SUNDAY = '2026-12-20';
 
 /** Branches and rules: a card per branch, then the shop's rules for tax, orders and the working week. */
 export default async function BranchesPage({ searchParams }: { searchParams: Promise<{ added?: string }> }) {
   const viewer = await requireSection('settings');
-  const [t, locale, branches, rules] = await Promise.all([getTranslations(), getLocale(), listBranches(viewer), getOrderSettings(viewer)]);
+  const [t, locale, branches, rules, use] = await Promise.all([getTranslations(), getLocale(), listBranches(viewer), getOrderSettings(viewer), planUse(viewer)]);
   const added = (await searchParams).added === '1';
 
   return (
@@ -42,10 +47,14 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
             {t('branches.form.created')}
           </p>
         ) : null}
-        <ButtonLink href="/settings/branches/new" variant="primary" className="ms-auto">
-          <Icon name="plus" />
-          {t('branches.add')}
-        </ButtonLink>
+        <div className="ms-auto">
+          <PlanRoom use={use} items={BRANCH_ITEMS}>
+            <ButtonLink href="/settings/branches/new" variant="primary">
+              <Icon name="plus" />
+              {t('branches.add')}
+            </ButtonLink>
+          </PlanRoom>
+        </div>
       </div>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,380px),1fr))] items-start gap-4">
         {branches.map((b) => {

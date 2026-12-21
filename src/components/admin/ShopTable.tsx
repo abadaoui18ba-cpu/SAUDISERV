@@ -7,15 +7,17 @@ import { shopAccess } from '@/domain/subscription';
 import { formatDate } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import type { AdminShop } from '@/server/admin/shops';
+import { listPacks } from '@/server/subscription';
 import { contactOf, PLAN_TONE, STATE_TONE } from './text';
 
 /**
  * Shops in a table (the overview's newest, the shops list): each opens on its page. Figures only:
  * its owner, when it was made and last used, its customers, orders and team, its state, and where
- * it stands with its subscription, until when.
+ * it stands with its subscription, on which plan, until when.
  */
 export async function ShopTable({ rows, label, now }: { rows: AdminShop[]; label: string; now: Date }) {
-  const [t, root, locale] = await Promise.all([getTranslations('admin'), getTranslations(), getLocale()]);
+  const [t, root, locale, packs] = await Promise.all([getTranslations('admin'), getTranslations(), getLocale(), listPacks('all')]);
+  const packName = new Map(packs.map((p) => [p.id, localName(locale, p.nameAr, p.nameEn)]));
   const num = 'n';
   return (
     <div role="region" aria-label={label} tabIndex={0} className="-mx-4 -mb-4 overflow-x-auto border-t border-line">
@@ -85,6 +87,7 @@ export async function ShopTable({ rows, label, now }: { rows: AdminShop[]; label
                   {plan ? (
                     <span className="flex flex-col items-start gap-0.5">
                       <Chip tone={PLAN_TONE[plan]}>{t(`plans.${plan}`)}</Chip>
+                      {s.packId && packName.has(s.packId) ? <bdi className="text-[12.5px] font-semibold">{packName.get(s.packId)}</bdi> : null}
                       {until ? <span className="text-[12px] text-muted">{t(plan === 'locked' ? 'shops.list.since' : 'shops.list.until', { date: formatDate(until, locale) })}</span> : null}
                     </span>
                   ) : (

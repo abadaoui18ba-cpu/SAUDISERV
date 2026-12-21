@@ -12,6 +12,7 @@ import {
   type ShopFilter,
   type ShopUse,
 } from '@/domain/admin';
+import type { PackCounts, PackLimits } from '@/domain/packs';
 import type { Role } from '@/domain/roles';
 import type { Admin } from '../admins';
 import { audit } from '../audit';
@@ -46,6 +47,11 @@ export interface AdminShop extends ShopUse {
   designs: number;
   orders30: number;
   messages30: number;
+  /** Its plan (decision 319) and what it paid for; none before its first payment */
+  packId: string | null;
+  paid: PackLimits;
+  /** What it has open of what a plan covers */
+  counts: PackCounts;
 }
 
 type FigureRow = {
@@ -58,13 +64,21 @@ type FigureRow = {
   trial_starts_at: Date;
   trial_ends_at: Date;
   paid_until: Date | null;
+  pack_id: string | null;
+  pack_points_of_sale: number | null;
+  pack_workshops: number | null;
+  pack_team: number | null;
+  pack_tablets: number | null;
   owner_id: string | null;
   owner_name: string | null;
   owner_email: string | null;
   owner_mobile: string | null;
   branches: number;
+  points_of_sale: number;
+  workshops: number;
   team: number;
   joined: number;
+  tablets: number;
   customers: number;
   designs: number;
   orders: number;
@@ -107,7 +121,17 @@ async function figures(only: string | null): Promise<AdminShop[]> {
     messages30: r.messages_30,
     lastActionAt: r.last_action,
     lastSeenAt: r.last_seen,
+    packId: r.pack_id,
+    paid: { pointsOfSale: r.pack_points_of_sale, workshops: r.pack_workshops, team: r.pack_team, tablets: r.pack_tablets },
+    counts: { pointsOfSale: r.points_of_sale, workshops: r.workshops, team: r.team, tablets: r.tablets },
   }));
+}
+
+/** What a shop has open of what a plan covers (a refusal names how many); null when there is no such shop. */
+export async function shopOpen(shopId: string): Promise<PackCounts | null> {
+  if (!isUuid(shopId)) return null;
+  const [shop] = await figures(shopId);
+  return shop?.counts ?? null;
 }
 
 /** Every shop, newest first: the overview and the export. */
@@ -124,19 +148,38 @@ export interface ShopList {
   counts: Record<ShopFilter, number>;
 }
 
-type ShopSearch = { filter: ShopFilter; search: string | undefined };
+/** A filter, a search, and a plan (the shops on it, from the plans' list: decision 319). */
+type ShopSearch = { filter: ShopFilter; search: string | undefined; pack?: string | null };
 
 /** The shops a filter shows, then those a search finds by the shop's and its owner's names, address and number. */
 function matching(all: AdminShop[], input: ShopSearch, now: Date): AdminShop[] {
   const query = adminQuery(input.search);
-  return all.filter((s) => shopInFilter(s, input.filter, now) && (!query || matchesQuery(query, [s.nameAr, s.nameEn, s.ownerName, s.ownerEmail, s.ownerMobile])));
+  return all.filter(
+    (s) =>
+      shopInFilter(s, input.filter, now) &&
+      (!input.pack || s.packId === input.pack) &&
+      (!query || matchesQuery(query, [s.nameAr, s.nameEn, s.ownerName, s.ownerEmail, s.ownerMobile])),
+  );
 }
 
-/** One page of the shops list, with how many shops each filter shows. */
+/** One page of the shops list, with how many shops each filter shows (on the plan, when one is chosen). */
 export async function listShops(input: ShopSearch & { page: number }, now: Date = new Date()): Promise<ShopList> {
-  const all = await figures(null);
+  const all = (await figures(null)).filter((s) => !input.pack || s.packId === input.pack);
   const counts = Object.fromEntries(SHOP_FILTERS.map((f) => [f, all.filter((s) => shopInFilter(s, f, now)).length])) as Record<ShopFilter, number>;
   return { ...pageSlice(matching(all, input, now), input.page), counts };
+}
+
+/** How many shops each plan has, and how many of those are open on it now (paid time running). */
+export async function shopsPerPack(now: Date = new Date()): Promise<Map<string, { all: number; paying: number }>> {
+  const per = new Map<string, { all: number; paying: number }>();
+  for (const s of await figures(null)) {
+    if (!s.packId) continue;
+    const n = per.get(s.packId) ?? { all: 0, paying: 0 };
+    n.all += 1;
+    if (!s.isDemo && s.paidUntil && s.paidUntil > now) n.paying += 1;
+    per.set(s.packId, n);
+  }
+  return per;
 }
 
 /** Every shop the list shows for a filter and a search, for its spreadsheet file. */

@@ -1,15 +1,26 @@
 'use server';
 
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { countText } from '@/components/leads/text';
 import { NOTE_MAX, REASON_MAX } from '@/domain/admin';
+import { checkPack, EXTRA_ITEMS, PACK_FIELDS, type ExtraItem, type PackField } from '@/domain/packs';
 import { toLatinDigits } from '@/domain/phone';
 import { BANK_TEXT_MAX, checkSettings, EXTRA_DAYS, isPeriod, REFERENCE_MAX, SETTINGS_FIELDS, type SettingsField } from '@/domain/subscription';
 import { confirmAccountAddress, disableAccount, emailPasswordLink, enableAccount, signOutEverywhere, type AccountChange } from '@/server/admin/accounts';
-import { addShopNote, pauseShop, resumeShop, type ShopChange } from '@/server/admin/shops';
-import { addFreeDays, confirmPayment, saveSubscriptionSettings, type SubscriptionChange } from '@/server/admin/subscription';
+import { addShopNote, pauseShop, resumeShop, shopOpen, type ShopChange } from '@/server/admin/shops';
+import {
+  addFreeDays,
+  changePlan,
+  confirmPayment,
+  retirePack,
+  savePack,
+  saveSubscriptionSettings,
+  type PlanChoice,
+  type PlanRefusal,
+  type SubscriptionChange,
+} from '@/server/admin/subscription';
 import { requireAdmin } from '@/server/admins';
 import { isUuid } from '@/server/ids';
 
@@ -103,8 +114,6 @@ async function planRefused(result: Extract<SubscriptionChange, { ok: false }>, v
   switch (result.reason) {
     case 'days':
       return { status: 'error', errors: { days: t('days', { min: EXTRA_DAYS.min, max: EXTRA_DAYS.max }) }, values };
-    case 'reference':
-      return { status: 'error', errors: { reference: t('tooLong', { max: countText(REFERENCE_MAX) }) }, values };
     case 'demo':
       return { status: 'error', message: t('demoPlan'), values };
     case 'paid':
@@ -114,19 +123,66 @@ async function planRefused(result: Extract<SubscriptionChange, { ok: false }>, v
   }
 }
 
-/** A payment the shop's transfer brought: a month or a year, following on from its free days or paid time. */
+/** Why a payment or a plan change was refused, on its field when it has one. */
+async function packRefused(result: PlanRefusal, values: Record<string, string>): Promise<FormState> {
+  const [t, items, count] = await Promise.all([getTranslations('admin.errors'), getTranslations('packs.items'), getTranslations('packs.count')]);
+  switch (result.reason) {
+    case 'reference':
+      return { status: 'error', errors: { reference: t('tooLong', { max: countText(REFERENCE_MAX) }) }, values };
+    case 'pack':
+      return { status: 'error', errors: { packId: t('pack') }, values };
+    case 'numbers':
+      return {
+        status: 'error',
+        errors: Object.fromEntries(Object.entries(result.problems).map(([item, p]) => [item, t('numbers', { item: items(item as ExtraItem), min: p.min })])),
+        values,
+      };
+    case 'over': {
+      const counts = await shopOpen(values.shopId ?? '');
+      const list = result.items.map((item) => count(item, { count: counts?.[item] ?? 0 }));
+      return { status: 'error', message: t('over', { items: new Intl.ListFormat(await getLocale(), { type: 'conjunction' }).format(list) }), values };
+    }
+    case 'demo':
+      return { status: 'error', message: t('demoPlan'), values };
+    case 'notPaid':
+      return { status: 'error', message: t('notPaid'), values };
+    case 'notFound':
+      return { status: 'error', message: t('notFound'), values };
+  }
+}
+
+/** The plan and numbers a form chose: the plan's id, and the numbers as typed. */
+function planChoiceOf(data: FormData): { choice: PlanChoice; values: Record<string, string> } {
+  const numbers = Object.fromEntries(EXTRA_ITEMS.map((item) => [item, typed(data, item)])) as Record<ExtraItem, string>;
+  const packId = typed(data, 'packId');
+  return { choice: { packId, numbers }, values: { packId, ...numbers } };
+}
+
+/** A payment the shop's transfer brought (decision 315): on a plan and its numbers, for a month or a year, following on from its free days or paid time. */
 export async function confirmPaymentAction(_: FormState, data: FormData): Promise<FormState> {
   const admin = await requireAdmin();
   const shopId = idOf(data, 'shopId');
   const period = data.get('period');
   const reference = typed(data, 'reference');
+  const { choice, values } = planChoiceOf(data);
   if (!isPeriod(period)) {
     const t = await getTranslations('admin.errors');
-    return { status: 'error', errors: { period: t('period') }, values: { reference } };
+    return { status: 'error', errors: { period: t('period') }, values: { ...values, reference } };
   }
-  const result = await confirmPayment(admin, shopId, period, reference);
-  if (!result.ok) return planRefused(result, { reference, period });
+  const result = await confirmPayment(admin, shopId, period, choice, reference);
+  if (!result.ok) return packRefused(result, { ...values, shopId, reference, period });
   redirect(`/admin/shops/${shopId}?done=paid#plan`);
+}
+
+/** Another plan, or other numbers, for a shop whose paid time runs (decision 316). */
+export async function changePlanAction(_: FormState, data: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const shopId = idOf(data, 'shopId');
+  const reference = typed(data, 'reference');
+  const { choice, values } = planChoiceOf(data);
+  const result = await changePlan(admin, shopId, choice, reference);
+  if (!result.ok) return packRefused(result, { ...values, shopId, reference });
+  redirect(`/admin/shops/${shopId}?done=planChanged#plan`);
 }
 
 /** Free days for a shop with no paid time running. */
@@ -140,7 +196,7 @@ export async function addFreeDaysAction(_: FormState, data: FormData): Promise<F
   redirect(`/admin/shops/${shopId}?done=daysAdded#plan`);
 }
 
-/** Khayt's prices, bank account and contact, as shops see them on their subscription page. */
+/** Khayt's bank account and contact, as shops see them on their subscription page. */
 export async function subscriptionSettingsAction(_: FormState, data: FormData): Promise<FormState> {
   const admin = await requireAdmin();
   const values = Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, typed(data, field)])) as Record<SettingsField, string>;
@@ -153,5 +209,33 @@ export async function subscriptionSettingsAction(_: FormState, data: FormData): 
     return { status: 'error', errors, values };
   }
   await saveSubscriptionSettings(admin, checked.settings);
-  redirect('/admin/subscription?done=saved');
+  redirect('/admin/subscription?done=saved#details');
+}
+
+/** A plan made (id null) or changed (decisions 312 to 314), from the console's plan form. */
+export async function savePackAction(id: string | null, _: FormState, data: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const values = Object.fromEntries(PACK_FIELDS.map((field) => [field, typed(data, field)])) as Record<PackField, string>;
+  const shown = data.get('shown') === 'on';
+  const checked = checkPack(values, shown);
+  if (!checked.ok) {
+    const t = await getTranslations('admin.packs.errors');
+    const errors = Object.fromEntries(
+      Object.entries(checked.problems).map(([field, p]) => [
+        field,
+        p.problem === 'tooLong' ? t('tooLong', { max: countText(p.max ?? 0) }) : p.problem === 'number' ? t('number', { min: p.min ?? 0, max: countText(p.max ?? 0) }) : t(p.problem),
+      ]),
+    );
+    return { status: 'error', errors, values: { ...values, shown: shown ? 'on' : '' } };
+  }
+  const result = await savePack(admin, id, checked.pack);
+  if (!result.ok) return { status: 'error', message: (await getTranslations('admin.packs.errors'))('notFound'), values };
+  redirect(`/admin/subscription/plans/${result.id}?done=planSaved`);
+}
+
+/** A plan retired, or brought back (decision 314). */
+export async function retirePackAction(id: string, retire: boolean): Promise<void> {
+  const admin = await requireAdmin();
+  await retirePack(admin, id, retire);
+  redirect(`/admin/subscription/plans/${id}?done=${retire ? 'retired' : 'restored'}`);
 }
