@@ -1,5 +1,5 @@
 import { expect, test } from './support/test';
-import { codeIn, lastText, resetLink, savedPreferences, testEmail, testMobile, textsTo } from './support/db';
+import { codeIn, emailsTo, lastEmail, lastText, passwordLinkIn, resetLink, savedPreferences, testEmail, testMobile, textsTo, unconfirm } from './support/db';
 import { arabicDigits, expectNoSidewaysScroll, signInOnAnotherDevice, signInWithPassword, signOut, signUpNewShop, signUpWithEmailAccount } from './support/flows';
 
 // Each test below starts its own shop with a new number or email address, through the real screens.
@@ -52,6 +52,24 @@ test('a new shop signs up with a name, the shop’s name, an email address and a
   // An address is one account whatever its letters' case.
   await page.getByLabel('البريد الإلكتروني').fill(account.email.toUpperCase());
   await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+
+  // The address is confirmed first (decision 267): a code went to it, and nothing else opens until it is typed.
+  await expect(page).toHaveURL(/\/confirm$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('أكّد بريدك الإلكتروني');
+  await expect(page.getByText(/أرسلنا رمزاً من 6 أرقام إلى/)).toContainText(account.email);
+  await expectNoSidewaysScroll(page);
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/confirm$/);
+  const email = await lastEmail(account.email);
+  const code = codeIn(email.body);
+  expect(email.subject).toBe(`رمز التأكيد في خيط: ${code}`);
+  expect(email.body).toContain(`مرحباً ${account.name}،`);
+  await page.getByLabel('الرمز', { exact: true }).fill(`${(Number(code[0]) + 1) % 10}${code.slice(1)}`);
+  await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
+  await expect(page.getByText('الرمز غير صحيح. بقيت 4 محاولات.')).toBeVisible();
+  // Typed on an Arabic keyboard, the right code still works.
+  await page.getByLabel('الرمز', { exact: true }).fill(arabicDigits(code));
+  await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'ابدأ من هنا' })).toBeVisible();
   await expectNoSidewaysScroll(page);
@@ -91,15 +109,113 @@ test('a new shop signs up with a name, the shop’s name, an email address and a
   await signInWithPassword(page, account);
   await expect(page).toHaveURL(/\/dashboard$/);
 
-  // Forgotten passwords go through Khayt's team.
+  // A forgotten password gets a link by email (its own test below).
   await signOut(page);
   await page.getByRole('link', { name: 'نسيت كلمة المرور؟' }).click();
   await expect(page).toHaveURL(/\/sign-in\/forgot$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('نسيت كلمة المرور');
-  await expect(page.getByText(/اطلب الرابط من فريق خيط/)).toBeVisible();
+  await expect(page.getByText('اكتب البريد الإلكتروني لحسابك، وسنرسل إليه رابطاً تختار به كلمة مرور جديدة.')).toBeVisible();
   await expectNoSidewaysScroll(page);
   await page.getByRole('link', { name: 'رجوع إلى الدخول' }).click();
   await expect(page).toHaveURL(/\/sign-in$/);
+});
+
+test('a forgotten password: the page emails a link that sets a new password once, and confirms the address', async ({ page, browser, csp }, info) => {
+  const account = { name: 'منيرة', email: testEmail(info.workerIndex), password: `صوف-${info.workerIndex}-kh2026` };
+  await signUpWithEmailAccount(page, account, 'خياط النسيان');
+  await signOut(page);
+  // An account made before Khayt sent emails: its address was never confirmed.
+  await unconfirm(account.email);
+
+  await page.getByRole('link', { name: 'نسيت كلمة المرور؟' }).click();
+  await expect(page).toHaveURL(/\/sign-in\/forgot$/);
+  await page.getByRole('button', { name: 'أرسل الرابط' }).click();
+  await expect(page.getByText('هذه الخانة مطلوبة.')).toBeVisible();
+  // The same answer for an address no account has, and nothing is sent.
+  const sent = page.getByText(/^إن كان لهذا البريد حساب فقد أرسلنا إليه رابطاً/);
+  const nobody = testEmail(info.workerIndex);
+  await page.getByLabel('البريد الإلكتروني').fill(nobody);
+  await page.getByRole('button', { name: 'أرسل الرابط' }).click();
+  await expect(sent).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  expect(await emailsTo(nobody)).toBe(0);
+
+  await page.getByLabel('البريد الإلكتروني').fill(account.email);
+  await page.getByRole('button', { name: 'أرسل الرابط' }).click();
+  const email = await lastEmail(account.email);
+  expect(email.subject).toBe('اختر كلمة مرور جديدة لحسابك في خيط');
+  expect(email.body).toContain(account.email);
+  const link = passwordLinkIn(email.body);
+
+  // Opened on another device: the new password signs in there, every other device is signed out.
+  const other = await browser.newPage();
+  csp.watch(other.context());
+  await other.goto(link);
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('اختر كلمة مرور جديدة');
+  await expectNoSidewaysScroll(other);
+  await other.getByLabel('كلمة المرور الجديدة', { exact: true }).fill('a new long password');
+  await other.getByRole('button', { name: 'احفظ وادخل' }).click();
+  // Only the address's inbox had the link: it is confirmed, so the shop opens.
+  await expect(other).toHaveURL(/\/dashboard$/);
+
+  // Spent: its page offers a new one.
+  await other.goto(link);
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('رابط كلمة المرور هذا لم يعد يعمل');
+  await expect(other.getByText('الرابط يعمل مرة واحدة خلال ساعة واحدة من إرساله. اطلب رابطاً جديداً.')).toBeVisible();
+  await other.getByRole('link', { name: 'اطلب رابطاً جديداً' }).click();
+  await expect(other).toHaveURL(/\/sign-in\/forgot$/);
+  await other.close();
+
+  await signInWithPassword(page, { email: account.email, password: 'a new long password' });
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test('an account made before Khayt sent emails confirms its address at its next visit, correcting a mistyped one', async ({ page }, info) => {
+  const typo = testEmail(info.workerIndex);
+  const right = testEmail(info.workerIndex);
+  const account = { name: 'بدر', email: typo, password: `كتان-${info.workerIndex}-kh2026` };
+  await signUpWithEmailAccount(page, account, 'خياط بدر');
+  await unconfirm(typo);
+
+  // Every page of the shop, and its files, wait for the address (decision 267); opening one sends nothing.
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/confirm$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('أكّد بريدك الإلكتروني');
+  await expect(page.getByText(/^قبل أن تكمل، أكّد أن/)).toContainText(typo);
+  await expectNoSidewaysScroll(page);
+  for (const path of ['/customers', '/account', '/sign-in', '/sign-up', '/']) {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/confirm$/);
+  }
+  expect((await page.request.get('/api/shop/logo')).status()).toBe(404);
+  expect(await emailsTo(typo)).toBe(0);
+
+  await page.getByRole('button', { name: 'أرسل الرمز' }).click();
+  await expect(page.getByText(/^أرسلنا رمزاً من 6 أرقام إلى/)).toContainText(typo);
+  await expect(page.getByText('لم تجده في البريد الوارد بعد دقيقة؟ ابحث في مجلد الرسائل غير المرغوب فيها.')).toBeVisible();
+  expect(await emailsTo(typo)).toBe(1);
+
+  // The address was mistyped: corrected with the account's password, the next code goes to the right one at once.
+  await page.getByText('البريد غير صحيح؟').click();
+  await page.getByLabel('البريد الإلكتروني الصحيح').fill(right);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill('not the password');
+  await page.getByRole('button', { name: 'غيّره وأرسل الرمز' }).click();
+  await expect(page.getByText('كلمة المرور الحالية غير صحيحة.')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'غيّره وأرسل الرمز' }).click();
+  await expect(page.getByText(/^أرسلنا رمزاً إلى/)).toContainText(right);
+  await expect(page.getByText(/^أرسلنا رمزاً من 6 أرقام إلى/)).toContainText(right);
+  // The code that went to the mistyped address no longer works.
+  await page.getByLabel('الرمز', { exact: true }).fill(codeIn((await lastEmail(typo)).body));
+  await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
+  await expect(page.getByText(/^الرمز غير صحيح/)).toBeVisible();
+  await page.getByLabel('الرمز', { exact: true }).fill(codeIn((await lastEmail(right)).body));
+  await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+
+  await page.goto('/account');
+  await expect(page.getByRole('region', { name: 'الحساب' })).toContainText(right);
 });
 
 test('a link from Khayt’s team sets a new password once, and signs every other device out', async ({ page, browser, csp }, info) => {
@@ -173,6 +289,20 @@ test('a person signs in with a code sent by text message, then creates a shop', 
 
   await page.goto('/account');
   await expect(page.getByRole('region', { name: 'الحساب' })).toContainText(`${mobile.local.slice(0, 3)} ${mobile.local.slice(3, 6)} ${mobile.local.slice(6)}`);
+
+  // An email address and a password added to the account: the address is confirmed with an emailed code first.
+  const email = testEmail(info.workerIndex);
+  const card = page.getByRole('region', { name: 'كلمة المرور' });
+  await expect(card.getByText('سنرسل إلى البريد رمزاً لتأكيده، ويفتح «خيط» من جديد حين تكتبه.')).toBeVisible();
+  await card.getByLabel('البريد الإلكتروني').fill(email);
+  await card.getByLabel('كلمة المرور الجديدة', { exact: true }).fill(`ساتان-${info.workerIndex}-kh2026`);
+  await card.getByRole('button', { name: 'أضف البريد وكلمة المرور' }).click();
+  await expect(page).toHaveURL(/\/confirm$/);
+  await page.getByLabel('الرمز', { exact: true }).fill(codeIn((await lastEmail(email)).body));
+  await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await page.goto('/account');
+  await expect(page.getByRole('region', { name: 'الحساب' })).toContainText(email);
   await page.getByRole('button', { name: 'تسجيل الخروج' }).click();
   await expect(page).toHaveURL(/\/sign-in$/);
 });
@@ -227,6 +357,9 @@ test('the owner invites a person with a link; they make their account on it and 
   await theirs.getByLabel('البريد الإلكتروني').fill(leila.email);
   await theirs.getByLabel('كلمة المرور', { exact: true }).fill(leila.password);
   await theirs.getByRole('button', { name: 'أنشئ الحساب وانضم' }).click();
+  await expect(theirs).toHaveURL(/\/confirm$/);
+  await theirs.getByLabel('الرمز', { exact: true }).fill(codeIn((await lastEmail(leila.email)).body));
+  await theirs.getByRole('button', { name: 'تأكيد', exact: true }).click();
   await expect(theirs).toHaveURL(/\/dashboard$/);
   // The front desk's dashboard has the day's orders, but not the sales or the workshop.
   await expect(theirs.getByRole('heading', { level: 1 })).toHaveText(/ليلى/);

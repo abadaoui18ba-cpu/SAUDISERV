@@ -1,6 +1,6 @@
 /**
- * Before the browser tests: remove what earlier runs left (their shops, accounts, codes and
- * texts, and the customers they added to the demo shop, all under the test numbers and email
+ * Before the browser tests: remove what earlier runs left (their shops, accounts, codes, texts and
+ * emails, and the customers they added to the demo shop, all under the test numbers and email
  * addresses, with their stored files, and the browsers the visit tests recorded), so a run starts
  * clean and the limits per network address (sign-in codes, new accounts, wrong passwords) aren't
  * used up by earlier runs. Then check that the demo owner can sign in.
@@ -69,7 +69,7 @@ export default async function globalSetup(): Promise<void> {
     await c.query('DELETE FROM users WHERE mobile LIKE $1 OR email LIKE $2', [prefix, TEST_EMAIL_PATTERN]);
     await c.query('DELETE FROM auth_attempts WHERE address_hash = ANY($1)', [TEST_ADDRESSES.map((a) => keyedHash('address', a))]);
     await c.query('DELETE FROM sign_in_codes WHERE mobile LIKE $1', [prefix]);
-    await c.query('DELETE FROM dev_outbox WHERE to_number LIKE $1', [prefix]);
+    await c.query('DELETE FROM dev_outbox WHERE to_number LIKE $1 OR to_number LIKE $2', [prefix, TEST_EMAIL_PATTERN]);
     await c.query('DELETE FROM sessions WHERE user_agent = $1', [TEST_USER_AGENT]);
     // The browsers the visit tests recorded (with their pages), and the test accounts they made admins.
     await c.query('DELETE FROM visitors WHERE utm_source = $1', [TEST_VISIT_SOURCE]);

@@ -98,6 +98,34 @@ export async function lastText(e164: string, containing?: string): Promise<strin
   throw new Error(`No text message to ${e164}${containing ? ` containing ${containing}` : ''}`);
 }
 
+/** The last email the development outbox kept for an address (waiting up to 10 seconds for one): its subject and text. */
+export async function lastEmail(to: string, containing?: string): Promise<{ subject: string; body: string }> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const { rows } = await asOwner((c) =>
+      c.query<{ subject: string; body: string }>(
+        `SELECT subject, body FROM dev_outbox WHERE to_number = $1 AND channel = 'email' ORDER BY created_at DESC LIMIT 1`,
+        [to],
+      ),
+    );
+    if (rows[0] && (!containing || rows[0].body.includes(containing))) return rows[0];
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`No email to ${to}${containing ? ` containing ${containing}` : ''}`);
+}
+
+/** How many emails the development outbox kept for an address. */
+export async function emailsTo(to: string): Promise<number> {
+  const { rows } = await asOwner((c) => c.query<{ n: number }>(`SELECT count(*)::int AS n FROM dev_outbox WHERE to_number = $1 AND channel = 'email'`, [to]));
+  return rows[0]?.n ?? 0;
+}
+
+/** The link to choose a new password in an email. */
+export function passwordLinkIn(text: string): string {
+  const url = /https?:\/\/\S+\/password\/[\w-]+/.exec(text)?.[0];
+  if (!url) throw new Error(`No link in: ${text}`);
+  return new URL(url).pathname;
+}
+
 /** How many texts the development provider kept for a number. */
 export async function textsTo(e164: string): Promise<number> {
   const { rows } = await asOwner((c) => c.query<{ n: number }>('SELECT count(*)::int AS n FROM dev_outbox WHERE to_number = $1', [e164]));
@@ -171,18 +199,23 @@ function passwordHash(password: string): string {
 
 /**
  * A new account with this email address and password, signed in, written straight into the
- * database as if the person had just signed up: for tests that need an account with a password
- * but aren't about the sign-up form (new accounts per network address are limited). Returns the
- * cookie's value.
+ * database as if the person had just signed up and confirmed the address: for tests that need an
+ * account with a password but aren't about the sign-up form (new accounts per network address are
+ * limited). Returns the cookie's value.
  */
 export async function newEmailAccountSession(account: { name: string; email: string; password: string }): Promise<string> {
   await asOwner((c) =>
     c.query(
-      'INSERT INTO users (id, email, name, password_hash, created_at, updated_at, last_sign_in_at) VALUES (gen_random_uuid(), $1, $2, $3, now(), now(), now())',
+      'INSERT INTO users (id, email, name, password_hash, email_verified_at, created_at, updated_at, last_sign_in_at) VALUES (gen_random_uuid(), $1, $2, $3, now(), now(), now(), now())',
       [account.email, account.name, passwordHash(account.password)],
     ),
   );
   return sessionFor(account.email);
+}
+
+/** Forgets that the account confirmed its address, as for an account made before Khayt sent emails. */
+export async function unconfirm(email: string): Promise<void> {
+  await asOwner((c) => c.query('UPDATE users SET email_verified_at = NULL WHERE email = $1', [email]));
 }
 
 /**
