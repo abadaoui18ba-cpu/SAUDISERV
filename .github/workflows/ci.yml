@@ -139,7 +139,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Check the server scripts
-        run: shellcheck deploy/setup-server.sh deploy/set-google.sh
+        run: shellcheck deploy/setup-server.sh deploy/set-google.sh deploy/set-email.sh
       - name: Build the tools image
         run: docker build --target tools --tag khayt-tools:ci .
       - name: Build the app image

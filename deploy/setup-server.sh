@@ -273,6 +273,8 @@ Shops sign up at https://$domain/sign-up with an email address and a password.
 An admin, who sees the visits:  cd $DIR && docker compose run --rm tools pnpm admin add you@example.com
 A forgotten password:           cd $DIR && docker compose run --rm tools pnpm account reset-link their@example.com
 "Continue with Google":         bash $DIR/deploy/set-google.sh
+Emails, with Resend:            bash $DIR/deploy/set-email.sh
+Confirm an address by hand:     cd $DIR && docker compose run --rm tools pnpm account confirm their@example.com
 Update to the latest version:   bash $DIR/deploy/setup-server.sh
 The app's log:                  cd $DIR && docker compose logs --tail 100 app
 Backups:                        $DIR/backups, every night, kept 30 days: copy them off this server too.
