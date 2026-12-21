@@ -26,7 +26,7 @@ export function eitherPrice(t: PackT, prices: PeriodPrices, locale: string): str
   return second ? t('either', { first: first ?? '', second }) : (first ?? '');
 }
 
-/** One item of a plan: "2 workshop tablets", "Points of sale without limit", or "Includes 1 point of sale, each more point of sale SAR 49 a month". */
+/** One item of a plan: "2 workshop tablets", "Points of sale without limit", or "Includes 1 point of sale, and SAR 49 a month for each extra one". */
 export function itemText(t: PackT, pack: Pick<Pack, 'limits' | 'extras'>, item: PackItem, locale: string): string {
   const limit = pack.limits[item];
   if (limit === null) return t(`unlimited.${item}`);

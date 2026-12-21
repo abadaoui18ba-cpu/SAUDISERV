@@ -3917,8 +3917,8 @@
     },
     "included": "Includes {what}",
     "extra": {
-      "pointsOfSale": "each more point of sale {price}",
-      "workshops": "each more workshop {price}"
+      "pointsOfSale": "and {price} for each extra one",
+      "workshops": "and {price} for each extra one"
     },
     "month": "{price} a month",
     "year": "{price} a year",

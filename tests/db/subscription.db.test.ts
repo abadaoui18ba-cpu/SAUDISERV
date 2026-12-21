@@ -115,7 +115,7 @@ async function newPack(admin: Admin, over: Partial<PackInput> = {}): Promise<str
   return saved.id;
 }
 
-/** "One workshop, several points of sale": 1 point of sale and 1 workshop included, each more point of sale 49 SAR a month, 490 a year. */
+/** "One workshop, several points of sale": 1 point of sale and 1 workshop included, each extra point of sale SAR 49 a month, SAR 490 a year. */
 const FLEXIBLE: Partial<PackInput> = {
   prices: { month: 19_900, year: 199_000 },
   limits: { pointsOfSale: 1, workshops: 1, team: 5, tablets: 1 },
