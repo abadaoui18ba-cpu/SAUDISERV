@@ -97,18 +97,21 @@ test.describe('a person’s visits', () => {
     expect((await page.goto('/admin/leads'))?.status()).toBe(404);
     await signInAsNewAccount(context, baseURL, mobile);
     await page.goto('/sign-in/shop');
-    await expect(page.getByRole('link', { name: 'الزيارات والعملاء المحتملون' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'إدارة خيط' })).toHaveCount(0);
     expect((await page.goto('/admin/leads'))?.status()).toBe(404);
     expect((await page.request.get(`/admin/leads/${visitor}`)).status()).toBe(404);
     expect((await page.request.get('/admin/leads/export?days=7')).status()).toBe(404);
     await expect.poll(() => pagesOf(visitor)).toEqual(['/', '/sign-in/shop']);
 
-    // `pnpm admin add` makes the account an admin; its way in is on the page for choosing a shop.
+    // `pnpm admin add` makes the account an admin; its way in is on the page for choosing a shop,
+    // to the console, one of whose sections is the visits.
     await asOwner((c) => c.query('INSERT INTO admins (mobile) VALUES ($1)', [mobile.e164]));
     try {
       await page.goto('/sign-in/shop');
       await expect.poll(() => pagesOf(visitor)).toEqual(['/', '/sign-in/shop', '/sign-in/shop']);
-      await page.getByRole('link', { name: 'الزيارات والعملاء المحتملون' }).click();
+      await page.getByRole('link', { name: 'إدارة خيط' }).click();
+      await expect(page).toHaveURL(/\/admin$/);
+      await page.getByRole('navigation', { name: 'أقسام الإدارة' }).getByRole('link', { name: 'الزيارات', exact: true }).click();
       await expect(page).toHaveURL(/\/admin\/leads$/);
       await expect(page).toHaveTitle(/الزيارات والعملاء المحتملون/);
       await expect(page.getByRole('heading', { level: 1 })).toHaveText('الزيارات والعملاء المحتملون');

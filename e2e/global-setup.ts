@@ -66,6 +66,8 @@ export default async function globalSetup(): Promise<void> {
     await c.query(`DELETE FROM orders WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM access_logs WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM customers WHERE id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
+    // What the test admins did in the console (admin.spec.ts): Khayt's own record keeps no test.
+    await c.query('DELETE FROM admin_events WHERE admin_id IN (SELECT id FROM users WHERE mobile LIKE $1 OR email LIKE $2)', [prefix, TEST_EMAIL_PATTERN]);
     await c.query('DELETE FROM users WHERE mobile LIKE $1 OR email LIKE $2', [prefix, TEST_EMAIL_PATTERN]);
     await c.query('DELETE FROM auth_attempts WHERE address_hash = ANY($1)', [TEST_ADDRESSES.map((a) => keyedHash('address', a))]);
     await c.query('DELETE FROM sign_in_codes WHERE mobile LIKE $1', [prefix]);
