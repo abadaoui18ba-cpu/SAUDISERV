@@ -60,7 +60,7 @@ export default async function DevOutboxPage({ searchParams }: { searchParams: Pr
                     {t('subject')}: {m.subject}
                   </p>
                 ) : null}
-                <p className="m-0 whitespace-pre-wrap" dir="auto" data-testid="outbox-body">
+                <p className="m-0 break-words whitespace-pre-wrap" dir="auto" data-testid="outbox-body">
                   {m.body}
                 </p>
                 {reports.length ? (

@@ -11,7 +11,7 @@ import { cleanCode } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
 import { ltr } from '@/i18n/text';
 import { changeAddressToConfirm } from '@/server/auth/accounts';
-import { confirmEmailCode, sendConfirmationCode, type SendCodeResult } from '@/server/auth/emails';
+import { confirmEmailCode, confirmState, sendConfirmationCode, type SendCodeResult } from '@/server/auth/emails';
 import { sessionToConfirm } from '@/server/auth/session';
 import { FormReader } from '@/server/form';
 import { clientAddress } from '@/server/request';
@@ -66,13 +66,14 @@ export async function confirmEmailAction(_: FormState, formData: FormData): Prom
   redirect(safeNext(formData.get('next')) ?? '/');
 }
 
-/** "Send the code", or "Send a new code". */
+/** "Send the code", or "Send a new code". The first code changes the page, whose lead says where it went; a new one is said here. */
 export async function sendEmailCodeAction(_: FormState, formData: FormData): Promise<FormState> {
   const session = await pending(formData);
+  const before = await confirmState(session.userId);
   const result = await sendConfirmationCode({ userId: session.userId, address: await clientAddress(), locale: await locale() });
   if (result.ok) {
     revalidatePath('/confirm');
-    return { status: 'success', message: (await getTranslations('auth.confirm'))('sent') };
+    return { status: 'success', message: before?.codeEndsAt ? (await getTranslations('auth.confirm'))('sent') : undefined };
   }
   if (result.reason === 'confirmed') redirect(safeNext(formData.get('next')) ?? '/');
   return { status: 'error', message: await codeRefusal(result) };
