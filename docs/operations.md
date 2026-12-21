@@ -244,6 +244,8 @@ Khayt's own team works in the admin console at `/admin` (decisions 278 to 291):
   sees the link), and **turn it off**: signed out everywhere, and every way of signing in says it is
   turned off, until it is turned on again. Admins' accounts, the admin's own included, can't be
   changed here.
+- **Subscription**: the prices, the bank account and the contact that shops see when they
+  subscribe (below).
 - **Visits**: the visits and leads below.
 - **Activity**: everything Khayt's team did in the console, with who, when and why; nobody can
   change it.
@@ -266,6 +268,45 @@ person signs up with that address: an account that already has it, and hasn't co
 added with a warning (whoever signed up first with the address may not own it). The person then
 signs in with that account as usual: a button on My account, and on the page for choosing a shop,
 opens the console.
+
+### Free days and subscriptions
+
+Every shop has 3 free days from the moment it is made (decisions 293 to 311). When they end, the
+shop locks: its team is sent to its subscription page, its workshop tablet and its messages to
+customers stop, and nothing is deleted. Its owner pays by bank transfer and sends Khayt the receipt;
+Khayt's team then opens the shop in the console. Khayt's demo shop never locks. Shops that existed
+before this update got their 3 days from the moment the update reached the server.
+
+Once, before the first shop subscribes, type what shops see on their subscription page in the
+console's **Subscription** section: the price of a month and of a year (in riyals, VAT included),
+the bank's name, the account holder's name, the IBAN, and the email address and WhatsApp number
+that receive the receipts. What is left empty doesn't show: without a price or an IBAN the page asks
+the owner to write to Khayt, and without an email address it uses `SUPPORT_EMAIL`. A change shows on
+every shop's page at once.
+
+When a shop's transfer arrives, open the shop in the console (Shops, then its name; the filters find
+the locked ones and those in their free days) and, under **Confirm a payment**, choose a month or a
+year and type the bank's reference. The shop opens at once. The time paid for follows on from what
+the shop already has (the rest of its free days or of its paid time), so paying early loses nothing.
+**Add free days** gives a shop with no paid time running 1 to 30 more days. Both are kept in
+Khayt's record (Activity), with the price at that moment and the dates. The console has no undo: a
+payment confirmed by mistake is taken back as the database's owner, putting the shop's paid time
+back to empty if it was its first payment, or to the date the payment before it ran to (both are in
+Khayt's record), with a note on the shop saying why. The shop's id is in its address in the console.
+On the server, from `/srv/khayt`:
+
+```bash
+docker compose run --rm tools sh -c 'psql "$DATABASE_OWNER_URL"'
+```
+
+```sql
+UPDATE tenants SET paid_until = NULL WHERE id = '<shop id>';  -- a renewal: SET paid_until = '<that date>'
+```
+
+The owner sees how long is left at the top of every page during the free days, and in the last 7
+days of a paid time. With emails on, a new account confirms its address (a code, or the button in
+the email) before its free days' welcome page; with emails off, the welcome page comes straight
+after sign-up.
 
 ### The visits
 
