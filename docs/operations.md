@@ -14,7 +14,7 @@ storage and the app listen on the server itself only. Every container starts aga
 
 On a new Ubuntu server (24.04 or 26.04, the plain system, without a web panel, which would hold ports
 80 and 443), in its terminal (in Hostinger: VPS, Manage, Web console), as root, with the domain name and, optionally, the email address of someone
-from Khayt's team who may see the visits ("Khayt's admins and the visits"):
+from Khayt's team who may open the admin console ("Khayt's admins and the console"):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/abadaoui18ba-cpu/SAUDISERV/main/deploy/setup-server.sh | bash -s -- usekhayt.com you@example.com
@@ -62,7 +62,7 @@ From `/srv/khayt`:
 ```bash
 docker compose ps                                                        # what runs
 docker compose logs --tail 100 app                                       # the app's log (also worker, proxy, db, storage)
-docker compose run --rm tools pnpm admin add you@example.com             # an admin for the visits (also list, remove)
+docker compose run --rm tools pnpm admin add you@example.com             # an admin, who opens the console at /admin (also list, remove)
 docker compose run --rm tools pnpm account reset-link their@example.com  # a new password for someone who forgot theirs
 docker compose run --rm tools pnpm account confirm their@example.com     # an address confirmed by hand ("Emails")
 grep DEV_OUTBOX_KEY .env                                                 # the key of /dev/outbox
@@ -224,13 +224,35 @@ UPDATE hijri_months SET starts_on = '2027-02-09' WHERE year = 1448 AND month = 9
 Eid al-Fitr is the first day of month 10 (Shawwal). Before 1461 AH ends, add the next years' rows
 the same way (`INSERT INTO hijri_months (year, month, starts_on) VALUES (...)`), one per month.
 
-## Khayt's admins and the visits
+## Khayt's admins and the console
 
-Khayt records the pages each browser opens and how long each stays on screen (decisions 232 to
-244). Only Khayt's admins see them, at `/admin/leads`: the visitors, where they came from, who made
-an account and a shop, each browser's pages, and a CSV export. An admin is an account, named by its
-email address (or by its mobile number, for an account made with a sign-in code), on a list that
-only these commands change (the app can read the list, never change it; decision 260):
+Khayt's own team works in the admin console at `/admin` (decisions 278 to 291):
+
+- **Overview**: the shops (new, active this week, quiet, paused), orders and messages in the last
+  30 days, the accounts (new, email to confirm, turned off), how far the shops made in the last 30
+  days got (a customer, an order, an invoice), and the shops to call: new ones still without an
+  order after 3 days, and ones that made orders and then went quiet. Khayt's demo shop is left out.
+- **Shops**: every shop with its owner, when it was made and last used, and its figures (never its
+  customers or its money); a search by the shop's or owner's name, address or number; filters; a CSV
+  file of what the list shows. A shop's page has its details and team, Khayt's notes about it (kept
+  as written), and **pausing**: with a reason only Khayt's team sees, its team can't open it, its
+  workshop tablet stops and its messages to customers don't go; its customers' links still work and
+  nothing is deleted. Resuming opens it again. The demo shop can't be paused.
+- **Accounts**: everyone who can sign in, with their shops; a search by name, address, number or
+  shop. An account's page shows how it signs in and where it is signed in, and can sign it out
+  everywhere, confirm its address by hand, email it a password link (with emails on; the admin never
+  sees the link), and **turn it off**: signed out everywhere, and every way of signing in says it is
+  turned off, until it is turned on again. Admins' accounts, the admin's own included, can't be
+  changed here.
+- **Visits**: the visits and leads below.
+- **Activity**: everything Khayt's team did in the console, with who, when and why; nobody can
+  change it.
+- **Admins**: the list, read only.
+
+Anyone who isn't an admin gets "not found" at every page of the console. An admin is an account,
+named by its email address (or by its mobile number, for an account made with a sign-in code), on a
+list that only these commands change, on the server (the app can read the list, never change it;
+decisions 260 and 286):
 
 ```bash
 pnpm admin add you@example.com     # with Docker: docker compose run --rm tools pnpm admin add you@example.com
@@ -243,7 +265,13 @@ choose it (it works once, for an hour; `pnpm account reset-link` makes another).
 person signs up with that address: an account that already has it, and hasn't confirmed it, is
 added with a warning (whoever signed up first with the address may not own it). The person then
 signs in with that account as usual: a button on My account, and on the page for choosing a shop,
-opens the visits. Anyone else gets "not found" there. The nightly retention job
+opens the console.
+
+### The visits
+
+Khayt records the pages each browser opens and how long each stays on screen (decisions 232 to
+244). The console's Visits section (`/admin/leads`) shows the visitors, where they came from, who
+made an account and a shop, each browser's pages, and a CSV export. The nightly retention job
 deletes each page 13 months after it was opened. The privacy notice tells visitors what is recorded
 and lets each browser stop it; requests about this record need a contact address, which Khayt
 doesn't publish yet.

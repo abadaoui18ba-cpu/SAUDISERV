@@ -19,6 +19,32 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | The server (Hostinger VPS, usekhayt.com) | Live at https://usekhayt.com |
 | Email and Google sign-up (the owner's request, after the server) | Done; live after the server's next update |
 | Emails: confirming an address, and a forgotten password (the owner's request) | Done; on the live site once the owner has a Resend account and runs `deploy/set-email.sh` |
+| Khayt's admin console: shops, accounts, activity (the owner's request) | Done; on the live site after the server's next update |
+
+## Khayt's admin console
+
+The owner's request (December 2026): a simple admin for a SaaS, to manage the clients and the users. Decisions 278 to 291; how to use it and who can is in docs/operations.md, "Khayt's admins and the console".
+
+**Works**
+- `/admin`, for Khayt's admins only (`pnpm admin add`, on the server): "Khayt admin" on My account and on the page for choosing a shop opens it. Six sections: Overview, Shops, Accounts, Visits (the leads screens, as before), Activity and Admins. Anyone else gets "not found" at every page, every action and the CSV file.
+- **Overview**: the shops (new in 30 days, active this week, quiet, paused), orders and customer messages in the last 30 days, the accounts (new, email to confirm, turned off), how far the shops made in the last 30 days got (a customer, an order, an invoice), the shops to call (new ones still without an order after 3 days; ones that made orders, then went quiet) with their owner's address or number, and the newest shops. Khayt's demo shop is left out of the figures. Each figure opens the list it counts.
+- **Shops**: every shop, newest first, with its owner, when it was made and last used, its customers, orders and team, and its state; a search by the shop's or owner's name, address or number; filters with their counts; 50 a page; a CSV file of what the list shows. Never a customer or money.
+- **A shop's page**: its figures, details (registration and VAT numbers, branches), team and their accounts; Khayt's notes (kept as written, with who and when); pausing, with a reason only Khayt's team sees: its team can't open it (the page for choosing a shop says it is paused and how to reach Khayt), its workshop tablet stops, its messages to customers don't go; its customers' links keep working and nothing is deleted. Resuming opens it again. The demo shop can't be paused. What Khayt's team did to the shop is at the bottom.
+- **Accounts**: everyone who can sign in, with their shops and state (admin, turned off, email to confirm); a search by name, address, number or shop; filters. **An account's page**: how it signs in, its shops, where it is signed in; sign it out everywhere, confirm its address by hand, email it a password link (with emails on; the admin never sees the link), and turn it off after a second step: signed out everywhere, and every way of signing in says it is turned off, until it is turned on again. Admins' accounts, the admin's own included, can't be changed here.
+- **Activity**: everything Khayt's team did in the console, newest first, with who, when, the reason and the devices signed out; also narrowed to one shop or account from their pages. The app can add to it, never change it.
+- **Admins**: the list, read only, with the commands that change it on the server.
+- Arabic and English, computer and phone.
+
+**Checked**
+- Lint and typecheck clean. Unit tests: 42 files, 571 tests (new, 31: shops' states, filters, the shops to call, activation, what can be done to an account, searches, notes and reasons). Database tests: 23 files, 308 tests (new, 15: the figures across shops without a customer or money; pausing and everything it stops; notes; turning an account off and on and what it refuses; signing out; confirming; the password email; the activity record; the overview; the CSV's shops; the admins list).
+- Browser flows: 126 (63 at 1440 px, 63 on a 390 px phone), 121 passed and 4 skipped as before, against the development server and the worker. In the whole run one payment test failed once on the phone: under the run’s load its handover took 4.9 s against a 5 s wait (the handover was recorded and its page then opened); run again alone it passed twice at each size. New (4, the console’s two flows at both sizes): the shops, closed to anyone else at every page and the CSV file; an admin finds a shop by its owner’s address, a note refused empty then added, a pause refused without a reason then made; its owner is sent to the page for choosing a shop, which says it is paused without the reason; resumed and open again; the record; English; the CSV. The accounts: found by their shop’s name, signed out everywhere and signing in again, turned off after the second step (cancelled first): their page goes to sign-in and their password to the turned-off page; turned on again; the record and the activity page; the admin’s own account and the admins page. The visits’ test now reaches the visits through the console.
+- Looked at in Arabic and English, at 1440 px and on a 390 px phone: the overview, the shops, a new shop's page and the demo shop's, the accounts, an account's page and its turning-off step, the activity and the admins. No sideways scroll.
+- Found and fixed while testing: the shops and accounts lists repeated the page's title (they now say how many they show); the overview's figures were one uneven block (now shops, then accounts); an owner's Arabic name sat at the far side of its cell in English; the visits' browser test still looked for the old "Visits and leads" button.
+
+**Not checked yet**
+- On the live site, until the server's next update (`bash /srv/khayt/deploy/setup-server.sh`).
+- Many shops: the lists are worked out from one query over every shop, which is quick for hundreds of shops; thousands would need the search and pages in the database.
+- A real phone, and Safari on an iPhone.
 
 ## Emails
 

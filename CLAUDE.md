@@ -24,7 +24,7 @@ There is no formatter: keep the code's style (single quotes, lines up to about 1
 
 Layout: `src/domain` pure business rules (unit-tested) · `src/server` data layer, auth and services (all tenant access goes through the scoped layer; Postgres row-level security is the second guard) · `src/app` routes and server actions · `src/components` UI · `src/worker` job worker · `e2e` Playwright flows.
 
-Multi-tenancy: every tenant-owned table has `tenant_id`, row-level security is enabled and forced, and the app connects as a role without BYPASSRLS. Use `withTenant()` for tenant data; global tables (users, sessions, sign-in codes, email codes, the counted password tries and sign-ups, the dev outbox) are only read by the auth module, and the visits tables (visitors, page_views, admins: Khayt's own record, decisions 232 to 244) only by `src/server/tracking.ts`, `src/server/leads.ts` and `src/server/admins.ts`. A customer link page knows only its token: `src/server/links.ts` reads that one link row through the `link_by_token` policy, then works in the shop with `withTenant()`.
+Multi-tenancy: every tenant-owned table has `tenant_id`, row-level security is enabled and forced, and the app connects as a role without BYPASSRLS. Use `withTenant()` for tenant data; global tables (users, sessions, sign-in codes, email codes, the counted password tries and sign-ups, the dev outbox) are only read by the auth module, and the visits tables (visitors, page_views, admins: Khayt's own record, decisions 232 to 244) only by `src/server/tracking.ts`, `src/server/leads.ts` and `src/server/admins.ts`. Khayt's admin console (`/admin`, decisions 278 to 291) reads across shops only through `src/server/admin/`: figures from `app_admin_shops()`, a shop's own page inside `withTenant()`, and its own global tables (admin_notes, admin_events, append-only). A customer link page knows only its token: `src/server/links.ts` reads that one link row through the `link_by_token` policy, then works in the shop with `withTenant()`.
 
 Conventions for a new tenant table (`tests/db/rls-coverage.db.test.ts` fails when one of the first three is missing):
 - `tenantId String @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid`, `@@unique([tenantId, id])`, and every reference to another tenant table is composite: `fields: [tenantId, xId], references: [tenantId, id]`.
@@ -48,7 +48,7 @@ pnpm db:seed                      # demo shop "Al Noor Tailoring" (replaces only
 pnpm dev                          # app on http://localhost:3000
 pnpm worker                       # job worker (messages, reminders)
 pnpm backup [folder]              # whole system into <folder>/<time>/; pnpm restore <that folder> into a new database (docs/operations.md)
-pnpm admin add <email>            # Khayt's admins, who see the visits at /admin/leads (also list, remove; a mobile number works too)
+pnpm admin add <email>            # Khayt's admins, who open the console at /admin: shops, accounts, visits (also list, remove; a mobile number works too)
 pnpm account reset-link <email>   # a link that sets a new password, for someone who forgot theirs (with emails off: with them on, the forgot page emails it)
 pnpm account confirm <email>      # confirms an address by hand, for an inbox that can't receive the code yet
 pnpm landing:shots [address]      # the landing page's pictures of the demo shop, from the running app, after pnpm db:seed

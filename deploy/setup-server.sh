@@ -4,7 +4,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/abadaoui18ba-cpu/SAUDISERV/main/deploy/setup-server.sh | bash -s -- example.com
 #
-# Optionally add the email address of someone from Khayt's team who may see the visits (pnpm admin add;
+# Optionally add the email address of someone from Khayt's team who may open the admin console (pnpm admin add;
 # it prints a link to choose the account's password when the account is new):
 #
 #   curl -fsSL .../deploy/setup-server.sh | bash -s -- example.com you@example.com
@@ -244,7 +244,7 @@ main() {
   install_backups
 
   if [ -n "$admin" ]; then
-    say 'Admin for the visits'
+    say 'Admin for the console'
     docker compose run --rm -T tools pnpm -s admin add "$admin" < /dev/null || echo "Could not add $admin; try: cd $DIR && docker compose run --rm tools pnpm admin add you@example.com"
   fi
 
@@ -270,7 +270,7 @@ EOF
   cat << EOF
 
 Shops sign up at https://$domain/sign-up with an email address and a password.
-An admin, who sees the visits:  cd $DIR && docker compose run --rm tools pnpm admin add you@example.com
+Khayt's admin console (/admin): cd $DIR && docker compose run --rm tools pnpm admin add you@example.com
 A forgotten password:           cd $DIR && docker compose run --rm tools pnpm account reset-link their@example.com
 "Continue with Google":         bash $DIR/deploy/set-google.sh
 Emails, with Resend:            bash $DIR/deploy/set-email.sh

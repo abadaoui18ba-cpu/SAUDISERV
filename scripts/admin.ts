@@ -1,6 +1,6 @@
 /**
- * Khayt's admins: the people from Khayt's own team who may open the visits and leads screens
- * (/admin/leads). An admin is an account (decision 260), named by its email address, or by its
+ * Khayt's admins: the people from Khayt's own team who may open the admin console (/admin: the
+ * shops, the accounts, the visits and leads). An admin is an account (decision 260), named by its email address, or by its
  * mobile number for an account made with a sign-in code.
  *
  *   pnpm admin list
@@ -49,7 +49,7 @@ async function addByEmail(client: pg.Client, email: string): Promise<void> {
     await client.query('COMMIT');
 
     if (made) console.log(`Made an account for ${email}, without a password yet.`);
-    console.log(added.rowCount ? `Added ${email}: once signed in with this account, /admin/leads opens.` : `${email} is already an admin.`);
+    console.log(added.rowCount ? `Added ${email}: once signed in with this account, the console opens at /admin.` : `${email} is already an admin.`);
     if (!made && added.rowCount && user.password_hash && !user.google_sub && !user.email_verified_at) {
       console.log(
         `\nThis account was made on ${user.created_at.toISOString().slice(0, 10)} with a password, and its address hasn't been confirmed.` +
@@ -81,7 +81,7 @@ async function main() {
       await addByEmail(client, person.email);
     } else if (command === 'add' && person?.mobile) {
       const added = await client.query('INSERT INTO admins (mobile) VALUES ($1) ON CONFLICT (mobile) DO NOTHING', [person.mobile]);
-      console.log(added.rowCount ? `Added ${named(person)}: once signed in with this number, /admin/leads opens.` : `${named(person)} is already an admin.`);
+      console.log(added.rowCount ? `Added ${named(person)}: once signed in with this number, the console opens at /admin.` : `${named(person)} is already an admin.`);
     } else if (command === 'remove' && person) {
       const removed = person.email
         ? await client.query('DELETE FROM admins WHERE user_id IN (SELECT id FROM users WHERE email = $1)', [person.email])
