@@ -42,10 +42,14 @@ describe('emailing a code', () => {
     expect(decide({})).toEqual({ ok: true });
   });
 
-  it('asks to wait a minute between codes to the same account, or the same address', () => {
-    expect(decide({ accountSends: sent(20) })).toEqual({ ok: false, reason: 'wait', seconds: 40 });
+  it('asks to wait a minute between codes to the same address, whichever account asked', () => {
+    expect(decide({ accountSends: sent(20), addressSends: [ago(20)] })).toEqual({ ok: false, reason: 'wait', seconds: 40 });
     expect(decide({ addressSends: [ago(45)] })).toEqual({ ok: false, reason: 'wait', seconds: 15 });
     expect(decide({ accountSends: sent(60), addressSends: [ago(60)] })).toEqual({ ok: true });
+  });
+
+  it('sends at once to a corrected address: the account’s last code went to the mistyped one', () => {
+    expect(decide({ accountSends: sent(20) })).toEqual({ ok: true });
   });
 
   it('allows five codes an hour per account', () => {

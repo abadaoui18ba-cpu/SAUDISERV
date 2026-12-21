@@ -124,7 +124,8 @@ export function emailCodeDecision(input: {
   );
   if (hours > 0) return { ok: false, reason: 'tooManyToday', hours };
 
-  const last = Math.max(...account.filter((t) => t <= now), ...address.filter((t) => t <= now), -Infinity);
+  // A minute between codes to one inbox; a corrected address doesn't wait for the code that went to the mistyped one.
+  const last = Math.max(...address.filter((t) => t <= now), -Infinity);
   const waitMs = last + EMAIL_CODE.resendAfterSeconds * 1000 - now;
   if (waitMs > 0) return { ok: false, reason: 'wait', seconds: Math.ceil(waitMs / 1000) };
 

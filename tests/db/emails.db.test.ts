@@ -256,7 +256,7 @@ describe('a mistyped address', () => {
     expect(await confirmState(account.userId)).toEqual({ email: right, codeEndsAt: null, hasPassword: true });
     expect(await confirmEmailCode(account.userId, old)).toEqual({ ok: false, reason: 'missing' });
 
-    await age(account.userId, EMAIL_CODE.resendAfterSeconds + 1);
+    // At once: the minute's wait is per inbox, and the last code went to the mistyped one.
     expect(await send(account)).toEqual({ ok: true, sent: true });
     expect(await confirmEmailCode(account.userId, await lastCode(right))).toEqual({ ok: true });
     // The password signs in with the new address only.

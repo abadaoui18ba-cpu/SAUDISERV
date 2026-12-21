@@ -9,6 +9,7 @@ import { EMAIL_CODE } from '@/domain/email';
 import { toLatinDigits } from '@/domain/phone';
 import { cleanCode } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
+import { ltr } from '@/i18n/text';
 import { changeAddressToConfirm } from '@/server/auth/accounts';
 import { confirmEmailCode, sendConfirmationCode, type SendCodeResult } from '@/server/auth/emails';
 import { sessionToConfirm } from '@/server/auth/session';
@@ -109,5 +110,5 @@ export async function changeEmailAction(_: FormState, formData: FormData): Promi
   revalidatePath('/confirm');
   const sent = await sendConfirmationCode({ userId: session.userId, address, locale: await locale() });
   if (!sent.ok) return { status: 'error', message: await codeRefusal(sent) };
-  return { status: 'success', message: t('auth.confirm.changed', { email }) };
+  return { status: 'success', message: t('auth.confirm.changed', { email: ltr(email) }) };
 }
