@@ -55,6 +55,9 @@ type FigureRow = {
   is_demo: boolean;
   created_at: Date;
   suspended_at: Date | null;
+  trial_starts_at: Date;
+  trial_ends_at: Date;
+  paid_until: Date | null;
   owner_id: string | null;
   owner_name: string | null;
   owner_email: string | null;
@@ -86,6 +89,9 @@ async function figures(only: string | null): Promise<AdminShop[]> {
     isDemo: r.is_demo,
     createdAt: r.created_at,
     suspendedAt: r.suspended_at,
+    trialStartsAt: r.trial_starts_at,
+    trialEndsAt: r.trial_ends_at,
+    paidUntil: r.paid_until,
     ownerId: r.owner_id,
     ownerName: r.owner_name,
     ownerEmail: r.owner_email,

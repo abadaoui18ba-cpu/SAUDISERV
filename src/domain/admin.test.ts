@@ -18,6 +18,7 @@ import {
   needsHelp,
   pageOf,
   pageSlice,
+  planState,
   shopFilterOf,
   shopInFilter,
   shopState,
@@ -31,6 +32,9 @@ const shop = (over: Partial<ShopUse> = {}): ShopUse => ({
   createdAt: daysAgo(60),
   suspendedAt: null,
   isDemo: false,
+  trialStartsAt: daysAgo(60),
+  trialEndsAt: daysAgo(57),
+  paidUntil: daysAgo(-20),
   customers: 0,
   orders: 0,
   invoices: 0,
@@ -132,6 +136,22 @@ describe('the shops each filter shows', () => {
     expect(shopInFilter(shop({ suspendedAt: daysAgo(20) }), 'paused', NOW)).toBe(true);
     expect(shopInFilter(shop({ suspendedAt: daysAgo(20) }), 'quiet', NOW)).toBe(false);
     expect(shopInFilter(shop(), 'all', NOW)).toBe(true);
+    // The subscription: free days running, a paid time running, or neither (locked); never the demo shop.
+    expect(shopInFilter(shop({ trialStartsAt: daysAgo(1), trialEndsAt: daysAgo(-2), paidUntil: null }), 'trial', NOW)).toBe(true);
+    expect(shopInFilter(shop(), 'subscribed', NOW)).toBe(true);
+    expect(shopInFilter(shop(), 'locked', NOW)).toBe(false);
+    expect(shopInFilter(shop({ paidUntil: daysAgo(1) }), 'locked', NOW)).toBe(true);
+    expect(shopInFilter(shop({ paidUntil: null }), 'locked', NOW)).toBe(true);
+    expect(shopInFilter(shop({ isDemo: true, paidUntil: null }), 'locked', NOW)).toBe(false);
+    expect(shopInFilter(shop({ isDemo: true, paidUntil: null }), 'trial', NOW)).toBe(false);
+  });
+
+  it('names each shop’s plan: in its free days, subscribed or locked; none for the demo shop', () => {
+    expect(planState(shop({ trialStartsAt: daysAgo(1), trialEndsAt: daysAgo(-2), paidUntil: null }), NOW)).toBe('trial');
+    expect(planState(shop(), NOW)).toBe('subscribed');
+    expect(planState(shop({ paidUntil: daysAgo(1) }), NOW)).toBe('locked');
+    expect(planState(shop({ paidUntil: null }), NOW)).toBe('locked');
+    expect(planState(shop({ isDemo: true, paidUntil: null }), NOW)).toBeNull();
   });
 
   it('a new shop to help: getting started 3 days after it was made, never the demo', () => {

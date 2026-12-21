@@ -1,5 +1,6 @@
 import 'server-only';
-import { activationOf, goneQuiet, isNewShop, needsHelp, shopState, SHOP_DAYS, type Activation } from '@/domain/admin';
+import { activationOf, goneQuiet, isNewShop, needsHelp, planState, shopState, SHOP_DAYS, type Activation } from '@/domain/admin';
+import { planNotice, shopAccess } from '@/domain/subscription';
 import { db } from '../db';
 import { allShops, type AdminShop } from './shops';
 
@@ -14,6 +15,13 @@ export interface Overview {
   activeShops: number;
   quietShops: number;
   pausedShops: number;
+  /** The subscription (decision 303): on their free days, and of them, ending within a day */
+  trialShops: number;
+  trialEnding: number;
+  /** Paid time running, and of them, ending within 7 days; locked */
+  subscribedShops: number;
+  renewing: number;
+  lockedShops: number;
   accounts: number;
   newAccounts: number;
   toConfirm: number;
@@ -30,7 +38,8 @@ export interface Overview {
 
 /**
  * The first page of the console (decision 280): how many shops and accounts there are, how many
- * are used, how far new shops get, and which shops to call. Counts only, never money.
+ * are used, where they stand with their subscription, how far new shops get, and which shops to
+ * call. Counts only, never money.
  */
 export async function adminOverview(now: Date = new Date()): Promise<Overview> {
   const since = new Date(now.getTime() - SHOP_DAYS.new * DAY_MS);
@@ -45,12 +54,18 @@ export async function adminOverview(now: Date = new Date()): Promise<Overview> {
   ]);
   const real = shops.filter((s) => !s.isDemo);
   const states = real.map((s) => shopState(s, now));
+  const plans = real.map((s) => ({ plan: planState(s, now), notice: planNotice(shopAccess(s, now), now) }));
   return {
     shops: real.length,
     newShops: real.filter((s) => isNewShop(s, now)).length,
     activeShops: states.filter((s) => s === 'active').length,
     quietShops: states.filter((s) => s === 'quiet').length,
     pausedShops: states.filter((s) => s === 'paused').length,
+    trialShops: plans.filter((p) => p.plan === 'trial').length,
+    trialEnding: plans.filter((p) => p.plan === 'trial' && p.notice?.urgent).length,
+    subscribedShops: plans.filter((p) => p.plan === 'subscribed').length,
+    renewing: plans.filter((p) => p.plan === 'subscribed' && p.notice).length,
+    lockedShops: plans.filter((p) => p.plan === 'locked').length,
     accounts: people?.accounts ?? 0,
     newAccounts: people?.new_accounts ?? 0,
     toConfirm: people?.to_confirm ?? 0,

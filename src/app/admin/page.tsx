@@ -60,9 +60,9 @@ async function CallList({ title, hint, shops, when, all }: { title: string; hint
 }
 
 /**
- * The console's first page (decision 280): Khayt's shops and accounts in figures, how far the
- * shops made in the last 30 days got, the shops to call, and the newest shops. Khayt's demo shop
- * is left out of the figures.
+ * The console's first page (decision 280): Khayt's shops, their subscriptions and accounts in
+ * figures, how far the shops made in the last 30 days got, the shops to call, and the newest shops.
+ * Khayt's demo shop is left out of the figures.
  */
 export default async function AdminOverviewPage() {
   await requireAdmin();
@@ -96,6 +96,29 @@ export default async function AdminOverviewPage() {
         <Kpi label={t('overview.kpis.paused')} value={countText(o.pausedShops)} tone={o.pausedShops ? 'bad' : undefined} href="/admin/shops?filter=paused" />
         <Kpi label={t('overview.kpis.orders')} value={countText(o.orders30)} sub={t('overview.kpis.ordersSub')} />
         <Kpi label={t('overview.kpis.messages')} value={countText(o.messages30)} sub={t('overview.kpis.messagesSub')} />
+      </KpiList>
+      <KpiList label={t('overview.kpis.plansLabel')}>
+        <Kpi
+          label={t('overview.kpis.trial')}
+          value={countText(o.trialShops)}
+          sub={t('overview.kpis.trialSub', { count: countText(o.trialEnding) })}
+          tone={o.trialEnding ? 'late' : undefined}
+          href="/admin/shops?filter=trial"
+        />
+        <Kpi
+          label={t('overview.kpis.subscribed')}
+          value={countText(o.subscribedShops)}
+          sub={t('overview.kpis.subscribedSub', { count: countText(o.renewing) })}
+          tone={o.subscribedShops ? 'good' : undefined}
+          href="/admin/shops?filter=subscribed"
+        />
+        <Kpi
+          label={t('overview.kpis.locked')}
+          value={countText(o.lockedShops)}
+          sub={t('overview.kpis.lockedSub')}
+          tone={o.lockedShops ? 'bad' : undefined}
+          href="/admin/shops?filter=locked"
+        />
       </KpiList>
       <KpiList label={t('overview.kpis.accountsLabel')}>
         <Kpi label={t('overview.kpis.accounts')} value={countText(o.accounts)} sub={t('overview.kpis.accountsSub', { count: countText(o.newAccounts) })} href="/admin/accounts" />

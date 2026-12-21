@@ -152,6 +152,8 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'shop.logo.removed': entry('shop.logo.removed', 'tenant', IDS.tenant),
   'shop.paused': entry('shop.paused', 'tenant', IDS.tenant, undefined, undefined, null),
   'shop.resumed': entry('shop.resumed', 'tenant', IDS.tenant, undefined, undefined, null),
+  'shop.subscribed': entry('shop.subscribed', 'tenant', IDS.tenant, { until: '2027-01-24T16:57:00.000Z' }, undefined, null),
+  'shop.trial_extended': entry('shop.trial_extended', 'tenant', IDS.tenant, { until: '2026-12-31T22:30:00.000Z' }, undefined, null),
   'branch.created': entry('branch.created', 'branch', IDS.branch, { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: null, address: null, active: true }),
   'branch.updated': entry(
     'branch.updated',
@@ -328,6 +330,12 @@ describe('the team and the shop', () => {
     expect(en('staff.pin_locked')).toMatchObject({ title: 'Salim’s PIN paused after wrong tries', actor: 'Workshop tablet' });
     expect(en('staff.joined').actor).toBe('Salim');
     expect(describeEntry(entry('shop.created', 'tenant', IDS.tenant, {}, undefined, null), NAMES, EN).actor).toBe('Khayt');
+  });
+
+  it('says until when Khayt’s team opened the shop: a payment, or free days, on Riyadh’s calendar', () => {
+    expect(en('shop.subscribed')).toMatchObject({ title: 'Subscribed: open until Sun 24 Jan', actor: 'Khayt', href: '/settings/shop' });
+    expect(en('shop.trial_extended').title).toBe('Free days added: open until Fri 1 Jan');
+    expect(ar('shop.trial_extended').title).toContain('أُضيفت أيام مجانية: المحل مفتوح حتى');
   });
 
   it('names rules, times, messages and offers', () => {

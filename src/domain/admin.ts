@@ -5,6 +5,7 @@
  */
 import { normalizeSaudiMobile, toLatinDigits } from './phone';
 import { searchKey } from './search';
+import { shopAccess, type ShopPlan } from './subscription';
 
 /** Rows on one page of a list. */
 export const ADMIN_PAGE_SIZE = 50;
@@ -20,7 +21,19 @@ export const SHOP_DAYS = { new: 30, active: 7, quiet: 14 } as const;
 export const HELP_AFTER_DAYS = 3;
 
 /** Everything Khayt's team can do in the console, as its activity record names it (decision 285). */
-export const ADMIN_ACTIONS = ['shop.pause', 'shop.resume', 'shop.note', 'account.disable', 'account.enable', 'account.sign_out', 'account.confirm', 'account.password_email'] as const;
+export const ADMIN_ACTIONS = [
+  'shop.pause',
+  'shop.resume',
+  'shop.note',
+  'shop.payment',
+  'shop.add_days',
+  'account.disable',
+  'account.enable',
+  'account.sign_out',
+  'account.confirm',
+  'account.password_email',
+  'settings.subscription',
+] as const;
 export type AdminAction = (typeof ADMIN_ACTIONS)[number];
 
 export function isAdminAction(value: unknown): value is AdminAction {
@@ -29,7 +42,7 @@ export function isAdminAction(value: unknown): value is AdminAction {
 
 /* ------------------------------------------------------------------ Lists */
 
-export const SHOP_FILTERS = ['all', 'new', 'active', 'quiet', 'starting', 'paused'] as const;
+export const SHOP_FILTERS = ['all', 'new', 'active', 'quiet', 'starting', 'paused', 'trial', 'subscribed', 'locked'] as const;
 export type ShopFilter = (typeof SHOP_FILTERS)[number];
 
 export function shopFilterOf(value: unknown): ShopFilter {
@@ -56,8 +69,8 @@ export function pageSlice<T>(rows: readonly T[], page: number, size: number = AD
 
 /* ------------------------------------------------------------------ A shop's use */
 
-/** What the rules need to know about a shop (the figures of app_admin_shops). */
-export interface ShopUse {
+/** What the rules need to know about a shop (the figures of app_admin_shops), with its free days and paid time. */
+export interface ShopUse extends ShopPlan {
   createdAt: Date;
   suspendedAt: Date | null;
   isDemo: boolean;
@@ -109,6 +122,15 @@ export function goneQuiet(shop: ShopUse, now: Date): boolean {
   return !shop.isDemo && shop.orders > 0 && shopState(shop, now) === 'quiet';
 }
 
+/** Where a shop stands with its subscription (decision 303); Khayt's demo shop has none. */
+export type PlanState = 'trial' | 'subscribed' | 'locked';
+
+export function planState(shop: ShopPlan, now: Date): PlanState | null {
+  const access = shopAccess(shop, now);
+  if (access.state === 'demo') return null;
+  return access.state === 'trial' ? 'trial' : access.state === 'paid' ? 'subscribed' : 'locked';
+}
+
 export function shopInFilter(shop: ShopUse, filter: ShopFilter, now: Date): boolean {
   switch (filter) {
     case 'all':
@@ -123,6 +145,11 @@ export function shopInFilter(shop: ShopUse, filter: ShopFilter, now: Date): bool
       return isStarting(shop);
     case 'paused':
       return shop.suspendedAt !== null;
+    // The subscription (decision 303): Khayt's demo shop is in none of these.
+    case 'trial':
+    case 'subscribed':
+    case 'locked':
+      return planState(shop, now) === filter;
   }
 }
 

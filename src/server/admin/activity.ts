@@ -1,5 +1,6 @@
 import 'server-only';
 import { ADMIN_PAGE_SIZE, isAdminAction, type AdminAction } from '@/domain/admin';
+import { isPeriod, type Period } from '@/domain/subscription';
 import { db } from '../db';
 
 /**
@@ -21,6 +22,8 @@ export interface AdminEventRow {
   /** The reason a shop was paused, and how many sessions an account had ended */
   reason: string | null;
   sessions: number | null;
+  /** A payment confirmed or free days added (decisions 297 and 298): until when the shop opens, and with what */
+  subscription: { until: Date; period: Period | null; amount: number | null; reference: string | null; days: number | null } | null;
 }
 
 type EventRow = {
@@ -75,6 +78,16 @@ export async function adminEvents(
         account: r.user_id ? { id: r.user_id, name: r.user_name, email: r.user_email, mobile: r.user_mobile } : null,
         reason: typeof details.reason === 'string' ? details.reason : null,
         sessions: typeof details.sessions === 'number' ? details.sessions : null,
+        subscription:
+          typeof details.until === 'string'
+            ? {
+                until: new Date(details.until),
+                period: isPeriod(details.period) ? details.period : null,
+                amount: typeof details.amount === 'number' ? details.amount : null,
+                reference: typeof details.reference === 'string' ? details.reference : null,
+                days: typeof details.days === 'number' ? details.days : null,
+              }
+            : null,
       },
     ];
   });

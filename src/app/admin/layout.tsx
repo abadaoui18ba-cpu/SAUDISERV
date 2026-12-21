@@ -18,8 +18,16 @@ export const metadata: Metadata = { robots: { index: false, follow: false } };
  */
 export default async function AdminLayout({ children }: { children: ReactNode }) {
   const [shell, root, admin] = await Promise.all([getTranslations('shell'), getTranslations(), currentAdmin()]);
-  const nav = (['overview', 'shops', 'accounts', 'visits', 'activity', 'admins'] as const).map((key) => ({
-    href: { overview: '/admin', shops: '/admin/shops', accounts: '/admin/accounts', visits: '/admin/leads', activity: '/admin/activity', admins: '/admin/admins' }[key],
+  const nav = (['overview', 'shops', 'accounts', 'visits', 'subscription', 'activity', 'admins'] as const).map((key) => ({
+    href: {
+      overview: '/admin',
+      shops: '/admin/shops',
+      accounts: '/admin/accounts',
+      visits: '/admin/leads',
+      subscription: '/admin/subscription',
+      activity: '/admin/activity',
+      admins: '/admin/admins',
+    }[key],
     label: root(`admin.nav.${key}`),
   }));
   return (

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { buttonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
-import { formatDateTime } from '@/i18n/format';
+import { formatDate, formatDateTime, formatMoney } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import type { AdminEventRow } from '@/server/admin/activity';
 import { ACTION_KEY, contactOf, personLabel, type Done } from './text';
@@ -113,6 +113,19 @@ export async function EventList({ rows, label }: { rows: AdminEventRow[]; label:
             </span>
             {e.reason ? <span className="text-[13px] whitespace-pre-line">{t('reason', { reason: e.reason })}</span> : null}
             {e.sessions !== null && e.action !== 'account.enable' ? <span className="text-[13px] text-muted">{t('sessions', { count: e.sessions })}</span> : null}
+            {e.subscription ? (
+              <span className="flex flex-wrap gap-x-2 text-[13px] text-muted">
+                <span>
+                  {e.subscription.days !== null
+                    ? t('days', { days: e.subscription.days, date: formatDate(e.subscription.until, locale) })
+                    : t('payment', { period: e.subscription.period ?? 'month', date: formatDate(e.subscription.until, locale) })}
+                </span>
+                {e.subscription.amount !== null ? <span>{t('amount', { amount: formatMoney(e.subscription.amount, locale) })}</span> : null}
+                {e.subscription.reference ? (
+                  <span className="[overflow-wrap:anywhere]">{t.rich('reference', { reference: e.subscription.reference, b: (c) => <bdi>{c}</bdi> })}</span>
+                ) : null}
+              </span>
+            ) : null}
           </li>
         );
       })}

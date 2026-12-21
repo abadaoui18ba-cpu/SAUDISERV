@@ -3,7 +3,8 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { DoneNote, EventList } from '@/components/admin/parts';
-import { contactOf, doneOf, personLabel, STATE_TONE } from '@/components/admin/text';
+import { ShopPlanCard } from '@/components/admin/ShopPlan';
+import { contactOf, doneOf, personLabel, PLAN_TONE, STATE_TONE } from '@/components/admin/text';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton, TextArea } from '@/components/forms/fields';
 import { countText } from '@/components/leads/text';
@@ -13,12 +14,13 @@ import { BackLink } from '@/components/ui/BackLink';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { isNewShop, lastUsed, NOTE_MAX, REASON_MAX, shopState } from '@/domain/admin';
+import { isNewShop, lastUsed, NOTE_MAX, planState, REASON_MAX, shopState } from '@/domain/admin';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import { adminEvents } from '@/server/admin/activity';
 import { shopDetail } from '@/server/admin/shops';
 import { requireAdmin } from '@/server/admins';
+import { subscriptionSettings } from '@/server/subscription';
 import { pauseShopAction, resumeShopAction, shopNoteAction } from '../../actions';
 
 /** What the shop's page shows of Khayt's record; the rest is on the activity page. */
@@ -32,9 +34,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * One shop in the console (decisions 279, 281 and 284): what it is and how much it is used, never
- * its customers or its money; its team and their accounts; Khayt's notes about it; pausing and
- * resuming it; and what Khayt's team did to it.
+ * One shop in the console (decisions 279, 281, 284 and 297 to 303): what it is and how much it is
+ * used, never its customers or its money; its subscription, with the payments and free days Khayt's
+ * team records; its team and their accounts; Khayt's notes about it; pausing and resuming it; and
+ * what Khayt's team did to it.
  */
 export default async function AdminShopPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ done?: Param }> }) {
   await requireAdmin();
@@ -43,10 +46,17 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
   if (!detail) notFound();
   const { shop } = detail;
   const now = new Date();
-  const [t, root, locale, events] = await Promise.all([getTranslations('admin'), getTranslations(), getLocale(), adminEvents({ shopId: shop.id, size: EVENTS })]);
+  const [t, root, locale, events, settings] = await Promise.all([
+    getTranslations('admin'),
+    getTranslations(),
+    getLocale(),
+    adminEvents({ shopId: shop.id, size: EVENTS }),
+    subscriptionSettings(),
+  ]);
   const name = localName(locale, shop.nameAr, shop.nameEn);
   const other = locale === 'en' ? (shop.nameEn ? shop.nameAr : null) : shop.nameEn;
   const state = shopState(shop, now);
+  const plan = planState(shop, now);
   const used = lastUsed(shop);
   const ownerContact = contactOf({ email: shop.ownerEmail, mobile: shop.ownerMobile });
 
@@ -59,6 +69,7 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
         actions={
           <div className="flex flex-wrap gap-1.5 pb-1">
             <Chip tone={STATE_TONE[state]}>{t(`states.${state}`)}</Chip>
+            {plan ? <Chip tone={PLAN_TONE[plan]}>{t(`plans.${plan}`)}</Chip> : null}
             {shop.isDemo ? <Chip>{root('shell.demoShop')}</Chip> : null}
             {isNewShop(shop, now) && !shop.isDemo ? <Chip tone="info">{t('states.new')}</Chip> : null}
           </div>
@@ -88,6 +99,8 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
         <Kpi label={t('shop.messages30')} value={countText(shop.messages30)} />
         <Kpi label={t('shop.teamCount')} value={countText(shop.team)} sub={t('shop.joined', { count: countText(shop.joined) })} />
       </KpiList>
+
+      <ShopPlanCard shopId={shop.id} plan={shop} settings={settings} now={now} />
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] items-start gap-4">
         <Card title={t('shop.facts')} titleId="admin-shop-facts">

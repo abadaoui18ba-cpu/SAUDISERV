@@ -5,8 +5,11 @@ import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { countText } from '@/components/leads/text';
 import { NOTE_MAX, REASON_MAX } from '@/domain/admin';
+import { toLatinDigits } from '@/domain/phone';
+import { BANK_TEXT_MAX, checkSettings, EXTRA_DAYS, isPeriod, REFERENCE_MAX, SETTINGS_FIELDS, type SettingsField } from '@/domain/subscription';
 import { confirmAccountAddress, disableAccount, emailPasswordLink, enableAccount, signOutEverywhere, type AccountChange } from '@/server/admin/accounts';
 import { addShopNote, pauseShop, resumeShop, type ShopChange } from '@/server/admin/shops';
+import { addFreeDays, confirmPayment, saveSubscriptionSettings, type SubscriptionChange } from '@/server/admin/subscription';
 import { requireAdmin } from '@/server/admins';
 import { isUuid } from '@/server/ids';
 
@@ -91,4 +94,64 @@ export async function accountAction(_: FormState, data: FormData): Promise<FormS
   const result = await run(admin, userId);
   if (!result.ok) return accountRefused(result);
   redirect(`/admin/accounts/${userId}?done=${done}`);
+}
+
+/* ---------------------------------------------------------------- The subscription (decisions 296 to 298) */
+
+async function planRefused(result: Extract<SubscriptionChange, { ok: false }>, values: Record<string, string>): Promise<FormState> {
+  const t = await getTranslations('admin.errors');
+  switch (result.reason) {
+    case 'days':
+      return { status: 'error', errors: { days: t('days', { min: EXTRA_DAYS.min, max: EXTRA_DAYS.max }) }, values };
+    case 'reference':
+      return { status: 'error', errors: { reference: t('tooLong', { max: countText(REFERENCE_MAX) }) }, values };
+    case 'demo':
+      return { status: 'error', message: t('demoPlan'), values };
+    case 'paid':
+      return { status: 'error', message: t('paidRunning'), values };
+    case 'notFound':
+      return { status: 'error', message: t('notFound'), values };
+  }
+}
+
+/** A payment the shop's transfer brought: a month or a year, following on from its free days or paid time. */
+export async function confirmPaymentAction(_: FormState, data: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const shopId = idOf(data, 'shopId');
+  const period = data.get('period');
+  const reference = typed(data, 'reference');
+  if (!isPeriod(period)) {
+    const t = await getTranslations('admin.errors');
+    return { status: 'error', errors: { period: t('period') }, values: { reference } };
+  }
+  const result = await confirmPayment(admin, shopId, period, reference);
+  if (!result.ok) return planRefused(result, { reference, period });
+  redirect(`/admin/shops/${shopId}?done=paid#plan`);
+}
+
+/** Free days for a shop with no paid time running. */
+export async function addFreeDaysAction(_: FormState, data: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const shopId = idOf(data, 'shopId');
+  const typedDays = toLatinDigits(typed(data, 'days')).trim();
+  const days = /^\d{1,3}$/.test(typedDays) ? Number(typedDays) : NaN;
+  const result = await addFreeDays(admin, shopId, days);
+  if (!result.ok) return planRefused(result, { days: typedDays });
+  redirect(`/admin/shops/${shopId}?done=daysAdded#plan`);
+}
+
+/** Khayt's prices, bank account and contact, as shops see them on their subscription page. */
+export async function subscriptionSettingsAction(_: FormState, data: FormData): Promise<FormState> {
+  const admin = await requireAdmin();
+  const values = Object.fromEntries(SETTINGS_FIELDS.map((field) => [field, typed(data, field)])) as Record<SettingsField, string>;
+  const checked = checkSettings(values);
+  if (!checked.ok) {
+    const t = await getTranslations('admin.errors');
+    const errors = Object.fromEntries(
+      Object.entries(checked.problems).map(([field, problem]) => [field, problem === 'tooLong' ? t('tooLong', { max: countText(BANK_TEXT_MAX) }) : t(problem)]),
+    );
+    return { status: 'error', errors, values };
+  }
+  await saveSubscriptionSettings(admin, checked.settings);
+  redirect('/admin/subscription?done=saved');
 }

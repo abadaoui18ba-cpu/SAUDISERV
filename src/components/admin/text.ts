@@ -1,6 +1,6 @@
 import type { getTranslations } from 'next-intl/server';
 import type { ChipTone } from '@/components/ui/Chip';
-import type { AdminAction, ShopState } from '@/domain/admin';
+import type { AdminAction, PlanState, ShopState } from '@/domain/admin';
 import { accountName } from '@/domain/accounts';
 import { ltr } from '@/i18n/text';
 
@@ -21,21 +21,25 @@ export function personLabel(person: Person): string {
 }
 
 export const STATE_TONE: Record<ShopState, ChipTone> = { paused: 'bad', active: 'good', idle: 'idle', quiet: 'late' };
+export const PLAN_TONE: Record<PlanState, ChipTone> = { trial: 'info', subscribed: 'good', locked: 'bad' };
 
 /** The key of each action's sentence in admin.activity.actions. */
-export const ACTION_KEY: Record<AdminAction, 'pause' | 'resume' | 'note' | 'disable' | 'enable' | 'signOut' | 'confirm' | 'passwordEmail'> = {
+export const ACTION_KEY: Record<AdminAction, 'pause' | 'resume' | 'note' | 'payment' | 'addDays' | 'disable' | 'enable' | 'signOut' | 'confirm' | 'passwordEmail' | 'settings'> = {
   'shop.pause': 'pause',
   'shop.resume': 'resume',
   'shop.note': 'note',
+  'shop.payment': 'payment',
+  'shop.add_days': 'addDays',
   'account.disable': 'disable',
   'account.enable': 'enable',
   'account.sign_out': 'signOut',
   'account.confirm': 'confirm',
   'account.password_email': 'passwordEmail',
+  'settings.subscription': 'settings',
 };
 
 /** What a page says after an action took (?done=…), when the address names one. */
-export const DONE = ['paused', 'resumed', 'noted', 'disabled', 'enabled', 'signedOut', 'confirmed', 'emailed'] as const;
+export const DONE = ['paused', 'resumed', 'noted', 'paid', 'daysAdded', 'disabled', 'enabled', 'signedOut', 'confirmed', 'emailed', 'saved'] as const;
 export type Done = (typeof DONE)[number];
 
 export function doneOf(value: unknown): Done | null {

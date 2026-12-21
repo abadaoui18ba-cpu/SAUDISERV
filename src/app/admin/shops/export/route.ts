@@ -1,6 +1,6 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import type { NextRequest } from 'next/server';
-import { lastUsed, shopFilterOf, shopState } from '@/domain/admin';
+import { lastUsed, planState, shopFilterOf, shopState } from '@/domain/admin';
 import { riyadhDay } from '@/domain/calendar';
 import { csvText } from '@/domain/csv';
 import { formatSaudiMobile } from '@/domain/phone';
@@ -15,6 +15,9 @@ const COLUMNS = [
   'ownerMobile',
   'made',
   'state',
+  'plan',
+  'trialEnds',
+  'paidUntil',
   'branches',
   'team',
   'joined',
@@ -47,6 +50,7 @@ export async function GET(request: NextRequest): Promise<Response> {
     COLUMNS.map((c) => t(`export.columns.${c}`)),
     ...shops.map((s) => {
       const used = lastUsed(s);
+      const plan = planState(s, now);
       return [
         s.nameAr,
         s.nameEn ?? '',
@@ -55,6 +59,9 @@ export async function GET(request: NextRequest): Promise<Response> {
         s.ownerMobile ? formatSaudiMobile(s.ownerMobile) : '',
         riyadhDay(s.createdAt),
         t(`states.${shopState(s, now)}`),
+        plan ? t(`plans.${plan}`) : '',
+        s.isDemo ? '' : riyadhDay(s.trialEndsAt),
+        s.paidUntil ? riyadhDay(s.paidUntil) : '',
         s.branches,
         s.team,
         s.joined,

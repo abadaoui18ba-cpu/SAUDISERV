@@ -28,6 +28,19 @@ export function formatDateTime(date: Date, locale: string): string {
   }).format(date);
 }
 
+/** "22 ديسمبر 2027، 12:15 ص" / "22 Dec 2027, 12:15 am": a moment that may be in another year, such as the end of a shop's paid time. */
+export function formatDateTimeYear(date: Date, locale: string): string {
+  return new Intl.DateTimeFormat(tag(locale), {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hourCycle: 'h12',
+    timeZone: TIME_ZONE,
+  }).format(date);
+}
+
 /** The year of a moment in Riyadh: on 31 December after 9 pm UTC it is already next year there. */
 export function riyadhYear(date: Date): number {
   return Number(new Intl.DateTimeFormat('en-u-nu-latn-ca-gregory', { year: 'numeric', timeZone: TIME_ZONE }).format(date));

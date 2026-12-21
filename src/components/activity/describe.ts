@@ -1,4 +1,5 @@
 import type { ActivityEntry, ActivityNames, ShopName } from '@/domain/activity';
+import { riyadhDay } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
 import { MEASURES } from '@/domain/measurements';
 import { orderNumber } from '@/domain/order';
@@ -349,6 +350,14 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       return done(t('entries.shop.paused'));
     case 'shop.resumed':
       return done(t('entries.shop.resumed'));
+    // The subscription (decisions 297 and 298): Khayt's team confirmed a payment, or added free days.
+    case 'shop.subscribed':
+    case 'shop.trial_extended': {
+      const until = str(after.until);
+      const at = until ? new Date(until) : null;
+      const day = at && !Number.isNaN(at.getTime()) ? f.day(riyadhDay(at)) : '—';
+      return done(t(entry.action === 'shop.subscribed' ? 'entries.shop.subscribed' : 'entries.shop.trialExtended', { date: isolate(day) }), '/settings/shop');
+    }
     case 'branch.created':
     case 'branch.updated': {
       const known = (id ? names.branches[id] : undefined) ?? shopName(after);

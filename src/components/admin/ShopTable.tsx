@@ -2,15 +2,17 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { countText } from '@/components/leads/text';
 import { Chip } from '@/components/ui/Chip';
-import { isNewShop, lastUsed, shopState } from '@/domain/admin';
+import { isNewShop, lastUsed, planState, shopState } from '@/domain/admin';
+import { shopAccess } from '@/domain/subscription';
 import { formatDate } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import type { AdminShop } from '@/server/admin/shops';
-import { contactOf, STATE_TONE } from './text';
+import { contactOf, PLAN_TONE, STATE_TONE } from './text';
 
 /**
  * Shops in a table (the overview's newest, the shops list): each opens on its page. Figures only:
- * its owner, when it was made and last used, its customers, orders and team, and its state.
+ * its owner, when it was made and last used, its customers, orders and team, its state, and where
+ * it stands with its subscription, until when.
  */
 export async function ShopTable({ rows, label, now }: { rows: AdminShop[]; label: string; now: Date }) {
   const [t, root, locale] = await Promise.all([getTranslations('admin'), getTranslations(), getLocale()]);
@@ -34,12 +36,16 @@ export async function ShopTable({ rows, label, now }: { rows: AdminShop[]; label
               {t('shops.list.team')}
             </th>
             <th scope="col">{t('shops.list.state')}</th>
+            <th scope="col">{t('shops.list.plan')}</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((s) => {
             const used = lastUsed(s);
             const state = shopState(s, now);
+            const plan = planState(s, now);
+            const access = shopAccess(s, now);
+            const until = access.state === 'trial' || access.state === 'paid' ? access.endsAt : access.state === 'demo' ? null : access.since;
             const contact = contactOf({ email: s.ownerEmail, mobile: s.ownerMobile });
             return (
               <tr key={s.id}>
@@ -74,6 +80,16 @@ export async function ShopTable({ rows, label, now }: { rows: AdminShop[]; label
                 <td className={num}>{countText(s.team)}</td>
                 <td>
                   <Chip tone={STATE_TONE[state]}>{t(`states.${state}`)}</Chip>
+                </td>
+                <td className="whitespace-nowrap">
+                  {plan ? (
+                    <span className="flex flex-col items-start gap-0.5">
+                      <Chip tone={PLAN_TONE[plan]}>{t(`plans.${plan}`)}</Chip>
+                      {until ? <span className="text-[12px] text-muted">{t(plan === 'locked' ? 'shops.list.since' : 'shops.list.until', { date: formatDate(until, locale) })}</span> : null}
+                    </span>
+                  ) : (
+                    <span className="text-muted">—</span>
+                  )}
                 </td>
               </tr>
             );
