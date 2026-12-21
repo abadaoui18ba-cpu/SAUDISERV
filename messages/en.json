@@ -86,9 +86,12 @@
     "footer": "An automatic email from Khayt, the system for men’s tailoring shops. It was sent because this address was used on {site}.",
     "code": {
       "subject": "Your Khayt code: {code}",
-      "lead": "Here is the code that confirms your email address on Khayt:",
-      "valid": "Type it on the page that asked for it. It works once, within {minutes, plural, one {# minute} other {# minutes}}.",
-      "ignore": "If you didn’t ask for it, ignore this email: nothing changes."
+      "lead": "To confirm your email address on Khayt, type this code on the page that asked for it:",
+      "valid": "The code and the button work once, within {minutes, plural, one {# minute} other {# minutes}}.",
+      "ignore": "If you didn’t ask for it, ignore this email: nothing changes.",
+      "orButton": "Or confirm it in one tap:",
+      "button": "Confirm my email address",
+      "copy": "If the button doesn’t open, copy this address into your browser:"
     },
     "reset": {
       "subject": "Choose a new password for your Khayt account",
@@ -157,7 +160,18 @@
       "passwordHint": "So nobody else can move your account to another address.",
       "change": "Change it and send the code",
       "changed": "We sent a code to {email}.",
-      "notYou": "Another account?"
+      "notYou": "Another account?",
+      "created": {
+        "title": "Your account is created",
+        "lead": "One step left: confirm your email address. We sent a {length}-digit code and a button to {email}. Both work for {minutes, plural, one {# minute} other {# minutes}}.",
+        "button": "Or press the button in the email: this page moves on by itself.",
+        "steps": {
+          "label": "Your sign-up",
+          "account": "Account created",
+          "confirm": "Confirm your email address",
+          "trial": "Your shop opens, free for {days, plural, one {# day} other {# days}}"
+        }
+      }
     },
     "shops": {
       "title": "Choose a shop",
@@ -169,7 +183,8 @@
       "pausedWrite": "To ask why, write to us at:",
       "none": "Your account isn’t on a shop’s team yet. If you work at a shop, ask its owner for an invitation link.",
       "create": "Create a new shop",
-      "notYou": "Not your account?"
+      "notYou": "Not your account?",
+      "locked": "Locked"
     },
     "signUp": {
       "title": "Create your shop’s account",
@@ -263,6 +278,13 @@
       "write": "To ask why, or to have it turned back on, write to us at:",
       "ask": "To ask why, or to have it turned back on, contact Khayt’s team.",
       "back": "Back to sign in"
+    },
+    "confirmed": {
+      "title": "Your email address is confirmed",
+      "lead": "Go back to the page where you signed up: it moves on by itself. Or sign in here.",
+      "signIn": "Sign in",
+      "closedTitle": "This link no longer works",
+      "closedLead": "A confirmation link works once, within {minutes, plural, one {# minute} other {# minutes}}, and only the newest one sent. Sign in, then ask for a new code: the email brings a new button too."
     }
   },
   "forms": {
@@ -1862,7 +1884,9 @@
         "noPin": "No PIN yet. The owner sets it in Setup, Team.",
         "invalid": "Type the 4 digits of your PIN.",
         "notFound": "This name can’t open a workshop screen any more."
-      }
+      },
+      "shopLocked": "This shop is locked",
+      "shopLockedBody": "The shop’s free days or subscription have ended, so the tablet can’t be used for now. Ask the shop’s owner."
     }
   },
   "finance": {
@@ -2238,7 +2262,8 @@
       "interrupted": "Sending stopped halfway: it may or may not have arrived.",
       "shopPaused": "Khayt’s team paused the shop before it went.",
       "notDelivered": "The provider reports it didn’t arrive.",
-      "provider": "The provider didn’t take it: {error}"
+      "provider": "The provider didn’t take it: {error}",
+      "shopLocked": "The shop was locked: its free days or its subscription had ended."
     },
     "item": {
       "goesAt": "Goes on {at}",
@@ -2596,7 +2621,9 @@
         "logoChanged": "Logo changed",
         "logoRemoved": "Logo removed",
         "paused": "Shop paused",
-        "resumed": "Shop resumed"
+        "resumed": "Shop resumed",
+        "subscribed": "Subscribed: open until {date}",
+        "trialExtended": "Free days added: open until {date}"
       },
       "branch": {
         "created": "Branch {branch} added",
@@ -2836,7 +2863,8 @@
         "arabic": "Arabic first",
         "noApp": "No app for your customers",
         "devices": "Runs on the devices you already have",
-        "invoices": "Tax invoices with a QR code"
+        "invoices": "Tax invoices with a QR code",
+        "trial": "3-day free trial"
       }
     },
     "stage": {
@@ -3035,7 +3063,7 @@
         },
         "start": {
           "q": "How do I start?",
-          "a": "Create your shop’s account with your email address and a password. Setup then takes you through your branches, staff, prices and messages."
+          "a": "Create your shop’s account with your email address and a password, or with Google. Your 3 free days start at once, and Setup takes you through your branches, staff, prices and messages."
         },
         "devices": {
           "q": "Do I need new devices?",
@@ -3052,24 +3080,30 @@
         "privacy": {
           "q": "Who can see my customers and my numbers?",
           "a": "Only your shop. Each shop’s data is kept apart from every other shop’s, and each employee sees only what their role allows."
+        },
+        "after": {
+          "q": "What happens after the 3 free days?",
+          "a": "The shop locks and Khayt asks you to subscribe. Your customers, measurements and orders are kept, and the shop opens again once your bank transfer is confirmed."
         }
       }
     },
     "statement": "Khayt is sold to shops. It is not a marketplace. <muted>Your customers stay yours, and two shops’ data never mix.</muted>",
     "start": {
       "label": "Sign up",
-      "title": "Run your shop on Khayt.",
-      "lede": "Create your shop’s account with your name, your shop’s, your email address and a password. If you already have a shop on Khayt, sign in.",
+      "title": "Run your shop on Khayt, free for 3 days.",
+      "lede": "Sign up with Google, or with your email address and a password. The trial starts the moment you sign up, with nothing to pay and no card. When the 3 days end, the shop locks until you subscribe. If you already have a shop on Khayt, sign in.",
       "steps": {
         "label": "What happens next",
-        "shop": "Your shop opens on Khayt right away",
+        "shop": "Your shop opens on Khayt, free for 3 days",
         "setup": "Setup: your branches, prices and messages",
-        "team": "Invitation links for the people who work with you"
+        "team": "Invitation links for the people who work with you",
+        "confirm": "Confirm your email address with the code or the button we send"
       }
     },
     "footer": {
       "tagline": "Khayt · the system for men’s tailoring shops"
-    }
+    },
+    "cta": "Try it free for 3 days"
   },
   "leads": {
     "title": "Visits and leads",
@@ -3254,7 +3288,8 @@
       "accounts": "Accounts",
       "visits": "Visits",
       "activity": "Activity",
-      "admins": "Admins"
+      "admins": "Admins",
+      "subscription": "Subscription"
     },
     "common": {
       "never": "Never",
@@ -3280,7 +3315,10 @@
       "enabled": "The account is turned on again: it can sign in.",
       "signedOut": "The account is signed out on every device.",
       "confirmed": "The email address is confirmed.",
-      "emailed": "A link to choose a new password was emailed to the account."
+      "emailed": "A link to choose a new password was emailed to the account.",
+      "paid": "The payment is recorded, and the shop is open until the end of the time paid for.",
+      "daysAdded": "The free days are added, and the shop is open until they end.",
+      "saved": "The subscription details are saved. Shops see them on their subscription page."
     },
     "errors": {
       "notFound": "This shop or account no longer exists.",
@@ -3294,7 +3332,15 @@
       "tooMany": "Too many links were asked for this address. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "reasonEmpty": "Write why the shop is paused.",
       "noteEmpty": "Write the note.",
-      "tooLong": "At most {max} characters."
+      "tooLong": "At most {max} characters.",
+      "demoPlan": "Khayt’s demo shop has no subscription.",
+      "period": "Choose a month or a year.",
+      "days": "Write a number of days from {min} to {max}.",
+      "paidRunning": "The shop has paid time running: free days can’t be added to it.",
+      "price": "Write a price in riyals, more than 0, or leave it empty.",
+      "iban": "Write a Saudi IBAN: SA, then 22 digits.",
+      "whatsapp": "Write a Saudi mobile number, or leave it empty.",
+      "email": "Write an email address, or leave it empty."
     },
     "overview": {
       "title": "Overview",
@@ -3316,7 +3362,14 @@
         "orders": "Orders in 30 days",
         "ordersSub": "In all shops",
         "messages": "Messages in 30 days",
-        "messagesSub": "To the shops’ customers"
+        "messagesSub": "To the shops’ customers",
+        "plansLabel": "Subscriptions in figures",
+        "trial": "On free trial",
+        "trialSub": "{count} end within a day",
+        "subscribed": "Subscribed",
+        "subscribedSub": "{count} end within 7 days",
+        "locked": "Locked",
+        "lockedSub": "Free days or subscription over"
       },
       "funnel": {
         "title": "New shops in the last 30 days: how far they got",
@@ -3355,7 +3408,10 @@
         "active": "Active",
         "quiet": "Quiet",
         "starting": "Getting started",
-        "paused": "Paused"
+        "paused": "Paused",
+        "trial": "On trial",
+        "subscribed": "Subscribed",
+        "locked": "Locked"
       },
       "searchLabel": "Search shops",
       "searchHint": "A shop’s or owner’s name, an email address or a mobile number.",
@@ -3372,7 +3428,10 @@
         "team": "Team",
         "state": "State",
         "empty": "No shop matches.",
-        "noOwner": "No owner"
+        "noOwner": "No owner",
+        "plan": "Subscription",
+        "until": "Until {date}",
+        "since": "Since {date}"
       }
     },
     "shop": {
@@ -3421,7 +3480,36 @@
         "empty": "No note yet.",
         "by": "{name}, {date}"
       },
-      "activity": "What Khayt’s team did to this shop"
+      "activity": "What Khayt’s team did to this shop",
+      "plan": {
+        "title": "Subscription",
+        "state": "Now",
+        "trialStarted": "Free days started",
+        "trialEnds": "Free days end",
+        "paidUntil": "Paid until",
+        "notPaid": "Never paid",
+        "demo": "Khayt’s demo shop has no subscription: it never locks.",
+        "pay": {
+          "title": "Confirm a payment",
+          "lead": "Once the shop’s transfer has arrived in Khayt’s account. The shop opens at once, and the time paid for follows on from its free days or its paid time.",
+          "period": "Paid for",
+          "month": "A month",
+          "year": "A year",
+          "noPrice": "No price set",
+          "until": "Open until {date}",
+          "reference": "Transfer reference (optional)",
+          "referenceHint": "The bank’s reference, or a note. Kept in Khayt’s record.",
+          "submit": "Confirm the payment"
+        },
+        "days": {
+          "title": "Add free days",
+          "lead": "For a shop that needs a little more time to try Khayt. Counted from the end of its free days, or from now if they’re over.",
+          "count": "Days",
+          "countHint": "From {min} to {max}.",
+          "submit": "Add the days",
+          "paid": "The shop has paid time running: free days can be added once it ends."
+        }
+      }
     },
     "accounts": {
       "title": "Accounts",
@@ -3518,10 +3606,17 @@
         "enable": "Turned on <link>{account}</link>",
         "signOut": "Signed <link>{account}</link> out everywhere",
         "confirm": "Confirmed the address of <link>{account}</link>",
-        "passwordEmail": "Emailed <link>{account}</link> a password link"
+        "passwordEmail": "Emailed <link>{account}</link> a password link",
+        "payment": "Recorded a payment from <link>{shop}</link>",
+        "addDays": "Added free days to <link>{shop}</link>",
+        "settings": "Changed the subscription details"
       },
       "reason": "Reason: {reason}",
-      "sessions": "{count, plural, =0 {It wasn’t signed in anywhere} one {Signed out of # device} other {Signed out of # devices}}"
+      "sessions": "{count, plural, =0 {It wasn’t signed in anywhere} one {Signed out of # device} other {Signed out of # devices}}",
+      "payment": "{period, select, year {A year} other {A month}} until {date}",
+      "amount": "Price at the time: {amount}",
+      "reference": "Reference: <b>{reference}</b>",
+      "days": "{days, plural, one {# day} other {# days}}, until {date}"
     },
     "admins": {
       "title": "Admins",
@@ -3557,10 +3652,131 @@
         "invoices": "Invoices",
         "messages30": "Messages in 30 days",
         "lastUsed": "Last used",
-        "demo": "Demo"
+        "demo": "Demo",
+        "plan": "Subscription",
+        "trialEnds": "Free days end",
+        "paidUntil": "Paid until"
       },
       "yes": "Yes",
       "no": "No"
+    },
+    "plans": {
+      "trial": "Free trial",
+      "subscribed": "Subscribed",
+      "locked": "Locked"
+    },
+    "settings": {
+      "title": "Subscription",
+      "lead": "What a shop sees when it subscribes: the prices, the account to transfer to, and how to reach Khayt’s team. What’s left empty doesn’t show.",
+      "prices": "Prices",
+      "pricesLead": "In riyals, VAT included. Empty: the shop is asked to write for the price.",
+      "monthPrice": "A month",
+      "yearPrice": "A year",
+      "bank": "The bank account",
+      "bankLead": "Empty IBAN: the shop is asked to write for the account.",
+      "bankName": "Bank",
+      "accountName": "Account holder",
+      "iban": "IBAN",
+      "ibanHint": "SA, then 22 digits. Spaces are fine.",
+      "contact": "Contact",
+      "contactLead": "Where shops send the receipt and their questions.",
+      "contactEmail": "Email address",
+      "contactEmailHint": "Empty: {email}.",
+      "contactEmailNone": "Empty: no email address shows.",
+      "whatsapp": "WhatsApp number",
+      "whatsappHint": "A Saudi mobile number. Empty: no WhatsApp button.",
+      "submit": "Save",
+      "changed": "Last changed on {date}."
+    }
+  },
+  "subscription": {
+    "ticket": {
+      "trial": "Free trial running",
+      "paid": "Subscribed",
+      "demo": "Demo shop",
+      "locked": "Locked",
+      "running": "Everything in Khayt is open to you until your free days end.",
+      "paidUntil": "Your subscription runs until {date}.",
+      "demoNote": "Khayt’s demo shop: it has no subscription and never locks.",
+      "clockLabel": "Time left in the free trial, which ends {date}",
+      "clock": {
+        "days": "days",
+        "hours": "hours",
+        "minutes": "minutes",
+        "seconds": "seconds"
+      },
+      "started": "Started",
+      "ends": "Ends",
+      "steps": {
+        "label": "Your first steps",
+        "setup": "Add your branches, staff and prices",
+        "order": "Take your first order from a mobile number",
+        "design": "Send a design for approval and follow it in the workshop"
+      },
+      "lockTitle": "Your shop is locked",
+      "lockBody": "Your free days are over. Your customers, measurements and orders are kept. Subscribe to open the shop again.",
+      "lockBodyPaid": "Your subscription has ended. Your customers, measurements and orders are kept. Renew it to open the shop again.",
+      "lockStaff": "Only the shop’s owner can subscribe: tell them, and the shop opens for the whole team once it’s paid."
+    },
+    "welcome": {
+      "meta": "Welcome",
+      "title": "Your shop is ready",
+      "hello": "Welcome, {name}. Your free trial has started: {days, plural, one {# day} other {# days}} to try everything in Khayt.",
+      "lead": "No card and nothing to pay now. Before the free days end, subscribe by bank transfer to keep your shop open.",
+      "open": "Open my shop",
+      "how": "How to subscribe"
+    },
+    "page": {
+      "title": "Subscription",
+      "back": "Back to the shop",
+      "otherShops": "Choose another shop"
+    },
+    "how": {
+      "title": "How to subscribe",
+      "lead": "Pay by bank transfer, then send us the receipt. The Khayt team opens your shop once the payment is confirmed.",
+      "early": "Paying before your time ends adds to it: no day is lost.",
+      "prices": "The price",
+      "month": "A month",
+      "year": "A year",
+      "vat": "VAT included",
+      "save": "Save {amount}",
+      "noPrice": "Write to us for the price.",
+      "account": "Transfer to",
+      "bank": "Bank",
+      "holder": "Account holder",
+      "iban": "IBAN",
+      "copy": "Copy",
+      "copied": "Copied",
+      "noBank": "Write to us and we’ll send you the bank account.",
+      "receipt": "Send us the receipt",
+      "receiptLead": "With your shop’s name, so we know whose it is.",
+      "email": "Email the receipt",
+      "whatsapp": "Send it on WhatsApp",
+      "subject": "Khayt subscription: {shop}",
+      "message": "Hello, here is the transfer receipt for the Khayt subscription of {shop}.",
+      "noContact": "Ask Khayt’s team where to send it.",
+      "after": "Once the payment is confirmed, your shop opens at once, with everything as you left it.",
+      "questions": "A question? Write to us",
+      "questionsSubject": "Question about the Khayt subscription: {shop}",
+      "contact": "Contact us"
+    },
+    "banner": {
+      "label": "Your subscription",
+      "trial": "Free trial: {time} left",
+      "renew": "Your subscription: {time} left",
+      "subscribe": "Subscribe",
+      "renewNow": "Renew",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "hours": "{count, plural, one {# hour} other {# hours}}",
+      "minutes": "{count, plural, one {# minute} other {# minutes}}"
+    },
+    "setup": {
+      "title": "Subscription",
+      "trial": "Free trial until {date}.",
+      "paid": "Subscribed until {date}.",
+      "demo": "Khayt’s demo shop has no subscription.",
+      "how": "How to subscribe",
+      "renew": "Renew the subscription"
     }
   }
 }

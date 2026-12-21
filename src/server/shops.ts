@@ -1,6 +1,7 @@
 import 'server-only';
 import { checkLogo, IMAGE_EXTENSION, IMAGE_MIME, type LogoCheck } from '@/domain/image';
 import { FIRST_BRANCH, hasWebAddress, MAX_SHOPS_PER_PERSON } from '@/domain/shop';
+import { trialEndsFrom } from '@/domain/subscription';
 import { audit } from './audit';
 import { listMemberships } from './auth/memberships';
 import { db } from './db';
@@ -51,7 +52,9 @@ export async function createShop(account: { userId: string; mobile: string | nul
 async function addShop(account: { userId: string; mobile: string | null }, input: NewShopInput): Promise<string> {
   const tenantId = uuidv7();
   await withTenant(tenantId, async (tx) => {
-    await tx.tenant.create({ data: { nameAr: input.shopNameAr, nameEn: input.shopNameEn } });
+    // Its free days start as it is made, on one clock (decision 293).
+    const now = new Date();
+    await tx.tenant.create({ data: { nameAr: input.shopNameAr, nameEn: input.shopNameEn, createdAt: now, trialStartsAt: now, trialEndsAt: trialEndsFrom(now) } });
     const branch = await tx.branch.create({ data: { ...FIRST_BRANCH } });
     const owner = await tx.staff.create({
       data: { branchId: branch.id, nameAr: input.ownerNameAr, mobile: account.mobile, role: 'owner', userId: account.userId },

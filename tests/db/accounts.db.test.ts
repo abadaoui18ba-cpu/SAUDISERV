@@ -450,7 +450,7 @@ describe('sign-up', () => {
 
     const memberships = await listMemberships(owner);
     expect(memberships).toEqual([
-      { tenantId, staffId: expect.any(String), role: 'owner', shopNameAr: 'خياط النخبة', shopNameEn: 'Test shop', isDemo: false, paused: false },
+      { tenantId, staffId: expect.any(String), role: 'owner', shopNameAr: 'خياط النخبة', shopNameEn: 'Test shop', isDemo: false, paused: false, locked: false },
     ]);
     const viewer = await viewerOf(owner, tenantId);
     const branches = await listBranches(viewer);

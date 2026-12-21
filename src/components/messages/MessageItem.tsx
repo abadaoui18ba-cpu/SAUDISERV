@@ -19,7 +19,7 @@ const TONE: Record<MessageStatus, ChipTone> = {
 };
 
 /** Notes the shop can read as they are; anything else is the provider's own error. */
-const KNOWN_NOTES = ['noMobile', 'printedReceipt', 'noConsent', 'off', 'linkClosed', 'outdated', 'optedOut', 'stopped', 'interrupted', 'shopPaused', 'notDelivered'] as const;
+const KNOWN_NOTES = ['noMobile', 'printedReceipt', 'noConsent', 'off', 'linkClosed', 'outdated', 'optedOut', 'stopped', 'interrupted', 'shopPaused', 'shopLocked', 'notDelivered'] as const;
 type KnownNote = (typeof KNOWN_NOTES)[number];
 const isKnownNote = (note: string): note is KnownNote => (KNOWN_NOTES as readonly string[]).includes(note);
 

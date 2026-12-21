@@ -40,6 +40,12 @@ model Tenant {
   suspendedAt     DateTime? @map("suspended_at") @db.Timestamptz(3)
   /// Why, for Khayt's team only
   suspendedReason String?   @map("suspended_reason")
+  /// When its free days started (decision 293): when it was made; for shops made before the trial, when the trial came
+  trialStartsAt   DateTime  @default(now()) @map("trial_starts_at") @db.Timestamptz(3)
+  /// When they end: 3 days later (TRIAL_DAYS, src/domain/subscription.ts), or later once Khayt's team adds days
+  trialEndsAt     DateTime  @default(dbgenerated("(now() + '3 days'::interval)")) @map("trial_ends_at") @db.Timestamptz(3)
+  /// When the time its confirmed payments cover ends (decision 297); none until Khayt's team confirms one
+  paidUntil       DateTime? @map("paid_until") @db.Timestamptz(3)
 
   branches          Branch[]
   staff             Staff[]
@@ -1434,6 +1440,26 @@ model AdminNote {
 
   @@index([shopId, createdAt])
   @@map("admin_notes")
+}
+
+/// Khayt's subscription settings (decision 296): the prices, the bank account and the contact, typed in the console. One row.
+model SubscriptionSettings {
+  /// Always 1: the table has one row
+  id           Int      @id @default(1)
+  /// The price of a month and of a year, VAT included, in halalas
+  monthPrice   Int?     @map("month_price")
+  yearPrice    Int?     @map("year_price")
+  bankName     String?  @map("bank_name")
+  accountName  String?  @map("account_name")
+  /// "SA" and 22 digits, its check digits right
+  iban         String?
+  /// Where the receipts go; SUPPORT_EMAIL when empty
+  contactEmail String?  @map("contact_email")
+  /// E.164
+  whatsapp     String?
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("subscription_settings")
 }
 
 /// What Khayt's admins did in the console (decision 285). Append-only.

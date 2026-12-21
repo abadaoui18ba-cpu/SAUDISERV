@@ -17,6 +17,7 @@ import {
   type WorkStage,
 } from '@/domain/production';
 import { WORKSHOP_ROLES, hasDailyCapacity, type Role } from '@/domain/roles';
+import { isLocked } from '@/domain/subscription';
 import { audit } from './audit';
 import { newToken, sameHash, tokenHash } from './auth/crypto';
 import { pinHash } from './auth/pin-hash';
@@ -147,7 +148,9 @@ export interface CurrentDevice {
   isDemo: boolean;
   /** Khayt's team paused the shop (decision 281): the tablet says so, and nobody works on it */
   paused: boolean;
-  /** The worker signed in with their PIN, while their time lasts; never while the shop is paused */
+  /** The shop's free days or paid time ended (decision 294): the same */
+  locked: boolean;
+  /** The worker signed in with their PIN, while their time lasts; never while the shop is paused or locked */
   worker: DeviceWorker | null;
 }
 
@@ -176,7 +179,7 @@ export async function deviceByToken(token: string | undefined): Promise<CurrentD
         expiresAt: true,
         workerUntil: true,
         worker: { select: { id: true, nameAr: true, nameEn: true, role: true, active: true } },
-        tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true } },
+        tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true, trialStartsAt: true, trialEndsAt: true, paidUntil: true } },
       },
     });
     if (!d || d.expiresAt <= now) return null;
@@ -188,7 +191,8 @@ export async function deviceByToken(token: string | undefined): Promise<CurrentD
       });
     }
     const paused = d.tenant.suspendedAt !== null;
-    const w = paused ? null : d.worker;
+    const locked = isLocked(d.tenant, now);
+    const w = paused || locked ? null : d.worker;
     const stage = w ? stageOfRole(w.role) : null;
     const signedIn = w && stage && w.active && d.workerUntil && d.workerUntil > now;
     return {
@@ -199,6 +203,7 @@ export async function deviceByToken(token: string | undefined): Promise<CurrentD
       shopNameEn: d.tenant.nameEn,
       isDemo: d.tenant.isDemo,
       paused,
+      locked,
       worker: signedIn && d.workerUntil ? { id: w.id, nameAr: w.nameAr, nameEn: w.nameEn, role: w.role, stage, until: d.workerUntil } : null,
     };
   });
@@ -272,8 +277,8 @@ export type UnlockResult =
  * activity log, so the owner sees someone trying another worker's PIN.
  */
 export async function unlockWorker(device: CurrentDevice, staffId: string, typedPin: string): Promise<UnlockResult> {
-  // Nobody works on the tablet of a paused shop (decision 281); its page says so.
-  if (device.paused || !isUuid(staffId)) return { ok: false, reason: 'notFound' };
+  // Nobody works on the tablet of a paused or locked shop (decisions 281 and 294); its page says so.
+  if (device.paused || device.locked || !isUuid(staffId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
   return withTenant(device.tenantId, async (tx) => {
     await tx.$queryRaw`SELECT id FROM staff WHERE id = ${staffId}::uuid FOR UPDATE`;

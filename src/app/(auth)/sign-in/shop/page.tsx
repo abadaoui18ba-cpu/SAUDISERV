@@ -20,7 +20,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * After signing in: the person's shops, or a new one. A person joins a shop with an invitation link
- * (/join). A shop Khayt's team paused is shown, saying so, but doesn't open (decision 281).
+ * (/join). A shop Khayt's team paused is shown, saying so, but doesn't open (decision 281). A locked
+ * shop says so, and opens on its subscription page (decision 294).
  */
 export default async function ChooseShopPage() {
   const session = await currentSession();
@@ -76,6 +77,7 @@ export default async function ChooseShopPage() {
                       <span className="text-[12.5px] text-muted">{t(`roles.${shop.role}`)}</span>
                     </span>
                     {shop.isDemo ? <Chip>{t('shell.demoShop')}</Chip> : null}
+                    {shop.locked ? <Chip tone="bad">{t('auth.shops.locked')}</Chip> : null}
                     <span className="font-semibold">{t('auth.shops.open')}</span>
                     <Icon name="next" className="text-muted rtl:-scale-x-100" />
                   </button>

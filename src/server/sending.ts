@@ -2,6 +2,7 @@ import 'server-only';
 import { fromPrisma } from 'pg-boss';
 import type { Prisma } from '@/generated/prisma/client';
 import { afterReport, fillTemplate, messageChannel, messageText, retryDelay, SENDING_STUCK_SECONDS, sendTime, type DeliveryReport, type MessageChannel, type NotSent } from '@/domain/messages';
+import { isLocked } from '@/domain/subscription';
 import { db } from './db';
 import { smsTexts } from './i18n';
 import { isUuid } from './ids';
@@ -31,7 +32,9 @@ export type StopNote =
   /** The sender stopped while it was going: nobody can tell whether it went */
   | 'interrupted'
   /** Khayt's team paused the shop (decision 281) */
-  | 'shopPaused';
+  | 'shopPaused'
+  /** The shop's free days or paid time ended (decision 294) */
+  | 'shopLocked';
 
 /** Queues the message's job in the transaction that adds it: both are saved, or neither. */
 export async function enqueue(tx: TenantDb, tenantId: string, jobs: { messageId: string; sendAt: Date }[]): Promise<void> {
@@ -92,7 +95,7 @@ const SENDING_SELECT = {
   fitting: { select: { status: true } },
   orderLink: { select: { id: true, tokenHash: true, expiresAt: true, revokedAt: true } },
   designLink: { select: { id: true, tokenHash: true, expiresAt: true, revokedAt: true } },
-  tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true } },
+  tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true, trialStartsAt: true, trialEndsAt: true, paidUntil: true } },
 } as const satisfies Prisma.OutboundMessageSelect;
 type SendingRow = Prisma.OutboundMessageGetPayload<{ select: typeof SENDING_SELECT }>;
 
@@ -108,6 +111,7 @@ function openToken(kind: 'order' | 'design', link: Link | null, now: Date): stri
 /** Why a waiting message should no longer go, checked again as it goes; null when it should. */
 function stopReason(m: SendingRow, now: Date): StopNote | null {
   if (m.tenant.suspendedAt) return 'shopPaused';
+  if (isLocked(m.tenant, now)) return 'shopLocked';
   const route = messageChannel(m.kind, recipientOf(m.customer), { enabled: true });
   if (!route.ok) return route.reason === 'noConsent' ? 'optedOut' : route.reason;
   if (m.order?.cancelledAt) return 'outdated';

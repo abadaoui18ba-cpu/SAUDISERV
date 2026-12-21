@@ -5,7 +5,7 @@ import { Landing } from '@/components/landing/Landing';
 import { homePath } from '@/components/shell/nav';
 import { confirmFirst } from '@/server/auth/confirm-first';
 import { currentSession } from '@/server/auth/session';
-import { getViewer } from '@/server/viewer';
+import { currentSeat, getViewer } from '@/server/viewer';
 import { currentDevice } from '@/server/workshop';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,7 +16,8 @@ export async function generateMetadata(): Promise<Metadata> {
 /**
  * The address everyone opens. Someone signed in goes to their role's home screen, a workshop
  * tablet to the workshop screen, someone whose email address must be confirmed first to /confirm,
- * someone signed in without a shop to the choice of shops, and the installed app (it opens
+ * someone whose shop is locked to its subscription page, someone signed in without a shop to the
+ * choice of shops, and the installed app (it opens
  * /?source=pwa) to sign-in. Everyone else sees the landing page.
  */
 export default async function Home({ searchParams }: { searchParams: Promise<{ source?: string | string[] }> }) {
@@ -24,6 +25,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
   if (viewer) redirect(homePath(viewer.role));
   if (await currentDevice()) redirect('/workshop');
   await confirmFirst();
+  // A shop whose free days or paid time ended opens on its subscription page (decision 294).
+  const seat = await currentSeat();
+  if (seat && !seat.paused) redirect('/subscribe');
   if (await currentSession()) redirect('/sign-in/shop');
   if ((await searchParams).source === 'pwa') redirect('/sign-in');
   return <Landing />;

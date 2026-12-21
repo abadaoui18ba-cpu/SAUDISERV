@@ -51,10 +51,11 @@ export default async function WorkshopPage({ searchParams }: { searchParams: Sea
     );
   }
 
-  if (device.paused) {
+  if (device.paused || device.locked) {
+    // Paused by Khayt's team (decision 281) or locked when its free days or paid time ended (decision 294).
     return (
-      <Card title={tw('shopPaused')}>
-        <p className="m-0">{tw('shopPausedBody')}</p>
+      <Card title={tw(device.paused ? 'shopPaused' : 'shopLocked')}>
+        <p className="m-0">{tw(device.paused ? 'shopPausedBody' : 'shopLockedBody')}</p>
       </Card>
     );
   }
