@@ -9,8 +9,8 @@
  *
  * Adding an address that has no account yet makes the account, without a password, and prints a
  * link to choose one (it works once, for an hour). An account that already has the address and a
- * password is added too, with a warning: Khayt doesn't check addresses yet, so whoever signed up
- * first with it may not be its owner. It connects as the database owner
+ * password, without having confirmed it, is added too, with a warning (decision 270): whoever
+ * signed up first with it may not be its owner. It connects as the database owner
  * (DATABASE_OWNER_URL): the app itself can only read the list, so nobody can make themselves an
  * admin from the app.
  */
@@ -18,8 +18,7 @@ import 'dotenv/config';
 import pg from 'pg';
 import { normalizeEmail, RESET_LINK_MINUTES } from '@/domain/accounts';
 import { formatSaudiMobile, normalizeSaudiMobile } from '@/domain/phone';
-import { resetToken } from '@/server/auth/accounts';
-import { env } from '@/server/env';
+import { resetUrl } from '@/server/auth/accounts';
 import { uuidv7 } from '@/server/ids';
 
 const USAGE = 'Use: pnpm admin list | pnpm admin add <email or mobile> | pnpm admin remove <email or mobile>';
@@ -40,8 +39,8 @@ const named = (w: Who) => w.email ?? formatSaudiMobile(w.mobile);
 async function addByEmail(client: pg.Client, email: string): Promise<void> {
   await client.query('BEGIN');
   try {
-    type Row = { id: string; password_hash: string | null; google_sub: string | null; created_at: Date };
-    const columns = 'id, password_hash, google_sub, created_at';
+    type Row = { id: string; password_hash: string | null; google_sub: string | null; email_verified_at: Date | null; created_at: Date };
+    const columns = 'id, password_hash, google_sub, email_verified_at, created_at';
     let user = (await client.query<Row>(`SELECT ${columns} FROM users WHERE email = $1 FOR UPDATE`, [email])).rows[0];
     const made = !user;
     user ??= (await client.query<Row>(`INSERT INTO users (id, email, created_at, updated_at) VALUES ($1, $2, now(), now()) RETURNING ${columns}`, [uuidv7(), email]))
@@ -51,17 +50,16 @@ async function addByEmail(client: pg.Client, email: string): Promise<void> {
 
     if (made) console.log(`Made an account for ${email}, without a password yet.`);
     console.log(added.rowCount ? `Added ${email}: once signed in with this account, /admin/leads opens.` : `${email} is already an admin.`);
-    if (!made && added.rowCount && user.password_hash && !user.google_sub) {
+    if (!made && added.rowCount && user.password_hash && !user.google_sub && !user.email_verified_at) {
       console.log(
-        `\nThis account was made on ${user.created_at.toISOString().slice(0, 10)} with a password, and Khayt doesn't check email addresses yet.` +
+        `\nThis account was made on ${user.created_at.toISOString().slice(0, 10)} with a password, and its address hasn't been confirmed.` +
           `\nIf its owner can't sign in with it, someone else signed up with the address: remove it (pnpm admin remove ${email}),` +
           `\nor give it back to its owner with pnpm account reset-link ${email}, which signs everyone else out.\n`,
       );
     }
     if (!user.password_hash && !user.google_sub) {
-      const endsAt = new Date(Date.now() + RESET_LINK_MINUTES * 60_000);
-      const url = new URL(`/password/${resetToken({ id: user.id, passwordHash: null }, endsAt)}`, env().APP_URL);
-      console.log(`\nTo choose the account's password, open this link within ${RESET_LINK_MINUTES} minutes (it works once):\n${url.toString()}\n`);
+      const { url } = resetUrl({ id: user.id, passwordHash: null, email }, 'team');
+      console.log(`\nTo choose the account's password, open this link within ${RESET_LINK_MINUTES} minutes (it works once):\n${url}\n`);
     }
   } catch (err) {
     await client.query('ROLLBACK');

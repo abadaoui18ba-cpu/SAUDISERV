@@ -8,6 +8,7 @@ import { Panel } from '@/components/ui/Panel';
 import { PASSWORD, RESET_LINK_MINUTES } from '@/domain/accounts';
 import { ltr } from '@/i18n/text';
 import { resetAccount } from '@/server/auth/accounts';
+import { emailsOn } from '@/server/email';
 import { resetPasswordAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,8 +17,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 /**
- * A link from Khayt's team to choose a new password (decisions 259 and 265). Opening it changes
- * nothing; saving the password spends it, signs in, and signs every other device out.
+ * A link to choose a new password, from Khayt's team or emailed by Khayt (decisions 259, 265 and
+ * 268). Opening it changes nothing; saving the password spends it, signs in, and signs every other
+ * device out. A link that no longer works points, with emails on, to asking for a new one.
  */
 export default async function NewPasswordPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -25,9 +27,15 @@ export default async function NewPasswordPage({ params }: { params: Promise<{ to
   const hours = RESET_LINK_MINUTES / 60;
 
   if (!account?.email) {
+    const emails = emailsOn();
     return (
-      <Panel title={t('closedTitle')} lead={t('closed', { hours })}>
-        <div className="border-t border-line pt-4">
+      <Panel title={t('closedTitle')} lead={t(emails ? 'closedEmails' : 'closed', { hours })}>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-4">
+          {emails ? (
+            <Link href="/sign-in/forgot" className={AUTH_LINK}>
+              {t('again')}
+            </Link>
+          ) : null}
           <Link href="/sign-in" className={AUTH_LINK}>
             {auth('signIn.title')}
           </Link>

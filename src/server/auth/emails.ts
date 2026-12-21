@@ -1,0 +1,213 @@
+import 'server-only';
+import { EMAIL_CODE, EMAIL_CODE_TRIES, emailCodeDecision, mustConfirmEmail, resetEmailDecision, type EmailCodeDecision, type ResetEmailDecision } from '@/domain/email';
+import { checkCode, wrongToday } from '@/domain/signin';
+import type { Prisma } from '@/generated/prisma/client';
+import type { Locale } from '@/i18n/config';
+import { db } from '../db';
+import { emailDriver, emailsOn, sendEmail } from '../email';
+import { confirmationEmail, resetEmail } from '../email-templates';
+import { env } from '../env';
+import { isUuid } from '../ids';
+import { LOCK } from '../locks';
+import { addressHashOf, emailHashOf, resetUrl } from './accounts';
+import { keyedHash, newNumericCode, sameHash } from './crypto';
+
+/*
+ * What Khayt emails (decisions 266 to 268, 272): codes that confirm an account's address, under
+ * the limits of src/domain/email.ts, and links to choose a new password. The email_codes table is
+ * global, like sign_in_codes: only the auth module reads it.
+ */
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** A code is bound to the account and the address it went to: a changed address voids it. */
+const codeHash = (userId: string, email: string, code: string) => keyedHash('email-code', `${userId}:${email}:${code}`);
+
+/** The address people know Khayt by, which the emails name. */
+const site = () => new URL(env().APP_URL).host;
+
+/** Whether the account must confirm its address before it uses Khayt (decision 267). */
+export async function accountMustConfirm(userId: string): Promise<boolean> {
+  if (!emailsOn() || !isUuid(userId)) return false;
+  const user = await db().user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
+  return user ? mustConfirmEmail(user, true) : false;
+}
+
+/** The account's codes of the last 24 hours, with the wrong codes typed for each. */
+async function codesOfDay(tx: Prisma.TransactionClient, userId: string, now: Date) {
+  const rows = await tx.emailCode.findMany({ where: { userId, createdAt: { gt: new Date(now.getTime() - DAY_MS) } }, select: { createdAt: true, attempts: true } });
+  return rows.map((r) => ({ at: r.createdAt, wrong: r.attempts }));
+}
+
+/** What /confirm shows: the address, and the code that works now, if one was sent. */
+export interface ConfirmState {
+  email: string;
+  /** When the code that works now stops working; null when none does */
+  codeEndsAt: Date | null;
+  /** Correcting the address takes the account's password, so an account without one can't */
+  hasPassword: boolean;
+}
+
+export async function confirmState(userId: string, now: Date = new Date()): Promise<ConfirmState | null> {
+  const user = await db().user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true, passwordHash: true } });
+  if (!user?.email || user.emailVerifiedAt) return null;
+  const live = await db().emailCode.findFirst({
+    where: { userId, email: user.email, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: EMAIL_CODE.maxAttempts } },
+    orderBy: { createdAt: 'desc' },
+    select: { expiresAt: true },
+  });
+  return { email: user.email, codeEndsAt: live?.expiresAt ?? null, hasPassword: user.passwordHash !== null };
+}
+
+export type SendCodeResult = { ok: true; sent: boolean } | Exclude<EmailCodeDecision, { ok: true }> | { ok: false; reason: 'failed' | 'confirmed' };
+
+/**
+ * Emails a code to the account's address, within the limits. `unlessLive`: send nothing when a
+ * code that still works was sent already (signing in again soon after signing up keeps the code
+ * in the inbox valid). A code that couldn't be sent is voided, so the page offers a new one; a
+ * code that went replaces the ones before it.
+ */
+export async function sendConfirmationCode(input: { userId: string; address: string | null; locale: Locale; unlessLive?: boolean }): Promise<SendCodeResult> {
+  const driver = emailDriver();
+  if (!driver) return { ok: false, reason: 'confirmed' };
+  const { userId } = input;
+  const addressHash = addressHashOf(input.address);
+  const code = newNumericCode(EMAIL_CODE.length);
+
+  type Made = { ok: true; id: string; email: string; name: string | null } | { ok: true; sent: false } | Exclude<SendCodeResult, { ok: true }>;
+  const made = await db().$transaction(async (tx): Promise<Made> => {
+    // One request at a time per network address and per account, so quick requests can't pass the limits together.
+    if (addressHash) await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.emailCodeAddress}::int, hashtext(${addressHash}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.emailCodeAccount}::int, hashtext(${userId}))`;
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true, name: true, emailVerifiedAt: true } });
+    if (!user?.email || user.emailVerifiedAt) return { ok: false, reason: 'confirmed' };
+    const now = new Date();
+    if (input.unlessLive) {
+      const live = await tx.emailCode.count({ where: { userId, email: user.email, consumedAt: null, expiresAt: { gt: now }, attempts: { lt: EMAIL_CODE.maxAttempts } } });
+      if (live) return { ok: true, sent: false };
+    }
+    const hourAgo = new Date(now.getTime() - HOUR_MS);
+    // A transaction is one connection: its queries run one after another.
+    const accountSends = await codesOfDay(tx, userId, now);
+    const addressSends = await tx.emailCode.findMany({ where: { email: user.email, createdAt: { gt: new Date(now.getTime() - DAY_MS) } }, select: { createdAt: true } });
+    const networkSends = addressHash ? await tx.emailCode.findMany({ where: { addressHash, createdAt: { gt: hourAgo } }, select: { createdAt: true } }) : [];
+    const sendsInHour = await tx.emailCode.count({ where: { createdAt: { gt: hourAgo } } });
+    const decision = emailCodeDecision({
+      now,
+      accountSends,
+      addressSends: addressSends.map((r) => r.createdAt),
+      networkSends: networkSends.map((r) => r.createdAt),
+      sendsInHour,
+    });
+    if (!decision.ok) {
+      if (decision.reason === 'busy') console.warn(`[email] ${sendsInHour} codes emailed in the last hour: no more until it slows down`);
+      return decision;
+    }
+    const row = await tx.emailCode.create({
+      data: { userId, email: user.email, codeHash: codeHash(userId, user.email, code), addressHash, expiresAt: new Date(now.getTime() + EMAIL_CODE.ttlMinutes * 60_000) },
+      select: { id: true },
+    });
+    return { ok: true, id: row.id, email: user.email, name: user.name };
+  });
+  if (!made.ok || !('id' in made)) return made;
+
+  const sent = await sendEmail({ to: made.email, ...confirmationEmail({ locale: input.locale, code, name: made.name, site: site() }) }, `email-code-${made.id}`, driver);
+  const now = new Date();
+  if (!sent.ok) {
+    await db().emailCode.update({ where: { id: made.id }, data: { expiresAt: now } });
+    return { ok: false, reason: 'failed' };
+  }
+  // The code that went replaces the ones before it.
+  await db().emailCode.updateMany({ where: { userId, id: { not: made.id }, consumedAt: null, expiresAt: { gt: now } }, data: { expiresAt: now } });
+  return { ok: true, sent: true };
+}
+
+export type ConfirmResult = { ok: true } | { ok: false; reason: 'used' | 'expired' | 'locked' | 'missing' } | { ok: false; reason: 'wrong'; triesLeft: number };
+
+/**
+ * Checks a typed code against the account's latest code that still works (or else its latest),
+ * and confirms the address it went to. A wrong code counts against the code and, for a day,
+ * against the account.
+ */
+export async function confirmEmailCode(userId: string, typed: string): Promise<ConfirmResult> {
+  if (!isUuid(userId)) return { ok: false, reason: 'missing' };
+  return db().$transaction(async (tx): Promise<ConfirmResult> => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.emailCodeAccount}::int, hashtext(${userId}))`;
+    const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
+    if (!user?.email) return { ok: false, reason: 'missing' };
+    if (user.emailVerifiedAt) return { ok: true };
+    const now = new Date();
+    const rows = await tx.$queryRaw<{ id: string; code_hash: string; attempts: number; expires_at: Date; consumed_at: Date | null }[]>`
+      SELECT id, code_hash, attempts, expires_at, consumed_at FROM email_codes
+       WHERE user_id = ${userId}::uuid AND email = ${user.email}
+       ORDER BY (consumed_at IS NULL AND expires_at > ${now}) DESC, created_at DESC
+       LIMIT 1 FOR UPDATE`;
+    const row = rows[0];
+    if (!row) return { ok: false, reason: 'missing' };
+
+    const check = checkCode(
+      {
+        now,
+        expiresAt: row.expires_at,
+        attempts: row.attempts,
+        consumed: row.consumed_at !== null,
+        matches: sameHash(row.code_hash, codeHash(userId, user.email, typed)),
+        wrongToday: wrongToday(await codesOfDay(tx, userId, now), now),
+      },
+      EMAIL_CODE_TRIES,
+    );
+    if (!check.ok) {
+      if (check.wrongTry) await tx.emailCode.update({ where: { id: row.id }, data: { attempts: { increment: 1 } } });
+      return check.reason === 'wrong' ? { ok: false, reason: 'wrong', triesLeft: check.triesLeft } : { ok: false, reason: check.reason };
+    }
+    await tx.emailCode.update({ where: { id: row.id }, data: { consumedAt: now } });
+    await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: now } });
+    return { ok: true };
+  });
+}
+
+export type ResetEmailResult = { ok: true } | Exclude<ResetEmailDecision, { ok: true }> | { ok: false; reason: 'failed' | 'off' };
+
+/**
+ * The forgot-password page (decision 268): counts the request, then, if an account has the
+ * address, emails it a link to choose a new password. The answer is the same whether or not an
+ * account has it (only a provider's failure says more).
+ */
+export async function requestPasswordEmail(input: { email: string; address: string | null; locale: Locale }): Promise<ResetEmailResult> {
+  const driver = emailDriver();
+  if (!driver) return { ok: false, reason: 'off' };
+  const emailHash = emailHashOf(input.email);
+  const addressHash = addressHashOf(input.address);
+
+  const counted = await db().$transaction(async (tx): Promise<{ ok: true; id: string } | Exclude<ResetEmailDecision, { ok: true }>> => {
+    if (addressHash) await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.resetEmailAddress}::int, hashtext(${addressHash}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.resetEmail}::int, hashtext(${emailHash}))`;
+    const now = new Date();
+    const hourAgo = new Date(now.getTime() - HOUR_MS);
+    const addressRequests = await tx.authAttempt.findMany({ where: { kind: 'reset_email', emailHash, createdAt: { gt: new Date(now.getTime() - DAY_MS) } }, select: { createdAt: true } });
+    const networkRequests = addressHash
+      ? await tx.authAttempt.findMany({ where: { kind: 'reset_email', addressHash, createdAt: { gt: hourAgo } }, select: { createdAt: true } })
+      : [];
+    const requestsInHour = await tx.authAttempt.count({ where: { kind: 'reset_email', createdAt: { gt: hourAgo } } });
+    const decision = resetEmailDecision({
+      now,
+      addressRequests: addressRequests.map((r) => r.createdAt),
+      networkRequests: networkRequests.map((r) => r.createdAt),
+      requestsInHour,
+    });
+    if (!decision.ok) {
+      if (decision.reason === 'busy') console.warn(`[email] ${requestsInHour} password links asked for in the last hour: no more until it slows down`);
+      return decision;
+    }
+    const attempt = await tx.authAttempt.create({ data: { kind: 'reset_email', emailHash, addressHash }, select: { id: true } });
+    return { ok: true, id: attempt.id };
+  });
+  if (!counted.ok) return counted;
+
+  const user = await db().user.findUnique({ where: { email: input.email }, select: { id: true, name: true, email: true, passwordHash: true } });
+  if (!user?.email) return { ok: true };
+  const { url } = resetUrl(user, 'email');
+  const sent = await sendEmail({ to: user.email, ...resetEmail({ locale: input.locale, url, email: user.email, name: user.name, site: site() }) }, `password-${counted.id}`, driver);
+  return sent.ok ? { ok: true } : { ok: false, reason: 'failed' };
+}

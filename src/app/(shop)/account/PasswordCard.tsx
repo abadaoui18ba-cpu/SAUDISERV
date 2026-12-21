@@ -4,12 +4,14 @@ import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { PasswordField, SubmitButton } from '@/components/forms/fields';
 import { PASSWORD } from '@/domain/accounts';
 import { FRESH_MINUTES, type AccountDetails } from '@/server/auth/accounts';
+import { emailsOn } from '@/server/email';
 import { addEmailAction, changePasswordAction, choosePasswordAction } from './actions';
 
 /**
  * The password part of My account (decision 259): change it with the current one; or, for an
  * account without one, choose a first password (made with Google) or add an email address and
- * a password (made with a mobile number), which needs a sign-in from the last few minutes.
+ * a password (made with a mobile number), which needs a sign-in from the last few minutes. With
+ * emails on, an added address is confirmed with an emailed code before Khayt opens again.
  */
 export async function PasswordCard({ account, fresh }: { account: AccountDetails; fresh: boolean }) {
   const t = await getTranslations();
@@ -51,6 +53,7 @@ export async function PasswordCard({ account, fresh }: { account: AccountDetails
       {lead}
       <EmailField label={t('account.email')} />
       <PasswordField name="newPassword" label={t('account.password.new')} hint={hint} autoComplete="new-password" />
+      {emailsOn() ? <p className="m-0 text-[13.5px] text-muted">{t('account.password.addConfirm')}</p> : null}
       <FormMessage />
       <SubmitButton className="self-start">{t('account.password.add')}</SubmitButton>
     </ActionForm>

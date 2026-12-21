@@ -394,7 +394,7 @@ describe('accounts with an email address', () => {
     expect(await signInWithGoogle({ sub, email: newEmail(), name: null })).toEqual({ ok: true, userId: first.userId, created: false });
   });
 
-  it('never lets Google take an account it didn’t make (decision 258)', async () => {
+  it('never lets Google take an account whose address isn’t confirmed (decisions 258 and 269)', async () => {
     const account = await signUp();
     expect(await signInWithGoogle({ sub: `g-${randomBytes(8).toString('hex')}`, email: account.email, name: null })).toEqual({ ok: false, reason: 'emailTaken' });
     expect((await db().user.findUniqueOrThrow({ where: { id: account.userId } })).googleSub).toBeNull();
@@ -410,7 +410,7 @@ describe('accounts with an email address', () => {
     expect(link.endsAt.getTime() - Date.now()).toBeGreaterThan((RESET_LINK_MINUTES - 1) * 60_000);
     const token = link.url.split('/').pop() ?? '';
 
-    expect(await resetAccount(token)).toEqual({ userId: account.userId, email: account.email, hasPassword: true });
+    expect(await resetAccount(token)).toEqual({ userId: account.userId, email: account.email, hasPassword: true, emailed: false });
     expect(await resetAccount(token, new Date(Date.now() + (RESET_LINK_MINUTES + 1) * 60_000))).toBeNull();
     // One character of its signature changed.
     const changed = `${token.slice(0, 50)}${token[50] === 'A' ? 'B' : 'A'}${token.slice(51)}`;
@@ -437,7 +437,7 @@ describe('accounts with an email address', () => {
     }
     const link = await resetLinkFor(email);
     const token = link?.url.split('/').pop() ?? '';
-    expect(await resetAccount(token)).toEqual({ userId, email, hasPassword: false });
+    expect(await resetAccount(token)).toEqual({ userId, email, hasPassword: false, emailed: false });
     expect(await resetPassword(token, 'a new long password')).toEqual({ userId });
     expect(await signInWithPassword({ email, password: 'a new long password', address })).toEqual({ ok: true, userId });
   });

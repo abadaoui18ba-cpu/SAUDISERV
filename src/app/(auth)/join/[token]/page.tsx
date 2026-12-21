@@ -13,7 +13,7 @@ import { accountName, INVITE_DAYS, PASSWORD } from '@/domain/accounts';
 import { NAME_MAX } from '@/domain/shop';
 import { localName, ltr } from '@/i18n/text';
 import { googleConfigured } from '@/server/auth/google';
-import { currentSession } from '@/server/auth/session';
+import { confirmFirst, currentSession } from '@/server/auth/session';
 import { invitationByToken } from '@/server/team';
 import { joinAction, joinSignUpAction, signOutAction } from '../../actions';
 
@@ -34,6 +34,8 @@ type Props = { params: Promise<{ token: string }>; searchParams: Promise<{ googl
 export default async function JoinPage({ params, searchParams }: Props) {
   const [{ token }, search, t, locale] = await Promise.all([params, searchParams, getTranslations(), getLocale()]);
   const [invitation, session] = await Promise.all([invitationByToken(token), currentSession()]);
+  // An account that must confirm its address first comes back here once it has.
+  if (!session) await confirmFirst(`/join/${token}`);
 
   if (!invitation) {
     return (

@@ -10,17 +10,18 @@ import { keyedHash } from './crypto';
 import { hashPassword, verifyNothing, verifyPassword } from './passwords';
 
 /*
- * Accounts with an email address (decisions 254 to 265): making one with a password, signing in
- * with it under the limits of src/domain/accounts.ts, changing or adding a password, Google's
- * accounts, and the links Khayt's team makes to set a new password. The users table is global:
- * only the auth module reads it.
+ * Accounts with an email address (decisions 254 to 265, 267 to 269, 275): making one with a
+ * password, signing in with it under the limits of src/domain/accounts.ts, changing or adding a
+ * password, correcting an address not yet confirmed, Google's accounts, and the links that set a
+ * new password (made by Khayt's team, or emailed). The users table is global: only the auth
+ * module reads it.
  */
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-const emailHashOf = (email: string) => keyedHash('email', email);
-const addressHashOf = (address: string | null) => (address ? keyedHash('address', address) : null);
+export const emailHashOf = (email: string) => keyedHash('email', email);
+export const addressHashOf = (address: string | null) => (address ? keyedHash('address', address) : null);
 
 function isUniqueViolation(err: unknown): boolean {
   return err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002';
@@ -199,12 +200,47 @@ export async function addEmailAndPassword(session: SignedIn, input: { email: str
   }
 }
 
+export type AddressChange =
+  | { ok: true }
+  | { ok: false; reason: 'wrong' | 'same' | 'emailTaken' | 'confirmed' | 'noPassword' }
+  | { ok: false; reason: 'tooMany'; minutes: number };
+
+/**
+ * Corrects the address of an account that hasn't confirmed it yet (decision 267), given the
+ * account's password (counted as a try, like a sign-in), so a browser left signed in can't move
+ * the account to another inbox. The codes sent to the old address stop working.
+ */
+export async function changeAddressToConfirm(userId: string, input: { email: string; password: string; address: string | null }): Promise<AddressChange> {
+  const user = await db().user.findUniqueOrThrow({ where: { id: userId }, select: { email: true, passwordHash: true, emailVerifiedAt: true } });
+  if (!user.email || user.emailVerifiedAt) return { ok: false, reason: 'confirmed' };
+  if (input.email === user.email) return { ok: false, reason: 'same' };
+  if (!user.passwordHash) return { ok: false, reason: 'noPassword' };
+  const emailHash = emailHashOf(user.email);
+  const tried = await startTry(emailHash, addressHashOf(input.address));
+  if (!tried.ok) return { ok: false, reason: 'tooMany', minutes: tried.minutes };
+  if (!(await verifyPassword(input.password, user.passwordHash))) return { ok: false, reason: 'wrong' };
+  await clearTries(emailHash);
+  try {
+    return await db().$transaction(async (tx): Promise<AddressChange> => {
+      const changed = await tx.user.updateMany({ where: { id: userId, email: user.email, emailVerifiedAt: null }, data: { email: input.email } });
+      if (changed.count !== 1) return { ok: false, reason: 'confirmed' };
+      await tx.emailCode.updateMany({ where: { userId, consumedAt: null, expiresAt: { gt: new Date() } }, data: { expiresAt: new Date() } });
+      return { ok: true };
+    });
+  } catch (err) {
+    if (isUniqueViolation(err)) return { ok: false, reason: 'emailTaken' };
+    throw err;
+  }
+}
+
 export type GoogleSignIn = { ok: true; userId: string; created: boolean } | { ok: false; reason: 'emailTaken' };
 
 /**
  * Signs in with what Google said (its claims checked by src/domain/accounts.ts): the account with
- * Google's id for the person, or a new one with the address Google verified. An address already
- * used by another account is refused (decision 258): that account signs in with its password.
+ * Google's id for the person, the account whose confirmed address it is (linked to Google from
+ * then on, decision 269), or a new one with the address Google verified. An address used by an
+ * account that hasn't confirmed it, or that is linked to another Google account, is refused
+ * (decision 258): that account signs in with its password.
  */
 export async function signInWithGoogle(identity: GoogleIdentity): Promise<GoogleSignIn> {
   try {
@@ -216,7 +252,12 @@ export async function signInWithGoogle(identity: GoogleIdentity): Promise<Google
         await tx.user.update({ where: { id: known.id }, data: { lastSignInAt: now, ...(known.name ? {} : { name: identity.name }) } });
         return { ok: true, userId: known.id, created: false };
       }
-      if (await tx.user.findUnique({ where: { email: identity.email }, select: { id: true } })) return { ok: false, reason: 'emailTaken' };
+      const holder = await tx.user.findUnique({ where: { email: identity.email }, select: { id: true, name: true, googleSub: true, emailVerifiedAt: true } });
+      if (holder) {
+        if (holder.googleSub || !holder.emailVerifiedAt) return { ok: false, reason: 'emailTaken' };
+        await tx.user.update({ where: { id: holder.id }, data: { googleSub: identity.sub, lastSignInAt: now, ...(holder.name ? {} : { name: identity.name }) } });
+        return { ok: true, userId: holder.id, created: false };
+      }
       const user = await tx.user.create({
         data: { email: identity.email, name: identity.name, googleSub: identity.sub, emailVerifiedAt: now, lastSignInAt: now },
         select: { id: true },
@@ -230,57 +271,80 @@ export async function signInWithGoogle(identity: GoogleIdentity): Promise<Google
 }
 
 /*
- * Links to set a new password (decision 265), made by Khayt's team (`pnpm account reset-link`,
- * `pnpm admin add <email>`): the account's id, when the link ends, and an HMAC over both and the
- * account's current password hash, in one base64url word. Setting a password changes the hash,
- * which spends the link.
+ * Links to set a new password (decisions 265 and 275), made by Khayt's team (`pnpm account
+ * reset-link`, `pnpm admin add <email>`) or emailed by Khayt from the forgot-password page: the
+ * account's id, when the link ends, who made it, and an HMAC over these and the account's current
+ * password hash and address, in one base64url word. Setting a password changes the hash, which
+ * spends the link; changing the address voids it too. Only an emailed link confirms the address:
+ * only its inbox had the link.
  */
 
-const RESET_BYTES = 16 + 4 + 32;
+/** Who made a link: Khayt's team, or Khayt by email. */
+export type ResetKind = 'team' | 'email';
+const KIND_BYTE: Record<ResetKind, number> = { team: 0, email: 1 };
+const RESET_BYTES = 16 + 4 + 1 + 32;
 
-function resetMac(userId: string, endsAt: number, passwordHash: string | null): Buffer {
-  return createHmac('sha256', env().AUTH_SECRET).update(`password-reset\u0000${userId}\u0000${endsAt}\u0000${passwordHash ?? ''}`).digest();
+interface ResetFor {
+  id: string;
+  passwordHash: string | null;
+  email: string | null;
+}
+
+function resetMac(user: ResetFor, endsAt: number, kind: ResetKind): Buffer {
+  return createHmac('sha256', env().AUTH_SECRET)
+    .update(`password-reset\u0000${kind}\u0000${user.id}\u0000${endsAt}\u0000${user.passwordHash ?? ''}\u0000${user.email ?? ''}`)
+    .digest();
 }
 
 /** The token of a link that works until `endsAt` (whole seconds). */
-export function resetToken(user: { id: string; passwordHash: string | null }, endsAt: Date): string {
+export function resetToken(user: ResetFor, endsAt: Date, kind: ResetKind = 'team'): string {
   const seconds = Math.floor(endsAt.getTime() / 1000);
   const ends = Buffer.alloc(4);
   ends.writeUInt32BE(seconds);
-  return Buffer.concat([Buffer.from(user.id.replace(/-/g, ''), 'hex'), ends, resetMac(user.id, seconds, user.passwordHash)]).toString('base64url');
+  return Buffer.concat([Buffer.from(user.id.replace(/-/g, ''), 'hex'), ends, Buffer.from([KIND_BYTE[kind]]), resetMac(user, seconds, kind)]).toString('base64url');
 }
 
-/** The address of a new link for the account with this email address, or null when there is none. */
-export async function resetLinkFor(email: string, now: Date = new Date()): Promise<{ url: string; endsAt: Date } | null> {
-  const user = await db().user.findUnique({ where: { email }, select: { id: true, passwordHash: true } });
-  if (!user) return null;
+/** A link's address, for an account read with its id, password hash and address. */
+export function resetUrl(user: ResetFor, kind: ResetKind, now: Date = new Date()): { url: string; endsAt: Date } {
   const endsAt = new Date(now.getTime() + RESET_LINK_MINUTES * 60_000);
-  return { url: new URL(`/password/${resetToken(user, endsAt)}`, env().APP_URL).toString(), endsAt };
+  return { url: new URL(`/password/${resetToken(user, endsAt, kind)}`, env().APP_URL).toString(), endsAt };
 }
 
-function readResetToken(token: string): { userId: string; endsAt: number; mac: Buffer } | null {
+/** The address of a new link from Khayt's team for the account with this email address, or null when there is none. */
+export async function resetLinkFor(email: string, now: Date = new Date()): Promise<{ url: string; endsAt: Date } | null> {
+  const user = await db().user.findUnique({ where: { email }, select: { id: true, passwordHash: true, email: true } });
+  return user ? resetUrl(user, 'team', now) : null;
+}
+
+function readResetToken(token: string): { userId: string; endsAt: number; kind: ResetKind; mac: Buffer } | null {
   if (!/^[A-Za-z0-9_-]{60,80}$/.test(token)) return null;
   const bytes = Buffer.from(token, 'base64url');
   if (bytes.length !== RESET_BYTES) return null;
   const hex = bytes.subarray(0, 16).toString('hex');
   const userId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-  return { userId, endsAt: bytes.readUInt32BE(16), mac: bytes.subarray(20) };
+  const kind = bytes[20] === KIND_BYTE.email ? 'email' : bytes[20] === KIND_BYTE.team ? 'team' : null;
+  if (!kind) return null;
+  return { userId, endsAt: bytes.readUInt32BE(16), kind, mac: bytes.subarray(21) };
 }
 
-/** The account a link sets a password for, while it works. */
-export async function resetAccount(token: string, now: Date = new Date()): Promise<{ userId: string; email: string | null; hasPassword: boolean } | null> {
+/** Whether a read token's HMAC matches the account as it is now. */
+function resetMatches(read: { endsAt: number; kind: ResetKind; mac: Buffer }, user: ResetFor): boolean {
+  return timingSafeEqual(resetMac(user, read.endsAt, read.kind), read.mac);
+}
+
+/** The account a link sets a password for, while it works. `emailed`: Khayt emailed the link to the account's address. */
+export async function resetAccount(token: string, now: Date = new Date()): Promise<{ userId: string; email: string | null; hasPassword: boolean; emailed: boolean } | null> {
   const read = readResetToken(token);
   if (!read || read.endsAt * 1000 <= now.getTime() || !isUuid(read.userId)) return null;
   const user = await db().user.findUnique({ where: { id: read.userId }, select: { id: true, email: true, passwordHash: true } });
-  if (!user) return null;
-  const expected = resetMac(user.id, read.endsAt, user.passwordHash);
-  if (!timingSafeEqual(expected, read.mac)) return null;
-  return { userId: user.id, email: user.email, hasPassword: user.passwordHash !== null };
+  if (!user || !resetMatches(read, user)) return null;
+  return { userId: user.id, email: user.email, hasPassword: user.passwordHash !== null, emailed: read.kind === 'email' };
 }
 
 /**
  * Sets the password a link was made for: the link is spent, every browser and device is signed
- * out, and the account's wrong tries are forgotten. Null when the link no longer works.
+ * out, and the account's wrong tries are forgotten. A link Khayt emailed also confirms the
+ * address (decision 268). Null when the link no longer works.
  */
 export async function resetPassword(token: string, password: string): Promise<{ userId: string } | null> {
   const account = await resetAccount(token);
@@ -288,10 +352,14 @@ export async function resetPassword(token: string, password: string): Promise<{ 
   const passwordHash = await hashPassword(password);
   const done = await db().$transaction(async (tx) => {
     // Checked again under the row's lock, so a link can't be used twice at once.
-    const rows = await tx.$queryRaw<{ password_hash: string | null }[]>`SELECT password_hash FROM users WHERE id = ${account.userId}::uuid FOR UPDATE`;
+    const rows = await tx.$queryRaw<{ password_hash: string | null; email: string | null; email_verified_at: Date | null }[]>`
+      SELECT password_hash, email, email_verified_at FROM users WHERE id = ${account.userId}::uuid FOR UPDATE`;
+    const row = rows[0];
     const read = readResetToken(token);
-    if (!rows[0] || !read || !timingSafeEqual(resetMac(account.userId, read.endsAt, rows[0].password_hash), read.mac)) return false;
-    await tx.user.update({ where: { id: account.userId }, data: { passwordHash, lastSignInAt: new Date() } });
+    if (!row || !read || !resetMatches(read, { id: account.userId, passwordHash: row.password_hash, email: row.email })) return false;
+    const now = new Date();
+    const confirms = read.kind === 'email' && row.email !== null && row.email_verified_at === null;
+    await tx.user.update({ where: { id: account.userId }, data: { passwordHash, lastSignInAt: now, ...(confirms ? { emailVerifiedAt: now } : {}) } });
     await tx.session.deleteMany({ where: { userId: account.userId } });
     return true;
   });

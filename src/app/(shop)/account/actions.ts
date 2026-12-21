@@ -1,10 +1,12 @@
 'use server';
 
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
+import { isLocale } from '@/i18n/config';
 import { addEmailAndPassword, changePassword, choosePassword, FRESH_MINUTES, type PasswordChange } from '@/server/auth/accounts';
+import { accountMustConfirm, sendConfirmationCode } from '@/server/auth/emails';
 import { currentSession } from '@/server/auth/session';
 import { FormReader } from '@/server/form';
 import { clientAddress } from '@/server/request';
@@ -61,12 +63,22 @@ export async function choosePasswordAction(_: FormState, formData: FormData): Pr
   return answer(form, await choosePassword(session, next), 'chosen');
 }
 
-/** An email address and a password, for an account made with a mobile number (a recent sign-in only). */
+/**
+ * An email address and a password, for an account made with a mobile number (a recent sign-in
+ * only). With emails on, the address is confirmed next (decision 267): its code goes now, and
+ * /confirm opens.
+ */
 export async function addEmailAction(_: FormState, formData: FormData): Promise<FormState> {
   const session = await signedIn();
   const form = await FormReader.from(formData);
   const email = form.email('email', { required: true });
   const password = form.newPassword('newPassword', email);
   if (!form.ok || !email || !password) return form.refused();
-  return answer(form, await addEmailAndPassword(session, { email, password }), 'added');
+  const result = await addEmailAndPassword(session, { email, password });
+  if (result.ok && (await accountMustConfirm(session.userId))) {
+    const locale = await getLocale();
+    await sendConfirmationCode({ userId: session.userId, address: await clientAddress(), locale: isLocale(locale) ? locale : 'ar' });
+    redirect('/confirm');
+  }
+  return answer(form, result, 'added');
 }

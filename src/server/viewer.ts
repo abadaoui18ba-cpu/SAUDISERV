@@ -2,7 +2,7 @@ import 'server-only';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
 import { canOpen, canTakeOnPhone, type Section } from '@/domain/roles';
-import { currentSession } from './auth/session';
+import { confirmFirst, currentSession } from './auth/session';
 import type { Viewer } from './permissions';
 import { withTenant } from './tenant';
 
@@ -47,10 +47,14 @@ export const getViewer = cache(async (): Promise<Viewer | null> => {
   };
 });
 
-/** Pages of the back office start here: signed out goes to sign-in, no shop to the shop choice. */
+/**
+ * Pages of the back office start here: signed out goes to sign-in, an address to confirm to
+ * /confirm (decision 267), no shop to the shop choice.
+ */
 export async function requireViewer(): Promise<Viewer> {
   const viewer = await getViewer();
   if (viewer) return viewer;
+  await confirmFirst();
   redirect((await currentSession()) ? '/sign-in/shop' : '/sign-in');
 }
 

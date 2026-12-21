@@ -15,9 +15,9 @@ export async function generateMetadata(): Promise<Metadata> {
 const REPORTS: DeliveryReport[] = ['delivered', 'failed'];
 
 /**
- * The text messages the development adapter kept instead of sending. Open only with that
- * adapter, and on a production build only with ?key=DEV_OUTBOX_KEY. A shop's message can be
- * reported delivered or not here, as a provider would report it.
+ * The text messages and emails the development adapters kept instead of sending. Open only with
+ * one of those adapters, and on a production build only with ?key=DEV_OUTBOX_KEY. A shop's message
+ * can be reported delivered or not here, as a provider would report it.
  */
 export default async function DevOutboxPage({ searchParams }: { searchParams: Promise<{ key?: string }> }) {
   const { key } = await searchParams;
@@ -41,10 +41,10 @@ export default async function DevOutboxPage({ searchParams }: { searchParams: Pr
               <li key={m.id} className="flex flex-col gap-2 rounded-card border border-line bg-surface p-4">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-muted">
                   <span>
-                    {t('to')}: <b className="text-ink">{ltr(formatSaudiMobile(m.to))}</b>
+                    {t('to')}: <b className="text-ink">{ltr(m.channel === 'email' ? m.to : formatSaudiMobile(m.to))}</b>
                   </span>
                   <span>
-                    {t('channel')}: {t(`channels.${m.channel === 'whatsapp' ? 'whatsapp' : 'sms'}`)}
+                    {t('channel')}: {t(`channels.${m.channel === 'whatsapp' || m.channel === 'email' ? m.channel : 'sms'}`)}
                   </span>
                   <span>
                     {t('sentAt')}: {formatDateTime(m.createdAt, locale)}
@@ -55,6 +55,11 @@ export default async function DevOutboxPage({ searchParams }: { searchParams: Pr
                     </span>
                   ) : null}
                 </div>
+                {m.subject ? (
+                  <p className="m-0 font-semibold" dir="auto" data-testid="outbox-subject">
+                    {t('subject')}: {m.subject}
+                  </p>
+                ) : null}
                 <p className="m-0 whitespace-pre-wrap" dir="auto" data-testid="outbox-body">
                   {m.body}
                 </p>

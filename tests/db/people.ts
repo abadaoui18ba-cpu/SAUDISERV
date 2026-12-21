@@ -1,7 +1,7 @@
 /**
  * People and shops made through the real services, for one test file, with their clean-up.
- * Text messages go to the development outbox, where the helpers read the codes. Email addresses
- * are made up at example.com, and network addresses in IPv6's documentation range.
+ * Text messages and emails go to the development outbox, where the helpers read them. Email
+ * addresses are made up at example.com, and network addresses in IPv6's documentation range.
  */
 import { randomBytes, randomInt } from 'node:crypto';
 import { createPasswordAccount } from '@/server/auth/accounts';
@@ -48,6 +48,13 @@ export function testPeople() {
     const row = await db().devOutboxMessage.findFirst({ where: { to }, orderBy: { createdAt: 'desc' } });
     if (!row) throw new Error(`No text message to ${to}`);
     return row.body;
+  }
+
+  /** The last email the development outbox kept for this address: its subject, and its text. */
+  async function lastEmail(to: string): Promise<{ subject: string; body: string }> {
+    const row = await db().devOutboxMessage.findFirst({ where: { to, channel: 'email' }, orderBy: { createdAt: 'desc' } });
+    if (!row?.subject) throw new Error(`No email to ${to}`);
+    return { subject: row.subject, body: row.body };
   }
 
   /** Signs a number in through the real code flow and returns the account. */
@@ -100,13 +107,13 @@ export function testPeople() {
     return created.tenantId;
   }
 
-  /** For afterAll: the shops, the accounts, their codes, their texts and their counted tries. */
+  /** For afterAll: the shops, the accounts, their codes, their texts and emails, and their counted tries. */
   async function cleanup(): Promise<void> {
     await dropShops(tenants);
     await asOwner(async (c) => {
       await c.query('DELETE FROM users WHERE mobile = ANY($1) OR email = ANY($2)', [mobiles, emails]);
       await c.query('DELETE FROM sign_in_codes WHERE mobile = ANY($1)', [mobiles]);
-      await c.query('DELETE FROM dev_outbox WHERE to_number = ANY($1)', [mobiles]);
+      await c.query('DELETE FROM dev_outbox WHERE to_number = ANY($1) OR to_number = ANY($2)', [mobiles, emails]);
       await c.query('DELETE FROM auth_attempts WHERE email_hash = ANY($1) OR address_hash = ANY($2)', [
         emails.map((e) => keyedHash('email', e)),
         addresses.map((a) => keyedHash('address', a)),
@@ -114,5 +121,5 @@ export function testPeople() {
     });
   }
 
-  return { newMobile, newEmail, newAddress, lastText, signIn, signUp, viewerOf, newShop, cleanup };
+  return { newMobile, newEmail, newAddress, lastText, lastEmail, signIn, signUp, viewerOf, newShop, cleanup };
 }

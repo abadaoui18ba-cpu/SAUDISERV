@@ -9,7 +9,7 @@ import { accountName } from '@/domain/accounts';
 import { localName, ltr } from '@/i18n/text';
 import { currentAdmin } from '@/server/admins';
 import { listMemberships } from '@/server/auth/memberships';
-import { currentSession } from '@/server/auth/session';
+import { confirmFirst, currentSession } from '@/server/auth/session';
 import { chooseShopAction, signOutAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -19,7 +19,10 @@ export async function generateMetadata(): Promise<Metadata> {
 /** After signing in: the person's shops, or a new one. A person joins a shop with an invitation link (/join). */
 export default async function ChooseShopPage() {
   const session = await currentSession();
-  if (!session) redirect('/sign-in');
+  if (!session) {
+    await confirmFirst();
+    redirect('/sign-in');
+  }
   const [t, locale] = await Promise.all([getTranslations(), getLocale()]);
   const [shops, admin] = await Promise.all([listMemberships({ userId: session.userId }), currentAdmin()]);
 

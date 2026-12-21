@@ -6,7 +6,7 @@ import { AUTH_LINK } from '@/components/auth/links';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton, TextField } from '@/components/forms/fields';
 import { Panel } from '@/components/ui/Panel';
-import { currentSession } from '@/server/auth/session';
+import { confirmFirst, currentSession } from '@/server/auth/session';
 import { requestCodeAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -19,6 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function MobileSignInPage() {
   if (await currentSession()) redirect('/');
+  await confirmFirst();
   const t = await getTranslations('auth.mobile');
   return (
     <Panel title={t('title')} lead={t('lead')}>

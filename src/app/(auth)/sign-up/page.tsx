@@ -10,7 +10,7 @@ import { Panel } from '@/components/ui/Panel';
 import { NAME_MAX } from '@/domain/shop';
 import { accountDetails } from '@/server/auth/accounts';
 import { googleConfigured } from '@/server/auth/google';
-import { currentSession } from '@/server/auth/session';
+import { confirmFirst, currentSession } from '@/server/auth/session';
 import { createShopAction } from '../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -24,6 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function SignUpPage() {
   const [session, t] = await Promise.all([currentSession(), getTranslations('auth')]);
+  if (!session) await confirmFirst();
 
   if (session) {
     const account = await accountDetails(session.userId);

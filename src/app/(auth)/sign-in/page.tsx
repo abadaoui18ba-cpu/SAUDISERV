@@ -11,7 +11,7 @@ import { Note } from '@/components/ui/Note';
 import { Panel } from '@/components/ui/Panel';
 import { safeNext } from '@/domain/accounts';
 import { googleConfigured } from '@/server/auth/google';
-import { currentSession } from '@/server/auth/session';
+import { confirmFirst, currentSession } from '@/server/auth/session';
 import { signInAction } from '../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -32,6 +32,7 @@ export default async function SignInPage({ searchParams }: Props) {
   const search = await searchParams;
   const next = safeNext(search.next);
   if (await currentSession()) redirect(next ?? '/');
+  await confirmFirst(next);
   const t = await getTranslations('auth');
   const refused = GOOGLE_REFUSALS.find((r) => r === search.google);
 

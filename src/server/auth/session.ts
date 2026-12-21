@@ -1,8 +1,11 @@
 import 'server-only';
 import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
 import { cache } from 'react';
+import { confirmPath, mustConfirmEmail } from '@/domain/email';
 import { isLocale, isTheme, type Locale, type Theme } from '@/i18n/config';
 import { db } from '../db';
+import { emailsOn } from '../email';
 import { secureCookies } from '../env';
 import { isUuid } from '../ids';
 import { newToken, tokenHash } from './crypto';
@@ -58,8 +61,14 @@ export async function startSession(input: { userId: string; userAgent: string | 
   jar.delete(SIGN_IN_COOKIE);
 }
 
-/** The session of this request, if the cookie names a live one. Extends it once a day while in use. */
-export const currentSession = cache(async (): Promise<CurrentSession | null> => {
+interface LoadedSession {
+  session: CurrentSession;
+  /** The account must confirm its email address before anything else (decision 267). */
+  mustConfirm: boolean;
+}
+
+/** The session the cookie names, if it is live, with whether its account must confirm its address. Extends it once a day while in use. */
+const loadSession = cache(async (): Promise<LoadedSession | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const row = await db().session.findUnique({
@@ -71,7 +80,7 @@ export const currentSession = cache(async (): Promise<CurrentSession | null> => 
       createdAt: true,
       lastSeenAt: true,
       expiresAt: true,
-      user: { select: { mobile: true, email: true, locale: true, theme: true } },
+      user: { select: { mobile: true, email: true, emailVerifiedAt: true, locale: true, theme: true } },
     },
   });
   const now = Date.now();
@@ -85,16 +94,41 @@ export const currentSession = cache(async (): Promise<CurrentSession | null> => 
     });
   }
   return {
-    id: row.id,
-    userId: row.userId,
-    mobile: row.user.mobile,
-    email: row.user.email,
-    signedInAt: row.createdAt,
-    activeTenantId: row.activeTenantId,
-    locale: isLocale(row.user.locale) ? row.user.locale : null,
-    theme: isTheme(row.user.theme) ? row.user.theme : null,
+    session: {
+      id: row.id,
+      userId: row.userId,
+      mobile: row.user.mobile,
+      email: row.user.email,
+      signedInAt: row.createdAt,
+      activeTenantId: row.activeTenantId,
+      locale: isLocale(row.user.locale) ? row.user.locale : null,
+      theme: isTheme(row.user.theme) ? row.user.theme : null,
+    },
+    mustConfirm: mustConfirmEmail(row.user, emailsOn()),
   };
 });
+
+/**
+ * The session of this request, if the cookie names a live one whose account may use Khayt. One
+ * whose account must confirm its email address first counts as signed out here (decision 267):
+ * only /confirm and its actions see it, through sessionToConfirm().
+ */
+export const currentSession = cache(async (): Promise<CurrentSession | null> => {
+  const loaded = await loadSession();
+  return loaded && !loaded.mustConfirm ? loaded.session : null;
+});
+
+/** The session of this request when its account must confirm its email address before anything else. */
+export const sessionToConfirm = cache(async (): Promise<(CurrentSession & { email: string }) | null> => {
+  const loaded = await loadSession();
+  const email = loaded?.session.email;
+  return loaded?.mustConfirm && email ? { ...loaded.session, email } : null;
+});
+
+/** Sends a session whose account must confirm its address to /confirm, keeping the invitation page it was going to. */
+export async function confirmFirst(next?: unknown): Promise<void> {
+  if (await sessionToConfirm()) redirect(confirmPath(next));
+}
 
 /** Chooses the shop this browser works in (after checking the person belongs to it). */
 export async function setActiveShop(sessionId: string, tenantId: string | null): Promise<void> {

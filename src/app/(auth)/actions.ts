@@ -4,14 +4,17 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { INVITE_DAYS, PASSWORD, RESET_LINK_MINUTES, safeNext } from '@/domain/accounts';
+import { confirmPath } from '@/domain/email';
 import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
 import { MAX_SHOPS_PER_PERSON, NAME_MAX } from '@/domain/shop';
 import { cleanCode, SIGN_IN_CODE } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
 import { createPasswordAccount, resetAccount, resetPassword, signInWithPassword, type NewAccountResult } from '@/server/auth/accounts';
 import { pendingCodeMobile, requestSignInCode, verifySignInCode, type RequestCodeResult } from '@/server/auth/codes';
+import { accountMustConfirm, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
 import { listMemberships } from '@/server/auth/memberships';
-import { currentSession, endOtherSessions, endSession, rememberSentCode, sentCodeId, setActiveShop, startSession } from '@/server/auth/session';
+import { currentSession, endOtherSessions, endSession, rememberSentCode, sentCodeId, sessionToConfirm, setActiveShop, startSession } from '@/server/auth/session';
+import { emailsOn } from '@/server/email';
 import { FormReader } from '@/server/form';
 import { syncPreferencesAtSignIn } from '@/server/preferences';
 import { clientAddress, userAgent } from '@/server/request';
@@ -25,7 +28,9 @@ async function locale() {
 
 /**
  * Signs this browser in to a verified account, then opens: the invitation page it came from, the
- * shop it just made or joined, its only shop, or the choice of shops.
+ * shop it just made or joined, its only shop, or the choice of shops. An account whose address
+ * must be confirmed first (decision 267) gets its code, unless one still works, and the
+ * confirmation page, which then goes on to the same place.
  */
 async function enter(userId: string, to: { next?: string | null; tenantId?: string | null } = {}): Promise<never> {
   let tenantId = to.tenantId ?? null;
@@ -35,7 +40,17 @@ async function enter(userId: string, to: { next?: string | null; tenantId?: stri
   }
   await startSession({ userId, userAgent: await userAgent(), activeTenantId: tenantId });
   await syncPreferencesAtSignIn(userId);
+  if (await accountMustConfirm(userId)) {
+    // What happened is shown on the page: the code it says went, or a button to send one.
+    await sendConfirmationCode({ userId, address: await clientAddress(), locale: await locale(), unlessLive: true });
+    redirect(confirmPath(to.next));
+  }
   redirect(to.next ?? (tenantId ? '/' : '/sign-in/shop'));
+}
+
+/** Any session on this browser, whether or not its account has an address to confirm. */
+async function signedInAtAll(): Promise<boolean> {
+  return Boolean((await currentSession()) ?? (await sessionToConfirm()));
 }
 
 /* ---------------------------------------------------------------- Email address and password */
@@ -59,7 +74,7 @@ async function refusedAccount(form: FormReader, result: Exclude<NewAccountResult
  * password make the account, the shop with its first branch, and the owner's place in it.
  */
 export async function signUpAction(_: FormState, formData: FormData): Promise<FormState> {
-  if (await currentSession()) redirect('/sign-up');
+  if (await signedInAtAll()) redirect('/sign-up');
   const form = await FormReader.from(formData);
   const name = form.text('name', { required: true, max: NAME_MAX });
   const shopName = form.text('shopName', { required: true });
@@ -122,7 +137,7 @@ export async function joinSignUpAction(_: FormState, formData: FormData): Promis
   const form = await FormReader.from(formData);
   const link = joinPage(formData);
   if (!link) return form.refused(t('closed', { days: INVITE_DAYS }));
-  if (await currentSession()) redirect(link.page);
+  if (await signedInAtAll()) redirect(link.page);
   const name = form.text('name', { required: true, max: NAME_MAX });
   const email = form.email('email', { required: true });
   const password = form.newPassword('password', email);
@@ -136,19 +151,51 @@ export async function joinSignUpAction(_: FormState, formData: FormData): Promis
   return enter(created.userId, { tenantId: joined.ok ? joined.tenantId : null });
 }
 
-/** A new password from a link Khayt's team made (decision 259): it signs in, and every other device out. */
+/**
+ * A new password from a link Khayt's team made or Khayt emailed (decisions 259 and 268): it signs
+ * in, and every other device out.
+ */
 export async function resetPasswordAction(_: FormState, formData: FormData): Promise<FormState> {
   const t = await getTranslations('auth.reset');
   const form = await FormReader.from(formData);
+  const closed = () => form.refused(t(emailsOn() ? 'closedEmails' : 'closed', { hours: RESET_LINK_MINUTES / 60 }));
   const token = form.raw('token');
   const account = await resetAccount(token);
-  if (!account) return form.refused(t('closed', { hours: RESET_LINK_MINUTES / 60 }));
+  if (!account) return closed();
   const password = form.newPassword('password', account.email);
   if (!form.ok || !password) return form.refused();
 
   const done = await resetPassword(token, password);
-  if (!done) return form.refused(t('closed', { hours: RESET_LINK_MINUTES / 60 }));
+  if (!done) return closed();
   return enter(done.userId);
+}
+
+/**
+ * Forgot your password, with emails on (decision 268): emails the address a link, if an account
+ * has it. The answer is the same either way.
+ */
+export async function forgotPasswordAction(_: FormState, formData: FormData): Promise<FormState> {
+  const t = await getTranslations();
+  const form = await FormReader.from(formData);
+  const email = form.email('email', { required: true });
+  if (!form.ok || !email) return form.refused();
+
+  const result = await requestPasswordEmail({ email, address: await clientAddress(), locale: await locale() });
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'tooMany':
+        return form.refused(
+          result.minutes > 60 ? t('auth.forgot.tooManyToday', { hours: Math.ceil(result.minutes / 60) }) : t('auth.forgot.tooMany', { minutes: result.minutes }),
+        );
+      case 'busy':
+        return form.refused(t('auth.errors.emailBusy'));
+      case 'failed':
+        return form.refused(t('auth.errors.emailFailed'));
+      case 'off':
+        redirect('/sign-in/forgot');
+    }
+  }
+  return { status: 'success', message: t('auth.forgot.sent', { hours: RESET_LINK_MINUTES / 60 }), values: { email } };
 }
 
 /* ---------------------------------------------------------------- Mobile number and code */

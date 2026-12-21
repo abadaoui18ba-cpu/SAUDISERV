@@ -8,10 +8,11 @@ import { buttonClass } from '@/components/ui/Button';
 import { RETENTION } from '@/domain/retention';
 import { asksNotToBeFollowed, NO_VISITS_COOKIE, saidNo } from '@/domain/tracking';
 import { formatDate } from '@/i18n/format';
+import { emailProviderName } from '@/server/email';
 import { resumeVisitsAction, stopVisitsAction } from './actions';
 
 /** When the notice last changed: move it with every change to its text. */
-const CHANGED = new Date('2026-12-20T18:00:00Z');
+const CHANGED = new Date('2026-12-21T12:00:00Z');
 
 /** The notice's sections in order, and the points of those that are lists. */
 const LISTS = {
@@ -34,7 +35,8 @@ export async function generateMetadata(): Promise<Metadata> {
  * for their staff. Public: the customer's links and the sign-in page lead here. The periods are the
  * retention rule's own (src/domain/retention.ts), so the page always says what the system does.
  * Its last section is Khayt's own record of visits (src/domain/tracking.ts), with this browser's
- * choice: stopping it deletes what was recorded on the browser.
+ * choice: stopping it deletes what was recorded on the browser. The staff section names the
+ * company that sends Khayt's emails, when one does (decision 271).
  */
 export default async function PrivacyPage() {
   const [locale, t, shell, root, jar, requestHeaders] = await Promise.all([getLocale(), getTranslations('privacy'), getTranslations('shell'), getTranslations(), cookies(), headers()]);
@@ -143,6 +145,7 @@ export default async function PrivacyPage() {
                 {t(`${key}.title`)}
               </h2>
               <p className="m-0 max-w-[68ch] leading-relaxed">{t(`${key}.body`)}</p>
+              {key === 'staff' && emailProviderName() === 'Resend' ? <p className="m-0 max-w-[68ch] leading-relaxed">{t('staff.emailsResend')}</p> : null}
             </section>
           ))}
 
