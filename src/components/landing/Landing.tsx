@@ -17,6 +17,7 @@ import { DEFAULT_SETTINGS } from '@/domain/settings';
 import { isLocale } from '@/i18n/config';
 import { formatDay, formatMoney, formatTime } from '@/i18n/format';
 import { googleConfigured } from '@/server/auth/google';
+import { emailsOn } from '@/server/email';
 import { ApprovalDemo } from './ApprovalDemo';
 import { SAMPLE_ORDER, STAGE_OWNER, TAG_COLOURS, TAG_GROUPS, TAG_OPTIONS } from './content';
 import { DesignProvider } from './DesignContext';
@@ -37,10 +38,10 @@ const today = (): Day => riyadhDay(new Date());
 const MARQUEE = [1, 9, 13, 15, 3, 10, 16, 6, 11, 14, 0, 12, 17, 8, 18, 5];
 
 const WHY = ['notebook', 'calls', 'collar', 'eid', 'deposits'] as const;
-const PROMISES = ['arabic', 'noApp', 'devices', 'invoices'] as const;
+const PROMISES = ['trial', 'arabic', 'noApp', 'devices', 'invoices'] as const;
 const POINTS = ['locks', 'change', 'private'] as const;
 const DEVICES = ['counter', 'phone', 'tablet'] as const;
-const QUESTIONS = ['app', 'start', 'devices', 'workers', 'prices', 'privacy'] as const;
+const QUESTIONS = ['app', 'start', 'after', 'devices', 'workers', 'prices', 'privacy'] as const;
 /** The sample conversation: four of the shop's service messages, the ready one marked as in the design. */
 const SAMPLES: readonly { key: ServiceKey; marked?: boolean }[] = [{ key: 'confirmed' }, { key: 'fitting_reminder' }, { key: 'ready', marked: true }, { key: 'delivered' }];
 
@@ -56,6 +57,8 @@ export async function Landing() {
   const [t, ta, messages] = await Promise.all([getTranslations('landing'), getTranslations('auth'), getMessages()]);
   const tr = await getTranslations();
   const google = googleConfigured();
+  // The confirmation step only when Khayt sends emails: with them off, nobody is asked to confirm.
+  const confirms = emailsOn();
 
   const brand = t('nav.label');
   const shop = t('messages.shop');
@@ -141,7 +144,7 @@ export async function Landing() {
                     <p className={s.lede}>{t('hero.lede')}</p>
                     <div className={s.cta}>
                       <a href="#start" className={s.btn}>
-                        {ta('signUp.title')}
+                        {t('cta')}
                       </a>
                       <Link href="/sign-in" className={`${s.btn} ${s.btnGhost}`}>
                         {ta('signIn.title')}
@@ -244,7 +247,7 @@ export async function Landing() {
               <div className={s.wrap}>
                 <p>{t('band.text')}</p>
                 <a href="#start" className={s.btn}>
-                  {ta('signUp.title')}
+                  {t('cta')}
                 </a>
               </div>
             </div>
@@ -386,6 +389,7 @@ export async function Landing() {
                         {t('start.steps.label')}
                       </p>
                       <ol className={s.steps} aria-labelledby="start-steps">
+                        {confirms ? <li>{t('start.steps.confirm')}</li> : null}
                         <li>{t('start.steps.shop')}</li>
                         <li>{t('start.steps.setup')}</li>
                         <li>{t('start.steps.team')}</li>
