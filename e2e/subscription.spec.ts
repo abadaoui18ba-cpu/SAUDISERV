@@ -1,10 +1,11 @@
 /**
- * The free trial and the subscription (decisions 293 to 303), through the real screens: a new
- * shop's free days end and the shop locks for its whole team (the owner is shown how to subscribe,
- * the rest of the team that only the owner can); Khayt's team adds free days, then confirms the
- * payment the transfer brought, in the console, and the shop opens again; and the prices, the bank
- * account and the contact typed in the console are what a locked shop sees. In Arabic and English,
- * on a computer and a 390 px phone.
+ * The free trial and the subscription (decisions 293 to 303 and 312 to 324), through the real
+ * screens: a new shop's free days end and the shop locks for its whole team (the owner is shown how
+ * to subscribe, the rest of the team that only the owner can); Khayt's team adds free days, then
+ * confirms the payment the transfer brought, on a plan, in the console, and the shop opens again;
+ * and a flexible plan, the bank account and the contact typed in the console are what a locked
+ * shop sees, whose owner chooses the plan, which then holds the shop to what it covers. In Arabic
+ * and English, on a computer and a 390 px phone.
  */
 import type { BrowserContext, TestInfo } from '@playwright/test';
 import { asOwner, newEmailAccountSession, sessionFor, testEmail } from './support/db';
@@ -49,6 +50,48 @@ async function signInAsColleague(context: BrowserContext, baseURL: string | unde
     ),
   );
   await context.addCookies([{ name: 'khayt_session', value: await sessionFor(email, shopId), url: baseURL, httpOnly: true, sameSite: 'Lax' }]);
+}
+
+interface PlanRow {
+  month: number;
+  year: number;
+  pointsOfSale?: number;
+  workshops?: number;
+  extraPointOfSale?: { month: number; year: number };
+}
+
+/**
+ * A plan made directly, in halalas: the console offers it, and shops don't see it unless they are
+ * on it (it isn't shown), so it changes no other test's subscription page. Its English name starts
+ * with "e2e ", so a later run removes it (global-setup.ts).
+ */
+async function newPlan(nameAr: string, plan: PlanRow): Promise<string> {
+  const id = await asOwner(async (c) => {
+    const { rows } = await c.query<{ id: string }>(
+      `INSERT INTO packs (id, name_ar, name_en, month_price, year_price, points_of_sale, workshops, extra_point_of_sale_month, extra_point_of_sale_year, shown)
+       VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, false) RETURNING id`,
+      [
+        nameAr,
+        `e2e ${nameAr}`,
+        plan.month,
+        plan.year,
+        plan.pointsOfSale ?? null,
+        plan.workshops ?? null,
+        plan.extraPointOfSale?.month ?? null,
+        plan.extraPointOfSale?.year ?? null,
+      ],
+    );
+    return rows[0]?.id;
+  });
+  if (!id) throw new Error('No plan made');
+  return id;
+}
+
+/** A second showroom, opened during the free days: a flexible plan prices the points of sale a shop has open (decision 315). */
+async function openSecondShowroom(shopId: string): Promise<void> {
+  await asOwner((c) =>
+    c.query(`INSERT INTO branches (id, tenant_id, name_ar, kind, sort_order, updated_at) VALUES (gen_random_uuid(), $1, 'معرض العليا', 'showroom', 2, now())`, [shopId]),
+  );
 }
 
 /** The shop's 3 free days ended a minute ago: a browser test can't wait for them. */
@@ -131,16 +174,22 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   await colleague.goto('/dashboard');
   await expect(colleague).toHaveURL(/\/dashboard$/);
 
-  // The transfer arrived: a month, which follows on from the free days.
+  // The transfer arrived: a month on a plan, which follows on from the free days.
+  const planName = `باقة ${owner.account.email.slice(4, 16)}`;
+  await newPlan(planName, { month: 4_900, year: 49_000 });
+  await page.reload();
   const pay = plan.getByRole('region', { name: 'تأكيد دفعة' });
+  await pay.getByRole('radio', { name: planName }).check();
+  await expect(pay.getByText('يدفع هذا المحل 49 ر.س شهرياً · 490 ر.س سنوياً.')).toBeVisible();
   await pay.getByRole('button', { name: 'أكّد الدفع' }).click();
   await expect(pay.getByText('اختر شهراً أو سنة.')).toBeVisible();
   await pay.getByRole('radio', { name: /^شهر/ }).check();
   await pay.getByLabel('مرجع التحويل (اختياري)').fill('TRX 20261221');
   await pay.getByRole('button', { name: 'أكّد الدفع' }).click();
-  await expect(page.getByRole('status').filter({ hasText: 'سُجّل الدفع، والمحل مفتوح حتى نهاية المدة المدفوعة.' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'سُجّل الدفع: المحل على باقته، ومفتوح حتى نهاية المدة المدفوعة.' })).toBeVisible();
   await expect(plan.getByText('مشترك', { exact: true })).toBeVisible();
   await expect(plan.getByText('لم يدفع بعد')).toHaveCount(0);
+  await expect(plan.getByRole('link', { name: planName })).toBeVisible();
   // No free days while paid time runs.
   await expect(days.getByText('للمحل مدة مدفوعة سارية، وتُضاف الأيام المجانية بعد انتهائها.')).toBeVisible();
   await expect(days.getByLabel('عدد الأيام')).toHaveCount(0);
@@ -151,6 +200,8 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   await expect(record.nth(0)).toContainText(`سجّل دفعة من ${owner.shopName}`);
   await expect(record.nth(0)).toContainText(/شهر حتى /);
   await expect(record.nth(0)).toContainText('المرجع: TRX 20261221');
+  await expect(record.nth(0)).toContainText(`الباقة: ${planName}`);
+  await expect(record.nth(0)).toContainText('السعر وقتها: 49 ر.س');
   await expect(record.nth(1)).toContainText(`أضاف أياماً مجانية إلى ${owner.shopName}`);
   await expect(record.nth(1)).toContainText(/5 أيام، حتى /);
 
@@ -167,95 +218,145 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   await colleagues.close();
 });
 
-test('the prices, the bank account and the contact typed in the console are what a locked shop sees', async ({ page, browser, baseURL, csp, isMobile }, info) => {
-  // The details are one row for all of Khayt: one browser changes them, and looks at the shop's page on a phone too.
+test('a plan, the bank account and the contact typed in the console are what a locked shop sees, priced for the shop as it is', async ({
+  page,
+  browser,
+  baseURL,
+  csp,
+  isMobile,
+}, info) => {
+  // The bank account and contact are one row for all of Khayt: one browser changes them, and looks at the shop's page on a phone too.
   test.skip(isMobile, 'run once: the computer project also opens the shop on a phone');
   const before = await asOwner(async (c) => (await c.query<Record<string, unknown>>('SELECT * FROM subscription_settings')).rows[0]);
   try {
-    // A locked shop, before anything is typed: it is asked to write, nothing is made up.
+    // A locked shop, before anything is typed: it is asked to write for the account, nothing is made up.
     await asOwner((c) => c.query('DELETE FROM subscription_settings'));
     const theirs = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
     csp.watch(theirs);
     const owner = await newOwner(theirs, info);
+    await openSecondShowroom(owner.shopId);
     await endFreeDays(owner.shopId);
     await owner.page.goto('/subscribe');
-    await expect(owner.page.getByText('راسلنا لمعرفة السعر.')).toBeVisible();
     await expect(owner.page.getByText('راسلنا ونرسل لك الحساب البنكي.')).toBeVisible();
 
     await signInAsAdmin(page.context(), baseURL, info);
     await page.goto('/admin');
-    await page.getByRole('navigation', { name: 'أقسام الإدارة' }).getByRole('link', { name: 'الاشتراك', exact: true }).click();
+    const sections = page.getByRole('navigation', { name: 'أقسام الإدارة' });
+    await sections.getByRole('link', { name: 'الاشتراك', exact: true }).click();
     await expect(page).toHaveURL(/\/admin\/subscription$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('الاشتراك');
     await expectNoSidewaysScroll(page);
 
-    // Every field is optional: what is left empty doesn't show.
+    // A new plan, flexible: one workshop, and points of sale as the shop needs, one included and each other one paid for.
+    await page.getByRole('link', { name: 'باقة جديدة' }).click();
+    await expect(page).toHaveURL(/\/admin\/subscription\/plans\/new$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('باقة جديدة');
     const field = (name: string) => page.getByRole('textbox', { name: `${name} (اختياري)` });
     // What can't be right is refused, field by field, and what was typed comes back.
     await field('شهر').fill('0');
+    await field('كل نقطة بيع إضافية، شهرياً').fill('39');
+    await page.getByRole('button', { name: 'أنشئ الباقة' }).click();
+    await expect(page.getByText('اكتب الاسم بالعربية.')).toBeVisible();
+    await expect(page.getByText('سعر بالريال أكبر من صفر، أو اتركه فارغاً.')).toBeVisible();
+    await expect(page.getByText('اكتب العدد المشمول أولاً: الإضافة فوقه.')).toBeVisible();
+    await expect(field('كل نقطة بيع إضافية، شهرياً')).toHaveValue('39');
+    await expectNoSidewaysScroll(page);
+    // Typed as people type them: Arabic digits too. What is left empty has no limit.
+    const planName = `المرنة ${owner.account.email.slice(4, 16)}`;
+    await page.getByRole('textbox', { name: 'الاسم بالعربية' }).fill(planName);
+    await field('الاسم بالإنجليزية').fill(`e2e Flexible ${owner.account.email.slice(4, 16)}`);
+    await field('لمن هي، بالعربية').fill('ورشة واحدة وعدة نقاط بيع');
+    await field('شهر').fill('١٤٩');
+    await field('سنة').fill('1490');
+    await field('نقاط البيع').fill('1');
+    await field('الورش').fill('1');
+    await field('عدد الفريق').fill('10');
+    await field('كل نقطة بيع إضافية، سنوياً').fill('390');
+    await page.getByRole('button', { name: 'أنشئ الباقة' }).click();
+    await expect(page).toHaveURL(/\/admin\/subscription\/plans\/[0-9a-f-]{36}\?done=planSaved$/);
+    await expect(page.getByRole('status').filter({ hasText: 'حُفظت الباقة.' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(planName);
+    await expect(page.getByText('مرنة', { exact: true })).toBeVisible();
+    await expect(field('شهر')).toHaveValue('149');
+    await expect(field('أجهزة الورشة')).toHaveValue('');
+    await expectNoSidewaysScroll(page);
+    // The list of plans says what it covers.
+    await sections.getByRole('link', { name: 'الاشتراك', exact: true }).click();
+    const row = page.getByRole('row').filter({ hasText: planName });
+    await expect(row).toContainText('تشمل نقطة بيع واحدة، وكل نقطة بيع إضافية بـ39 ر.س شهرياً أو 390 ر.س سنوياً');
+    await expect(row).toContainText('ورشة واحدة');
+    await expect(row).toContainText('10 أشخاص في الفريق');
+    await expect(row).toContainText('أجهزة ورشة بلا حد');
+    await expect(row).toContainText('1,490 ر.س سنوياً');
+
+    // The bank account and the contact: every field is optional, what is left empty doesn't show.
     await field('رقم الآيبان').fill('SA12 3456');
     await field('البريد الإلكتروني').fill('billing@');
     await field('رقم واتساب').fill('12345');
-    await page.getByRole('button', { name: 'احفظ' }).click();
-    await expect(page.getByText('اكتب سعراً بالريال أكبر من صفر، أو اتركه فارغاً.')).toBeVisible();
+    await page.getByRole('button', { name: 'احفظ', exact: true }).click();
     await expect(page.getByText('اكتب رقم آيبان سعودياً: SA ثم 22 رقماً.')).toBeVisible();
     await expect(page.getByText('اكتب بريداً إلكترونياً، أو اتركه فارغاً.')).toBeVisible();
     await expect(page.getByText('اكتب رقم جوال سعودياً، أو اتركه فارغاً.')).toBeVisible();
     await expect(field('رقم الآيبان')).toHaveValue('SA12 3456');
-
-    // Typed as people type them: Arabic digits, small letters, spaces.
-    await field('شهر').fill('٩٩');
-    await field('سنة').fill('990');
     await field('البنك').fill('مصرف الراجحي');
     await field('اسم صاحب الحساب').fill('شركة خيط');
     await field('رقم الآيبان').fill('sa03 8000 0000 6080 1016 7519');
     await field('البريد الإلكتروني').fill('Billing@Example.com');
     await field('رقم واتساب').fill('٠٥٠٩٠٠٠٠٠١');
-    await page.getByRole('button', { name: 'احفظ' }).click();
+    await page.getByRole('button', { name: 'احفظ', exact: true }).click();
     await expect(page.getByRole('status').filter({ hasText: 'حُفظت بيانات الاشتراك، وتراها المحلات في صفحة اشتراكها.' })).toBeVisible();
-    await expect(field('شهر')).toHaveValue('99');
     await expect(field('رقم الآيبان')).toHaveValue('SA03 8000 0000 6080 1016 7519');
     await expect(field('البريد الإلكتروني')).toHaveValue('billing@example.com');
     await expect(field('رقم واتساب')).toHaveValue('050 900 0001');
     await expect(page.getByText(/^آخر تعديل في /)).toBeVisible();
     await expectNoSidewaysScroll(page);
-    await page.getByRole('navigation', { name: 'أقسام الإدارة' }).getByRole('link', { name: 'السجل', exact: true }).click();
+    await sections.getByRole('link', { name: 'السجل', exact: true }).click();
+    await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: `أنشأ باقة ${planName}` })).toBeVisible();
     await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'غيّر بيانات الاشتراك' }).first()).toBeVisible();
 
-    // The locked shop's page: the prices with the year's saving, the account to copy, where the receipt goes.
+    // The locked shop's page: the owner chooses the plan, priced for the two points of sale it has open.
     await owner.page.reload();
     const steps = owner.page.getByRole('region', { name: 'طريقة الاشتراك' });
-    await expect(steps.getByText('99 ر.س', { exact: true })).toBeVisible();
-    await expect(steps.getByText('990 ر.س', { exact: true })).toBeVisible();
-    await expect(steps.getByText('وفّر 198 ر.س')).toBeVisible();
+    await steps.getByRole('link', { name: planName }).click();
+    await expect(owner.page).toHaveURL(/\/subscribe\?plan=[0-9a-f-]{36}$/);
+    await expect(steps.getByRole('link', { name: planName })).toContainText('السعر يشمل ما لديك مفتوحاً: نقطتي بيع.');
+    await expect(steps.getByText('188 ر.س', { exact: true })).toBeVisible();
+    await expect(steps.getByText('1,880 ر.س', { exact: true })).toBeVisible();
+    await expect(steps.getByText('وفّر 376 ر.س')).toBeVisible();
+    // The account to copy, and where the receipt goes, with the shop and the plan in the message.
     await expect(steps.getByText('مصرف الراجحي')).toBeVisible();
     await expect(steps.getByText('شركة خيط')).toBeVisible();
     await expect(steps.getByText('SA03 8000 0000 6080 1016 7519')).toBeVisible();
     await steps.getByRole('button', { name: 'نسخ' }).click();
     await expect(steps.getByRole('button', { name: 'نُسخ' })).toBeVisible();
     expect(await owner.page.evaluate(() => navigator.clipboard.readText())).toBe('SA0380000000608010167519');
-    const shop = encodeURIComponent(owner.shopName);
-    await expect(steps.getByRole('link', { name: 'أرسل الإيصال بالبريد' })).toHaveAttribute('href', new RegExp(`^mailto:billing@example\\.com\\?subject=.*${shop}`));
-    await expect(steps.getByRole('link', { name: 'أرسله عبر واتساب' })).toHaveAttribute('href', new RegExp(`^https://wa\\.me/966509000001\\?text=.*${shop}`));
+    const mail = steps.getByRole('link', { name: 'أرسل الإيصال بالبريد' });
+    await expect(mail).toHaveAttribute('href', /^mailto:billing@example\.com\?subject=/);
+    expect(decodeURIComponent((await mail.getAttribute('href')) ?? '')).toContain(`لمحل ${owner.shopName}، باقة ${planName}.`);
+    const whatsapp = steps.getByRole('link', { name: 'أرسله عبر واتساب' });
+    await expect(whatsapp).toHaveAttribute('href', /^https:\/\/wa\.me\/966509000001\?text=/);
+    expect(decodeURIComponent((await whatsapp.getAttribute('href')) ?? '')).toContain(`باقة ${planName}.`);
     await expect(owner.page.getByRole('link', { name: 'تواصل معنا' })).toHaveAttribute('href', /^mailto:billing@example\.com\?subject=/);
     await expectNoSidewaysScroll(owner.page);
     await owner.page.getByRole('button', { name: 'English' }).click();
     const english = owner.page.getByRole('region', { name: 'How to subscribe' });
-    await expect(english.getByText('SAR 99', { exact: true })).toBeVisible();
-    await expect(english.getByText('Save SAR 198')).toBeVisible();
+    await expect(english.getByText('SAR 188', { exact: true })).toBeVisible();
+    await expect(english.getByText('Save SAR 376')).toBeVisible();
+    await expect(english.getByText('The price covers what you have open: 2 points of sale.')).toBeVisible();
     await expectNoSidewaysScroll(owner.page);
     await owner.page.getByRole('button', { name: 'العربية' }).click();
-    await expect(steps.getByText('99 ر.س', { exact: true })).toBeVisible();
+    await expect(steps.getByText('188 ر.س', { exact: true })).toBeVisible();
 
     // The same page on the owner's phone: the steps under the ticket, nothing wider than the screen.
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     csp.watch(phone);
     await phone.addCookies(await theirs.cookies());
     const small = await phone.newPage();
-    await small.goto('/subscribe');
+    await small.goto(owner.page.url());
     await expect(small.getByText('محلك مقفل')).toBeVisible();
     await small.getByRole('link', { name: 'طريقة الاشتراك' }).click();
     await expect(small.getByRole('heading', { level: 2, name: 'طريقة الاشتراك' })).toBeInViewport();
+    await expect(small.getByText('1,880 ر.س', { exact: true })).toBeVisible();
     await expect(small.getByText('SA03 8000 0000 6080 1016 7519')).toBeVisible();
     await expectNoSidewaysScroll(small);
     await phone.close();
@@ -273,4 +374,81 @@ test('the prices, the bank account and the contact typed in the console are what
       }
     });
   }
+});
+
+test('a flexible plan: Khayt’s team confirms the points of sale the shop pays for, and the shop opens no more than its plan covers', async ({
+  page,
+  browser,
+  baseURL,
+  csp,
+}, info) => {
+  const theirs = await browser.newContext();
+  csp.watch(theirs);
+  const owner = await newOwner(theirs, info);
+  // One workshop, and points of sale as needed: one included, each other one SAR 39 a month or SAR 390 a year.
+  const planName = `المرنة ${owner.account.email.slice(4, 16)}`;
+  await newPlan(planName, { month: 14_900, year: 149_000, pointsOfSale: 1, workshops: 1, extraPointOfSale: { month: 3_900, year: 39_000 } });
+  await openSecondShowroom(owner.shopId);
+  await endFreeDays(owner.shopId);
+
+  // The console counts from what the shop has open: two points of sale, one of them on top of the plan.
+  await signInAsAdmin(page.context(), baseURL, info);
+  await page.goto(`/admin/shops/${owner.shopId}`);
+  const plan = page.getByRole('region', { name: 'الاشتراك' });
+  const pay = plan.getByRole('region', { name: 'تأكيد دفعة' });
+  await pay.getByRole('radio', { name: planName }).check();
+  await expect(pay.getByLabel('نقاط البيع')).toHaveValue('2');
+  await expect(pay.getByText('نقطة بيع واحدة ضمن الباقة، وكل واحدة إضافية بـ39 ر.س شهرياً أو 390 ر.س سنوياً.')).toBeVisible();
+  await expect(pay.getByText('يدفع هذا المحل 188 ر.س شهرياً · 1,880 ر.س سنوياً.')).toBeVisible();
+  await pay.getByLabel('نقاط البيع').fill('٣');
+  await expect(pay.getByText('يدفع هذا المحل 227 ر.س شهرياً · 2,270 ر.س سنوياً.')).toBeVisible();
+  // Fewer than the shop has open is refused: it would be over its plan from the first day.
+  await pay.getByLabel('نقاط البيع').fill('1');
+  await expect(pay.getByText('لدى هذا المحل مفتوح أكثر مما تشمله: نقطتي بيع.')).toBeVisible();
+  await pay.getByRole('radio', { name: /^سنة/ }).check();
+  await pay.getByRole('button', { name: 'أكّد الدفع' }).click();
+  await expect(pay.getByText('لدى هذا المحل مفتوح أكثر مما تشمله الباقة: نقطتي بيع. اختر باقة أكبر أو عدداً أكبر.')).toBeVisible();
+  await expect(pay.getByLabel('نقاط البيع')).toHaveValue('1');
+  await pay.getByLabel('نقاط البيع').fill('2');
+  await pay.getByRole('radio', { name: /^سنة/ }).check();
+  await pay.getByRole('button', { name: 'أكّد الدفع' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'سُجّل الدفع: المحل على باقته، ومفتوح حتى نهاية المدة المدفوعة.' })).toBeVisible();
+  await expect(plan.getByRole('link', { name: planName })).toBeVisible();
+  await expect(plan.getByRole('definition').filter({ hasText: /^2 من 2$/ })).toBeVisible();
+  await expect(plan.getByRole('definition').filter({ hasText: /^0 من 1$/ })).toBeVisible();
+  const record = page.getByRole('list', { name: 'ما فعله فريق خيط بهذا المحل' }).getByRole('listitem');
+  await expect(record.nth(0)).toContainText(`الباقة: ${planName}`);
+  await expect(record.nth(0)).toContainText('السعر وقتها: 1,880 ر.س');
+  await expectNoSidewaysScroll(page);
+
+  // The shop opens on its plan. Setup says what is used of it, and the server holds the limits.
+  await owner.page.goto('/settings/branches');
+  await expect(owner.page).toHaveURL(/\/settings\/branches$/);
+  const used = owner.page.getByRole('list', { name: 'باقتك' });
+  await expect(used).toContainText('نقاط البيع: 2 من 2');
+  await expect(used).toContainText('الورش: 0 من 1');
+  await expectNoSidewaysScroll(owner.page);
+  await owner.page.getByRole('link', { name: 'إضافة فرع' }).click();
+  await owner.page.getByLabel('اسم الفرع بالعربية').fill('معرض الملز');
+  await owner.page.getByRole('radio', { name: /^معرض/ }).check();
+  await owner.page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(owner.page.getByText('باقتك تشمل نقطتي بيع مفتوحتين. لفتح نقطة أخرى غيّر الباقة.')).toBeVisible();
+  // The workshop the plan covers.
+  await owner.page.getByLabel('اسم الفرع بالعربية').fill('ورشة الملز');
+  await owner.page.getByRole('radio', { name: /^ورشة/ }).check();
+  await owner.page.getByRole('button', { name: 'حفظ' }).click();
+  await expect(owner.page).toHaveURL(/\/settings\/branches\?added=1$/);
+  await expect(used).toContainText('الورش: 1 من 1');
+  // All of it used: the way to change the plan, in the place of the button that adds.
+  await expect(owner.page.getByRole('link', { name: 'إضافة فرع' })).toHaveCount(0);
+  await expectNoSidewaysScroll(owner.page);
+  await owner.page.getByRole('link', { name: 'غيّر الباقة' }).click();
+  await expect(owner.page).toHaveURL(/\/subscribe$/);
+  await expect(owner.page.getByText(`باقتك: ${planName}`)).toBeVisible();
+  const steps = owner.page.getByRole('region', { name: 'طريقة الاشتراك' });
+  await expect(steps.getByRole('link', { name: planName })).toContainText('باقتك');
+  await expect(steps.getByText('188 ر.س', { exact: true })).toBeVisible();
+  await expect(steps.getByText('وفّر 376 ر.س')).toBeVisible();
+  await expectNoSidewaysScroll(owner.page);
+  await theirs.close();
 });

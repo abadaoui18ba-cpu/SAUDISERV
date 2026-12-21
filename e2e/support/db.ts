@@ -26,6 +26,9 @@ export const TEST_USER_AGENT = 'khayt-e2e';
 /** The campaign source of the pages the visit tests open (utm_source), so a later run can remove the browsers they recorded. */
 export const TEST_VISIT_SOURCE = 'khayt-e2e';
 
+/** The English names of the plans the tests make start with this; global-setup.ts removes them. */
+export const TEST_PLAN_PATTERN = 'e2e %';
+
 export async function asOwner<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
   const url = process.env.DATABASE_OWNER_URL;
   if (!url) throw new Error('DATABASE_OWNER_URL is not set. The browser tests read the database: see CLAUDE.md.');

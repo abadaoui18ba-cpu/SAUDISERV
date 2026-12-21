@@ -122,10 +122,11 @@ test('an admin finds a new shop, keeps a note, pauses it and resumes it, and dow
   expect(exported.headers()['content-type']).toContain('text/csv');
   expect(exported.headers()['content-disposition']).toMatch(/^attachment; filename="khayt-shops-\d{4}-\d{2}-\d{2}\.csv"$/);
   const lines = (await exported.text()).replace(/^\uFEFF/, '').split('\r\n');
-  expect(lines[0]).toMatch(/^Shop,Shop name in English,Owner,Owner’s email,Owner’s mobile,Made on,State,Subscription,Free days end,Paid until,Branches,/);
+  expect(lines[0]).toMatch(/^Shop,Shop name in English,Owner,Owner’s email,Owner’s mobile,Made on,State,Subscription,Free days end,Paid until,Plan,Branches,Points of sale,Workshops,Team,/);
   expect(lines.filter(Boolean)).toHaveLength(2);
   expect(lines[1]).toContain(`${owner.shopName},,سالم,${owner.account.email},,`);
-  expect(lines[1]).toMatch(/,Active,Free trial,\d{4}-\d{2}-\d{2},,1,1,1,0,0,0,0,0,0,/);
+  // No plan yet; one branch, a point of sale and no workshop; the owner, with an account; nothing else yet.
+  expect(lines[1]).toMatch(/,Active,Free trial,\d{4}-\d{2}-\d{2},,,1,1,0,1,1,0,0,0,0,0,0,0,/);
   await theirs.close();
 });
 

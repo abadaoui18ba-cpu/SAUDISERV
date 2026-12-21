@@ -13,6 +13,7 @@ import {
   TEST_ADDRESSES,
   TEST_EMAIL_PATTERN,
   TEST_MOBILE_PREFIX,
+  TEST_PLAN_PATTERN,
   TEST_USER_AGENT,
   TEST_VISIT_SOURCE,
 } from './support/db';
@@ -76,6 +77,8 @@ export default async function globalSetup(): Promise<void> {
     // The browsers the visit tests recorded (with their pages), and the test accounts they made admins.
     await c.query('DELETE FROM visitors WHERE utm_source = $1', [TEST_VISIT_SOURCE]);
     await c.query('DELETE FROM admins WHERE mobile LIKE $1', [prefix]);
+    // The plans the tests made (subscription.spec.ts), once no shop is on them: the demo shop never is.
+    await c.query('DELETE FROM packs WHERE name_en LIKE $1 AND NOT EXISTS (SELECT 1 FROM tenants t WHERE t.pack_id = packs.id)', [TEST_PLAN_PATTERN]);
 
     const owner = await c.query(
       `SELECT 1 FROM staff s JOIN users u ON u.id = s.user_id
