@@ -74,6 +74,10 @@ for (const language of ['ar', 'en'] as const) {
     await page.getByLabel(t('auth.signUp.shopName')).fill(language === 'ar' ? 'محل اليوم الكامل' : 'Full Day Tailoring');
     await page.getByLabel(t('auth.signUp.name')).fill(people.owner);
     await page.getByRole('button', { name: t('auth.newShop.submit') }).click();
+    // Its free days start (decision 300): the welcome page, then the shop.
+    await expect(page).toHaveURL(/\/welcome$/);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(t('subscription.welcome.title'));
+    await page.getByRole('link', { name: t('subscription.welcome.open') }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
 
     // Setup: the thobe's price, the VAT number and the showroom's address (a tax invoice needs both).

@@ -24,7 +24,7 @@ const SECTIONS_AR = [
   'عميلك يعرف قبل أن يسأل.',
   'ما يحفظه أشطر موظف عندك، يطبّقه النظام في كل مرة.',
   'قبل أن تبدأ، الإجابات باختصار.',
-  'شغّل محلك على خيط.',
+  'شغّل محلك على خيط، 3 أيام مجاناً.',
 ];
 
 const SECTIONS_EN = [
@@ -35,7 +35,7 @@ const SECTIONS_EN = [
   'Your customer knows before he asks.',
   'What your best employee knows by heart, the system applies every time.',
   'Before you start, the short answers.',
-  'Run your shop on Khayt.',
+  'Run your shop on Khayt, free for 3 days.',
 ];
 
 test('a visitor gets the landing page in Arabic, with the demo shop’s screens, then in English', async ({ page }, info) => {
@@ -156,10 +156,20 @@ test('the rules can be tried: the VAT in a total, and the Arabic search', async 
 
 test('creating a shop starts on the page, with the account and the shop’s name', async ({ page }) => {
   await openLanding(page);
-  await page.getByRole('link', { name: 'أنشئ حساب محلك' }).first().click();
+  // The 3 free days (decision 302): among the hero's promises, on its button, and in the questions.
+  await expect(page.getByRole('list', { name: 'باختصار' }).getByText('تجربة مجانية 3 أيام', { exact: true })).toBeVisible();
+  await expect(page.getByText('ماذا يحدث بعد الأيام الثلاثة المجانية؟', { exact: true })).toBeAttached();
+  await page.getByRole('link', { name: 'جرّب 3 أيام مجاناً' }).first().click();
   await expect(page).toHaveURL(/#start$/);
-  const start = page.getByRole('region', { name: 'شغّل محلك على خيط.' });
+  const start = page.getByRole('region', { name: 'شغّل محلك على خيط، 3 أيام مجاناً.' });
   await expect(start.getByLabel('الاسم الكامل')).toBeInViewport();
+  // What comes next: the address confirmed first, as emails are on for these tests.
+  await expect(start.getByRole('list', { name: 'ما يحدث بعدها' }).getByRole('listitem')).toHaveText([
+    'أكّد بريدك الإلكتروني بالرمز أو الزر الذي نرسله',
+    'يُفتح محلك على خيط مجاناً لمدة 3 أيام',
+    'الإعداد: فروعك وأسعارك ورسائلك',
+    'روابط دعوة لمن يعمل معك',
+  ]);
 
   // The form is sign-up's own (signUpAction): the server answers it. This one makes no account, as
   // the browser tests share the limit of new accounts per network address (decision 262); the

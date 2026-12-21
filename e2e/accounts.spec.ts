@@ -1,6 +1,6 @@
 import { expect, test } from './support/test';
 import { codeIn, emailsTo, lastEmail, lastText, passwordLinkIn, resetLink, savedPreferences, testEmail, testMobile, textsTo, unconfirm } from './support/db';
-import { arabicDigits, expectNoSidewaysScroll, signInOnAnotherDevice, signInWithPassword, signOut, signUpNewShop, signUpWithEmailAccount } from './support/flows';
+import { arabicDigits, expectNoSidewaysScroll, openNewShop, signInOnAnotherDevice, signInWithPassword, signOut, signUpNewShop, signUpWithEmailAccount } from './support/flows';
 
 // Each test below starts its own shop with a new number or email address, through the real screens.
 
@@ -53,25 +53,51 @@ test('a new shop signs up with a name, the shop’s name, an email address and a
   await page.getByLabel('البريد الإلكتروني').fill(account.email.toUpperCase());
   await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
 
-  // The address is confirmed first (decision 267): a code went to it, and nothing else opens until it is typed.
-  await expect(page).toHaveURL(/\/confirm$/);
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('أكّد بريدك الإلكتروني');
-  await expect(page.getByText(/أرسلنا رمزاً من 6 أرقام إلى/)).toContainText(account.email);
+  // The account is made, and its address is confirmed first (decisions 267 and 300): the page says
+  // so, a code and a button went to it, and nothing else opens until it is confirmed.
+  await expect(page).toHaveURL(/\/confirm\?next=%2Fwelcome$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('تم إنشاء حسابك');
+  await expect(page.getByText(/بقيت خطوة واحدة: أكّد بريدك الإلكتروني/)).toContainText(account.email);
+  // Each step after its number (or the done one's tick).
+  await expect(page.getByRole('list', { name: 'خطوات التسجيل' }).getByRole('listitem')).toHaveText([
+    /أُنشئ الحساب$/,
+    /أكّد بريدك الإلكتروني$/,
+    /يُفتح محلك مجاناً لمدة 3 أيام$/,
+  ]);
   await expectNoSidewaysScroll(page);
   await page.goto('/dashboard');
   await expect(page).toHaveURL(/\/confirm$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/confirm\?next=%2Fwelcome$/);
   const email = await lastEmail(account.email);
   const code = codeIn(email.body);
   expect(email.subject).toBe(`رمز التأكيد في خيط: ${code}`);
   expect(email.body).toContain(`مرحباً ${account.name}،`);
+  expect(email.body).toMatch(/\/confirm\/link\/[0-9a-f]{32}[\w-]{43}/);
   await page.getByLabel('الرمز', { exact: true }).fill(`${(Number(code[0]) + 1) % 10}${code.slice(1)}`);
   await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
   await expect(page.getByText('الرمز غير صحيح. بقيت 4 محاولات.')).toBeVisible();
   // Typed on an Arabic keyboard, the right code still works.
   await page.getByLabel('الرمز', { exact: true }).fill(arabicDigits(code));
   await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
+
+  // The welcome page: the 3 free days have started, with their clock and the first steps.
+  await expect(page).toHaveURL(/\/welcome$/);
+  await expect(page.getByText(/بدأت تجربتك المجانية: 3 أيام لتجرّب كل ما في خيط\.$/)).toContainText(`أهلاً \u2068${account.name}\u2069.`);
+  const ticket = page.getByRole('region', { name: 'خياط التجربة' });
+  await expect(ticket.getByText('التجربة المجانية تعمل')).toBeVisible();
+  await expect(ticket.getByRole('timer')).toBeVisible();
+  await expect(ticket.getByRole('list', { name: 'خطواتك الأولى' }).getByRole('listitem')).toHaveCount(3);
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('link', { name: 'افتح محلي' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'ابدأ من هنا' })).toBeVisible();
+  // The owner sees the time left at the top of every page, and the way to subscribe.
+  const bar = page.getByRole('complementary', { name: 'اشتراكك' });
+  await expect(bar).toContainText(/المتبقي من تجربتك المجانية: (يومان|3 أيام)/);
+  await bar.getByRole('link', { name: 'اشترك' }).click();
+  await expect(page).toHaveURL(/\/subscribe$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'طريقة الاشتراك' })).toBeVisible();
   await expectNoSidewaysScroll(page);
 
   // The first branch was made with the shop.
@@ -218,6 +244,50 @@ test('an account made before Khayt sent emails confirms its address at its next 
   await expect(page.getByRole('region', { name: 'الحساب' })).toContainText(right);
 });
 
+test('the button in a confirmation email confirms the address on another device, signs nobody in there, and the waiting page moves on', async ({
+  page,
+  browser,
+  csp,
+}, info) => {
+  const account = { name: 'ماجد', email: testEmail(info.workerIndex), password: `جوخ-${info.workerIndex}-kh2026` };
+  await signUpWithEmailAccount(page, account, 'خياط الزر');
+  await unconfirm(account.email);
+  await page.goto('/dashboard');
+  await expect(page).toHaveURL(/\/confirm$/);
+  await page.getByRole('button', { name: 'أرسل الرمز' }).click();
+  await expect(page.getByText(/^أرسلنا رمزاً من 6 أرقام إلى/)).toContainText(account.email);
+  const link = /\/confirm\/link\/[0-9a-f]{32}[\w-]{43}/.exec((await lastEmail(account.email)).body)?.[0] ?? '';
+  expect(link).not.toBe('');
+
+  // A changed letter: the link doesn't work, and the page says how to get a new one.
+  const other = await browser.newPage();
+  csp.watch(other.context());
+  await other.goto(`${link.slice(0, -1)}${link.endsWith('A') ? 'B' : 'A'}`);
+  await expect(other).toHaveURL(/\/confirm\/done\?link=closed$/);
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('هذا الرابط لم يعد يعمل');
+  await expectNoSidewaysScroll(other);
+
+  // Opened on another device (decision 301): the address is confirmed, once, and nobody is signed in there.
+  await other.goto(link);
+  await expect(other).toHaveURL(/\/confirm\/done$/);
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('تم تأكيد بريدك الإلكتروني');
+  await expect(other.getByText('ارجع إلى الصفحة التي سجّلت منها، وستنتقل وحدها. أو ادخل من هنا.')).toBeVisible();
+  await expectNoSidewaysScroll(other);
+  await other.goto(link);
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('تم تأكيد بريدك الإلكتروني');
+  await other.getByRole('link', { name: 'ادخل', exact: true }).click();
+  await expect(other).toHaveURL(/\/sign-in$/);
+  await other.goto('/dashboard');
+  await expect(other).toHaveURL(/\/sign-in$/);
+  await other.close();
+
+  // The page that waited for the code moves on by itself, to the shop.
+  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 });
+  // Confirmed: the confirmation page has nothing left to ask.
+  await page.goto('/confirm');
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
 test('a link from Khayt’s team sets a new password once, and signs every other device out', async ({ page, browser, csp }, info) => {
   const account = { name: 'نورة', email: testEmail(info.workerIndex), password: `قماش-${info.workerIndex}-kh2026` };
   await signUpWithEmailAccount(page, account, 'خياط الروابط');
@@ -285,7 +355,7 @@ test('a person signs in with a code sent by text message, then creates a shop', 
   await page.getByLabel('اسم المحل').fill('خياط الرقم');
   await page.getByLabel('الاسم الكامل').fill('سالم');
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await openNewShop(page);
 
   await page.goto('/account');
   await expect(page.getByRole('region', { name: 'الحساب' })).toContainText(`${mobile.local.slice(0, 3)} ${mobile.local.slice(3, 6)} ${mobile.local.slice(6)}`);

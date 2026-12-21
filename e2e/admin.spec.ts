@@ -6,25 +6,11 @@
  * it in Khayt's own record. In Arabic and English, on a computer and a 390 px phone.
  */
 import type { BrowserContext, TestInfo } from '@playwright/test';
-import { asOwner, newEmailAccountSession, testEmail } from './support/db';
-import { expectNoSidewaysScroll, signInWithPassword, signUpWithEmailAccount } from './support/flows';
+import { testEmail } from './support/db';
+import { expectNoSidewaysScroll, signInAsAdmin, signInWithPassword, signUpWithEmailAccount } from './support/flows';
 import { expect, test } from './support/test';
 
 const SECTIONS = 'أقسام الإدارة';
-
-/** One of Khayt's admins, signed in on this browser: an account put on the admins list as `pnpm admin add` does. Returns the account's id. */
-async function signInAsAdmin(context: BrowserContext, baseURL: string | undefined, info: TestInfo): Promise<string> {
-  if (!baseURL) throw new Error('baseURL is not set in playwright.config.ts');
-  const email = testEmail(info.workerIndex);
-  const token = await newEmailAccountSession({ name: 'مشرف خيط', email, password: `إبرة-${info.workerIndex}-kh2026` });
-  const id = await asOwner(async (c) => {
-    const { rows } = await c.query<{ id: string }>('INSERT INTO admins (user_id) SELECT id FROM users WHERE email = $1 RETURNING user_id AS id', [email]);
-    return rows[0]?.id;
-  });
-  if (!id) throw new Error(`No account for ${email}`);
-  await context.addCookies([{ name: 'khayt_session', value: token, url: baseURL, httpOnly: true, sameSite: 'Lax' }]);
-  return id;
-}
 
 /** A shop's owner with an email account, signed in on their own browser, on their new shop's dashboard. */
 async function newOwner(context: BrowserContext, info: TestInfo) {
@@ -136,10 +122,10 @@ test('an admin finds a new shop, keeps a note, pauses it and resumes it, and dow
   expect(exported.headers()['content-type']).toContain('text/csv');
   expect(exported.headers()['content-disposition']).toMatch(/^attachment; filename="khayt-shops-\d{4}-\d{2}-\d{2}\.csv"$/);
   const lines = (await exported.text()).replace(/^\uFEFF/, '').split('\r\n');
-  expect(lines[0]).toMatch(/^Shop,Shop name in English,Owner,Owner’s email,Owner’s mobile,Made on,State,/);
+  expect(lines[0]).toMatch(/^Shop,Shop name in English,Owner,Owner’s email,Owner’s mobile,Made on,State,Subscription,Free days end,Paid until,Branches,/);
   expect(lines.filter(Boolean)).toHaveLength(2);
   expect(lines[1]).toContain(`${owner.shopName},,سالم,${owner.account.email},,`);
-  expect(lines[1]).toContain(',Active,1,1,1,0,0,0,0,0,0,');
+  expect(lines[1]).toMatch(/,Active,Free trial,\d{4}-\d{2}-\d{2},,1,1,1,0,0,0,0,0,0,/);
   await theirs.close();
 });
 

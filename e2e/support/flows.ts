@@ -2,8 +2,8 @@
  * Steps the browser tests share: signing in through the real screens, starting a new shop,
  * and the checks every screen gets.
  */
-import { expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { codeIn, demoOwnerSession, lastText, newAccountSession, newEmailAccountSession, sessionFor, type TestMobile } from './db';
+import { expect, type BrowserContext, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { asOwner, codeIn, demoOwnerSession, lastText, newAccountSession, newEmailAccountSession, sessionFor, testEmail, type TestMobile } from './db';
 
 async function addSession(context: BrowserContext, baseURL: string | undefined, token: string): Promise<void> {
   if (!baseURL) throw new Error('baseURL is not set in playwright.config.ts');
@@ -23,6 +23,19 @@ export async function signInOnAnotherDevice(context: BrowserContext, baseURL: st
 /** A new account for this number, signed in on this device without the code screens (see newAccountSession). */
 export async function signInAsNewAccount(context: BrowserContext, baseURL: string | undefined, mobile: TestMobile): Promise<void> {
   await addSession(context, baseURL, await newAccountSession(mobile.e164));
+}
+
+/** One of Khayt's admins, signed in on this browser: an account put on the admins list as `pnpm admin add` does. Returns the account's id. */
+export async function signInAsAdmin(context: BrowserContext, baseURL: string | undefined, info: TestInfo): Promise<string> {
+  const email = testEmail(info.workerIndex);
+  const token = await newEmailAccountSession({ name: 'مشرف خيط', email, password: `إبرة-${info.workerIndex}-kh2026` });
+  const id = await asOwner(async (c) => {
+    const { rows } = await c.query<{ id: string }>('INSERT INTO admins (user_id) SELECT id FROM users WHERE email = $1 RETURNING user_id AS id', [email]);
+    return rows[0]?.id;
+  });
+  if (!id) throw new Error(`No account for ${email}`);
+  await addSession(context, baseURL, token);
+  return id;
 }
 
 /** Number, then the code from the text message, as a person does it (decision 256). Ends after the code is accepted. */
@@ -45,8 +58,8 @@ export interface NewShop {
 /**
  * A new account for this number, signed in without the sign-up screens (see newAccountSession:
  * they have their own tests, and new accounts per network address are limited), then its shop
- * made on the new-shop form, and the shop's English name added in Setup, as an owner does.
- * Ends on the new shop's dashboard.
+ * made on the new-shop form (its welcome page, then the shop), and the shop's English name added
+ * in Setup, as an owner does. Ends on the new shop's dashboard.
  */
 export async function signUpNewShop(page: Page, mobile: TestMobile, shop: NewShop): Promise<void> {
   await page.goto('/sign-up');
@@ -56,7 +69,7 @@ export async function signUpNewShop(page: Page, mobile: TestMobile, shop: NewSho
   await page.getByLabel('اسم المحل').fill(shop.nameAr);
   await page.getByLabel('الاسم الكامل').fill(shop.owner);
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await openNewShop(page);
   await page.goto('/settings/shop');
   await page.getByLabel('اسم المحل بالإنجليزية').fill(shop.nameEn);
   await page.getByRole('button', { name: 'حفظ' }).click();
@@ -72,7 +85,8 @@ export interface EmailAccount {
 
 /**
  * A new account with an email address and a password, signed in without the sign-up form (see
- * newEmailAccountSession), and its shop made on the new-shop form. Ends on the new shop's dashboard.
+ * newEmailAccountSession), and its shop made on the new-shop form, then its welcome page. Ends on
+ * the new shop's dashboard.
  */
 export async function signUpWithEmailAccount(page: Page, account: EmailAccount, shopName: string): Promise<void> {
   await page.goto('/sign-up');
@@ -81,6 +95,15 @@ export async function signUpWithEmailAccount(page: Page, account: EmailAccount, 
   await expect(page.getByLabel('الاسم الكامل')).toHaveValue(account.name);
   await page.getByLabel('اسم المحل').fill(shopName);
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
+  await openNewShop(page);
+}
+
+/** A new shop's welcome page, with its free days running (decision 300), then the shop. Ends on its dashboard. */
+export async function openNewShop(page: Page): Promise<void> {
+  await expect(page).toHaveURL(/\/welcome$/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('محلك جاهز');
+  await expect(page.getByText('التجربة المجانية تعمل')).toBeVisible();
+  await page.getByRole('link', { name: 'افتح محلي' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
 }
 
