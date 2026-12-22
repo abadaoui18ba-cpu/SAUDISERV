@@ -372,7 +372,9 @@ Confirm an address by hand:     cd $DIR && docker compose run --rm tools pnpm ac
 Update to the latest version:   bash $DIR/deploy/setup-server.sh
 Back to the version before it:  bash $DIR/deploy/previous.sh
 The app's log:                  cd $DIR && docker compose logs --tail 100 app
-Backups:                        $DIR/backups, every night, kept 30 days: copy them off this server too.
+Backups:                        $DIR/backups, every night, kept 30 days
+Check that the last one works:  bash $DIR/deploy/check-backup.sh
+Keep a copy off this server of: $DIR/backups and $DIR/.env
 EOF
 }
 

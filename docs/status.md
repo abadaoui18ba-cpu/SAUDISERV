@@ -23,7 +23,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Fixes from the owner's testing | Done; on the live site after the server's next update |
 | The free trial and the subscription (the owner's request) | Done; on the live site after the server's next update |
 | Plans and flexible subscriptions (the owner's request) | Done; on the live site after the server's next update |
-| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | In progress: signing up, the landing page, customer messages, money, the workshop, customers and Khayt's console are done; the server next |
+| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | Done; on the live site after the server's next update, which is run once with the command in docs/operations.md, "Updating" |
 
 ## Ready for the first campaign
 
@@ -56,9 +56,12 @@ The owner's request (December 2026): try everything as a new shop would, from th
 - **Smaller things**: a number pasted with hidden marks is taken; "عبدالله" finds "عبد الله"; searching orders looks in every tab; a customer's page says what they owe; fittings that passed are listed until they are dealt with; the number typed in a search goes with you to the new customer's form; a large photo is made smaller before it is sent as the shop's logo; a pressed button shows that it is working when the connection is slow.
 
 **Checked**
-- Lint and typecheck clean; unit tests: 47 files, 662 tests; database tests: 28 files, 393 tests; browser tests: 156, on a computer and a phone, against a production build, with a second copy of the app where shops send their messages themselves.
+- Lint and typecheck clean; unit tests: 49 files, 700 tests; database tests: 29 files, 409 tests; browser tests: 154, on a computer and a phone, against a production build, with a second copy of the app where shops send their messages themselves.
 - The landing page, sign-up, confirmation, welcome and first-steps pages, the pages with messages to send, and the order, customer, fittings, board, workshop and driver's pages, looked at in Arabic and English on a phone and a computer.
-- Opening the real WhatsApp was not tried here: the tests stand in for its page.
+- The whole way walked twice on a copy set up like the live server, the second time on the finished version and from an empty database: an ad opened on a phone, sign-up with mistakes, the shop with every price and garment, a team of 8, orders of every kind through the workshop to pickup and delivery, payments, printed documents, the cash close, a second shop in English, the console, the end of the free days, a payment, and everyone back in.
+- Under load, with a shop of 20,000 orders beside 300 others: 100 and 120 people opening pages at once all got their page, and 40 forms sent at once by one account didn't hold up another shop. The same pages cost the server a little less than before this work.
+- Updating a copy of that database took 6 seconds, and the version before went on working with it, which going back a version depends on.
+- Not tried here: the real WhatsApp (the tests stand in for its page), a real iPhone, and the browsers inside Instagram, TikTok and Snapchat (stood in for by their descriptions).
 
 ## Plans and flexible subscriptions
 
