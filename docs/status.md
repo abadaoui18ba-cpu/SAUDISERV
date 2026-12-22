@@ -43,7 +43,7 @@ The owner's request (December 2026): try everything as a new shop would, from th
 - **Sales** on the dashboard are the orders taken, so every shop sees them; the drawer can be closed after midnight for the evening before.
 
 **Checked**
-- Lint and typecheck clean; unit tests: 46 files, 635 tests; database tests: 25 files, 355 tests; browser tests: 148, on a computer and a phone, against a production build, with a second copy of the app where shops send their messages themselves.
+- Lint and typecheck clean; unit tests: 46 files, 650 tests; database tests: 27 files, 379 tests; browser tests: 152, on a computer and a phone, against a production build, with a second copy of the app where shops send their messages themselves.
 - The landing page, sign-up, confirmation, welcome and first-steps pages, and the pages with messages to send, looked at in Arabic and English on a phone and a computer.
 - Opening the real WhatsApp was not tried here: the tests stand in for its page.
 

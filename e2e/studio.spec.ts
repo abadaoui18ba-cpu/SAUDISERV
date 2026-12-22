@@ -8,8 +8,8 @@ import { createCustomer, drawSignature, expectNoSidewaysScroll, signInAsDemoOwne
  * numbers, so the next run removes them and their designs), and the prices of a new shop.
  */
 
-/** The design's total, as the studio shows it under the price lines. */
-const studioTotal = (page: Page) => page.locator('dt', { hasText: 'الإجمالي شامل الضريبة' }).locator('xpath=following-sibling::dd');
+/** The design's total, as the studio shows it under the price lines; only a shop registered for VAT, like the demo shop, says that it includes it. */
+const studioTotal = (page: Page, label = 'الإجمالي شامل الضريبة') => page.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd');
 
 /** The studio's choices, by group: the fieldset's legend. */
 const choices = (page: Page, group: string) => page.getByRole('group', { name: group, exact: true });
@@ -179,7 +179,7 @@ test('a new shop sets its prices from the studio’s note, and the studio prices
   // The design is priced now, with the cloth's extra.
   await page.goto(design);
   await choices(page, 'القماش').getByRole('radio', { name: /^قطن سويسري/ }).check();
-  await expect(studioTotal(page)).toHaveText('295 ر.س');
+  await expect(studioTotal(page, 'الإجمالي')).toHaveText('295 ر.س');
 
   await page.goto('/dashboard');
   await expect(step).toContainText('تم');
