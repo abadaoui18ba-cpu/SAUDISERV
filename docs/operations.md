@@ -71,6 +71,9 @@ Whatever stops the update leaves the site running, and its last lines say what t
   Run the update again; if it stops at the same place, send its last lines to whoever develops Khayt.
 - **The new version doesn't start** within two minutes: the version before takes its place again.
 
+(Developers: CI tries the live server's next update before its owner does, from the version it runs.
+Once the server is updated, move `LIVE` on to that version in `.github/workflows/ci.yml`.)
+
 A server installed before December 2026's messages update has the older script, which doesn't hand
 over to the new one: for that one update, run the newest script itself.
 

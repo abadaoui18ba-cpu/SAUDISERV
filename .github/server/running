@@ -1,0 +1,3 @@
+#!/bin/bash
+# The version whose app and worker run (nothing for one made before December 2026's last updates).
+cd /srv/khayt && docker compose ps --quiet app worker | xargs docker inspect --format '{{ index .Config.Labels "khayt.version" }}' | sort -u

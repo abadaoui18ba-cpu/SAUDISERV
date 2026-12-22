@@ -139,7 +139,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Check the server scripts
-        run: shellcheck deploy/*.sh
+        run: shellcheck deploy/*.sh .github/server/{running,healthy,new-version,rows,visitors}
       - name: Build the tools image
         run: docker build --target tools --tag khayt-tools:ci .
       - name: Build the app image
@@ -196,24 +196,7 @@ jobs:
           sudo cp -r "$GITHUB_WORKSPACE" /srv/source
           sudo chown -R root:root /srv/source
           sudo git -C /srv/source checkout -q -B ci
-          # A commit of the working copy, as a push to main would bring: new-version <what changes>
-          sudo tee /usr/local/bin/new-version > /dev/null << 'EOF'
-          #!/bin/bash
-          git -C /srv/source -c user.name=ci -c user.email=ci@example.com commit -qam "$1"
-          EOF
-          # The version whose app and worker run.
-          sudo tee /usr/local/bin/running > /dev/null << 'EOF'
-          #!/bin/bash
-          cd /srv/khayt && docker compose ps --quiet app worker | xargs docker inspect --format '{{ index .Config.Labels "khayt.version" }}' | sort -u
-          EOF
-          # Whether every part of the server works, but for the room left on this small disk.
-          sudo tee /usr/local/bin/healthy > /dev/null << 'EOF'
-          #!/bin/bash
-          answer=$(curl -ksS https://localhost/api/health/all)
-          echo "$answer"
-          jq -e '.down - ["disk"] == []' <<< "$answer" > /dev/null
-          EOF
-          sudo chmod +x /usr/local/bin/new-version /usr/local/bin/running /usr/local/bin/healthy
+          sudo install -m 755 .github/server/{running,healthy,new-version,visitors} /usr/local/bin/
       - name: Set up a new server
         run: |
           $SETUP /srv/source/deploy/setup-server.sh localhost
@@ -231,15 +214,11 @@ jobs:
           forms > "$RUNNER_TEMP/forms-before"
           echo '// A new version' | sudo tee -a /srv/source/src/proxy.ts
           sudo new-version 'A new version'
-          (while [ ! -e "$RUNNER_TEMP/stop" ]; do
-            curl -ks --max-time 60 -o /dev/null -w '%{http_code} %{time_total}\n' https://localhost/ >> "$RUNNER_TEMP/answers" || true
-            sleep 0.2
-          done) &
+          visitors https://localhost/ "$RUNNER_TEMP/answers" &
           $SETUP /srv/khayt/deploy/setup-server.sh
-          touch "$RUNNER_TEMP/stop"
+          touch "$RUNNER_TEMP/answers.stop"
           wait
-          echo "The site answered $(wc -l < "$RUNNER_TEMP/answers") times during the update; the slowest answer took $(cut -d' ' -f2 "$RUNNER_TEMP/answers" | sort -n | tail -n 1) seconds."
-          cut -d' ' -f1 "$RUNNER_TEMP/answers" | sort | uniq -c
+          visitors --count "$RUNNER_TEMP/answers"
           test "$(cut -d' ' -f1 "$RUNNER_TEMP/answers" | sort -u)" = 200
           test "$(sudo running)" = "$(sudo git -C /srv/source log -1 --format=%h)"
           test "$(sudo running)" != "$(cat "$RUNNER_TEMP/first")"
@@ -282,6 +261,92 @@ jobs:
           sudo docker compose up -d --wait --wait-timeout 300
           curl -kfsS --retry 10 --retry-delay 2 --retry-all-errors https://localhost/api/health
           healthy
+      - name: What the server says when something failed
+        if: failure()
+        run: cd /srv/khayt && sudo docker compose ps --all && sudo docker compose logs --tail 60
+
+  # The next update of the live server, tried before its owner runs it.
+  server-live:
+    name: Server script, from the live version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The version usekhayt.com runs. Move it on once the server is updated (docs/operations.md, "Updating").
+      LIVE: 8c2a69db9d9bdb6dc640b45cfb06274a617f9662
+      # A name Caddy makes a certificate for by itself, and which leads to this machine.
+      DOMAIN: khayt.localhost
+      SETUP: sudo KHAYT_REPO=/srv/source KHAYT_BRANCH=ci bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: A copy of the code to update from
+        run: |
+          sudo cp -r "$GITHUB_WORKSPACE" /srv/source
+          sudo chown -R root:root /srv/source
+          sudo git -C /srv/source checkout -q -B ci "$LIVE"
+          sudo install -m 755 .github/server/{running,healthy,new-version,rows,visitors} /usr/local/bin/
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: A browser for the shop's owner
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --only-shell chromium
+      - name: A server as the live one is now, with shops on it
+        run: |
+          $SETUP /srv/source/deploy/setup-server.sh "$DOMAIN"
+          (cd /srv/khayt && sudo docker compose run --rm -T tools pnpm -s db:seed < /dev/null)
+          node .github/server/owner.mjs before "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+          sudo rows | tee "$RUNNER_TEMP/rows"
+      - name: Its next update, as its owner runs it, while people use the site
+        run: |
+          sudo git -C /srv/source checkout -q -B ci "$GITHUB_SHA"
+          visitors "https://$DOMAIN/" "$RUNNER_TEMP/answers" &
+          sudo cat /srv/source/deploy/setup-server.sh | $SETUP
+          touch "$RUNNER_TEMP/answers.stop"
+          wait
+          visitors --count "$RUNNER_TEMP/answers"
+          test "$(sudo git -C /srv/khayt rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(sudo running)" = "$(sudo git -C /srv/khayt log -1 --format=%h)"
+          # Nobody gets an error page. For this one update Caddy itself starts afresh, which takes a moment.
+          test "$(grep -c '^5' "$RUNNER_TEMP/answers")" = 0
+          test "$(grep -c '^000' "$RUNNER_TEMP/answers")" -le 15
+      - name: Everything works after it, and nothing is lost
+        run: |
+          healthy "$DOMAIN"
+          sudo rows | diff "$RUNNER_TEMP/rows" -
+          node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+          # Shops now send their customers' messages themselves, and the page with the codes is closed.
+          sudo grep -qx 'SMS_DRIVER=hand' /srv/khayt/.env
+          if sudo grep -q DEV_OUTBOX_KEY /srv/khayt/.env; then exit 1; fi
+          test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
+      - name: The backup it made first can be restored
+        run: |
+          test "$(sudo ls /srv/khayt/backups | wc -l)" = 1
+          sudo bash /srv/khayt/deploy/check-backup.sh
+      - name: Going back to the live version
+        run: |
+          sudo bash /srv/khayt/deploy/previous.sh
+          test -z "$(sudo running)"
+          node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+      - name: An update that can't start leaves the live version running
+        run: |
+          sudo sed -i 's/^CMD \["node", "server.js"\]$/CMD ["node", "-e", "process.exit(1)"]/' /srv/source/Dockerfile
+          sudo new-version 'A version that stops at once'
+          if $SETUP /srv/khayt/deploy/setup-server.sh; then exit 1; fi
+          test -z "$(sudo running)"
+          node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+      - name: And the update, once it can
+        run: |
+          sudo git -C /srv/source checkout -q -B ci "$GITHUB_SHA"
+          $SETUP /srv/khayt/deploy/setup-server.sh
+          test "$(sudo running)" = "$(sudo git -C /srv/khayt log -1 --format=%h)"
+          healthy "$DOMAIN"
+          node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+          sudo rows | diff "$RUNNER_TEMP/rows" -
       - name: What the server says when something failed
         if: failure()
         run: cd /srv/khayt && sudo docker compose ps --all && sudo docker compose logs --tail 60

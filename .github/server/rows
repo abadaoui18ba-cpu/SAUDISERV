@@ -1,0 +1,7 @@
+#!/bin/bash
+# How many rows the shops' tables hold: an update neither loses nor adds one.
+cd /srv/khayt || exit 1
+for table in users tenants staff customers customer_profiles measurement_sets designs orders order_items payments invoices outbound_messages audit_logs; do
+  # shellcheck disable=SC2016 # the container's own variables
+  echo "$table $(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA' <<< "SELECT count(*) FROM $table")"
+done

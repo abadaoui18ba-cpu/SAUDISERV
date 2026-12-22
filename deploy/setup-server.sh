@@ -113,17 +113,9 @@ secret() {
   printf '%s' "$value"
 }
 
-# What this script wrote before shops could send their customers' messages themselves.
-OLD_SMS_NOTE='# No SMS provider yet: sign-in codes wait on /dev/outbox?key=<DEV_OUTBOX_KEY>.'
-SMS_NOTE='# No provider sends texts or WhatsApp messages yet: Khayt writes each one, and the shop sends it from its own WhatsApp.'
-
 write_env() {
   local domain=$1 file="$DIR/.env"
   if [ -f "$file" ]; then
-    if grep -qxF "$OLD_SMS_NOTE" "$file"; then
-      sed -i -e "s|^$OLD_SMS_NOTE\$|$SMS_NOTE|" -e 's/^SMS_DRIVER=dev$/SMS_DRIVER=hand/' -e '/^DEV_OUTBOX_KEY=/d' "$file"
-      echo "Shops now send their customers' messages themselves, from their own WhatsApp (SMS_DRIVER=hand)."
-    fi
     local current
     current=$(sed -n 's/^DOMAIN=//p' "$file")
     if [ -n "$domain" ] && [ "$domain" != "$current" ]; then
@@ -221,11 +213,8 @@ backup_first() {
     || fail 'The backup could not be made (the lines above say why), so nothing was changed: the site runs as before.'
 }
 
-# The version now running, by the name of its commit that the images carry; empty for one made before they did.
-version_of() { docker inspect --format '{{ index .Config.Labels "khayt.version" }}' "$1" 2> /dev/null || true; }
-
-# Gives the new version's images the name that runs, and keeps the ones it replaces, which
-# deploy/previous.sh goes back to.
+# Gives the new version's images the name that runs, with the settings it needs, and keeps the images
+# it replaces, which deploy/previous.sh goes back to.
 take_over() {
   local service container
   for service in app worker; do
@@ -235,6 +224,7 @@ take_over() {
     fi
   done
   for service in app worker tools; do docker tag "khayt-$service:next" "khayt-$service:latest"; done
+  messages_from_the_shop
 }
 
 install_backups() {
@@ -325,12 +315,16 @@ main() {
   say 'Starting the app, the job worker and Caddy'
   take_over
   unset KHAYT_TAG
+  # The Caddy that runs takes the new version's settings first, without a pause: while the app
+  # restarts, a request waits for it. Given to it, for a Caddy whose container sees only the file it
+  # started with (servers set up before 22 December 2026).
+  docker compose exec -T proxy caddy reload --config - --adapter caddyfile < deploy/Caddyfile > /dev/null 2>&1 || true
   if ! start_khayt; then
     docker compose logs --tail 30 app worker || true
     go_back || fail 'Khayt does not start (its last lines are above): docker compose logs app worker'
     fail 'The new version did not start (its last lines are above), so the version before runs again. Nothing is lost. Send those lines to whoever develops Khayt.'
   fi
-  # Caddy reads its file when it starts: this makes it take a changed one now, without a pause.
+  # In case it didn't then: with the same settings, this changes nothing.
   docker compose exec -T proxy caddy reload --config /etc/caddy/Caddyfile < /dev/null > /dev/null 2>&1 || docker compose restart proxy
   # What the version before the previous one left, and what no build used for a week.
   docker image prune -f > /dev/null || true
