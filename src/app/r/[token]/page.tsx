@@ -13,7 +13,8 @@ import { openReceipt } from '@/server/receipts';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('receiptLink');
-  return { title: t('pageTitle'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+  // The words of the link's preview where it is shared: the shop's customer reads them, so nothing about Khayt.
+  return { title: t('pageTitle'), description: t('metaDescription'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
 }
 
 /**

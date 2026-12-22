@@ -46,6 +46,9 @@ test.describe('in the demo shop', () => {
     csp.watch(customer.context());
     const opened = await customer.goto(link);
     expect(opened?.headers()).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
+    // The link's preview in WhatsApp speaks of his design, with nothing of Khayt's.
+    await expect(customer.locator('meta[name="description"]')).toHaveAttribute('content', 'راجع التصميم واعتمده بتوقيعك.');
+    await expect(customer.locator('meta[property^="og:"]')).toHaveCount(0);
     await expect(customer.getByRole('heading', { level: 1 })).toHaveText('تصميمك جاهز للمراجعة');
     await expect(customer.getByText('السعر شامل الضريبة', { exact: true }).locator('xpath=following-sibling::b')).toHaveText(total!);
     await expectNoSidewaysScroll(customer);

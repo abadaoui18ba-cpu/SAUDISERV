@@ -1,7 +1,8 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { checkGoogleClaims, safeNext, type GoogleIdentity } from '@/domain/accounts';
+import { googleRefusesBrowser } from '@/domain/browsers';
 import type { Locale } from '@/i18n/config';
 import { env, secureCookies } from '../env';
 
@@ -22,6 +23,12 @@ const COOKIE_SECONDS = 10 * 60;
 export function googleConfigured(): boolean {
   const e = env();
   return Boolean(e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET);
+}
+
+/** Whether this page may offer Google: set up, and in a browser where Google signs people in (src/domain/browsers.ts). */
+export async function googleHere(): Promise<'off' | 'refused' | 'ready'> {
+  if (!googleConfigured()) return 'off';
+  return googleRefusesBrowser((await headers()).get('user-agent')) ? 'refused' : 'ready';
 }
 
 function client(): { id: string; secret: string } {

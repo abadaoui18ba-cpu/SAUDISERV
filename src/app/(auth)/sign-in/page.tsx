@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { GoogleButton, OrLine } from '@/components/auth/GoogleButton';
+import { GoogleChoice } from '@/components/auth/GoogleChoice';
 import { AUTH_LINK } from '@/components/auth/links';
 import { EmailField } from '@/components/auth/SignUpForm';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
@@ -10,7 +10,6 @@ import { PasswordField, SubmitButton } from '@/components/forms/fields';
 import { Note } from '@/components/ui/Note';
 import { Panel } from '@/components/ui/Panel';
 import { safeNext } from '@/domain/accounts';
-import { googleConfigured } from '@/server/auth/google';
 import { confirmFirst } from '@/server/auth/confirm-first';
 import { currentSession } from '@/server/auth/session';
 import { signInAction } from '../actions';
@@ -56,12 +55,7 @@ export default async function SignInPage({ searchParams }: Props) {
           </Link>
         </div>
       </ActionForm>
-      {googleConfigured() ? (
-        <>
-          <OrLine label={t('signIn.or')} />
-          <GoogleButton label={t('google.button')} next={next} />
-        </>
-      ) : null}
+      <GoogleChoice next={next} explain />
       <div className="flex flex-wrap items-center gap-x-1 border-t border-line pt-4">
         {next ? (
           <Link href={next} className={AUTH_LINK}>

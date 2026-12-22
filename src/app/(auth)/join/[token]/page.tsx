@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
-import { GoogleButton, OrLine } from '@/components/auth/GoogleButton';
+import { GoogleChoice } from '@/components/auth/GoogleChoice';
 import { AUTH_LINK } from '@/components/auth/links';
 import { EmailField } from '@/components/auth/SignUpForm';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
@@ -12,7 +12,6 @@ import { Panel } from '@/components/ui/Panel';
 import { accountName, INVITE_DAYS, PASSWORD } from '@/domain/accounts';
 import { NAME_MAX } from '@/domain/shop';
 import { localName, ltr } from '@/i18n/text';
-import { googleConfigured } from '@/server/auth/google';
 import { confirmFirst } from '@/server/auth/confirm-first';
 import { currentSession } from '@/server/auth/session';
 import { invitationByToken } from '@/server/team';
@@ -20,7 +19,8 @@ import { joinAction, joinSignUpAction, signOutAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   // A private link: never in a search engine (and its address goes to no other site: next.config.ts).
-  return { title: (await getTranslations('auth.join'))('metaTitle'), robots: { index: false, follow: false } };
+  const t = await getTranslations('auth.join');
+  return { title: t('metaTitle'), description: t('metaDescription'), robots: { index: false, follow: false } };
 }
 
 const GOOGLE_REFUSALS = ['failed', 'cancelled', 'unverified', 'taken'] as const;
@@ -105,12 +105,7 @@ export default async function JoinPage({ params, searchParams }: Props) {
           <FormMessage />
           <SubmitButton className="self-start">{t('auth.join.submit')}</SubmitButton>
         </ActionForm>
-        {googleConfigured() ? (
-          <>
-            <OrLine label={t('auth.signIn.or')} />
-            <GoogleButton label={t('auth.google.button')} next={page} />
-          </>
-        ) : null}
+        <GoogleChoice next={page} explain />
       </section>
       <div className="flex flex-wrap items-center gap-x-1 border-t border-line pt-4">
         <span className="text-muted">{t('auth.join.haveAccount')}</span>

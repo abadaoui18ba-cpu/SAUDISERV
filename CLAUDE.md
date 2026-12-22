@@ -52,6 +52,7 @@ pnpm admin add <email>            # Khayt's admins, who open the console at /adm
 pnpm account reset-link <email>   # a link that sets a new password, for someone who forgot theirs (with emails off: with them on, the forgot page emails it)
 pnpm account confirm <email>      # confirms an address by hand, for an inbox that can't receive the code yet
 pnpm landing:shots [address]      # the landing page's pictures of the demo shop, from the running app, after pnpm db:seed
+pnpm share:pictures               # the pictures a shared link to Khayt shows (public/brand/share-*.jpg) and favicon.ico, after a change to the landing's title or its phone picture
 ```
 
 Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health`.

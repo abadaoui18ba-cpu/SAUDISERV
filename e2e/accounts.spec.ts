@@ -99,7 +99,11 @@ test('a new shop signs up with a name, the shop’s name, an email address and a
   await expectNoSidewaysScroll(page);
   await page.getByRole('link', { name: 'افتح محلي' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole('heading', { name: 'ابدأ من هنا' })).toBeVisible();
+  // The first steps lead to the first order.
+  const steps = page.getByRole('region', { name: 'ابدأ من هنا' });
+  await expect(steps.getByRole('listitem')).toHaveCount(6);
+  await expect(steps.getByRole('link', { name: 'جهّز الورشة' })).toHaveAttribute('href', '/settings/team#tablets');
+  await expect(steps.getByRole('link', { name: 'خذ طلباً' })).toHaveAttribute('href', '/take');
   // The owner sees the time left at the top of every page, and the way to subscribe.
   const bar = page.getByRole('complementary', { name: 'اشتراكك' });
   await expect(bar).toContainText(/المتبقي من تجربتك المجانية: (يومان|3 أيام)/);

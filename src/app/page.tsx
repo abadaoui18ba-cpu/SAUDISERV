@@ -1,16 +1,19 @@
 import type { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import { Landing } from '@/components/landing/Landing';
 import { homePath } from '@/components/shell/nav';
+import { isLocale } from '@/i18n/config';
+import { shareMetadata } from '@/i18n/share';
 import { confirmFirst } from '@/server/auth/confirm-first';
 import { currentSession } from '@/server/auth/session';
 import { currentSeat, getViewer } from '@/server/viewer';
 import { currentDevice } from '@/server/workshop';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const t = await getTranslations('landing.meta');
-  return { title: { absolute: t('title') }, description: t('description') };
+  const [t, locale] = await Promise.all([getTranslations(), getLocale()]);
+  const page = { title: t('landing.meta.title'), description: t('landing.meta.description') };
+  return { ...shareMetadata({ ...page, locale: isLocale(locale) ? locale : 'ar', path: '/', siteName: t('meta.title') }), title: { absolute: page.title }, description: page.description };
 }
 
 /**

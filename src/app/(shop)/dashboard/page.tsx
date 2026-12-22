@@ -45,7 +45,8 @@ async function StartHere({ viewer }: { viewer: Viewer }) {
     { key: 'addresses', done: progress.addressesDone, href: '/settings/branches' },
     { key: 'prices', done: progress.pricesDone, href: '/settings/catalog' },
     { key: 'team', done: progress.people > 1, href: '/settings/team/new' },
-    { key: 'invite', done: progress.joined > 1, href: '/settings/team' },
+    { key: 'workshop', done: progress.workshopDone, href: '/settings/team#tablets' },
+    { key: 'order', done: progress.orderDone, href: '/take' },
   ] as const;
   if (progress.hidden || steps.every((s) => s.done)) return null;
   const t = await getTranslations('checklist');
@@ -65,7 +66,7 @@ async function StartHere({ viewer }: { viewer: Viewer }) {
           </button>
         </form>
       </div>
-      <ol className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-3 p-0">
+      <ol className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-3 p-0 wide:grid-cols-3">
         {steps.map((step, i) => (
           <li key={step.key} className="relative flex flex-col items-start gap-2 rounded-card border border-line bg-surface p-4">
             <span aria-hidden="true" className="absolute end-3.5 top-3 font-display text-[26px] font-bold text-line">

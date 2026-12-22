@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, drawSignature, signInAsDemoOwner } from './support/flows';
 import { expect, test } from './support/test';
 
@@ -167,7 +167,7 @@ test('creating a shop starts on the page, with the account and the shop’s name
   await expect(start.getByRole('list', { name: 'ما يحدث بعدها' }).getByRole('listitem')).toHaveText([
     'أكّد بريدك الإلكتروني بالرمز أو الزر الذي نرسله',
     'يُفتح محلك على خيط مجاناً لمدة 3 أيام',
-    'الإعداد: فروعك وأسعارك ورسائلك',
+    'الخطوات الأولى: بيانات محلك وأسعارك وفريقك',
     'روابط دعوة لمن يعمل معك',
   ]);
 
@@ -183,6 +183,62 @@ test('creating a shop starts on the page, with the account and the shop’s name
   // Or Google's account, when Google sign-in is set up (as for these tests).
   await expect(start.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveAttribute('href', '/api/auth/google');
   await expectNoSidewaysScroll(page);
+});
+
+/** What a page says of itself to WhatsApp, X or a search engine: its <title> and its <meta> tags. */
+async function pageTags(request: APIRequestContext, path: string, lang = 'ar'): Promise<{ title: string; tags: Record<string, string> }> {
+  const html = await (await request.get(path, { headers: { cookie: `khayt_locale=${lang}` } })).text();
+  const text = (s: string) => s.replaceAll('&#x27;', '’').replaceAll('&amp;', '&');
+  const tags = [...html.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]*)"/g)].map((m): [string, string] => [m[1] ?? '', text(m[2] ?? '')]);
+  return { title: text(/<title>([^<]*)<\/title>/.exec(html)?.[1] ?? ''), tags: Object.fromEntries(tags) };
+}
+
+test('a shared link shows Khayt’s words and picture, and search engines find the pages', async ({ playwright, baseURL }) => {
+  // Without the browser: what a messaging app or a search engine reads is the page as it is sent.
+  const request = await playwright.request.newContext({ baseURL });
+  for (const [path, lang, title] of [
+    ['/', 'ar', 'خيط · نظام محلات الخياطة الرجالية وورشها'],
+    ['/', 'en', 'Khayt · Runs men’s tailoring shops and their workshops'],
+    ['/sign-up', 'ar', 'أنشئ حساب محلك'],
+  ] as const) {
+    const { tags } = await pageTags(request, path, lang);
+    expect(tags['og:title'], `${path} ${lang}`).toBe(title);
+    expect(tags['og:description'], `${path} ${lang}`).toBe(tags.description);
+    expect(tags['twitter:card'], `${path} ${lang}`).toBe('summary_large_image');
+    // The picture's address is whole, as they need it; the file is this server's.
+    const picture = new URL(tags['og:image'] ?? '');
+    expect(picture.pathname, `${path} ${lang}`).toBe(`/brand/share-${lang}.jpg`);
+    const file = await request.get(picture.pathname);
+    expect(file.headers()['content-type']).toBe('image/jpeg');
+    expect((await file.body()).length).toBeLessThan(300_000);
+  }
+  const robots = await (await request.get('/robots.txt')).text();
+  expect(robots).toMatch(/Allow: \/\n/);
+  const sitemap = /Sitemap: (\S+)/.exec(robots)?.[1] ?? '';
+  expect(await (await request.get(new URL(sitemap).pathname)).text()).toMatch(/<loc>[^<]*\/sign-up<\/loc>/);
+  expect((await request.get('/favicon.ico')).status()).toBe(200);
+
+  await request.dispose();
+});
+
+test.describe('in the browser inside Instagram', () => {
+  // As Instagram's browser describes itself, with the tests' own mark, so the visit isn't recorded.
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 390.0.0.28.85 (iPhone15,2; iOS 18_5; ar_SA) Playwright' });
+
+  test('the page offers the email sign-up only, and the sign-in says where Google works', async ({ page }) => {
+    await openLanding(page);
+    const start = page.getByRole('region', { name: 'شغّل محلك على خيط، 3 أيام مجاناً.' });
+    await expect(start.getByLabel('كلمة المرور')).toBeAttached();
+    await expect(page.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveCount(0);
+    await expect(start.getByText(/^سجّل ببريدك الإلكتروني وكلمة مرور\./)).toBeAttached();
+    await page.goto('/sign-up');
+    await expect(page.getByRole('button', { name: 'أنشئ الحساب' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveCount(0);
+    await page.goto('/sign-in');
+    await expect(page.getByText('لا يسمح Google بالدخول من المتصفح داخل هذا التطبيق.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+  });
 });
 
 test('someone signed in, and the installed app, skip the landing page', async ({ page, context, baseURL, request }) => {

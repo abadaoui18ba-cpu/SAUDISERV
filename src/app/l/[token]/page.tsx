@@ -11,7 +11,8 @@ import { approveLinkAction, requestChangeAction } from './actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('customerLink');
-  return { title: t('title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+  // The words of the link's preview where it is shared: the shop's customer reads them, so nothing about Khayt.
+  return { title: t('title'), description: t('metaDescription'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
 }
 
 /**

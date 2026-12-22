@@ -74,7 +74,28 @@ export function cleanTag(value: unknown): string | null {
   return clean || null;
 }
 
-/** The campaign's tags in an address's query (`?utm_source=…`): only those, never the rest of the query. */
+/**
+ * The mark an advertising site adds to the address when its ad or its link is pressed. It says where
+ * the visit came from when the link has no tags of its own; the mark itself is never kept.
+ * Facebook and Instagram add theirs to every link, paid for or not.
+ */
+const CLICK_MARKS: readonly { mark: string; source: string; medium?: string }[] = [
+  { mark: 'ttclid', source: 'tiktok', medium: 'paid' },
+  { mark: 'sccid', source: 'snapchat', medium: 'paid' },
+  { mark: 'gclid', source: 'google', medium: 'paid' },
+  { mark: 'gbraid', source: 'google', medium: 'paid' },
+  { mark: 'wbraid', source: 'google', medium: 'paid' },
+  { mark: 'twclid', source: 'x', medium: 'paid' },
+  { mark: 'msclkid', source: 'bing', medium: 'paid' },
+  { mark: 'igshid', source: 'instagram' },
+  { mark: 'igsh', source: 'instagram' },
+  { mark: 'fbclid', source: 'facebook or instagram' },
+];
+
+/**
+ * The campaign's tags in an address's query (`?utm_source=…`): only those, never the rest of the
+ * query. Without a source of its own, the one an advertising site's click mark names.
+ */
 export function campaignFrom(search: string): Campaign {
   const params = new URLSearchParams(search);
   const out: Campaign = {};
@@ -82,7 +103,11 @@ export function campaignFrom(search: string): Campaign {
     const value = cleanTag(params.get(`utm_${tag}`));
     if (value) out[tag] = value;
   }
-  return out;
+  if (out.source) return out;
+  const names = new Set([...params.keys()].map((name) => name.toLowerCase()));
+  const click = CLICK_MARKS.find((c) => names.has(c.mark));
+  if (!click) return out;
+  return { ...out, source: click.source, ...(click.medium && !out.medium ? { medium: click.medium } : {}) };
 }
 
 /** The tags sent by a browser, checked again: the known ones, cleaned. */
@@ -236,6 +261,14 @@ export const PAGE_NAMES = {
   '/sign-in/code': 'signInCode',
   '/sign-in/shop': 'chooseShop',
   '/sign-up': 'signUp',
+  '/confirm': 'confirm',
+  '/confirm/link/[id]': 'confirmLink',
+  '/welcome': 'welcome',
+  '/subscribe': 'subscribe',
+  '/join/[id]': 'join',
+  '/sign-in/mobile': 'signInMobile',
+  '/sign-in/forgot': 'forgot',
+  '/password/[id]': 'newPassword',
   '/dashboard': 'dashboard',
   '/orders': 'orders',
   '/orders/new': 'newOrder',

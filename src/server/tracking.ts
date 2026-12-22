@@ -1,6 +1,7 @@
 import 'server-only';
 import type { NextRequest } from 'next/server';
 import { z } from 'zod';
+import { appOfBrowser } from '@/domain/browsers';
 import { monthsBefore, RETENTION } from '@/domain/retention';
 import {
   campaignOf,
@@ -46,6 +47,8 @@ export type ViewInput = {
   shopId: string | null;
   /** The other site the person came from (referrerHost) */
   referrer: string | null;
+  /** The site of the app whose own browser this is (appOfBrowser): where a new browser came from when nothing else says */
+  app?: string | null;
   campaign: Campaign;
   device: Device;
 };
@@ -61,7 +64,7 @@ export async function recordView(v: ViewInput): Promise<void> {
   await db().$executeRaw`
     WITH visitor AS (
       INSERT INTO visitors (id, user_id, linked_at, referrer, utm_source, utm_medium, utm_campaign, utm_term, utm_content, landing_page, device)
-      VALUES (${v.visitorId}::uuid, ${v.userId}::uuid, CASE WHEN ${v.userId}::uuid IS NULL THEN NULL ELSE now() END, ${v.referrer},
+      VALUES (${v.visitorId}::uuid, ${v.userId}::uuid, CASE WHEN ${v.userId}::uuid IS NULL THEN NULL ELSE now() END, ${v.referrer ?? v.app ?? null},
               ${c.source ?? null}, ${c.medium ?? null}, ${c.campaign ?? null}, ${c.term ?? null}, ${c.content ?? null}, ${v.page}, ${v.device})
       ON CONFLICT (id) DO UPDATE SET
         last_seen_at = now(),
@@ -226,6 +229,7 @@ export async function track(request: NextRequest): Promise<void> {
     userId: session?.userId ?? null,
     shopId: session?.activeTenantId ?? device?.tenantId ?? null,
     referrer: referrerHost(event.referrer, askedHost(headers)),
+    app: appOfBrowser(headers.get('user-agent'))?.host ?? null,
     campaign: campaignOf(event.campaign),
     device: deviceOf(headers.get('user-agent') ?? '', event.touch === true),
   });

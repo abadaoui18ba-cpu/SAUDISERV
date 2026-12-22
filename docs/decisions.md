@@ -460,6 +460,13 @@ The owner's request (December 2026): try the whole system as a new shop, from th
 331. **The welcome page comes whenever the address is confirmed** (a change to 300), also when the owner confirms another day or on another device. The free days left are said to the nearest day ("3 days" just after sign-up), and in hours for the last two days.
 332. **On a phone, the sign-in and sign-up pages** start with a slim band (the logo, its line and the thread), so the form is on the first screen.
 
+336. **A shared link shows Khayt** (WhatsApp, X, an ad's preview): the page's title, its line and a picture (1200 × 630, one per language, drawn by `pnpm share:pictures` from the landing page's own words and its picture of the demo shop, marked as a demo). The links a shop sends its customers say what they are ("Check the design and approve it with your signature") with nothing of Khayt's.
+337. **Google is offered only where it works.** Google refuses to sign anyone in inside another app's browser, where a link opened in Instagram, TikTok, Snapchat or Facebook lands. There, a new shop signs up by email, and the pages where someone may already use Google (sign-in, an invitation) say to open them in Safari or Chrome. The texts name Google only when the button shows.
+338. **A way to ask before signing up**: the WhatsApp number and email address typed in the console (decision 296) also show beside the landing page's form, at its foot, and on the page that waits for the email code. With neither typed, nothing shows.
+339. **The first steps lead to the first order**: details, addresses, prices, the team (with their invitation links), the workshop (a PIN and the tablet, or a worker's own phone) and an order, instead of ending with the invitations. A step is ticked by what the shop really has.
+340. **"Who can see my customers?"** on the landing page now says what Khayt's team sees in its console too: the shop's account, its team and its totals, not its customers.
+341. **Where a visit came from**, when the link has no tags: the mark an advertising site adds to the address of a pressed ad (Google, TikTok, Snapchat, X, Bing, Facebook and Instagram) names the site, and so does the app whose own browser opened the page. The mark itself is never kept. People who came by an invitation to a team aren't counted among the new visitors.
+
 ## Ready for the first campaign (technical choices)
 
 333. **Forms** go through one hook, `useServerAction()`, instead of React's `useActionState()`: it answers for the server when no answer comes, and gives each form a key (`requestKey`) that stays the same when it is sent again after no answer, so a service can recognise a second sending. Before the page's script runs, a form still posts by itself.

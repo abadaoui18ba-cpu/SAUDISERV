@@ -18,10 +18,13 @@ export function periodStart(days: number, now: Date = new Date()): Date {
   return new Date(now.getTime() - days * DAY_MS);
 }
 
+/** A browser that first came by an invitation to a team is a shop's employee, not a lead: left out of the new visitors and what became of them. */
+const NOT_INVITED = Prisma.sql`AND v.landing_page IS DISTINCT FROM '/join/[id]'`;
+
 export type LeadSummary = {
   /** Browsers with a page opened in the period */
   visitors: number;
-  /** Browsers first seen in the period */
+  /** Browsers first seen in the period, without the people invited to a team */
   newVisitors: number;
   /** Of those, the ones an account was made on after they were first seen */
   signedUp: number;
@@ -39,7 +42,7 @@ export async function leadSummary(since: Date): Promise<LeadSummary> {
     WITH fresh AS (
       SELECT v.id, v.user_id, v.first_seen_at, u.created_at AS account_at
         FROM visitors v LEFT JOIN users u ON u.id = v.user_id
-       WHERE v.first_seen_at >= ${since}
+       WHERE v.first_seen_at >= ${since} ${NOT_INVITED}
     ),
     shops AS (
       SELECT s.user_id, s.created_at
@@ -77,7 +80,7 @@ export async function leadSources(since: Date, limit = 10): Promise<LeadSource[]
     SELECT COALESCE(v.utm_source, v.referrer) AS source, v.utm_campaign AS campaign, count(*)::int AS visitors,
            count(*) FILTER (WHERE u.created_at >= v.first_seen_at)::int AS signed_up
       FROM visitors v LEFT JOIN users u ON u.id = v.user_id
-     WHERE v.first_seen_at >= ${since}
+     WHERE v.first_seen_at >= ${since} ${NOT_INVITED}
      GROUP BY 1, 2
      ORDER BY 3 DESC, 1 NULLS FIRST, 2 NULLS FIRST
      LIMIT ${limit}`;

@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import { signOutAction } from '@/app/(auth)/actions';
 import { MovesOn } from '@/components/auth/MovesOn';
+import { ContactLine } from '@/components/brand/ContactLine';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { PasswordField, SubmitButton, TextField } from '@/components/forms/fields';
 import { buttonClass } from '@/components/ui/Button';
@@ -97,6 +98,7 @@ export default async function ConfirmPage({ searchParams }: Props) {
       </ActionForm>
       {sent && created ? <p className="m-0 text-[13.5px] text-muted">{t('created.button')}</p> : null}
       {sent ? <p className="m-0 text-[13.5px] text-muted">{t('spam')}</p> : null}
+      <ContactLine about="code" className="text-muted" />
 
       {state.hasPassword ? (
         <details className="group rounded-[10px] border border-line px-4 py-1 open:pb-4">

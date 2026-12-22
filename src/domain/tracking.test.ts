@@ -84,6 +84,15 @@ describe('where a visit came from', () => {
     expect(campaignFrom('?utm_source=%20%20')).toEqual({});
   });
 
+  it('knows an advertising site’s click by the mark it adds, without keeping the mark', () => {
+    expect(campaignFrom('?ttclid=E.C.P.abc123')).toEqual({ source: 'tiktok', medium: 'paid' });
+    expect(campaignFrom('?ScCid=1f0c2b')).toEqual({ source: 'snapchat', medium: 'paid' });
+    expect(campaignFrom('?gclid=Cj0KCQ&utm_campaign=ramadan')).toEqual({ source: 'google', medium: 'paid', campaign: 'ramadan' });
+    expect(campaignFrom('?fbclid=IwAR0x')).toEqual({ source: 'facebook or instagram' });
+    // The link's own tags say more than the mark.
+    expect(campaignFrom('?utm_source=snap-story&ScCid=1f0c2b')).toEqual({ source: 'snap-story' });
+  });
+
   it('cleans a tag: no control characters, trimmed, at most 100 characters', () => {
     expect(cleanTag(' snap\u0000chat\n ')).toBe('snapchat');
     expect(cleanTag('x'.repeat(150))).toHaveLength(100);

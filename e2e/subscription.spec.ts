@@ -314,6 +314,18 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: `أنشأ باقة ${planName}` })).toBeVisible();
     await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'غيّر بيانات الاشتراك' }).first()).toBeVisible();
 
+    // A visitor with a question finds the same contact on the landing page, beside the form and at the foot.
+    const visitors = await browser.newContext();
+    csp.watch(visitors);
+    const visitor = await visitors.newPage();
+    await visitor.goto('/');
+    const start = visitor.getByRole('region', { name: 'شغّل محلك على خيط، 3 أيام مجاناً.' });
+    await expect(start.getByText('عندك سؤال قبل أن تبدأ؟')).toBeAttached();
+    await expect(start.getByRole('link', { name: 'واتساب' })).toHaveAttribute('href', /^https:\/\/wa\.me\/966509000001\?text=/);
+    await expect(start.getByRole('link', { name: 'البريد الإلكتروني' })).toHaveAttribute('href', /^mailto:billing@example\.com\?subject=/);
+    await expect(visitor.getByRole('contentinfo').getByRole('link', { name: 'تواصل معنا' })).toHaveAttribute('href', /^mailto:billing@example\.com/);
+    await visitors.close();
+
     // The locked shop's page: the owner chooses the plan, priced for the two points of sale it has open.
     await owner.page.reload();
     const steps = owner.page.getByRole('region', { name: 'طريقة الاشتراك' });

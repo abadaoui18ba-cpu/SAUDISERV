@@ -3,10 +3,12 @@ import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { Fragment, type ReactNode } from 'react';
-import { Wordmark } from '@/components/brand/Wordmark';
-import { GoogleButton, OrLine } from '@/components/auth/GoogleButton';
+import { GoogleChoice } from '@/components/auth/GoogleChoice';
 import { SignUpForm } from '@/components/auth/SignUpForm';
+import { ContactLine } from '@/components/brand/ContactLine';
+import { Wordmark } from '@/components/brand/Wordmark';
 import { LanguageSwitch } from '@/components/shell/LanguageSwitch';
+import { contactLink } from '@/components/subscription/HowToSubscribe';
 import { addWorkDays, riyadhDay, type Day } from '@/domain/calendar';
 import { APPROVAL_LINK_DAYS } from '@/domain/design';
 import { VALID_DAYS } from '@/domain/measurements';
@@ -16,8 +18,9 @@ import { PIN_LENGTH } from '@/domain/production';
 import { DEFAULT_SETTINGS } from '@/domain/settings';
 import { isLocale } from '@/i18n/config';
 import { formatDay, formatMoney, formatTime } from '@/i18n/format';
-import { googleConfigured } from '@/server/auth/google';
+import { googleHere } from '@/server/auth/google';
 import { emailsOn } from '@/server/email';
+import { contactOf, subscriptionSettings } from '@/server/subscription';
 import { ApprovalDemo } from './ApprovalDemo';
 import { SAMPLE_ORDER, STAGE_OWNER, TAG_COLOURS, TAG_GROUPS, TAG_OPTIONS } from './content';
 import { DesignProvider } from './DesignContext';
@@ -56,9 +59,10 @@ export async function Landing() {
   const locale = isLocale(requested) ? requested : 'ar';
   const [t, ta, messages] = await Promise.all([getTranslations('landing'), getTranslations('auth'), getMessages()]);
   const tr = await getTranslations();
-  const google = googleConfigured();
+  const google = (await googleHere()) === 'ready';
   // The confirmation step only when Khayt sends emails: with them off, nobody is asked to confirm.
   const confirms = emailsOn();
+  const ask = contactLink(contactOf(await subscriptionSettings()), tr('contact.start.subject'));
 
   const brand = t('nav.label');
   const shop = t('messages.shop');
@@ -127,7 +131,7 @@ export async function Landing() {
                   <LanguageSwitch />
                 </div>
                 <a href="#start" className={s.btn}>
-                  {ta('signUp.title')}
+                  {t('nav.start')}
                 </a>
               </nav>
             </div>
@@ -351,7 +355,7 @@ export async function Landing() {
                   {QUESTIONS.map((key, i) => (
                     <details key={key} open={i === 0}>
                       <summary>{t(`faq.items.${key}.q`)}</summary>
-                      <p>{t(`faq.items.${key}.a`, { digits: PIN_LENGTH })}</p>
+                      <p>{t(`faq.items.${key}.a`, { digits: PIN_LENGTH, google: google ? 'yes' : 'no' })}</p>
                     </details>
                   ))}
                 </div>
@@ -374,14 +378,13 @@ export async function Landing() {
                   <div className={`${s.secHead} ${s.flush}`}>
                     <span className={s.label}>{t('start.label')}</span>
                     <h2 id="start-title">{t('start.title')}</h2>
-                    <p className={s.lede}>{t('start.lede')}</p>
+                    <p className={s.lede}>{t('start.lede', { google: google ? 'yes' : 'no' })}</p>
                   </div>
                   <div className={`${s.formCard} ${s.paper}`}>
                     <SignUpForm className={s.form} />
                     {google ? (
                       <div className={s.form}>
-                        <OrLine label={ta('signIn.or')} />
-                        <GoogleButton label={ta('google.button')} />
+                        <GoogleChoice />
                       </div>
                     ) : null}
                     <div className={s.stepsBox}>
@@ -396,6 +399,7 @@ export async function Landing() {
                       </ol>
                     </div>
                   </div>
+                  <ContactLine about="start" className={s.ask} />
                 </div>
                 <figure className={s.bookPic}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- a photo already sized for the page */}
@@ -412,6 +416,7 @@ export async function Landing() {
               <p className={s.footLinks}>
                 <Link href="/privacy">{tr('privacy.link')}</Link>
                 <Link href="/sign-in">{ta('signIn.title')}</Link>
+                {ask ? <a href={ask}>{tr('contact.us')}</a> : null}
               </p>
             </div>
           </footer>

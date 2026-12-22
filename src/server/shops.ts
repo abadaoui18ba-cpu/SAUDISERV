@@ -1,5 +1,6 @@
 import 'server-only';
 import { checkLogo, IMAGE_EXTENSION, IMAGE_MIME, type LogoCheck } from '@/domain/image';
+import { WORKSHOP_ROLES } from '@/domain/roles';
 import { FIRST_BRANCH, hasWebAddress, MAX_SHOPS_PER_PERSON } from '@/domain/shop';
 import { trialEndsFrom } from '@/domain/subscription';
 import { audit } from './audit';
@@ -186,6 +187,10 @@ export interface SetupProgress {
   branches: number;
   people: number;
   joined: number;
+  /** A worker can take pieces: with a PIN on a workshop tablet, or signed in on their own phone. */
+  workshopDone: boolean;
+  /** An order was taken. */
+  orderDone: boolean;
   /** The owner put the list away. */
   hidden: boolean;
 }
@@ -202,6 +207,11 @@ export async function setupProgress(viewer: Viewer): Promise<SetupProgress> {
     const withoutAddress = await tx.branch.count({ where: { active: true, kind: 'showroom', OR: [{ address: null }, { address: '' }] } });
     const people = await tx.staff.count({ where: { active: true } });
     const joined = await tx.staff.count({ where: { active: true, userId: { not: null } } });
+    const workers = { active: true, role: { in: [...WORKSHOP_ROLES] } };
+    const signedIn = await tx.staff.count({ where: { ...workers, userId: { not: null } } });
+    const withPin = signedIn ? 0 : await tx.staff.count({ where: { ...workers, pinHash: { not: null } } });
+    const tablets = withPin ? await tx.workshopDevice.count({ where: { expiresAt: { gt: new Date() } } }) : 0;
+    const orders = await tx.order.findFirst({ select: { id: true } });
     return {
       profileDone: !!shop.crNumber && !!shop.vatNumber,
       pricesDone: thobes > 0,
@@ -209,6 +219,8 @@ export async function setupProgress(viewer: Viewer): Promise<SetupProgress> {
       branches,
       people,
       joined,
+      workshopDone: signedIn > 0 || tablets > 0,
+      orderDone: orders !== null,
       hidden: settingsOf(shop.settings).checklistHidden === true,
     };
   });

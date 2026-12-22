@@ -27,6 +27,7 @@
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx --conditions=react-server scripts/restore.ts",
     "landing:shots": "tsx scripts/landing-shots.ts",
+    "share:pictures": "tsx scripts/share-pictures.ts",
     "admin": "tsx --conditions=react-server scripts/admin.ts",
     "account": "tsx --conditions=react-server scripts/account.ts",
     "postinstall": "prisma generate"

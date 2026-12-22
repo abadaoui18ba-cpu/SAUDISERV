@@ -1,22 +1,26 @@
 import type { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
-import { GoogleButton, OrLine } from '@/components/auth/GoogleButton';
+import { GoogleChoice } from '@/components/auth/GoogleChoice';
 import { AUTH_LINK } from '@/components/auth/links';
 import { SignUpForm } from '@/components/auth/SignUpForm';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton, TextField } from '@/components/forms/fields';
 import { Panel } from '@/components/ui/Panel';
 import { NAME_MAX } from '@/domain/shop';
+import { isLocale } from '@/i18n/config';
+import { shareMetadata } from '@/i18n/share';
 import { accountDetails } from '@/server/auth/accounts';
-import { googleConfigured } from '@/server/auth/google';
 import { confirmFirst } from '@/server/auth/confirm-first';
 import { currentSession } from '@/server/auth/session';
 import { createShopAction } from '../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
-  const session = await currentSession();
-  return { title: (await getTranslations('auth'))(session ? 'newShop.title' : 'signUp.title') };
+  const [session, t, locale] = await Promise.all([currentSession(), getTranslations(), getLocale()]);
+  if (session) return { title: t('auth.newShop.title') };
+  // An ad or a post may lead straight here.
+  const page = { title: t('auth.signUp.title'), description: t('landing.meta.description') };
+  return { ...shareMetadata({ ...page, locale: isLocale(locale) ? locale : 'ar', path: '/sign-up', siteName: t('meta.title') }), ...page };
 }
 
 /**
@@ -49,12 +53,7 @@ export default async function SignUpPage() {
   return (
     <Panel title={t('signUp.title')} lead={t('signUp.lead')}>
       <SignUpForm autoFocus />
-      {googleConfigured() ? (
-        <>
-          <OrLine label={t('signIn.or')} />
-          <GoogleButton label={t('google.button')} />
-        </>
-      ) : null}
+      <GoogleChoice />
       <div className="flex flex-wrap items-center gap-x-1 border-t border-line pt-4">
         <span className="text-muted">{t('signUp.haveAccount')}</span>
         <Link href="/sign-in" className={AUTH_LINK}>

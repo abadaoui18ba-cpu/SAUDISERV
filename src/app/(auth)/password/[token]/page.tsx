@@ -13,7 +13,8 @@ import { resetPasswordAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   // A private link: never in a search engine (and its address goes to no other site: next.config.ts).
-  return { title: (await getTranslations('auth.reset'))('title'), robots: { index: false, follow: false } };
+  const t = await getTranslations('auth.reset');
+  return { title: t('title'), description: t('metaDescription'), robots: { index: false, follow: false } };
 }
 
 /**

@@ -123,6 +123,7 @@
     },
     "google": {
       "button": "Continue with Google",
+      "inApp": "Google doesn’t sign anyone in inside this app’s browser. To continue with Google, open this page in Safari or Chrome.",
       "failed": "Signing in with Google didn’t finish. Try again.",
       "cancelled": "Signing in with Google was cancelled.",
       "unverified": "Google hasn’t verified this account’s email address, so it can’t be used to sign in.",
@@ -222,6 +223,7 @@
     "join": {
       "title": "Join {shop}’s team",
       "metaTitle": "Team invitation",
+      "metaDescription": "Join your shop’s team on Khayt.",
       "lead": "{shop} invites you to work with them on Khayt as: {role}.",
       "forName": "The invitation is for {name}.",
       "signedInAs": "You are signed in as {account}.",
@@ -238,6 +240,7 @@
     },
     "reset": {
       "title": "Choose a new password",
+      "metaDescription": "Choose a new password for your Khayt account.",
       "lead": "For {account}. Once it is saved, every other device is signed out.",
       "password": "New password",
       "submit": "Save and sign in",
@@ -564,13 +567,18 @@
     },
     "team": {
       "title": "Your team",
-      "body": "Add the people who work with you, with their role and branch.",
+      "body": "Add the people who work with you, with their role and branch, and send each one an invitation link.",
       "action": "Add people"
     },
-    "invite": {
-      "title": "Invitations",
-      "body": "Make each person an invitation link to sign in to the app.",
-      "action": "Make invitations"
+    "workshop": {
+      "title": "The workshop",
+      "body": "Give each worker a PIN on their page, then set up the tablet once, on the tablet itself. A worker can also use their own phone.",
+      "action": "Set up the workshop"
+    },
+    "order": {
+      "title": "Your first order",
+      "body": "Four short steps: the customer, the measurements, the design, then the order.",
+      "action": "Take an order"
     }
   },
   "dev": {
@@ -1154,6 +1162,7 @@
   },
   "customerLink": {
     "title": "Your thobe design",
+    "metaDescription": "Check the design and approve it with your signature.",
     "callShop": "Questions? Call the shop:",
     "notFound": {
       "title": "This link does not work",
@@ -2125,6 +2134,7 @@
     "printFailed": "The document couldn’t be made. Try again in a minute.",
     "demo": "This is a demo shop: its data and invoices are invented.",
     "pageTitle": "Your order",
+    "metaDescription": "Where your order stands, what was paid, and its invoice.",
     "cancelledTitle": "Order cancelled",
     "status": {
       "titles": {
@@ -2317,6 +2327,7 @@
   },
   "optOutLink": {
     "title": "Offers",
+    "metaDescription": "Stop the shop’s offers with one press.",
     "ask": "Stop offers from {shop}?",
     "askBody": "You’ll no longer get offers from {shop}. Messages about your orders still come: the confirmation, fitting reminders and when your order is ready.",
     "stop": "Stop offers",
@@ -2863,6 +2874,7 @@
       "description": "Customers and measurements, design and customer approval, orders, the workshop, pickup, payments and tax invoices. One system for the counter, the owner’s phone and the workshop tablet. Arabic first."
     },
     "nav": {
+      "start": "Start free",
       "label": "Khayt",
       "sections": "Sections of this page",
       "why": "Why Khayt",
@@ -2880,7 +2892,7 @@
         "label": "In short",
         "arabic": "Arabic first",
         "noApp": "No app for your customers",
-        "devices": "Runs on the devices you already have",
+        "devices": "Runs in the browser you already have",
         "invoices": "Tax invoices with a QR code",
         "trial": "3-day free trial"
       }
@@ -3081,7 +3093,7 @@
         },
         "start": {
           "q": "How do I start?",
-          "a": "Create your shop’s account with your email address and a password, or with Google. Your 3 free days start at once, and Setup takes you through your branches, staff, prices and messages."
+          "a": "{google, select, yes {Create your shop’s account with your email address and a password, or with Google.} other {Create your shop’s account with your email address and a password.}} Your 3 free days start at once, and a short list on your first page takes you through your details, prices and team."
         },
         "devices": {
           "q": "Do I need new devices?",
@@ -3097,7 +3109,7 @@
         },
         "privacy": {
           "q": "Who can see my customers and my numbers?",
-          "a": "Only your shop. Each shop’s data is kept apart from every other shop’s, and each employee sees only what their role allows."
+          "a": "Your shop. Its data is kept apart from every other shop’s, and each employee sees only what their role allows. Khayt’s team sees your shop’s account, its team and its totals, not your customers."
         },
         "after": {
           "q": "What happens after the 3 free days?",
@@ -3109,11 +3121,11 @@
     "start": {
       "label": "Sign up",
       "title": "Run your shop on Khayt, free for 3 days.",
-      "lede": "Sign up with Google, or with your email address and a password. The trial starts the moment you sign up, with nothing to pay and no card. When the 3 days end, the shop locks until you subscribe. If you already have a shop on Khayt, sign in.",
+      "lede": "{google, select, yes {Sign up with Google, or with your email address and a password.} other {Sign up with your email address and a password.}} The trial starts the moment you sign up, with nothing to pay and no card. When the 3 days end, the shop locks until you subscribe. If you already have a shop on Khayt, sign in.",
       "steps": {
         "label": "What happens next",
         "shop": "Your shop opens on Khayt, free for 3 days",
-        "setup": "Setup: your branches, prices and messages",
+        "setup": "First steps: your shop’s details, prices and team",
         "team": "Invitation links for the people who work with you",
         "confirm": "Confirm your email address with the code or the button we send"
       }
@@ -3122,6 +3134,21 @@
       "tagline": "Khayt · the system for men’s tailoring shops"
     },
     "cta": "Try it free for 3 days"
+  },
+  "contact": {
+    "us": "Contact us",
+    "whatsapp": "WhatsApp",
+    "email": "Email",
+    "start": {
+      "ask": "A question before you start?",
+      "text": "Hello, I have a question about Khayt.",
+      "subject": "A question about Khayt"
+    },
+    "code": {
+      "ask": "Still stuck? Write to us:",
+      "text": "Hello, I’m signing up to Khayt and need help with the email code.",
+      "subject": "Help with the email code"
+    }
   },
   "leads": {
     "title": "Visits and leads",
@@ -3139,7 +3166,7 @@
       "visitors": "Visitors",
       "visitorsSub": "browsers that opened a page",
       "newVisitors": "New visitors",
-      "newVisitorsSub": "first seen in the period",
+      "newVisitorsSub": "first seen in the period, without invited staff",
       "signedUp": "Made an account",
       "madeShop": "Made a shop",
       "ofNew": "{percent}% of new visitors",
@@ -3195,10 +3222,18 @@
     "pageNames": {
       "landing": "Landing page",
       "privacy": "Privacy notice",
-      "signIn": "Sign in: number",
-      "signInCode": "Sign in: code",
+      "signIn": "Sign in",
+      "signInCode": "Sign in: code from a text",
       "chooseShop": "Choose a shop",
-      "signUp": "Create a shop",
+      "signUp": "Sign up",
+      "confirm": "Confirm the email address",
+      "confirmLink": "The confirmation email’s button",
+      "welcome": "Welcome: the free days start",
+      "subscribe": "Subscription",
+      "join": "Team invitation",
+      "signInMobile": "Sign in: mobile number",
+      "forgot": "Forgot the password",
+      "newPassword": "Choose a new password",
       "dashboard": "Dashboard",
       "orders": "Orders",
       "newOrder": "New order",

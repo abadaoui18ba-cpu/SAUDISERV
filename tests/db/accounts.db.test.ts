@@ -781,7 +781,7 @@ describe('branches and shop details', () => {
     const owner = await signIn(newMobile());
     const tenantId = await newShop(owner);
     const viewer = await viewerOf(owner, tenantId);
-    expect(await setupProgress(viewer)).toEqual({ profileDone: false, pricesDone: false, addressesDone: false, branches: 1, people: 1, joined: 1, hidden: false });
+    expect(await setupProgress(viewer)).toEqual({ profileDone: false, pricesDone: false, addressesDone: false, branches: 1, people: 1, joined: 1, workshopDone: false, orderDone: false, hidden: false });
 
     // A new shop has no thobe price until the owner sets one.
     expect(await saveGarments(viewer, { thobe: { price: '250', workDays: '6' }, kid_thobe: { price: '', workDays: '' } })).toEqual({ ok: true, changed: true });
