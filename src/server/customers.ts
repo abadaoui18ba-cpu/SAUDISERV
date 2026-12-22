@@ -26,7 +26,7 @@ import { logAccess, type AccessAction } from './access-log';
 import { audit } from './audit';
 import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
-import { customerMessagesForExport, stopCustomerMessages, type MessageExport } from './messages';
+import { closeLinksSentTo, customerMessagesForExport, shopSendsByHand, stopCustomerMessages, tellNewNumber, type MessageExport } from './messages';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { customerOrdersForExport, hasOrders, type OrderExport } from './orders';
 import { getFile } from './storage';
@@ -287,13 +287,25 @@ export interface CustomerInput {
   address: string | null;
 }
 
+/** What a changed number did to the links that went to the one before (decision 368). */
+export interface NumberMoved {
+  /** Orders with a message for the new number */
+  orders: number;
+  /** The shop sends those messages itself */
+  byHand: boolean;
+  /** Designs to send for approval again */
+  designs: number;
+}
+
+/** profileId: the person made for a new customer who isn't a company. moved: links that went to the number before were closed. */
+type SavedCustomer = { ok: true; id: string; profileId?: string; moved?: NumberMoved };
+
 export type SaveCustomerResult =
-  /** profileId: the person made for a new customer who isn't a company */
-  | { ok: true; id: string; profileId?: string }
+  | SavedCustomer
   | { ok: false; reason: 'notFound' | 'branchInvalid' }
   /** Another customer of the shop has this number. */
   | { ok: false; reason: 'mobileTaken'; holderId: string }
-  | SavedBefore<{ ok: true; id: string; profileId?: string }>;
+  | SavedBefore<SavedCustomer>;
 
 /** Fields whose change is written to the audit log, by name only: the log keeps no personal data. */
 const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'language', 'marketingConsent', 'notes', 'isCompany', 'vatNumber', 'poNumber', 'address'] as const;
@@ -301,7 +313,7 @@ const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'la
 /**
  * Creates a customer (id null) with a first profile for themselves (a company starts with
  * none: it adds people or standard sizes), or changes one. Giving or withdrawing marketing
- * consent records when.
+ * consent records when. A changed number closes the links that went to the one before.
  */
 export async function saveCustomer(viewer: Viewer, id: string | null, input: CustomerInput, send: Send | null = null): Promise<SaveCustomerResult> {
   assertCustomers(viewer);
@@ -363,6 +375,8 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
 
     const changed = CUSTOMER_FIELDS.filter((f) => existing[f] !== data[f]);
     if (!changed.length) return { ok: true, id };
+    const who = { staffId: viewer.staffId, now };
+    const closed = existing.mobile && data.mobile !== existing.mobile ? await closeLinksSentTo(tx, id, existing.mobile, who) : null;
     await tx.customer.update({ where: { id }, data: { ...data, ...consent } });
     await audit(tx, { actorId: viewer.staffId, action: 'customer.updated', entity: 'customer', entityId: id, after: { changed } });
     // Messages waiting for a customer who can no longer get them, or stopped offers, don't go.
@@ -377,7 +391,9 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
         entityId: id,
       });
     }
-    return { ok: true, id };
+    if (!closed?.count) return { ok: true, id };
+    const moved = { orders: await tellNewNumber(tx, viewer.tenantId, closed.orderIds, who), byHand: await shopSendsByHand(tx), designs: closed.designIds.length };
+    return { ok: true, id, moved };
   });
 }
 

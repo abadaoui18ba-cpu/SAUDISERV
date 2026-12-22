@@ -490,6 +490,8 @@ The owner's request (December 2026): try the whole system as a new shop, from th
 365. **My account opens whatever the shop's state**: someone whose shop is locked or paused, or who has no shop, can still change their password, sign their other devices out and choose their language, and goes back from there.
 366. **The console's first page lists what Khayt still needs before a shop can pay**: a contact, the bank account, a plan with a price shown to shops, and emails, each with where to add it. The list goes once nothing is missing.
 367. **A bank transfer counts once.** A transfer's reference that is already in Khayt's record (for this shop or another, however it was typed) is asked about, saying when, for whom and how much, and recorded only once the admin says that it is another transfer. A payment, a change of plan or free days sent twice because no answer came are saved once (347).
+368. **A customer's number corrected closes the links that went to the one before**: a number typed wrongly is someone else's phone, and a link shows the order, its pickup code or the design to approve. Each open order gets a message for the new number, with a link of its own (waiting for the shop to send it, or on its way when a provider sends them), and the page says which designs to send for approval again. A customer who changed numbers gets the new links the same way.
+369. **Adding an admin whose address nobody confirmed** (a change to 260 and 270): the account may have been made by someone else with that address, so `pnpm admin add` takes its password away, signs it out everywhere, and prints the link with which the address's owner chooses a new one.
 
 ## Ready for the first campaign (technical choices)
 

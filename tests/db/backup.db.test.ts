@@ -4,7 +4,6 @@
  * (row-level security, the app role's limits) and the messages still waiting to go; and a restore
  * refuses a database in use or a backup that changed.
  */
-import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -14,7 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withTenant } from '@/server/tenant';
 import { readStoredFile, removeStoredFiles, writeStoredFile } from '../../scripts/files';
 import type { FileEntry, Manifest } from '../../scripts/pg-tools';
-import { asOwner, createShop, dropShops, tenantTables, type TestShop } from './helpers';
+import { asOwner, createShop, dropShops, pnpm, tenantTables, type TestShop } from './helpers';
 
 /** The new database the backup goes into, on the same server. */
 const RESTORED = `khayt_restore_${randomBytes(4).toString('hex')}`;
@@ -31,18 +30,6 @@ let backupDir = '';
 let created = false;
 const picture = { key: '', body: randomBytes(4096) };
 let waiting: { id: string; sendAt: Date };
-
-/** Runs one of the package's scripts to its end, as an operator would: its exit code and everything it printed. */
-function pnpm(args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; out: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('pnpm', ['-s', ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
-    child.stderr.on('data', (chunk: Buffer) => (out += chunk.toString()));
-    child.on('error', reject);
-    child.on('exit', (code) => resolve({ code, out }));
-  });
-}
 
 /** A connection to the restored database, as the owner or as the app's role. */
 async function inRestored<T>(as: 'owner' | 'app', fn: (client: pg.Client) => Promise<T>): Promise<T> {

@@ -15,6 +15,7 @@ import { formatDay, formatMoney } from '@/i18n/format';
 import { settleShopForHand } from '@/server/by-hand';
 import { saveDirectGarment } from '@/server/catalog';
 import { getDashboard } from '@/server/dashboard';
+import { saveCustomer, type CustomerInput } from '@/server/customers';
 import { createDesign, freezeApproval, getDesign, sendDesign, unanswered } from '@/server/designs';
 import { uuidv7 } from '@/server/ids';
 import { linkHashFor } from '@/server/link-tokens';
@@ -370,16 +371,104 @@ describe('the messages to send', () => {
   });
 });
 
+/** A design sent to its customer for approval: its message waits for the shop to send it. */
+async function sentDesign(person?: Awaited<ReturnType<typeof newCustomer>>) {
+  const who = person ?? (await newCustomer(shop));
+  const made = await createDesign(reception, who.customerId, who.profileId, specFields(TEST_SPEC as unknown as DesignSpec));
+  if (!made.ok) throw new Error(JSON.stringify(made));
+  const draft = await getDesign(reception, made.id);
+  const sent = await sendDesign(reception, made.id, draft?.revision ?? 0);
+  if (!sent.ok) throw new Error(sent.reason);
+  return { ...who, id: made.id, url: sent.url, byHand: sent.byHand };
+}
+
+describe('a customer’s number corrected', () => {
+  const tokenOf = (text: string | undefined) => /\/[rl]\/([A-Za-z0-9_-]{43})/.exec(text ?? '')?.[1] ?? '';
+  const saved = (customerId: string, over: Partial<CustomerInput>) =>
+    saveCustomer(reception, customerId, {
+      name: 'فهد القحطاني',
+      mobile: null,
+      homeBranchId: shop.branchId,
+      vip: false,
+      channel: 'whatsapp',
+      language: 'ar',
+      marketingConsent: true,
+      notes: null,
+      isCompany: false,
+      vatNumber: null,
+      poNumber: null,
+      address: null,
+      ...over,
+    });
+
+  it('closes what went to the number before, and writes to the new one', async () => {
+    const o = await takeOrder();
+    const d = await sentDesign(o);
+    const wrong = await theOne(o.orderId, 'confirmed');
+    const approval = (await getDesign(reception, d.id))?.message;
+    for (const id of [wrong.id, approval?.id ?? '']) expect(await changeByHand(reception, id, 'sent')).toEqual({ ok: true });
+    const [orderToken, designToken] = [tokenOf(wrong.hand?.text), tokenOf(d.url)];
+
+    // Another change to the customer closes nothing.
+    expect(await saved(o.customerId, { mobile: o.mobile, notes: 'يفضل المساء' })).toEqual({ ok: true, id: o.customerId });
+    expect((await openReceipt(orderToken))?.state).toBe('open');
+
+    const right = newMobile();
+    expect(await saved(o.customerId, { mobile: right })).toEqual({ ok: true, id: o.customerId, moved: { orders: 1, byHand: true, designs: 1 } });
+    expect(await openReceipt(orderToken)).toMatchObject({ state: 'stopped', order: null });
+    expect(await openLink(designToken)).toMatchObject({ state: 'stopped', design: null });
+    const next = await theOne(o.orderId, 'confirmed');
+    expect(next.hand?.href).toContain(`wa.me/${right.slice(1)}?`);
+    expect((await openReceipt(tokenOf(next.hand?.text)))?.order).toMatchObject({ number: o.number });
+    // The one that went stays in the record, and can't be opened to send again with its closed link.
+    expect((await theOne(o.orderId, 'confirmed', 'sent')).hand).toBeNull();
+    const events = await withTenant(shop.tenantId, (tx) => tx.orderEvent.findMany({ where: { orderId: o.orderId, kind: { in: ['receipt_stopped', 'receipt_sent'] } }, orderBy: { id: 'asc' }, select: { kind: true, staffId: true } }));
+    expect(events).toEqual([{ kind: 'receipt_stopped', staffId: reception.staffId }, { kind: 'receipt_sent', staffId: reception.staffId }]);
+    expect((await getDesign(reception, d.id))?.events.some((e) => e.kind === 'link_stopped')).toBe(true);
+  });
+
+  it('gives a message still waiting a link that opens, and leaves an order handed over alone', async () => {
+    const o = await takeOrder();
+    const first = await theOne(o.orderId, 'confirmed');
+    expect(await changeByHand(reception, first.id, 'sent')).toEqual({ ok: true });
+    await withTenant(shop.tenantId, async (tx) => {
+      await tx.messageTemplate.deleteMany({ where: { key: 'ready' } });
+      const linkId = (await tx.outboundMessage.findUniqueOrThrow({ where: { id: first.id }, select: { orderLinkId: true } })).orderLinkId;
+      expect(linkId).not.toBeNull();
+    });
+    await makeReady(o.orderId);
+    const ready = await theOne(o.orderId, 'ready');
+    // A shop whose "ready" carries the order's link: the same one as the confirmation, which went.
+    const link = (await stored(first.id)).orderLinkId;
+    await put([ready.id], { body: 'جاهز {link}', orderLinkId: link });
+    const right = newMobile();
+    expect(await saved(o.customerId, { mobile: right })).toMatchObject({ ok: true, moved: { orders: 1, byHand: true, designs: 0 } });
+    const waiting = await theOne(o.orderId, 'ready');
+    expect(waiting.id).toBe(ready.id);
+    expect((await openReceipt(tokenOf(waiting.hand?.text)))?.state).toBe('open');
+    expect((await openReceipt(tokenOf(first.hand?.text)))?.state).toBe('stopped');
+
+    // Handed over and thanked: a number changed later closes that link, and sends nothing.
+    const code = await withTenant(shop.tenantId, async (tx) => (await tx.order.findUniqueOrThrow({ where: { id: o.orderId }, select: { pickupCode: true } })).pickupCode);
+    expect(await handOver(driver, o.orderId, { code, paid: PRICE - DEPOSIT, method: 'cash', owe: false })).toMatchObject({ ok: true });
+    const thanks = await theOne(o.orderId, 'delivered');
+    expect(await changeByHand(reception, thanks.id, 'sent')).toEqual({ ok: true });
+    expect(await saved(o.customerId, { mobile: newMobile() })).toMatchObject({ ok: true, moved: { orders: 0, designs: 0 } });
+    expect((await openReceipt(tokenOf(thanks.hand?.text)))?.state).toBe('stopped');
+    expect(await waitingKinds(o.orderId)).toEqual([]);
+  });
+
+  it('closes them too when the number is taken away, with nothing left to send', async () => {
+    const o = await takeOrder();
+    const first = await theOne(o.orderId, 'confirmed');
+    expect(await changeByHand(reception, first.id, 'sent')).toEqual({ ok: true });
+    expect(await saved(o.customerId, { mobile: null })).toMatchObject({ ok: true, moved: { orders: 0 } });
+    expect((await openReceipt(tokenOf(first.hand?.text)))?.state).toBe('stopped');
+    expect(await waitingKinds(o.orderId)).toEqual([]);
+  });
+});
+
 describe('a design’s approval', () => {
-  async function sentDesign() {
-    const person = await newCustomer(shop);
-    const made = await createDesign(reception, person.customerId, person.profileId, specFields(TEST_SPEC as unknown as DesignSpec));
-    if (!made.ok) throw new Error(JSON.stringify(made));
-    const draft = await getDesign(reception, made.id);
-    const sent = await sendDesign(reception, made.id, draft?.revision ?? 0);
-    if (!sent.ok) throw new Error(sent.reason);
-    return { ...person, id: made.id, url: sent.url, byHand: sent.byHand };
-  }
   const unansweredNow = () => withTenant(shop.tenantId, async (tx) => (await unanswered(tx, new Date(Date.now() + 60_000))).count);
 
   it('waits in the studio with its link; until it is sent, there is no answer to wait for', async () => {

@@ -73,7 +73,13 @@ export async function saveCustomerAction(id: string | null, _: FormState, formDa
   }
   revalidatePath('/customers', 'layout');
   if (id === null) redirect(`/customers/${result.id}?created=${isCompany ? 'company' : 'person'}`);
-  return { status: 'success', message: t('forms.saved') };
+  if (!result.moved) return { status: 'success', message: t('forms.saved') };
+  // What went to the number before is closed, and what waits for the new one is said (decision 368).
+  const { orders, byHand, designs } = result.moved;
+  const said = [t('forms.saved'), t('customers.form.moved.closed')];
+  if (orders) said.push(t(`customers.form.moved.${byHand ? 'waiting' : 'going'}`, { n: orders }));
+  if (designs) said.push(t('customers.form.moved.designs', { n: designs }));
+  return { status: 'success', message: said.join(' '), ...(orders && byHand ? { link: { href: '/dashboard/messages', label: t('customers.form.moved.open') } } : {}) };
 }
 
 /** Centimetres or inches on this device. Works without JavaScript. */

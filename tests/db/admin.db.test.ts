@@ -13,7 +13,7 @@ import { accountDetail, confirmAccountAddress, disableAccount, emailPasswordLink
 import { adminOverview } from '@/server/admin/overview';
 import { addShopNote, allShops, exportShops, listShops, pauseShop, resumeShop, shopDetail } from '@/server/admin/shops';
 import { listAdmins, type Admin } from '@/server/admins';
-import { accountIsOff } from '@/server/auth/accounts';
+import { accountIsOff, resetAccount } from '@/server/auth/accounts';
 import { newToken, tokenHash } from '@/server/auth/crypto';
 import { confirmAddressByHand, requestPasswordEmail } from '@/server/auth/emails';
 import { listMemberships } from '@/server/auth/memberships';
@@ -23,7 +23,7 @@ import { dispatchMessage } from '@/server/sending';
 import { withTenant } from '@/server/tenant';
 import { getViewer } from '@/server/viewer';
 import { deviceByToken, unlockWorker } from '@/server/workshop';
-import { asAppRole, asOwner, createShop, dropShops, type TestShop } from './helpers';
+import { asAppRole, asOwner, createShop, dropShops, pnpm, type TestShop } from './helpers';
 import { testPeople, type EmailAccount } from './people';
 
 // Emails on, whatever the .env says: the settings are read when a service first needs them.
@@ -297,6 +297,40 @@ describe('turning an account off', () => {
     const admins = await listAdmins();
     expect(admins.map((a) => a.userId)).toEqual(expect.arrayContaining([admin.userId, other.userId]));
     expect(admins.find((a) => a.userId === other.userId)).toMatchObject({ accountId: other.userId, email: other.email });
+  });
+});
+
+describe('the command that adds an admin', () => {
+  const passwordOf = async (userId: string) => (await db().user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } })).passwordHash;
+  const linkIn = (out: string) => /\/password\/([\w-]+)/.exec(out)?.[1] ?? '';
+
+  it('gives an account whose address nobody confirmed back to the owner of the address', async () => {
+    const someone = await signUp();
+    people.push(someone.userId);
+    await signedInBrowser(someone.userId);
+    const run = await pnpm(['admin', 'add', someone.email]);
+    expect(run).toMatchObject({ code: 0 });
+    expect(run.out).toContain('nobody has confirmed that the address is theirs');
+    // The password it was made with opens nothing any more, here or on another device.
+    expect(await passwordOf(someone.userId)).toBeNull();
+    expect(await db().session.count({ where: { userId: someone.userId } })).toBe(0);
+    expect((await resetAccount(linkIn(run.out)))?.userId).toBe(someone.userId);
+    expect((await listAdmins()).some((a) => a.userId === someone.userId)).toBe(true);
+    // Run again, it changes nothing more, and gives a new link while there is no password.
+    const again = await pnpm(['admin', 'add', someone.email]);
+    expect(again.out).toContain('is already an admin');
+    expect((await resetAccount(linkIn(again.out)))?.userId).toBe(someone.userId);
+  });
+
+  it('leaves an account with a confirmed address as it is', async () => {
+    const person = await confirmedPerson();
+    people.push(person.userId);
+    await signedInBrowser(person.userId);
+    const run = await pnpm(['admin', 'add', person.email]);
+    expect(run).toMatchObject({ code: 0 });
+    expect(linkIn(run.out)).toBe('');
+    expect(await passwordOf(person.userId)).not.toBeNull();
+    expect(await db().session.count({ where: { userId: person.userId } })).toBe(1);
   });
 });
 

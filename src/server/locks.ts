@@ -6,6 +6,11 @@ export async function lockOrder(tx: TenantDb, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM orders WHERE id = ${id}::uuid FOR UPDATE`;
 }
 
+/** Holds the design's row until the transaction ends, so two people can't change it at once. */
+export async function lockDesign(tx: TenantDb, id: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM designs WHERE id = ${id}::uuid FOR UPDATE`;
+}
+
 /**
  * Classes of the advisory locks taken with two keys (a class, then a hash of what is locked), so
  * locks of different kinds never share a key. Locks taken with one key (the hash of a name, as

@@ -664,6 +664,13 @@
       "openHolder": "Open their profile",
       "branchInvalid": "Choose an open showroom.",
       "notFound": "This customer no longer exists.",
+      "moved": {
+        "closed": "The links sent to the number before no longer open.",
+        "waiting": "{n, plural, one {A message for the new number is waiting for you to send it.} other {# messages for the new number are waiting for you to send them.}}",
+        "going": "{n, plural, one {A message with a new link is on its way to the new number.} other {# messages with new links are on their way to the new number.}}",
+        "designs": "{n, plural, one {Send the design for approval again.} other {Send the # designs for approval again.}}",
+        "open": "Open the messages to send"
+      },
       "address": "Company address",
       "addressHint": "Printed on the company’s tax invoices, which need it.",
       "language": "Messages in",

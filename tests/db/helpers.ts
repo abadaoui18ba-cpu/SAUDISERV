@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { audit } from '@/server/audit';
@@ -6,6 +7,18 @@ import type { MessageProvider } from '@/server/provider';
 import { dispatchMessage, type DispatchResult } from '@/server/sending';
 import { withTenant } from '@/server/tenant';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
+
+/** Runs one of the package's scripts to its end, as an operator would: its exit code and everything it printed. */
+export function pnpm(args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; out: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('pnpm', ['-s', ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (out += chunk.toString()));
+    child.on('error', reject);
+    child.on('exit', (code) => resolve({ code, out }));
+  });
+}
 
 export interface TestShop {
   tenantId: string;

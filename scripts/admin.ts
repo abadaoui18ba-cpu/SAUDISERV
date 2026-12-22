@@ -8,9 +8,9 @@
  *   pnpm admin remove <email | 05XXXXXXXX>
  *
  * Adding an address that has no account yet makes the account, without a password, and prints a
- * link to choose one (it works once, for an hour). An account that already has the address and a
- * password, without having confirmed it, is added too, with a warning (decision 270): whoever
- * signed up first with it may not be its owner. It connects as the database owner
+ * link to choose one (it works once, for an hour). So does an account whose address was never
+ * confirmed (decision 369): whoever signed up first with it may not be its owner, so its password is
+ * taken away and it is signed out everywhere. It connects as the database owner
  * (DATABASE_OWNER_URL): the app itself can only read the list, so nobody can make themselves an
  * admin from the app.
  */
@@ -46,15 +46,21 @@ async function addByEmail(client: pg.Client, email: string): Promise<void> {
     user ??= (await client.query<Row>(`INSERT INTO users (id, email, created_at, updated_at) VALUES ($1, $2, now(), now()) RETURNING ${columns}`, [uuidv7(), email]))
       .rows[0]!;
     const added = await client.query('INSERT INTO admins (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [user.id]);
+    // Nobody showed that the address is theirs: the console never opens to a password typed by who knows whom.
+    const unproven = !!added.rowCount && !!user.password_hash && !user.google_sub && !user.email_verified_at;
+    if (unproven) {
+      await client.query('UPDATE users SET password_hash = NULL, updated_at = now() WHERE id = $1', [user.id]);
+      await client.query('DELETE FROM sessions WHERE user_id = $1', [user.id]);
+      user = { ...user, password_hash: null };
+    }
     await client.query('COMMIT');
 
     if (made) console.log(`Made an account for ${email}, without a password yet.`);
     console.log(added.rowCount ? `Added ${email}: once signed in with this account, the console opens at /admin.` : `${email} is already an admin.`);
-    if (!made && added.rowCount && user.password_hash && !user.google_sub && !user.email_verified_at) {
+    if (unproven) {
       console.log(
-        `\nThis account was made on ${user.created_at.toISOString().slice(0, 10)} with a password, and its address hasn't been confirmed.` +
-          `\nIf its owner can't sign in with it, someone else signed up with the address: remove it (pnpm admin remove ${email}),` +
-          `\nor give it back to its owner with pnpm account reset-link ${email}, which signs everyone else out.\n`,
+        `\nThis account was made on ${user.created_at.toISOString().slice(0, 10)}, and nobody has confirmed that the address is theirs.` +
+          `\nSo its password was taken away and it was signed out everywhere: its owner chooses a new one with the link below.`,
       );
     }
     if (!user.password_hash && !user.google_sub) {

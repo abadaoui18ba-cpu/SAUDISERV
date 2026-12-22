@@ -60,7 +60,7 @@ test('the counter sends the confirmation from its own WhatsApp, with one press; 
 
   const mobile = testMobile(info.workerIndex);
   const name = uniqueName('ماجد', mobile);
-  await createCustomer(page, mobile, name);
+  const customerId = await createCustomer(page, mobile, name);
   const number = await takeOrder(page);
 
   // Right on the order: what to tell the customer, written, with the order's link.
@@ -113,6 +113,32 @@ test('the counter sends the confirmation from its own WhatsApp, with one press; 
   await expect(page.getByRole('region', { name: 'رابط العميل' }).getByText(/^أُنشئ في .+، ويُفتح حتى .+\.$/)).toBeVisible();
   await expectNoSidewaysScroll(page);
 
+  // That number was someone else's: corrected, the link that went there closes, and a message for the
+  // right one waits to be sent (decision 368).
+  const right = testMobile(info.workerIndex);
+  await page.goto(`/customers/${customerId}`);
+  await page.getByRole('link', { name: 'تعديل البيانات' }).click();
+  await expect(page).toHaveURL(/\/edit$/);
+  await page.getByRole('textbox', { name: /^رقم الجوال/ }).fill(right.local);
+  await page.getByRole('button', { name: 'حفظ العميل' }).click();
+  const saved = page.getByRole('status').filter({ hasText: 'حُفظت التغييرات. الروابط التي أُرسلت إلى الرقم السابق لم تعد تُفتح. رسالة إلى الرقم الجديد بانتظار أن ترسلها.' });
+  await expect(saved).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  const stranger = await browser.newPage();
+  csp.watch(stranger.context());
+  await stranger.goto(/http\S+\/r\/[A-Za-z0-9_-]{43}/.exec(text)![0]);
+  await expect(stranger.getByRole('heading', { level: 1 })).toHaveText('هذا الرابط لم يعد يعمل');
+  await expect(stranger.getByText(`A-${number}`)).toHaveCount(0);
+  await stranger.close();
+  await saved.getByRole('link', { name: 'افتح الرسائل المطلوب إرسالها' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/messages$/);
+  const corrected = page.getByRole('list', { name: 'رسائل للإرسال' }).getByRole('listitem').filter({ hasText: name }).getByRole('link', { name: 'أرسلها عبر واتساب' });
+  await expect(corrected).toHaveAttribute('href', new RegExp(`^https://wa\\.me/${right.e164.slice(1)}\\?text=`));
+  const again = page.waitForEvent('popup');
+  await corrected.click();
+  await (await again).close();
+  await expect.poll(() => states(right.e164)).toEqual(['confirmed:sent']);
+
   // The dashboard: the next order's message waits there; not worth sending, it is put aside, and back.
   await page.goto('/customers');
   const other = testMobile(info.workerIndex);
@@ -131,7 +157,7 @@ test('the counter sends the confirmation from its own WhatsApp, with one press; 
   await expect.poll(() => states(other.e164)).toEqual(['confirmed:queued']);
   // The one sent a moment ago keeps its place for a while, to be opened again or put back; then it leaves.
   await expect(list.getByRole('listitem').filter({ hasText: name })).toContainText('سُجّلت أنها أُرسلت.');
-  await asOwner((c) => c.query(`UPDATE outbound_messages SET updated_at = now() - interval '11 minutes' WHERE to_number = $1`, [mobile.e164]));
+  await asOwner((c) => c.query(`UPDATE outbound_messages SET updated_at = now() - interval '11 minutes' WHERE to_number = ANY($1)`, [[mobile.e164, right.e164]]));
   await page.reload();
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await expectNoSidewaysScroll(page);

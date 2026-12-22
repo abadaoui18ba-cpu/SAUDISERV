@@ -38,7 +38,7 @@ import { db } from './db';
 import { smsTexts } from './i18n';
 import { isUuid, uuidv7 } from './ids';
 import { LINK_TOKEN, linkHash, linkHashFor } from './link-tokens';
-import { lockOrder } from './locks';
+import { lockDesign, lockOrder } from './locks';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { sendsByHand } from './provider';
 import { closeByHand, CUSTOMER, droppedByHand, enqueue, handState, handText, recipientOf, SENDING_SELECT, type HandText, type StopNote } from './sending';
@@ -529,6 +529,77 @@ export async function stopCustomerMessages(tx: TenantDb, customerId: string, kin
   return stopped.count;
 }
 
+/* ---------- a customer's new number (decision 368) ---------- */
+
+/** The links that went to a number that is no longer the customer's, now closed. */
+export interface ClosedLinks {
+  /** How many, of orders and designs */
+  count: number;
+  /** The orders and designs they were about */
+  orderIds: string[];
+  designIds: string[];
+}
+
+/**
+ * Closes the links that went to a number that is no longer the customer's: a number typed wrongly
+ * is someone else's phone, and the links show the order, its pickup code or the design to approve.
+ * Call before the customer's row is changed: every change takes the order's or the design's lock first.
+ */
+export async function closeLinksSentTo(tx: TenantDb, customerId: string, number: string, options: { staffId: string; now: Date }): Promise<ClosedLinks> {
+  const { staffId, now } = options;
+  const open = { revokedAt: null, expiresAt: { gt: now } };
+  const went = { customerId, to: number, status: { in: ['sending', 'sent', 'delivered'] } } satisfies Prisma.OutboundMessageWhereInput;
+  const about = await tx.outboundMessage.findMany({ where: { ...went, OR: [{ orderLink: open }, { designLink: open }] }, select: { orderId: true, designId: true } });
+  const closed: ClosedLinks = { count: 0, orderIds: [], designIds: [] };
+  for (const orderId of [...new Set(about.flatMap((m) => m.orderId ?? []))].sort()) {
+    await lockOrder(tx, orderId);
+    const { count } = await tx.orderLink.updateMany({ where: { orderId, ...open, messages: { some: went } }, data: { revokedAt: now } });
+    if (!count) continue;
+    await tx.orderEvent.create({ data: { orderId, at: now, kind: 'receipt_stopped', staffId } });
+    closed.count += count;
+    closed.orderIds.push(orderId);
+  }
+  for (const designId of [...new Set(about.flatMap((m) => m.designId ?? []))].sort()) {
+    await lockDesign(tx, designId);
+    const { count } = await tx.designLink.updateMany({ where: { designId, ...open, messages: { some: went } }, data: { revokedAt: now } });
+    if (!count) continue;
+    const { version } = await tx.design.update({ where: { id: designId }, data: { revision: { increment: 1 } }, select: { version: true } });
+    await tx.designEvent.create({ data: { designId, version, kind: 'link_stopped', staffId, at: now } });
+    closed.count += count;
+    closed.designIds.push(designId);
+  }
+  return closed;
+}
+
+/**
+ * Writes to the customer's new number about the orders whose link closed: each open one gets a
+ * message with a link of its own, and one still waiting to go keeps its place with a new link.
+ * Returns how many orders have a message for the new number.
+ */
+export async function tellNewNumber(tx: TenantDb, tenantId: string, orderIds: string[], options: { staffId: string; now: Date }): Promise<number> {
+  const { staffId, now } = options;
+  let told = 0;
+  for (const orderId of orderIds) {
+    const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { stage: true, promisedOn: true, cancelledAt: true, deliveredAt: true } });
+    if (o.cancelledAt) continue;
+    const waiting = await tx.outboundMessage.findMany({ where: { orderId, status: 'queued', orderLinkId: { not: null } }, select: { id: true } });
+    if (waiting.length) {
+      const until = o.deliveredAt ? receiptLinkExpiry(now) : orderLinkExpiry(now, dayOf(o.promisedOn));
+      const orderLinkId = await orderLinkFor(tx, orderId, staffId, now, until, true);
+      await tx.outboundMessage.updateMany({ where: { id: { in: waiting.map((m) => m.id) } }, data: { orderLinkId } });
+    } else if (o.deliveredAt || (await linksToday(tx, now)) >= RESENDS_PER_DAY) {
+      continue;
+    } else {
+      const kind = o.stage === 'ready' ? 'ready' : 'confirmed';
+      const made = await orderMessage(tx, tenantId, kind, orderId, { actorId: staffId, now, manual: true });
+      if (!made.ok) continue;
+      await tx.orderEvent.create({ data: { orderId, at: now, kind: 'receipt_sent', staffId, data: { message: kind, byHand: made.byHand } } });
+    }
+    told += 1;
+  }
+  return told;
+}
+
 /**
  * The design's approval link (M3), in the customer's language. The caller made the link (its id
  * known before, so its token can be made again) and checked that the customer gets messages.
@@ -694,6 +765,7 @@ export async function approvalByHand(tx: TenantDb, designId: string, now: Date):
 /** Messages the order page may send again in a day, and the wait before the same order's next. */
 export const RESENDS_PER_DAY = 300;
 export const RESEND_AFTER_SECONDS = 60;
+const linksToday = (tx: TenantDb, now: Date) => tx.orderLink.count({ where: { createdAt: { gt: new Date(now.getTime() - 86_400_000) } } });
 
 export type SendLinkResult =
   /** byHand: the message waits for the shop to send it */
@@ -728,7 +800,7 @@ export async function sendOrderLink(viewer: Viewer, orderId: string): Promise<Se
     const last = await tx.orderLink.findFirst({ where: { orderId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
     const waitMs = last ? last.createdAt.getTime() + RESEND_AFTER_SECONDS * 1000 - now.getTime() : 0;
     if (waitMs > 0) return { ok: false, reason: 'tooSoon', seconds: Math.ceil(waitMs / 1000) };
-    if ((await tx.orderLink.count({ where: { createdAt: { gt: new Date(now.getTime() - 86_400_000) } } })) >= RESENDS_PER_DAY) return { ok: false, reason: 'dailyLimit' };
+    if ((await linksToday(tx, now)) >= RESENDS_PER_DAY) return { ok: false, reason: 'dailyLimit' };
     const made = await orderMessage(tx, viewer.tenantId, kind, orderId, { actorId: viewer.staffId, now, manual: true, freshLink: true });
     if (!made.ok) return { ok: false, reason: made.reason === 'printedReceipt' ? 'noMessages' : 'noMobile' };
     await tx.orderEvent.create({ data: { orderId, at: now, kind: 'receipt_sent', staffId: viewer.staffId, data: { message: kind, byHand: made.byHand } } });

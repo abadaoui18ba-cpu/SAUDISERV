@@ -25,6 +25,7 @@ import { loadCatalog } from './catalog';
 import { nextNumber } from './counters';
 import { isUuid, uuidv7 } from './ids';
 import { linkHashFor, linkToken, linkUrl } from './link-tokens';
+import { lockDesign } from './locks';
 import { approvalByHand, approvalMessage, type MessageRowView } from './messages';
 import { once, saveOnce, type SavedBefore, type Send } from './once';
 import { inkPixels, readDrawn, writePng } from './png';
@@ -69,11 +70,6 @@ async function refusable<R>(run: () => Promise<R>): Promise<R> {
     if (err instanceof Refusal) return err.result as R;
     throw err;
   }
-}
-
-/** Holds the design's row until the transaction ends, so two people can't act on it at once. */
-async function lockDesign(tx: TenantDb, id: string): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM designs WHERE id = ${id}::uuid FOR UPDATE`;
 }
 
 /* ---------- lists ---------- */

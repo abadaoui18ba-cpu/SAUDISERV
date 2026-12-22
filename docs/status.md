@@ -49,6 +49,7 @@ The owner's request (December 2026): try everything as a new shop would, from th
 - **"Opened" means a person opened it**: the preview that WhatsApp makes of a link no longer counts as the customer opening it.
 - **Someone who is stuck can write to you**: the pages for a locked or paused shop, an account turned off and a forgotten password show the email address and WhatsApp number typed in the console, and My account opens whatever the shop's state. Until a contact, a price or the bank account is typed, the pages say that it isn't there yet instead of asking to write to nobody.
 - **Khayt's console** opens on what is still missing before a shop can pay (a contact, the bank account, a plan with a price, emails), with where to add each. A transfer's reference recorded before, for this shop or another, is asked about before it counts again, and a payment sent twice counts once.
+- **A customer's number typed wrongly**, once corrected, closes the links that went to the other phone; the open orders' messages wait again for the right one.
 - **Smaller things**: a number pasted with hidden marks is taken; "عبدالله" finds "عبد الله"; searching orders looks in every tab; a customer's page says what they owe; fittings that passed are listed until they are dealt with; the number typed in a search goes with you to the new customer's form; a large photo is made smaller before it is sent as the shop's logo; a pressed button shows that it is working when the connection is slow.
 
 **Checked**
