@@ -110,14 +110,23 @@ export interface SentBack {
   at: Date;
 }
 
-const REWORK_EVENTS = {
-  where: { kind: 'rework' },
-  orderBy: [{ at: 'desc' }, { id: 'desc' }],
-  take: 1,
-  select: { stage: true, note: true, at: true },
-} as const satisfies Prisma.OrderItem$eventsArgs;
+type Rework = { stage: Stage | null; note: string | null; at: Date };
 
-function sentBackOf(stage: Stage, last: { stage: Stage | null; note: string | null; at: Date } | undefined): SentBack | null {
+/** The times the quality check sent each of these pieces back, the oldest first. Asked apart from the pieces: as part of them, it reads the shop's whole history. */
+async function reworksOf(tx: TenantDb, itemIds: string[]): Promise<Map<string, Rework[]>> {
+  const rows = itemIds.length
+    ? await tx.orderEvent.findMany({
+        where: { kind: 'rework', itemId: { in: itemIds } },
+        orderBy: [{ at: 'asc' }, { id: 'asc' }],
+        select: { itemId: true, stage: true, note: true, at: true },
+      })
+    : [];
+  const found = new Map<string, Rework[]>();
+  for (const { itemId, ...rework } of rows) if (itemId) found.set(itemId, [...(found.get(itemId) ?? []), rework]);
+  return found;
+}
+
+function sentBackOf(stage: Stage, last: Rework | undefined): SentBack | null {
   if (!last?.note || stage === 'ready' || stage === 'done') return null;
   return { stage: last.stage, note: last.note, at: last.at };
 }
@@ -262,8 +271,6 @@ const BOARD_ITEM_SELECT = {
       _count: { select: { items: true } },
     },
   },
-  events: REWORK_EVENTS,
-  _count: { select: { events: { where: { kind: 'rework' } } } },
 } as const satisfies Prisma.OrderItemSelect;
 
 /** Every piece not yet delivered, by stage (V.board), and the workers' load against their capacity. */
@@ -273,6 +280,10 @@ export async function productionBoard(actor: ProductionActor): Promise<Board> {
   return withTenant(actor.tenantId, async (tx) => {
     // A transaction is one connection: its queries run one after another.
     const rows = await tx.orderItem.findMany({ where: { stage: { not: 'done' }, order: { cancelledAt: null } }, select: BOARD_ITEM_SELECT });
+    const reworks = await reworksOf(
+      tx,
+      rows.map((r) => r.id),
+    );
     const staff = await workshopStaff(tx);
     const load = await piecesNow(tx);
     const names = new Map(staff.map((s) => [s.id, { id: s.id, nameAr: s.nameAr, nameEn: s.nameEn }]));
@@ -300,8 +311,8 @@ export async function productionBoard(actor: ProductionActor): Promise<Board> {
         quantity: r.quantity,
         garment: garmentOf(r.snapshot, r.garmentType),
         assignee: assigneeId ? (names.get(assigneeId) ?? null) : null,
-        reworks: r._count.events,
-        sentBack: sentBackOf(r.stage, r.events[0]),
+        reworks: reworks.get(r.id)?.length ?? 0,
+        sentBack: sentBackOf(r.stage, reworks.get(r.id)?.at(-1)),
         problem: r.problem,
         canAdvance: canAdvance(actor, piece),
         canMoveBack: canMoveBack(actor, piece),
@@ -538,8 +549,6 @@ const QUEUE_ITEM_SELECT = {
       items: { select: { stage: true, needsEmbroidery: true } },
     },
   },
-  events: REWORK_EVENTS,
-  _count: { select: { events: { where: { kind: 'rework' } } } },
 } as const satisfies Prisma.OrderItemSelect;
 
 /**
@@ -564,6 +573,10 @@ export async function workerQueue(actor: ProductionActor, workerId: string): Pro
     const latest = await latestSets(
       tx,
       rows.map((r) => r.order.profile.id),
+    );
+    const reworks = await reworksOf(
+      tx,
+      rows.map((r) => r.id),
     );
     const cards = rows.map((r): QueueCard => {
       const snap = parseItemSnapshot(r.snapshot);
@@ -594,8 +607,8 @@ export async function workerQueue(actor: ProductionActor, workerId: string): Pro
         measurements: snap?.measurements?.mm ?? null,
         was: was ? { mm: was.mm, at: new Date(was.at) } : null,
         measuredAgainAt: newerMeasurements(snap?.measurements ?? null, latest.get(r.order.profile.id) ?? null, r.stage)?.takenAt ?? null,
-        reworks: r._count.events,
-        sentBack: sentBackOf(r.stage, r.events[0]),
+        reworks: reworks.get(r.id)?.length ?? 0,
+        sentBack: sentBackOf(r.stage, reworks.get(r.id)?.at(-1)),
         problem: r.problem,
         next: nextStage(piece),
         mine: assignees[stage] === workerId,
