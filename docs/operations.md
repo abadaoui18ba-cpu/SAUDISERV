@@ -58,6 +58,9 @@ app restarts: what they open or send waits for it, a few seconds (`deploy/Caddyf
 somebody had open can still be sent after the update. Changes made to the code on the server are put
 aside (`git stash list`), never lost.
 
+Choose a quiet hour all the same: when the database or Caddy has an update of its own that day, it
+starts afresh too, and for those few seconds a page may not open, or say to try again.
+
 Update at least once a month, even without news of a new version: it also brings the security fixes
 of the programs Khayt stands on, and removes the old logs (`docs/privacy.md`).
 
