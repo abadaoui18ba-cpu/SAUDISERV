@@ -96,8 +96,9 @@ secrets. Two documents print at once and twenty may wait; customers' links have 
 one at a time and three waiting, so they can't hold up the shop (218).
 
 **The activity log** records who changed what in each shop, and the app can't change or delete it.
-The owner reads it in Setup. **Backups** are made every night, kept encrypted off the server for 30
-days, and their restore is tested by CI and by a drill (210, 211; `docs/operations.md`).
+The owner reads it in Setup. **Backups** are made every night and kept 30 days; a copy taken off the
+server is encrypted, and their restore is tested by CI and by a drill (210, 211, 372;
+`docs/operations.md`).
 
 **Settings.** No secrets are in the repository. The built app refuses to start with the example
 `AUTH_SECRET` or the example `DEV_OUTBOX_KEY` (220). The development outbox, which shows sign-in
@@ -170,7 +171,9 @@ Before these, in the same milestone: the Content-Security-Policy with a nonce fo
 - **A text-message provider.** Set `SMS_DRIVER` to it; until there is one it is `hand` (342): real
   shops never run on the development driver. Before sign-ups open to the public, add a budget of texts per shop per day and an alert on
   new shops that send many (214).
-- **Logs.** Kept as privately as the database and deleted within 30 days, like the backups.
+- **Logs.** Kept as privately as the database, and not longer than the backups. On the server Docker
+  keeps about the last 100 MB of each container's log, and an update, which makes the containers
+  again, removes the ones before: update at least once a month (`docs/operations.md`, "Updating").
 - **Backups.** Copied off the server encrypted, and the restore drill run (`docs/operations.md`).
 - **Before each release.** CI passes (tests, browser tests, both images), and `pnpm audit` reports
   nothing high.

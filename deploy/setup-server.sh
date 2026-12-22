@@ -17,6 +17,8 @@
 #
 #   bash /srv/khayt/deploy/setup-server.sh
 #
+# An update makes a backup before it touches the database, and the site keeps running on the version
+# before until the new one is ready; when the new one doesn't start, the one before runs again.
 # docs/operations.md, "The server".
 set -euo pipefail
 
@@ -167,6 +169,25 @@ EOF
   )
 }
 
+# The addresses of the forms in the pages are made from this key, built into the app: kept from one
+# version to the next, a form somebody has open during an update can still be sent after it.
+forms_key() {
+  grep -q '^NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=.' "$DIR/.env" || set_value NEXT_SERVER_ACTIONS_ENCRYPTION_KEY "$(openssl rand -base64 32)"
+}
+
+# Building a version takes a few GB. When they aren't free, what earlier builds left goes first, with
+# the version before the one that runs (which takes its place at the end of this update).
+ROOM_GB=6
+free_gb() { df --output=avail --block-size=1G "$(docker info --format '{{.DockerRootDir}}')" | tail -n 1 | tr -dc '0-9'; }
+make_room() {
+  if [ "$(free_gb)" -ge "$ROOM_GB" ]; then return; fi
+  say 'Little space on the disk: removing what earlier builds left'
+  docker image rm khayt-{app,worker,tools}:next khayt-{app,worker}:previous > /dev/null 2>&1 || true
+  docker image prune -f > /dev/null
+  docker builder prune -af > /dev/null
+  [ "$(free_gb)" -ge "$ROOM_GB" ] || fail "The disk has $(free_gb) GB free, and building needs $ROOM_GB. Nothing was changed. docs/operations.md, \"When the disk fills\"."
+}
+
 check_ports() {
   # Caddy needs ports 80 and 443. A web server or a hosting panel that came with the server holds them.
   [ -n "$(docker compose ps --quiet proxy 2> /dev/null)" ] && return
@@ -176,12 +197,47 @@ check_ports() {
   fi
 }
 
-install_backups() {
+backups_folder() {
   # The tools container writes as uid 1000, which usually has no name on the server: Ubuntu 26.04's
   # install (uutils) refuses such an owner, chown takes it.
   mkdir -p "$DIR/backups"
   chown 1000:1000 "$DIR/backups"
   chmod 700 "$DIR/backups"
+}
+
+# Before the database changes, on a server that already has Khayt's tables: what to come back to.
+backup_first() {
+  local there
+  # shellcheck disable=SC2016 # the container's own variables
+  there=$(docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -tA' <<< "SELECT to_regclass('public._prisma_migrations') IS NOT NULL;") \
+    || fail 'The database does not answer: docker compose logs db'
+  if [ "$there" != t ]; then return; fi
+  say 'A backup before the update'
+  if [ -n "${KHAYT_NO_BACKUP:-}" ]; then
+    echo 'Left out, as KHAYT_NO_BACKUP asks.'
+    return
+  fi
+  docker compose run --rm -T -v "$DIR/backups:/app/backups" tools pnpm -s backup < /dev/null \
+    || fail 'The backup could not be made (the lines above say why), so nothing was changed: the site runs as before.'
+}
+
+# The version now running, by the name of its commit that the images carry; empty for one made before they did.
+version_of() { docker inspect --format '{{ index .Config.Labels "khayt.version" }}' "$1" 2> /dev/null || true; }
+
+# Gives the new version's images the name that runs, and keeps the ones it replaces, which
+# deploy/previous.sh goes back to.
+take_over() {
+  local service container
+  for service in app worker; do
+    container=$(docker compose ps --all --quiet "$service" 2> /dev/null | head -n 1 || true)
+    if [ -n "$container" ] && [ "$(version_of "$container")" != "$KHAYT_VERSION" ]; then
+      docker tag "$(docker inspect --format '{{ .Image }}' "$container")" "khayt-$service:previous"
+    fi
+  done
+  for service in app worker tools; do docker tag "khayt-$service:next" "khayt-$service:latest"; done
+}
+
+install_backups() {
   cat > /etc/cron.d/khayt-backup << EOF
 # Khayt: a backup of everything every night at 01:30 server time (04:30 in Riyadh on a UTC server),
 # into $DIR/backups, which keeps 30 days. Copy them off this server too (docs/operations.md).
@@ -206,7 +262,8 @@ main() {
   local domain='' admin=${2:-}
   if [ -n "${1:-}" ]; then
     domain=$(domain_of "$1")
-    [[ $domain =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "Not a domain name: $1"
+    # localhost: to try it on one's own machine, as CI does, with a certificate Caddy makes itself.
+    [[ $domain = localhost || $domain =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "Not a domain name: $1"
   fi
 
   # An update starts from the version already on the server: the rest is the new version's work.
@@ -219,6 +276,9 @@ main() {
     get_code
     KHAYT_CODE_READY=yes exec bash "$DIR/deploy/setup-server.sh" "$@"
   fi
+  # shellcheck source=deploy/common.sh
+  . "$DIR/deploy/common.sh"
+  one_at_a_time
 
   local ip
   ip=$(own_ipv4)
@@ -240,22 +300,41 @@ main() {
   add_swap
 
   write_env "$domain"
+  forms_key
   domain=$(sed -n 's/^DOMAIN=//p' "$DIR/.env")
   cd "$DIR"
 
   check_ports
+  make_room
   say 'Building the images (10 to 20 minutes the first time)'
+  # Under a name of their own until the database is ready for them: whatever stops this before then,
+  # the version that runs stays the one that starts.
+  KHAYT_VERSION=$(git log -1 --format=%h)
+  export KHAYT_VERSION KHAYT_TAG=next
   docker compose --profile tools --profile app build --pull
   docker compose pull --quiet db storage proxy
 
   say 'Database and file storage'
   docker compose up -d --wait db storage
+  backups_folder
+  backup_first
   say 'Database set-up and migrations'
-  docker compose run --rm -T tools pnpm -s db:migrate < /dev/null
+  docker compose run --rm -T tools pnpm -s db:migrate < /dev/null \
+    || fail 'The database could not be updated (the lines above say why): what stopped halfway was undone, and the site runs the version before. Run this again; if it stops here again, send those lines to whoever develops Khayt.'
 
   say 'Starting the app, the job worker and Caddy'
-  docker compose up -d --wait --wait-timeout 300 --remove-orphans
-  curl -fsS --retry 10 --retry-delay 3 --retry-all-errors http://127.0.0.1:3000/api/health > /dev/null || fail 'The app does not answer: docker compose logs app'
+  take_over
+  unset KHAYT_TAG
+  if ! start_khayt; then
+    docker compose logs --tail 30 app worker || true
+    go_back || fail 'Khayt does not start (its last lines are above): docker compose logs app worker'
+    fail 'The new version did not start (its last lines are above), so the version before runs again. Nothing is lost. Send those lines to whoever develops Khayt.'
+  fi
+  # Caddy reads its file when it starts: this makes it take a changed one now, without a pause.
+  docker compose exec -T proxy caddy reload --config /etc/caddy/Caddyfile < /dev/null > /dev/null 2>&1 || docker compose restart proxy
+  # What the version before the previous one left, and what no build used for a week.
+  docker image prune -f > /dev/null || true
+  docker builder prune -f --filter until=168h > /dev/null || true
 
   install_backups
 
@@ -291,6 +370,7 @@ A forgotten password:           cd $DIR && docker compose run --rm tools pnpm ac
 Emails, with Resend:            bash $DIR/deploy/set-email.sh
 Confirm an address by hand:     cd $DIR && docker compose run --rm tools pnpm account confirm their@example.com
 Update to the latest version:   bash $DIR/deploy/setup-server.sh
+Back to the version before it:  bash $DIR/deploy/previous.sh
 The app's log:                  cd $DIR && docker compose logs --tail 100 app
 Backups:                        $DIR/backups, every night, kept 30 days: copy them off this server too.
 EOF

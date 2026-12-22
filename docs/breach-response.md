@@ -8,7 +8,10 @@ Two parties act. **The person running Khayt** (the operator: Khayt is each shop'
 contains and investigates, and tells the shops. **Each shop affected** (the controller) tells SDAIA
 and its customers, with the facts the operator gives it. See `docs/privacy.md` for the roles.
 
-Commands run from the project folder. `psql` connects as the database owner (`DATABASE_OWNER_URL`),
+Commands run from the project folder, which is `/srv/khayt` on the server. There, `psql` and `pnpm`
+are in the tools container: `docker compose run --rm tools sh -c 'psql "$DATABASE_OWNER_URL"'` opens
+the database, to paste the SQL below into (`\q` leaves), and `pnpm …` is
+`docker compose run --rm tools pnpm …`. `psql` connects as the database owner (`DATABASE_OWNER_URL`),
 never as the app's role. Row-level security also applies to the owner unless it is a superuser, so
 the commands for one shop set the shop first and name it, which works either way.
 
@@ -21,12 +24,13 @@ the commands for one shop set the shop first and name it, which works either way
    (`docs/privacy.md`). If those may matter, copy them first, for example:
 
    ```bash
-   psql "$DATABASE_OWNER_URL" -c "\copy (SELECT * FROM sessions) TO 'sessions.csv' CSV HEADER"
-   psql "$DATABASE_OWNER_URL" -c "\copy (SELECT * FROM sign_in_codes) TO 'sign_in_codes.csv' CSV HEADER"
+   docker compose run --rm -T tools sh -c 'psql "$DATABASE_OWNER_URL" -c "\copy (SELECT * FROM sessions) TO STDOUT CSV HEADER"' > sessions.csv
+   docker compose run --rm -T tools sh -c 'psql "$DATABASE_OWNER_URL" -c "\copy (SELECT * FROM sign_in_codes) TO STDOUT CSV HEADER"' > sign_in_codes.csv
    ```
 
-   Keep the app's and the worker's logs (`docker compose logs app worker > logs.txt`), and don't
-   delete or rebuild a server that may have been broken into: take a snapshot of it.
+   Keep the app's and the worker's logs (`docker compose logs app worker > logs.txt`) before any
+   update or change of settings, which removes them, and don't delete or rebuild a server that may
+   have been broken into: take a snapshot of it.
 3. **Stop it**, by what happened:
    - **A person who should no longer get in** (a lost phone, someone who left): the shop's owner
      deactivates them in Setup, Team. They are out at their next request. A workshop tablet: the
@@ -68,14 +72,15 @@ the commands for one shop set the shop first and name it, which works either way
      ```
 
      The shop sends a customer a new link from the design or order page when needed.
-   - **A leaked secret**: change it where the app is hosted, then restart the app and the worker.
+   - **A leaked secret**: change it where the app is hosted, on the server in `/srv/khayt/.env`, then
+     start what uses it again: `docker compose up -d`.
 
      | Secret | What changing it does |
      |---|---|
      | `AUTH_SECRET` | Every customer link made before stops working; workshop workers' PINs stop working (the owner gives new ones in Team); codes already sent stop working. Signed-in people stay signed in: delete the sessions as well. |
-     | The app role's password (in `DATABASE_URL`) | Run `pnpm db:setup`, which gives the role the new password. |
-     | The owner's password (`DATABASE_OWNER_URL`) | Change it in the database or the hosting console. |
-     | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Make new keys in the storage service and remove the old ones. |
+     | The app role's password (`APP_DB_PASSWORD`; in `DATABASE_URL`) | Run `pnpm db:setup` after changing it, which gives the role the new password. |
+     | The owner's password (`POSTGRES_PASSWORD`; in `DATABASE_OWNER_URL`) | First in the database (`ALTER ROLE khayt PASSWORD '…';`), then in `.env`: Postgres reads the setting only when it is new. |
+     | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | On the server, the storage takes the new ones from `.env`. Elsewhere, make new keys in the storage service and remove the old ones. |
      | The SMS or WhatsApp provider's key | Make a new one in the provider's console. |
      | `DEV_OUTBOX_KEY` | Change it; it only opens the development outbox, which a server with real shops doesn't have. |
 

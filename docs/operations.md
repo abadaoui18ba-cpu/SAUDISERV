@@ -41,9 +41,10 @@ elsewhere). Caddy gets the certificate from Let's Encrypt by itself once they po
 are on. They are made on the server (`openssl rand`, or typed into
 `deploy/set-google.sh` and `deploy/set-email.sh`), the file is readable by
 root only, and they go nowhere else: not into the repository, not into a chat. Keep a
-copy of the file somewhere safe: a backup restored with another `AUTH_SECRET` loses the customers'
-links and the workers' PINs ("Settings"). The script never changes an existing `.env`, except the
-domain when it is given a different one.
+copy of the file somewhere safe that isn't this server (a password manager): the backups don't hold
+it, and one restored with another `AUTH_SECRET` loses the customers' links and the workers' PINs
+("Settings"). In an existing `.env` the script changes only the domain, when it is given a different
+one, and adds what a new version needs.
 
 ### Updating
 
@@ -51,17 +52,81 @@ domain when it is given a different one.
 bash /srv/khayt/deploy/setup-server.sh
 ```
 
-It takes the latest `main`, builds, migrates and restarts what changed; the site is unavailable for
-a few seconds while the app restarts. Changes made to the code on the server are put aside
-(`git stash list`), never lost. The script takes the new code first, then hands over to the script
-that came with it, so a change to the script itself works from the same update.
+It takes the latest `main` and builds it while the site goes on with the version before. Then it
+makes a backup, updates the database and starts the new version. Nobody gets an error page while the
+app restarts: what they open or send waits for it, a few seconds (`deploy/Caddyfile`), and a form
+somebody had open can still be sent after the update. Changes made to the code on the server are put
+aside (`git stash list`), never lost.
+
+Update at least once a month, even without news of a new version: it also brings the security fixes
+of the programs Khayt stands on, and removes the old logs (`docs/privacy.md`).
+
+Whatever stops the update leaves the site running, and its last lines say what to do (decision 370):
+
+- **Too little room to build**: it first removes what earlier builds left; if that isn't enough, see
+  "When the disk fills".
+- **The backup fails**: nothing was changed. When the server itself has a backup of today at
+  Hostinger, `KHAYT_NO_BACKUP=yes bash /srv/khayt/deploy/setup-server.sh` goes on without one.
+- **The database can't be updated**: what stopped halfway is undone, and the version before runs on.
+  Run the update again; if it stops at the same place, send its last lines to whoever develops Khayt.
+- **The new version doesn't start** within two minutes: the version before takes its place again.
 
 A server installed before December 2026's messages update has the older script, which doesn't hand
-over: for that one update, run the newest script itself (or the command above twice).
+over to the new one: for that one update, run the newest script itself.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/abadaoui18ba-cpu/SAUDISERV/main/deploy/setup-server.sh | bash
 ```
+
+### Going back to the version before
+
+When an update brought a problem that can't wait for the next one:
+
+```bash
+bash /srv/khayt/deploy/previous.sh
+```
+
+It takes a few seconds, and nothing is lost: the database, the files and the settings stay as they
+are, and only the program goes back, one version. The next update brings the newest version again.
+(Developers: this works because a migration only adds to the database; see `CLAUDE.md`.)
+
+### When the disk fills
+
+A full disk stops the database, so the console warns below 8 GB free ("Being told when something
+stops"). What is on it: `df -h /`, `docker system df` and `du -sh /srv/khayt/backups`.
+
+- **What earlier updates left**: each update removes it, except the version before the one that
+  runs. By hand: `docker image prune -f; docker builder prune -af` (the next update then takes longer).
+- **Backups**, 30 of them: the files that didn't change are kept once for all, and each holds its own
+  compressed copy of the database. None is made when it would leave less than 2 GB free.
+- **The shops' own data** grows with them: when it is what fills the disk, the server needs a
+  larger one (in Hostinger: VPS, the plan).
+
+### Being told when something stops
+
+The console's first page shows, under "The server", whether the file storage, the job worker, the
+disk and the nightly backup work, and what to do when one doesn't (decision 371). But nobody looks at
+it all day, and it can't open when the server itself is off. So someone outside has to look:
+
+1. Make an account at a service that watches websites (an "uptime monitor"; check that the plan you
+   choose may be used by a business).
+2. Give it this address to open every five minutes, and your email address (or phone) to tell:
+   `https://usekhayt.com/api/health/all`
+
+It answers 200 while everything works, and 503 with the names of what doesn't, for example
+`{"ok":false,"down":["backup"]}`:
+
+| Name | What stopped | What to do, from `/srv/khayt` |
+|---|---|---|
+| `database` | The app can't read its database: nobody can work. | `docker compose ps`, then `docker compose logs --tail 50 db` |
+| `storage` | Logos, signatures and design pictures. | `docker compose restart storage` |
+| `worker` | No sign of life for 10 minutes: messages wait, and nothing is deleted at night. | `docker compose restart worker` |
+| `disk` | Less than 8 GB free. | "When the disk fills" |
+| `backup` | None for a day and a half. | `tail -n 20 /var/log/khayt-backup.log`, then make one ("Every night") |
+
+No answer at all means that the server, or its way to the internet, is down: look in Hostinger. Once
+a service asks, "Being told when Khayt stops" leaves the console's list of what is still to set up;
+it comes back a day after the last question.
 
 ### Every day on the server
 
@@ -91,10 +156,15 @@ The demo shop, for showing Khayt, is optional on the server; it replaces only th
 `docker compose run --rm -e DEMO_OWNER_MOBILE=05XXXXXXXX tools pnpm db:seed` (the number signs in
 as its owner).
 
-The nightly backup (`/etc/cron.d/khayt-backup`, 01:30 server time, 04:30 in Riyadh on a server set
-to UTC) writes to `/srv/khayt/backups` and keeps 30 days there; its log is
-`/var/log/khayt-backup.log`. It is on the same server, so it doesn't survive the server: copy it
-elsewhere ("Backups").
+### The nightly backup
+
+`/etc/cron.d/khayt-backup` makes it at 01:30 server time (04:30 in Riyadh on a server set to UTC),
+in `/srv/khayt/backups`, and keeps 30 days there; its log is `/var/log/khayt-backup.log`. It is on
+the same server, so it doesn't survive the server: keep a copy elsewhere ("Backups"). To check that the last one can be restored, without touching what runs ("The drill"):
+
+```bash
+bash /srv/khayt/deploy/check-backup.sh
+```
 
 ## In front of the app
 
@@ -375,6 +445,12 @@ database with every shop (without the job queue, which a restore rebuilds), ever
 signatures, design pictures) and `manifest.json`, which counts each table's rows and lists each
 file's checksum. It holds every shop's personal data.
 
+Until everything is in it, the folder's name ends with `.unfinished`; a backup that fails removes it,
+and the next one removes what a server that went off left. A stored file that the backup before
+already has is shared with it on the disk (a hard link) once its checksum is checked: copying a
+backup's folder elsewhere copies the whole file. No backup is made when it would leave less than 2 GB
+free. The one that is made is noted for the console and the outside monitor (decisions 371 and 372).
+
 What it needs:
 
 - `DATABASE_OWNER_URL` naming a role that reads every shop: a superuser, or a role with BYPASSRLS
@@ -404,7 +480,10 @@ sets this up ("The server").
 Then:
 
 - Copy each new backup off the server, encrypted (for example with `age` or `gpg`, or into an
-  encrypted bucket at another provider), readable only by the people who run Khayt.
+  encrypted bucket at another provider), readable only by the people who run Khayt. Nothing does this
+  by itself yet: it needs an account elsewhere. Until then, what survives the server is Hostinger's own
+  backup of the whole VPS (weekly, on by default; daily as an option), kept apart from it:
+  [How to back up or restore a VPS server](https://www.hostinger.com/support/1583232-how-to-back-up-or-restore-a-vps-server/).
 - Keep backups 30 days, as the privacy notice says (`RETENTION.backupDays`): what is deleted from
   Khayt must be gone from every backup by then. `pnpm backup` removes the older backups in its own
   folder; give copies kept elsewhere the same limit (a lifecycle rule on the bucket).
@@ -423,23 +502,38 @@ A restore goes into a new, empty database, never over the one in use.
    again by the restore.
 3. Point `DATABASE_URL` and `DATABASE_OWNER_URL` at the new database (same users and passwords), and
    the `S3_*` settings at the bucket to fill (the same one, or a new one).
-4. `pnpm restore <backup folder>`. It checks the backup's checksum, loads the database, gives the
-   app's role its grants and limits again, puts every file back, queues the messages still waiting
-   to go, and compares every table's row count with the backup's. It refuses a database that
-   already has tables.
+4. `pnpm restore <backup folder>`. It checks the backup's checksum, loads the database, compares
+   every table's row count with the backup's, brings a backup made before an update up to this
+   version of Khayt, gives the app's role its grants and limits again, puts every file back, and
+   queues the messages still waiting to go. It refuses a database that already has tables.
 5. Move the numbering past what the shops gave out after the backup (next section), then start the
    app and the worker, check `/api/health`, and open a shop's order with its design picture.
 
-With Docker, make the database and restore into it (then set `POSTGRES_DB=khayt_restored` in `.env`
-before `docker compose --profile app up -d`):
+On the server, from `/srv/khayt`, with the name of the backup's folder in the third command (the
+passwords come from `.env` by themselves):
 
 ```bash
+docker compose stop app worker
 docker compose run --rm tools sh -c 'psql "$DATABASE_OWNER_URL" -c "CREATE DATABASE khayt_restored"'
-docker compose run --rm -v ./backups:/app/backups \
-  -e DATABASE_OWNER_URL=postgresql://khayt:OWNER_PASSWORD@db:5432/khayt_restored \
-  -e DATABASE_URL=postgresql://khayt_app:APP_PASSWORD@db:5432/khayt_restored \
-  tools pnpm restore backups/2026-12-20T01-30-00-000Z
+docker compose run --rm -v ./backups:/app/backups tools sh -c '
+  export DATABASE_OWNER_URL="${DATABASE_OWNER_URL%/*}/khayt_restored" DATABASE_URL="${DATABASE_URL%/*}/khayt_restored"
+  pnpm restore backups/2026-12-20T01-30-00-000Z'
 ```
+
+Then move the numbering (next section), put `POSTGRES_DB=khayt_restored` in `.env` in place of its
+line, and start everything on it: `docker compose up -d`. The old database stays beside it, under its
+name, until it is dropped by hand. CI goes through these same steps for each change.
+
+### If the whole server is lost
+
+Restore Hostinger's backup of the VPS, if it is recent enough: it brings back everything as it was
+that day. Otherwise, with a copy of a backup's folder and of `.env`:
+
+1. Put Khayt on a new server ("Putting it on a new server") and point the domain's records at it.
+2. In the new `/srv/khayt/.env`, put the old file's `AUTH_SECRET` in place of the new one, and its
+   Google and Resend lines if it had them. Leave the new passwords as they are.
+3. Copy the backup's folder into `/srv/khayt/backups`, give it to the tools
+   (`chown -R 1000:1000 /srv/khayt/backups`), and restore it as above.
 
 ### What a restore doesn't bring back
 
@@ -477,6 +571,13 @@ SELECT t.name_en AS shop, a.entity_id AS customer, a.at
 
 ### The drill
 
-Every three months, and after upgrading PostgreSQL, restore the latest backup into a scratch
-database, as above, and check that `pnpm restore` ends with "every count as in the backup"; then drop
-the scratch database. The tests do the same for each change (`tests/db/backup.db.test.ts`).
+Every three months, before anything big, and after upgrading PostgreSQL, check on the server that the
+last backup can be restored:
+
+```bash
+bash /srv/khayt/deploy/check-backup.sh
+```
+
+It restores it into a database and a bucket of its own (`khayt_drill`, `khayt-drill`), never the ones
+in use, says whether every row and file came back, and removes both. The tests and CI do the same for
+each change (`tests/db/backup.db.test.ts`, the job "Server script").

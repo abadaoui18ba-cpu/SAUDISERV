@@ -139,7 +139,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Check the server scripts
-        run: shellcheck deploy/setup-server.sh deploy/set-google.sh deploy/set-email.sh
+        run: shellcheck deploy/*.sh
       - name: Build the tools image
         run: docker build --target tools --tag khayt-tools:ci .
       - name: Build the app image
@@ -180,19 +180,108 @@ jobs:
               console.log('PDF of', pdf.length, 'bytes');
             })().catch((error) => { console.error(error); process.exit(1); });
           "
-      # As deploy/setup-server.sh runs it on a server: compose with the profiles app and public, behind
-      # Caddy with the server's Caddyfile. localhost gets a certificate from Caddy's own authority.
-      - name: Run the server's stack and reach the app through Caddy over HTTPS
+
+  # The server as its owner runs it: deploy/setup-server.sh on a new machine, behind Caddy with the
+  # server's Caddyfile (localhost gets a certificate from Caddy's own authority), then its updates.
+  server:
+    name: Server script
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SETUP: sudo KHAYT_REPO=/srv/source KHAYT_BRANCH=ci bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: A copy of the code to update from
         run: |
-          docker rm -f khayt-app
-          docker compose version
-          printf '%s\n' COMPOSE_PROFILES=app,public DOMAIN=localhost APP_URL=https://localhost DB_PORT=5433 \
-            POSTGRES_PASSWORD=ci-owner-password APP_DB_PASSWORD=ci-app-password \
-            S3_ACCESS_KEY_ID=khayt-storage S3_SECRET_ACCESS_KEY=ci-storage-secret > .env
-          docker compose --profile tools --profile app build
-          docker compose up -d --wait db storage
-          docker compose run --rm -T tools pnpm -s db:migrate
-          docker compose up -d --wait --wait-timeout 300 || { docker compose logs; exit 1; }
-          curl -kfsS --retry 10 --retry-delay 2 --retry-all-errors https://localhost/api/health
+          sudo cp -r "$GITHUB_WORKSPACE" /srv/source
+          sudo chown -R root:root /srv/source
+          sudo git -C /srv/source checkout -q -B ci
+          # A commit of the working copy, as a push to main would bring: new-version <what changes>
+          sudo tee /usr/local/bin/new-version > /dev/null << 'EOF'
+          #!/bin/bash
+          git -C /srv/source -c user.name=ci -c user.email=ci@example.com commit -qam "$1"
+          EOF
+          # The version whose app and worker run.
+          sudo tee /usr/local/bin/running > /dev/null << 'EOF'
+          #!/bin/bash
+          cd /srv/khayt && docker compose ps --quiet app worker | xargs docker inspect --format '{{ index .Config.Labels "khayt.version" }}' | sort -u
+          EOF
+          # Whether every part of the server works, but for the room left on this small disk.
+          sudo tee /usr/local/bin/healthy > /dev/null << 'EOF'
+          #!/bin/bash
+          answer=$(curl -ksS https://localhost/api/health/all)
+          echo "$answer"
+          jq -e '.down - ["disk"] == []' <<< "$answer" > /dev/null
+          EOF
+          sudo chmod +x /usr/local/bin/new-version /usr/local/bin/running /usr/local/bin/healthy
+      - name: Set up a new server
+        run: |
+          $SETUP /srv/source/deploy/setup-server.sh localhost
+          test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
+          curl -kfsS https://localhost/api/health
+          healthy
           test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/privacy)" = '308 https://localhost/privacy'
           test "$(curl -ks --resolve www.localhost:443:127.0.0.1 -o /dev/null -w '%{http_code} %{redirect_url}' https://www.localhost/privacy)" = '301 https://localhost/privacy'
+          test "$(sudo running)" = "$(sudo git -C /srv/source log -1 --format=%h)"
+          sudo running > "$RUNNER_TEMP/first"
+          docker system df
+      - name: Update it while people use the site
+        run: |
+          forms() { docker run --rm --entrypoint cat khayt-app:latest .next/server/server-reference-manifest.json | jq -S '.node | keys'; }
+          forms > "$RUNNER_TEMP/forms-before"
+          echo '// A new version' | sudo tee -a /srv/source/src/proxy.ts
+          sudo new-version 'A new version'
+          (while [ ! -e "$RUNNER_TEMP/stop" ]; do
+            curl -ks --max-time 60 -o /dev/null -w '%{http_code} %{time_total}\n' https://localhost/ >> "$RUNNER_TEMP/answers" || true
+            sleep 0.2
+          done) &
+          $SETUP /srv/khayt/deploy/setup-server.sh
+          touch "$RUNNER_TEMP/stop"
+          wait
+          echo "The site answered $(wc -l < "$RUNNER_TEMP/answers") times during the update; the slowest answer took $(cut -d' ' -f2 "$RUNNER_TEMP/answers" | sort -n | tail -n 1) seconds."
+          cut -d' ' -f1 "$RUNNER_TEMP/answers" | sort | uniq -c
+          test "$(cut -d' ' -f1 "$RUNNER_TEMP/answers" | sort -u)" = 200
+          test "$(sudo running)" = "$(sudo git -C /srv/source log -1 --format=%h)"
+          test "$(sudo running)" != "$(cat "$RUNNER_TEMP/first")"
+          # A form opened before the update can be sent after it, and a backup was made before it.
+          forms | diff "$RUNNER_TEMP/forms-before" -
+          test "$(sudo ls /srv/khayt/backups | wc -l)" = 1
+          docker system df
+      - name: Go back to the version before
+        run: |
+          sudo bash /srv/khayt/deploy/previous.sh
+          test "$(sudo running)" = "$(cat "$RUNNER_TEMP/first")"
+          curl -kfsS https://localhost/api/health
+      - name: An update that can't start leaves the version before running
+        run: |
+          sudo sed -i 's/^CMD \["node", "server.js"\]$/CMD ["node", "-e", "process.exit(1)"]/' /srv/source/Dockerfile
+          sudo new-version 'A version that stops at once'
+          if $SETUP /srv/khayt/deploy/setup-server.sh; then exit 1; fi
+          test "$(sudo running)" = "$(cat "$RUNNER_TEMP/first")"
+          curl -kfsS https://localhost/api/health
+      - name: The nightly backup, as cron runs it
+        run: |
+          sudo sh -c "$(sed -n 's/^30 1 \* \* \* root //p' /etc/cron.d/khayt-backup)"
+          sudo cat /var/log/khayt-backup.log
+          grep -q 'Backup made in /app/backups/' /var/log/khayt-backup.log
+          sudo ls -l /srv/khayt/backups
+          healthy
+      - name: The last backup can be restored, beside what runs
+        run: |
+          sudo bash /srv/khayt/deploy/check-backup.sh
+          healthy
+      - name: The whole system comes back from a backup, as the guide says
+        run: |
+          cd /srv/khayt
+          sudo docker compose stop app worker
+          sudo docker compose run --rm tools sh -c 'psql "$DATABASE_OWNER_URL" -c "CREATE DATABASE khayt_restored"'
+          sudo docker compose run --rm -v ./backups:/app/backups tools sh -c '
+            export DATABASE_OWNER_URL="${DATABASE_OWNER_URL%/*}/khayt_restored" DATABASE_URL="${DATABASE_URL%/*}/khayt_restored"
+            pnpm restore "backups/$(ls backups | tail -n 1)"'
+          sudo sed -i 's/^POSTGRES_DB=.*/POSTGRES_DB=khayt_restored/' .env
+          sudo docker compose up -d --wait --wait-timeout 300
+          curl -kfsS --retry 10 --retry-delay 2 --retry-all-errors https://localhost/api/health
+          healthy
+      - name: What the server says when something failed
+        if: failure()
+        run: cd /srv/khayt && sudo docker compose ps --all && sudo docker compose logs --tail 60

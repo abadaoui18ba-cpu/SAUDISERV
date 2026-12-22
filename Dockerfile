@@ -27,6 +27,9 @@ RUN pnpm install --frozen-lockfile
 FROM deps AS build
 COPY . .
 ENV NEXT_OUTPUT=standalone
+# Kept from one build to the next, a form open in a browser during an update still works after it
+# (deploy/setup-server.sh makes it). Without it, each build makes its own.
+ARG NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
 RUN pnpm build
 
 FROM base AS tools
@@ -49,7 +52,7 @@ COPY --from=deps --chown=node:node /app/node_modules ./node_modules
 COPY --from=deps --chown=node:node /app/src/generated ./src/generated
 COPY --chown=node:node . .
 USER node
-CMD ["pnpm", "worker"]
+CMD ["node", "--conditions=react-server", "--import", "tsx", "src/worker/main.ts"]
 
 FROM node:22-bookworm-slim AS app
 ENV NODE_ENV=production \

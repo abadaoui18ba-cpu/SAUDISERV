@@ -40,16 +40,17 @@ Applied every night at 03:47 Riyadh time by the worker, shop by shop (`src/domai
   from the access log; one database function can, and only entries older than two years.
 - **Backups** are kept **30 days**, so whatever is deleted is gone from them too by then: `pnpm
   backup` removes its own older backups, and the operator gives copies kept elsewhere, and a managed
-  database's snapshots, the same limit (`docs/operations.md`). They are encrypted and kept off the
-  server. A restore brings back customers deleted since the backup; the operator lists them and the
-  shop deletes them again.
+  database's snapshots, the same limit (`docs/operations.md`). A copy taken off the server is
+  encrypted. A restore brings back customers deleted since the backup; the operator lists them and
+  the shop deletes them again.
 - **Kept on purpose**: tax invoices, credit notes, payments and their orders (VAT records), and the
   audit log, which holds ids and the names of fields, never a customer's details. Staff stay while
   the shop uses Khayt, so its records say who did what.
 - **Already in place**: sign-in codes go after a day, ended sessions at once, the development outbox
   after a week; customer links expire (approval 14 days, receipt 90 days).
 - **The server's logs** can hold a customer's details when a query fails (`docs/security.md`), so
-  the host keeps them as privately as the database and for 30 days at most, like the backups.
+  the host keeps them as privately as the database and not longer than the backups: an update removes
+  them, so the server is updated at least once a month (`docs/operations.md`).
 
 ## Open questions for the owner
 

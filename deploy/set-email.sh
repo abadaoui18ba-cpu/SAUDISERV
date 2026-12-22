@@ -11,13 +11,8 @@
 # confirm an address). docs/operations.md, "Emails".
 set -euo pipefail
 
-DIR=${KHAYT_DIR:-/srv/khayt}
-FILE="$DIR/.env"
-
-fail() {
-  printf '\nStopped: %s\n' "$*" >&2
-  exit 1
-}
+# shellcheck source=deploy/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 
 [ "$(id -u)" = 0 ] || fail 'Run this as root (the server terminal in Hostinger signs in as root).'
 [ -f "$FILE" ] || fail "There is no $FILE yet: run deploy/setup-server.sh first."
@@ -49,19 +44,8 @@ if [ -n "$key" ]; then
   esac
 fi
 
-# Puts KEY=value in .env in place of its line (no line when the value is empty), keeping the file private.
-set_value() {
-  local key=$1 value=$2 tmp
-  tmp=$(mktemp "$DIR/.env.XXXXXX")
-  grep -v "^$key=" "$FILE" > "$tmp" || true
-  if [ -n "$value" ]; then printf '%s=%s\n' "$key" "$value" >> "$tmp"; fi
-  chmod 600 "$tmp"
-  mv "$tmp" "$FILE"
-}
-# The settings as they were, to put back if the app doesn't start with the new ones (private too).
-backup=$(mktemp "$DIR/.env.XXXXXX")
-cp -p "$FILE" "$backup"
-trap 'rm -f "$backup"' EXIT
+one_at_a_time
+keep_settings
 if [ -n "$key" ]; then
   set_value EMAIL_DRIVER resend
   set_value RESEND_API_KEY "$key"
@@ -73,12 +57,7 @@ else
   set_value EMAIL_FROM ''
 fi
 
-cd "$DIR"
-if ! docker compose up -d --wait app; then
-  cp -p "$backup" "$FILE"
-  docker compose up -d --wait app || true
-  fail 'The app did not start with these settings, so the earlier ones were put back. See: docker compose logs app'
-fi
+use_settings
 if [ -n "$key" ]; then
   echo "Done: https://$domain now emails a code to confirm each account's address, and links for forgotten passwords, from $sender."
   echo 'Sign in once to check: the code should arrive within a minute (look in the spam folder too).'

@@ -73,6 +73,7 @@ services:
   # One-off jobs only: `docker compose run` starts it, `up` never does.
   tools:
     profiles: ["tools"]
+    image: khayt-tools:${KHAYT_TAG:-latest}
     init: true
     build:
       context: .
@@ -85,11 +86,19 @@ services:
       db:
         condition: service_healthy
 
+  # KHAYT_TAG names the images of a version being prepared (deploy/setup-server.sh): until it is ready,
+  # "latest" stays the version that runs.
   app:
     profiles: ["app"]
+    image: khayt-app:${KHAYT_TAG:-latest}
     build:
       context: .
       target: app
+      args:
+        # A form open in a browser while the app is updated still works after it (.env.example).
+        NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}
+      labels: &version
+        khayt.version: ${KHAYT_VERSION:-}
     init: true
     restart: unless-stopped
     logging: *logging
@@ -106,15 +115,26 @@ services:
 
   worker:
     profiles: ["app"]
+    image: khayt-worker:${KHAYT_TAG:-latest}
     build:
       context: .
       target: tools
-    command: ["pnpm", "worker"]
+      labels: *version
+    # The worker itself, not pnpm around it: told to stop, it finishes the jobs it runs (20 seconds at most).
+    command: ["node", "--conditions=react-server", "--import", "tsx", "src/worker/main.ts"]
+    stop_grace_period: 30s
     init: true
     restart: unless-stopped
     logging: *logging
     environment:
       <<: *app-env
+      WORKER_HEALTH_PORT: "3199"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3199/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     depends_on:
       db:
         condition: service_healthy
@@ -133,7 +153,8 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The folder, not the file: an update puts a new file in its place, which Caddy then reads.
+      - ./deploy:/etc/caddy:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:
