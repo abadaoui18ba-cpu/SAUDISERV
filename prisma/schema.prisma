@@ -28,6 +28,8 @@ model Tenant {
   crNumber  String?  @map("cr_number")
   /// VAT registration number (15 digits)
   vatNumber String?  @map("vat_number")
+  /// The shop said it isn't registered for VAT (decision 350): it then has no number and issues no tax invoice
+  noVat     Boolean  @default(false) @map("no_vat")
   /// Storage key of the shop's logo
   logoKey   String?  @map("logo_key")
   /// Shop settings, validated by src/domain/settings.ts
@@ -85,6 +87,7 @@ model Tenant {
   invoices          Invoice[]
   orderLinks        OrderLink[]
   outboundMessages  OutboundMessage[]
+  savedSends        SavedSend[]
   pageViews         PageView[]
   adminNotes        AdminNote[]
   adminEvents       AdminEvent[]
@@ -784,6 +787,8 @@ enum OrderEventKind {
   cancelled
   /// Money given back (data: amount, method)
   refunded
+  /// A payment recorded wrongly was put right (data: from and to: amount, method; to: none when nothing was received; note: why)
+  payment_corrected
   /// A tax invoice issued (data: number, kind)
   invoiced
   /// A credit note issued for the order's invoice (data: number, invoice)
@@ -857,6 +862,8 @@ enum PaymentKind {
   payment
   /// Given back: a negative amount
   refund
+  /// Takes a payment recorded wrongly back out of the books (decision 348): a negative amount
+  correction
 
   @@map("payment_kind")
 }
@@ -864,25 +871,32 @@ enum PaymentKind {
 /// Money received or given back for an order (brief section 5). Append-only: a mistake is
 /// put right with a refund, never by changing a row.
 model Payment {
-  id       String        @id @default(uuid(7)) @db.Uuid
-  tenantId String        @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
-  orderId  String        @map("order_id") @db.Uuid
+  id         String        @id @default(uuid(7)) @db.Uuid
+  tenantId   String        @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  orderId    String        @map("order_id") @db.Uuid
   /// Where the money changed hands, for the branch's daily cash close
-  branchId String        @map("branch_id") @db.Uuid
-  at       DateTime      @default(now()) @db.Timestamptz(3)
-  kind     PaymentKind
-  method   PaymentMethod
-  /// Halalas; negative for a refund
-  amount   Int
-  staffId  String        @map("staff_id") @db.Uuid
+  branchId   String        @map("branch_id") @db.Uuid
+  at         DateTime      @default(now()) @db.Timestamptz(3)
+  kind       PaymentKind
+  method     PaymentMethod
+  /// Halalas; negative for a refund or a correction
+  amount     Int
+  staffId    String        @map("staff_id") @db.Uuid
+  /// For a correction, the payment it takes back out: a payment is corrected once at most
+  correctsId String?       @map("corrects_id") @db.Uuid
+  /// For a correction, why
+  note       String?
 
-  tenant Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  order  Order              @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
-  branch Branch             @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
-  staff  Staff              @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
-  closes CashClosePayment[]
+  tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order       Order              @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  branch      Branch             @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff       Staff              @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  corrects    Payment?           @relation("Correction", fields: [tenantId, correctsId], references: [tenantId, id], onDelete: NoAction)
+  correctedBy Payment?           @relation("Correction")
+  closes      CashClosePayment[]
 
   @@unique([tenantId, id])
+  @@unique([tenantId, correctsId])
   @@index([tenantId, orderId])
   @@index([tenantId, branchId, at])
   @@map("payments")
@@ -1251,6 +1265,27 @@ model Counter {
 
   @@id([tenantId, name])
   @@map("counters")
+}
+
+/// A form's send that was saved (decision 347). The same send again, for want of an answer (the
+/// connection dropped), gets this result back instead of saving a second order or payment. Kept a week.
+model SavedSend {
+  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// What it saved, and about what: "payment:<the order's id>"
+  kind      String
+  /// The send's key, made in the browser: the same one until an answer comes
+  key       String   @db.Uuid
+  /// A keyed hash of what the form held, to tell the same send from one changed since
+  print     String
+  /// What the service answered: ids, numbers and amounts only
+  result    Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, kind, key])
+  @@index([tenantId, createdAt])
+  @@map("saved_sends")
 }
 
 /// Append-only: the app role may insert and read, never update or delete.

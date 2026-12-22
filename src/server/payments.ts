@@ -5,22 +5,28 @@ import {
   balanceOf,
   canHandOver,
   checkClose,
+  checkCorrection,
   checkPayment,
   closedOn,
+  CORRECTION_REASON_MAX,
+  correctionLimit,
   drawerTotals,
   expectedCash,
+  isCorrectable,
+  mayCorrect,
   type CloseCheck,
   pickupCodeMatches,
   settle,
   type DrawerTotals,
   type PaymentKind,
 } from '@/domain/payment';
-import { can, canOpen } from '@/domain/roles';
+import { can, canManageShop, canOpen } from '@/domain/roles';
 import { audit } from './audit';
 import { isUuid } from './ids';
 import { lockOrder } from './locks';
 import { showrooms, type BranchOption } from './orders';
 import { orderMessage, refreshOrderMessages, stopOrderMessages } from './messages';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
 
@@ -74,18 +80,20 @@ async function receive(tx: TenantDb, viewer: Viewer, order: PayingOrder, payment
 
 export type RecordPaymentResult =
   | { ok: true; number: number; balance: number }
-  | { ok: false; reason: 'notFound' | 'cancelled' | 'amount' | 'tooMuch' | 'nothingDue' | 'method' };
+  | { ok: false; reason: 'notFound' | 'cancelled' | 'amount' | 'tooMuch' | 'nothingDue' | 'method' }
+  | SavedBefore<{ ok: true; number: number; balance: number }>;
 
 /**
  * A payment after the deposit (the prototype's "Record payment"): any amount up to the balance,
- * before the order is handed over or afterwards, to settle what the customer owes.
+ * before the order is handed over or afterwards, to settle what the customer owes. The same form
+ * sent again for want of an answer is one payment (`send`, decision 347).
  */
-export async function recordPayment(viewer: Viewer, orderId: string, amount: number | null, method: string): Promise<RecordPaymentResult> {
+export async function recordPayment(viewer: Viewer, orderId: string, amount: number | null, method: string, send: Send | null = null): Promise<RecordPaymentResult> {
   assertPayments(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
   if (!isPaymentMethod(method)) return { ok: false, reason: 'method' };
   const now = new Date();
-  return withTenant(viewer.tenantId, async (tx): Promise<RecordPaymentResult> => {
+  return saveOnce(viewer.tenantId, send, `payment:${orderId}`, async (tx): Promise<RecordPaymentResult> => {
     await lockOrder(tx, orderId);
     const o = await tx.order.findUnique({ where: { id: orderId }, select: { id: true, number: true, branchId: true, total: true, cancelledAt: true } });
     if (!o) return { ok: false, reason: 'notFound' };
@@ -97,6 +105,73 @@ export async function recordPayment(viewer: Viewer, orderId: string, amount: num
     // A "ready" still waiting would ask for the balance before this payment.
     await refreshOrderMessages(tx, viewer.tenantId, o.id, { actorId: viewer.staffId, now });
     return { ok: true, number: o.number, balance: balance - amount };
+  });
+}
+
+export interface CorrectPaymentInput {
+  /** Halalas really received; 0 when nothing was */
+  amount: number | null;
+  method: string;
+  reason: string;
+}
+
+type Corrected = { ok: true; number: number; balance: number };
+
+export type CorrectPaymentResult =
+  | Corrected
+  /** gone: not there, or corrected already; notYours: only the owner can now; same: nothing would change */
+  | { ok: false; reason: 'notFound' | 'gone' | 'notYours' | 'reason' | 'amount' | 'method' | 'same' }
+  | { ok: false; reason: 'tooMuch'; limit: number }
+  | SavedBefore<Corrected>;
+
+/**
+ * Corrects a payment recorded wrongly (decision 348). Nothing recorded is ever changed: the opposite
+ * entry takes the payment back, and what was really received, if anything, is recorded as a new one
+ * of the same kind. Both count from now on, so a payment an earlier cash close counted comes off the
+ * next one.
+ */
+export async function correctPayment(viewer: Viewer, orderId: string, paymentId: string, input: CorrectPaymentInput, send: Send | null = null): Promise<CorrectPaymentResult> {
+  assertPayments(viewer);
+  if (!isUuid(orderId) || !isUuid(paymentId)) return { ok: false, reason: 'notFound' };
+  const reason = input.reason.replace(/\s+/g, ' ').trim();
+  if (!reason || [...reason].length > CORRECTION_REASON_MAX) return { ok: false, reason: 'reason' };
+  const now = new Date();
+  return saveOnce(viewer.tenantId, send, `correction:${paymentId}`, async (tx): Promise<CorrectPaymentResult> => {
+    await lockOrder(tx, orderId);
+    const o = await tx.order.findUnique({ where: { id: orderId }, select: { id: true, number: true, branchId: true, total: true, cancelledAt: true } });
+    if (!o) return { ok: false, reason: 'notFound' };
+    const p = await tx.payment.findFirst({
+      where: { id: paymentId, orderId },
+      select: { id: true, at: true, branchId: true, kind: true, method: true, amount: true, staffId: true, correctedBy: { select: { id: true } }, closes: { take: 1, select: { closeId: true } } },
+    });
+    if (!p || !isCorrectable({ kind: p.kind, corrected: p.correctedBy !== null }, { cancelled: o.cancelledAt !== null })) return { ok: false, reason: 'gone' };
+    const who = { owner: canManageShop(viewer.role), own: p.staffId === viewer.staffId };
+    if (!mayCorrect(who, { day: riyadhDay(p.at), closed: p.closes.length > 0 }, riyadhDay(now))) return { ok: false, reason: 'notYours' };
+
+    const paid = await paidSoFar(tx, o.id);
+    const limit = correctionLimit(o.total, paid, p.amount);
+    const check = checkCorrection(p, input, limit);
+    if (check === 'tooMuch') return { ok: false, reason: 'tooMuch', limit };
+    if (check !== 'ok' || input.amount === null) return { ok: false, reason: check === 'ok' ? 'amount' : check };
+    const right = input.amount > 0 && isPaymentMethod(input.method) ? { amount: input.amount, method: input.method } : null;
+
+    // At the showroom whose drawer counted it, like the payment itself.
+    const entry = { orderId: o.id, branchId: p.branchId, at: now, staffId: viewer.staffId };
+    await tx.payment.create({ data: { ...entry, kind: 'correction', method: p.method, amount: -p.amount, correctsId: p.id, note: reason } });
+    if (right) await tx.payment.create({ data: { ...entry, kind: p.kind, ...right } });
+    const from = { amount: p.amount, method: p.method };
+    await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'payment_corrected', staffId: viewer.staffId, data: { from, ...(right ? { to: right } : {}) }, note: reason } });
+    await audit(tx, {
+      actorId: viewer.staffId,
+      action: 'payment.corrected',
+      entity: 'order',
+      entityId: o.id,
+      before: from,
+      after: { number: o.number, ...(right ?? { amount: 0 }), reason },
+    });
+    // A message still waiting would ask for the balance as it was.
+    await refreshOrderMessages(tx, viewer.tenantId, o.id, { actorId: viewer.staffId, now });
+    return { ok: true, number: o.number, balance: balanceOf(o.total, paid - p.amount + (right?.amount ?? 0)) };
   });
 }
 
@@ -112,21 +187,24 @@ export interface HandOverInput {
   owe: boolean;
 }
 
+/** receipt: queued when the thank-you with the receipt link is on its way, byHand when the shop sends it itself; none when the customer gets no messages */
+type HandedOver = { ok: true; number: number; owed: number; receipt: 'queued' | 'byHand' | 'none' };
+
 export type HandOverResult =
-  /** receipt: queued when the thank-you with the receipt link is on its way, byHand when the shop sends it itself; none when the customer gets no messages */
-  | { ok: true; number: number; owed: number; receipt: 'queued' | 'byHand' | 'none' }
-  | { ok: false; reason: 'notFound' | 'cancelled' | 'delivered' | 'notReady' | 'code' | 'amount' | 'tooMuch' | 'owe' | 'method' };
+  | HandedOver
+  | { ok: false; reason: 'notFound' | 'cancelled' | 'delivered' | 'notReady' | 'code' | 'amount' | 'tooMuch' | 'owe' | 'method' }
+  | SavedBefore<HandedOver>;
 
 /**
  * Hands the order over to the customer, or confirms the driver delivered it (rule 9): once every
  * piece is ready, with the order's pickup code, recording the balance paid or, said in so many
  * words, owed (decision 1). Every piece is then delivered.
  */
-export async function handOver(viewer: Viewer, orderId: string, input: HandOverInput): Promise<HandOverResult> {
+export async function handOver(viewer: Viewer, orderId: string, input: HandOverInput, send: Send | null = null): Promise<HandOverResult> {
   assertHandOver(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
-  const done = await withTenant(viewer.tenantId, async (tx) => {
+  return saveOnce(viewer.tenantId, send, `handover:${orderId}`, async (tx): Promise<HandOverResult> => {
     await lockOrder(tx, orderId);
     const o = await tx.order.findUnique({
       where: { id: orderId },
@@ -142,18 +220,18 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
         items: { select: { stage: true, needsEmbroidery: true } },
       },
     });
-    if (!o) return { ok: false as const, reason: 'notFound' as const };
-    if (o.cancelledAt) return { ok: false as const, reason: 'cancelled' as const };
-    if (o.deliveredAt) return { ok: false as const, reason: 'delivered' as const };
-    if (!canHandOver({ cancelled: false, items: o.items })) return { ok: false as const, reason: 'notReady' as const };
-    if (!pickupCodeMatches(input.code, o.pickupCode)) return { ok: false as const, reason: 'code' as const };
+    if (!o) return { ok: false, reason: 'notFound' };
+    if (o.cancelledAt) return { ok: false, reason: 'cancelled' };
+    if (o.deliveredAt) return { ok: false, reason: 'delivered' };
+    if (!canHandOver({ cancelled: false, items: o.items })) return { ok: false, reason: 'notReady' };
+    if (!pickupCodeMatches(input.code, o.pickupCode)) return { ok: false, reason: 'code' };
 
     const balance = balanceOf(o.total, await paidSoFar(tx, o.id));
     const settled = settle(balance, input.paid, input.owe);
     if (!settled.ok) return settled;
     if (settled.paid > 0) {
       if (!can(viewer.role, 'takePayment')) throw new PermissionError('This role does not take payments');
-      if (!isPaymentMethod(input.method)) return { ok: false as const, reason: 'method' as const };
+      if (!isPaymentMethod(input.method)) return { ok: false, reason: 'method' };
       await receive(tx, viewer, o, { method: input.method, amount: settled.paid, at: now });
     }
     await tx.orderItem.updateMany({ where: { orderId: o.id }, data: { stage: 'done', problem: null } });
@@ -170,9 +248,8 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
     // the receipt link (the prototype's "Delivered" message).
     await stopOrderMessages(tx, o.id, null);
     const message = await orderMessage(tx, viewer.tenantId, 'delivered', o.id, { actorId: viewer.staffId, now });
-    return { ok: true as const, number: o.number, owed: settled.owed, receipt: message.ok ? (message.byHand ? ('byHand' as const) : ('queued' as const)) : ('none' as const) };
+    return { ok: true, number: o.number, owed: settled.owed, receipt: message.ok ? (message.byHand ? 'byHand' : 'queued') : 'none' };
   });
-  return done;
 }
 
 /* ---------- cash close ---------- */
@@ -184,8 +261,12 @@ export interface DrawerPaymentRow {
   customerName: string;
   kind: PaymentKind;
   method: PaymentMethod;
-  /** Halalas; negative for a refund */
+  /** Halalas; negative for a refund and for a correction */
   amount: number;
+  /** Taken back by a correction since */
+  corrected: boolean;
+  /** On a correction, why */
+  note: string | null;
   staffNameAr: string;
   staffNameEn: string | null;
 }
@@ -265,6 +346,9 @@ async function openPayments(tx: TenantDb, branchId: string) {
       kind: true,
       method: true,
       amount: true,
+      correctsId: true,
+      note: true,
+      correctedBy: { select: { id: true } },
       staff: { select: { nameAr: true, nameEn: true } },
       order: { select: { number: true, customer: { select: { name: true } } } },
     },
@@ -307,6 +391,8 @@ export async function cashDrawer(viewer: Viewer, branchId: string | null): Promi
         kind: p.kind,
         method: p.method,
         amount: p.amount,
+        corrected: p.correctedBy !== null,
+        note: p.note,
         staffNameAr: p.staff.nameAr,
         staffNameEn: p.staff.nameEn,
       })),
@@ -328,19 +414,20 @@ export interface CloseDayInput {
 export type CloseDayResult =
   | { ok: true; difference: number }
   | { ok: false; reason: 'notFound' | 'closed' | 'changed' }
-  | { ok: false; reason: 'invalid'; problems: Extract<CloseCheck, { ok: false }>['problems'] };
+  | { ok: false; reason: 'invalid'; problems: Extract<CloseCheck, { ok: false }>['problems'] }
+  | SavedBefore<{ ok: true; difference: number }>;
 
 /**
  * Counts the drawer and closes the day: covers every payment no close has, keeps the difference
  * with its reason and the name of whoever closed, and what stays in the drawer for tomorrow.
  * Once a day per showroom; what is paid afterwards goes into the next close.
  */
-export async function closeDay(viewer: Viewer, branchId: string, input: CloseDayInput): Promise<CloseDayResult> {
+export async function closeDay(viewer: Viewer, branchId: string, input: CloseDayInput, send: Send | null = null): Promise<CloseDayResult> {
   assertFinance(viewer);
   if (!isUuid(branchId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
   const today = riyadhDay(now);
-  return withTenant(viewer.tenantId, async (tx): Promise<CloseDayResult> => {
+  return saveOnce(viewer.tenantId, send, `close:${branchId}`, async (tx): Promise<CloseDayResult> => {
     // One close at a time per showroom.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash-close:${branchId}`}))`;
     const branch = await tx.branch.findFirst({ where: { id: branchId, kind: 'showroom' }, select: { id: true } });

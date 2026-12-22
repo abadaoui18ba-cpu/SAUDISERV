@@ -8,6 +8,7 @@ import { riyadhTime } from '@/domain/calendar';
 import { parsePrice } from '@/domain/catalog';
 import { invoiceNumber } from '@/domain/invoice';
 import { CANCEL_REASON_MAX, DELIVERY_NOTE_MAX, NOTE_MAX, PAYMENT_METHODS, QUANTITY_MAX } from '@/domain/order';
+import { CORRECTION_REASON_MAX } from '@/domain/payment';
 import { can, canOpen } from '@/domain/roles';
 import { formatMoney, formatTime } from '@/i18n/format';
 import { FormReader } from '@/server/form';
@@ -23,7 +24,7 @@ import {
   type NewOrderProblem,
   type OrderSourceInput,
 } from '@/server/orders';
-import { handOver, recordPayment } from '@/server/payments';
+import { correctPayment, handOver, recordPayment } from '@/server/payments';
 import { retryMessage, sendOrderLink, stopMessage } from '@/server/messages';
 import { stopReceipt } from '@/server/receipts';
 import { requireViewer, type Viewer } from '@/server/viewer';
@@ -115,9 +116,12 @@ export async function createOrderAction(target: NewOrderTarget, _: FormState, fo
     deposit,
     fitting,
     delivery,
-  });
+  }, form.send());
   if (!result.ok) {
     switch (result.reason) {
+      case 'savedBefore':
+        ordersChanged();
+        return form.savedBefore(`/orders/${result.saved.number}`);
       case 'invalid':
         for (const [field, problem] of Object.entries(result.problems) as [NewOrderField, NewOrderProblem][]) {
           form.fail(FIELD[field], problemText(field, problem, t, tf));
@@ -291,8 +295,12 @@ export async function cancelOrderAction(orderId: string, _: FormState, formData:
   if (!form.ok || !reason) return form.refused();
   const shown = form.raw('refund').trim();
   const refund = shown ? { amount: /^\d{1,10}$/.test(shown) ? Number(shown) : -1, method: form.raw('method') || null } : null;
-  const result = await cancelOrder(viewer, orderId, { reason, refund });
+  const result = await cancelOrder(viewer, orderId, { reason, refund }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') {
+      ordersChanged();
+      return form.savedBefore();
+    }
     if (result.reason === 'reason') return form.refused();
     if (result.reason === 'notFound') return { status: 'error', message: t('page.changes.notFound') };
     if (result.reason === 'method') return { status: 'error', message: t('page.changes.cancel.method'), values: form.values() };
@@ -347,9 +355,12 @@ export async function recordPaymentAction(orderId: string, _: FormState, formDat
   if (amount === null || amount <= 0) form.fail('amount', t('page.payments.errors.amount'));
   const method = form.choice('method', PAYMENT_METHODS);
   if (!form.ok || amount === null || !method) return form.refused();
-  const result = await recordPayment(viewer, orderId, amount, method);
+  const result = await recordPayment(viewer, orderId, amount, method, form.send());
   if (!result.ok) {
     switch (result.reason) {
+      case 'savedBefore':
+        ordersChanged();
+        return form.savedBefore();
       case 'amount':
         form.fail('amount', t('page.payments.errors.amount'));
         return form.refused();
@@ -371,6 +382,46 @@ export async function recordPaymentAction(orderId: string, _: FormState, formDat
   redirect(`/orders/${result.number}?tab=payments&done=paid`);
 }
 
+/** What was really received, in place of a payment recorded wrongly (decision 348). */
+export async function correctPaymentAction(orderId: string, paymentId: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await mayDo('takePayment');
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const [t, locale] = await Promise.all([getTranslations('orders'), getLocale()]);
+  const typed = form.raw('amount').trim();
+  const amount = typed ? parsePrice(typed) : null;
+  if (amount === null) form.fail('amount', t('page.payments.fix.errors.amount'));
+  const method = form.choice('method', PAYMENT_METHODS);
+  const reason = form.text('reason', { required: true, max: CORRECTION_REASON_MAX });
+  if (!form.ok || amount === null || !method || !reason) return form.refused();
+  const result = await correctPayment(viewer, orderId, paymentId, { amount, method, reason }, form.send());
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'savedBefore':
+        ordersChanged();
+        return form.savedBefore();
+      case 'amount':
+        form.fail('amount', t('page.payments.fix.errors.amount'));
+        return form.refused();
+      case 'tooMuch':
+        form.fail('amount', t('page.payments.fix.errors.tooMuch', { limit: formatMoney(result.limit, locale) }));
+        return form.refused();
+      case 'method':
+      case 'reason':
+        return form.refused();
+      case 'same':
+        return { status: 'error', message: t('page.payments.fix.errors.same'), values: form.values() };
+      case 'gone':
+      case 'notYours':
+        return { status: 'error', message: t(`page.payments.fix.errors.${result.reason}`) };
+      case 'notFound':
+        return { status: 'error', message: t('page.changes.notFound') };
+    }
+  }
+  ordersChanged();
+  redirect(`/orders/${result.number}?tab=payments&done=corrected`);
+}
+
 /** Hands the order over with its pickup code, the balance paid or owed (rule 9, decision 1). */
 export async function handOverAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await mayDo('handOver');
@@ -385,9 +436,12 @@ export async function handOverAction(orderId: string, _: FormState, formData: Fo
   const owe = form.checkbox('owe');
   const method = paid ? form.choice('method', PAYMENT_METHODS) : null;
   if (!form.ok) return form.refused();
-  const result = await handOver(viewer, orderId, { code, paid, method, owe });
+  const result = await handOver(viewer, orderId, { code, paid, method, owe }, form.send());
   if (!result.ok) {
     switch (result.reason) {
+      case 'savedBefore':
+        ordersChanged();
+        return form.savedBefore();
       case 'code':
         form.fail('code', t('page.handoverForm.errors.wrongCode'));
         return form.refused();

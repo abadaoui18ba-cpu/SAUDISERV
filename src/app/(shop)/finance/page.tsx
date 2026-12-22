@@ -483,12 +483,21 @@ function Payments({ drawer, locale, t, to }: { drawer: CashDrawer; locale: strin
                   <td>
                     <bdi>{p.customerName}</bdi>
                   </td>
-                  <td>{to(`page.payments.kinds.${p.kind}`)}</td>
+                  <td>
+                    {to(`page.payments.kinds.${p.kind}`)} {p.corrected ? <Chip tone="late">{to('page.payments.corrected')}</Chip> : null}
+                    {p.note ? (
+                      <small className="block text-[12.5px] text-muted">
+                        <bdi>{p.note}</bdi>
+                      </small>
+                    ) : null}
+                  </td>
                   <td className="whitespace-nowrap">{to(`methods.${p.method}`)}</td>
                   <td>
                     <bdi>{localName(locale, p.staffNameAr, p.staffNameEn)}</bdi>
                   </td>
-                  <td className={`n whitespace-nowrap ${p.amount < 0 ? 'text-bad' : ''}`}>{formatMoney(p.amount, locale)}</td>
+                  <td className={`n whitespace-nowrap ${p.amount < 0 ? 'text-bad' : ''}`}>
+                    {p.corrected ? <s className="text-muted">{formatMoney(p.amount, locale)}</s> : formatMoney(p.amount, locale)}
+                  </td>
                 </tr>
               ))}
             </tbody>

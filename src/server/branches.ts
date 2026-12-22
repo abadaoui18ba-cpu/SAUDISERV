@@ -3,6 +3,7 @@ import type { PackItem } from '@/domain/packs';
 import { audit } from './audit';
 import { isUuid } from './ids';
 import { overLimit, type PlanLimit } from './limits';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { withTenant } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
@@ -62,7 +63,8 @@ export type SaveBranchResult =
   /** A shop keeps at least one active branch. */
   | { ok: false; reason: 'lastBranch' }
   /** The shop's plan covers no more of this kind (decision 317). */
-  | ({ ok: false } & PlanLimit);
+  | ({ ok: false } & PlanLimit)
+  | SavedBefore<{ ok: true; id: string }>;
 
 /** What a branch of a kind counts as in a plan. */
 const PLAN_ITEM = { showroom: 'pointsOfSale', workshop: 'workshops' } as const satisfies Record<BranchKind, PackItem>;
@@ -71,10 +73,10 @@ const PLAN_ITEM = { showroom: 'pointsOfSale', workshop: 'workshops' } as const s
  * Adds a branch (id null) or changes one. Opening one (adding it open, opening a closed one, or
  * changing an open one's kind) is refused beyond what the shop's plan covers.
  */
-export async function saveBranch(viewer: Viewer, id: string | null, input: BranchInput): Promise<SaveBranchResult> {
+export async function saveBranch(viewer: Viewer, id: string | null, input: BranchInput, send: Send | null = null): Promise<SaveBranchResult> {
   assertCanManageShop(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveBranchResult> => {
+  return saveOnce(viewer.tenantId, send, `branch:${id ?? 'new'}`, async (tx): Promise<SaveBranchResult> => {
     if (id === null) {
       const over = input.active ? await overLimit(tx, viewer.tenantId, PLAN_ITEM[input.kind]) : null;
       if (over) return { ok: false, ...over };

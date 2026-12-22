@@ -110,8 +110,18 @@ export async function saveOfferAction(id: string | null, _: FormState, formData:
   if (!isViewer(viewer)) return viewer;
   const t = await getTranslations('customerMessages');
   const form = await FormReader.from(formData);
-  const result = await saveMarketingTemplate(viewer, id, { nameAr: form.raw('nameAr'), nameEn: form.raw('nameEn'), bodyAr: form.raw('bodyAr'), bodyEn: form.raw('bodyEn') });
-  if (!result.ok) return result.reason === 'notFound' ? { status: 'error', message: t('offers.errors.notFound') } : refusedTemplate(form, t, result);
+  const result = await saveMarketingTemplate(
+    viewer,
+    id,
+    { nameAr: form.raw('nameAr'), nameEn: form.raw('nameEn'), bodyAr: form.raw('bodyAr'), bodyEn: form.raw('bodyEn') },
+    form.send(),
+  );
+  if (!result.ok) {
+    if (result.reason === 'notFound') return { status: 'error', message: t('offers.errors.notFound') };
+    if (result.reason === 'invalid') return refusedTemplate(form, t, result);
+    revalidatePath('/settings/messages');
+    return form.savedBefore();
+  }
   revalidatePath('/settings/messages');
   const saved = 'id' in result ? result.id : id;
   redirect(`/settings/messages?saved=offer#offer-${saved}`);

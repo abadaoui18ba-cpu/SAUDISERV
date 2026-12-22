@@ -61,8 +61,9 @@ export async function saveCustomerAction(id: string | null, _: FormState, formDa
     vatNumber,
     poNumber,
     address,
-  });
+  }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return form.savedBefore(`/customers/${result.saved.id}`);
     if (result.reason === 'mobileTaken') {
       form.fail('mobile', t('customers.form.mobileTaken'));
       return { ...form.refused(t('customers.form.mobileTaken')), link: { href: `/customers/${result.holderId}`, label: t('customers.form.openHolder') } };
@@ -98,8 +99,12 @@ export async function saveMeasurementsAction(customerId: string, profileId: stri
 
   const typed = Object.fromEntries(MEASURES.map((m) => [m, form.raw(m)])) as Record<Measure, string>;
   const basedOn = form.raw('basedOn') || null;
-  const result = await saveMeasurements(viewer, customerId, profileId, { typed, unit, source, basedOn });
+  const result = await saveMeasurements(viewer, customerId, profileId, { typed, unit, source, basedOn }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') {
+      revalidatePath('/customers', 'layout');
+      return form.savedBefore();
+    }
     if (result.reason === 'invalid') {
       const range = rangeText(unit, t);
       for (const [m, reason] of Object.entries(result.errors)) form.fail(m, reason === 'range' ? range : t('measurements.format'));
@@ -128,8 +133,12 @@ export async function quickCheckAction(customerId: string, profileId: string, _:
   const form = await FormReader.from(formData);
   const t = await getTranslations('customers');
   const typed = Object.fromEntries(QUICK_CHECK.measures.map((m) => [m, form.raw(m)])) as Record<(typeof QUICK_CHECK.measures)[number], string>;
-  const result = await saveQuickCheck(viewer, customerId, profileId, typed);
+  const result = await saveQuickCheck(viewer, customerId, profileId, typed, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') {
+      revalidatePath('/customers', 'layout');
+      return form.savedBefore(`/customers/${customerId}?p=${profileId}#passport`);
+    }
     if (result.reason === 'invalid') {
       for (const [m, reason] of Object.entries(result.errors)) form.fail(m, reason === 'range' ? t('quick.range') : t('measurements.format'));
       return form.refused(t('quick.invalid'));
@@ -152,8 +161,9 @@ export async function saveProfileAction(customerId: string, profileId: string | 
   const birthYear = form.int('birthYear', years);
   if (!form.ok || !name || !relation) return form.refused();
 
-  const result = await saveProfile(viewer, customerId, profileId, { name, relation, birthYear });
+  const result = await saveProfile(viewer, customerId, profileId, { name, relation, birthYear }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return form.savedBefore(`/customers/${customerId}?p=${result.saved.id}`);
     return form.refused(result.reason === 'tooMany' ? t('profile.tooMany', { max: PROFILES_MAX }) : t('form.notFound'));
   }
   revalidatePath('/customers', 'layout');

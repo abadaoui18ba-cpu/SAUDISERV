@@ -76,8 +76,9 @@ export async function savePersonAction(id: string | null, _: FormState, formData
   const active = id === null || form.checkbox('active');
   if (!form.ok || !nameAr || !role) return form.refused();
 
-  const result = await saveStaff(viewer, id, { nameAr, nameEn, mobile, role, branchId, dailyCapacity, active });
+  const result = await saveStaff(viewer, id, { nameAr, nameEn, mobile, role, branchId, dailyCapacity, active }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return form.savedBefore(`/settings/team/${result.saved.id}`);
     if (result.reason === 'planLimit') return form.refused(await planLimitText(result));
     const t = await getTranslations('team.errors');
     if (result.reason === 'mobileTaken') form.fail('mobile', t('mobileTaken'));
@@ -140,8 +141,9 @@ export async function saveBranchAction(id: string | null, _: FormState, formData
   const active = id === null || form.checkbox('active');
   if (!form.ok || !nameAr || !kind) return form.refused();
 
-  const result = await saveBranch(viewer, id, { nameAr, nameEn, kind, phone, address, active });
+  const result = await saveBranch(viewer, id, { nameAr, nameEn, kind, phone, address, active }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return form.savedBefore('/settings/branches');
     if (result.reason === 'planLimit') return form.refused(await planLimitText(result));
     const t = await getTranslations('branches.errors');
     return form.refused(result.reason === 'hasPeople' ? t('hasPeople', { count: result.people }) : t(result.reason));
@@ -315,6 +317,12 @@ async function itemSaved(added: boolean, changed: boolean): Promise<FormState> {
   return { status: 'success', message: added ? (await getTranslations('orderSetup'))('added') : (await getTranslations('forms'))('saved') };
 }
 
+/** The list on the page then shows what the first send saved. */
+function itemSavedBefore(form: FormReader): FormState {
+  revalidatePath('/', 'layout');
+  return form.savedBefore();
+}
+
 /** Adds a garment ordered without a design (id null), or changes one. */
 export async function saveDirectGarmentAction(id: string | null, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await pricer();
@@ -329,8 +337,9 @@ export async function saveDirectGarmentAction(id: string | null, _: FormState, f
     price: form.raw('price'),
     workDays: form.raw('workDays'),
     active: id === null || form.checkbox('active'),
-  });
+  }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return itemSavedBefore(form);
     if (result.reason === 'notFound') return { status: 'error', message: (await getTranslations('orderSetup'))('errors.notFound') };
     return itemRefused(form, result.problems);
   }
@@ -348,8 +357,9 @@ export async function saveAddOnAction(id: string | null, _: FormState, formData:
     price: form.raw('price'),
     needsEmbroidery: form.checkbox('needsEmbroidery'),
     active: id === null || form.checkbox('active'),
-  });
+  }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return itemSavedBefore(form);
     if (result.reason === 'notFound') return { status: 'error', message: (await getTranslations('orderSetup'))('errors.notFound') };
     return itemRefused(form, result.problems);
   }

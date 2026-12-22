@@ -27,6 +27,7 @@ import { audit } from './audit';
 import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
 import { customerMessagesForExport, stopCustomerMessages, type MessageExport } from './messages';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { customerOrdersForExport, hasOrders, type OrderExport } from './orders';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
@@ -291,7 +292,8 @@ export type SaveCustomerResult =
   | { ok: true; id: string; profileId?: string }
   | { ok: false; reason: 'notFound' | 'branchInvalid' }
   /** Another customer of the shop has this number. */
-  | { ok: false; reason: 'mobileTaken'; holderId: string };
+  | { ok: false; reason: 'mobileTaken'; holderId: string }
+  | SavedBefore<{ ok: true; id: string; profileId?: string }>;
 
 /** Fields whose change is written to the audit log, by name only: the log keeps no personal data. */
 const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'language', 'marketingConsent', 'notes', 'isCompany', 'vatNumber', 'poNumber', 'address'] as const;
@@ -301,14 +303,14 @@ const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'la
  * none: it adds people or standard sizes), or changes one. Giving or withdrawing marketing
  * consent records when.
  */
-export async function saveCustomer(viewer: Viewer, id: string | null, input: CustomerInput): Promise<SaveCustomerResult> {
+export async function saveCustomer(viewer: Viewer, id: string | null, input: CustomerInput, send: Send | null = null): Promise<SaveCustomerResult> {
   assertCustomers(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
   if (!isUuid(input.homeBranchId)) return { ok: false, reason: 'branchInvalid' };
   const contact = contactRules(input);
   const now = new Date();
 
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveCustomerResult> => {
+  return saveOnce(viewer.tenantId, send, `customer:${id ?? 'new'}`, async (tx): Promise<SaveCustomerResult> => {
     const existing = id
       ? await tx.customer.findFirst({
           where: { id, deletedAt: null },
@@ -387,15 +389,15 @@ export interface ProfileInput {
   birthYear: number | null;
 }
 
-export type SaveProfileResult = { ok: true; id: string } | { ok: false; reason: 'notFound' | 'tooMany' };
+export type SaveProfileResult = { ok: true; id: string } | { ok: false; reason: 'notFound' | 'tooMany' } | SavedBefore<{ ok: true; id: string }>;
 
 /** Adds a person to a customer (profileId null) or changes one. */
-export async function saveProfile(viewer: Viewer, customerId: string, profileId: string | null, input: ProfileInput): Promise<SaveProfileResult> {
+export async function saveProfile(viewer: Viewer, customerId: string, profileId: string | null, input: ProfileInput, send: Send | null = null): Promise<SaveProfileResult> {
   assertCustomers(viewer);
   if (!isUuid(customerId) || (profileId !== null && !isUuid(profileId))) return { ok: false, reason: 'notFound' };
   const now = new Date();
 
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveProfileResult> => {
+  return saveOnce(viewer.tenantId, send, `person:${profileId ?? customerId}`, async (tx): Promise<SaveProfileResult> => {
     const customer = await tx.customer.findFirst({ where: { id: customerId, deletedAt: null }, select: { _count: { select: { profiles: true } } } });
     if (!customer) return { ok: false, reason: 'notFound' };
 
@@ -449,8 +451,11 @@ export async function removeProfile(viewer: Viewer, customerId: string, profileI
 
 export type MeasureError = 'format' | 'range';
 
+type SavedSet = { ok: true; setId: string; changed: Measure[]; warnings: Warning[]; first: boolean };
+
 export type SaveMeasurementsResult =
-  | { ok: true; setId: string; changed: Measure[]; warnings: Warning[]; first: boolean }
+  | SavedSet
+  | SavedBefore<SavedSet>
   /** Same values and source as the latest set (or any source, with confirmsValid), which is still valid: nothing to save. */
   | { ok: false; reason: 'notFound' | 'unchanged' }
   | { ok: false; reason: 'invalid'; errors: Partial<Record<Measure, MeasureError>> };
@@ -519,12 +524,18 @@ async function addSet(
  * Saves the nine measures, as typed in centimetres or inches, as a new dated set: a set is
  * never changed. The sanity warnings come back with the result; they never block (brief rule 2).
  */
-export async function saveMeasurements(viewer: Viewer, customerId: string, profileId: string, input: MeasurementsInput): Promise<SaveMeasurementsResult> {
+export async function saveMeasurements(
+  viewer: Viewer,
+  customerId: string,
+  profileId: string,
+  input: MeasurementsInput,
+  send: Send | null = null,
+): Promise<SaveMeasurementsResult> {
   assertMeasure(viewer);
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
 
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveMeasurementsResult> => {
+  return saveOnce(viewer.tenantId, send, `measurements:${profileId}`, async (tx): Promise<SaveMeasurementsResult> => {
     const profile = await profileSets(tx, customerId, profileId, input.basedOn);
     if (!profile) return { ok: false, reason: 'notFound' };
     const { latest, shown } = profile;
@@ -550,8 +561,11 @@ export async function saveMeasurements(viewer: Viewer, customerId: string, profi
 
 type QuickMeasure = (typeof QUICK_CHECK.measures)[number];
 
+type SavedCheck = { ok: true; setId: string; bigChange: boolean; warnings: Warning[] };
+
 export type QuickCheckSaveResult =
-  | { ok: true; setId: string; bigChange: boolean; warnings: Warning[] }
+  | SavedCheck
+  | SavedBefore<SavedCheck>
   /** No real measurements to check: take all of them instead. */
   | { ok: false; reason: 'notFound' | 'notMeasured' }
   | { ok: false; reason: 'invalid'; errors: Partial<Record<QuickMeasure, 'format' | 'range'>> };
@@ -565,12 +579,13 @@ export async function saveQuickCheck(
   customerId: string,
   profileId: string,
   typed: Record<QuickMeasure, string>,
+  send: Send | null = null,
 ): Promise<QuickCheckSaveResult> {
   assertMeasure(viewer);
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
 
-  return withTenant(viewer.tenantId, async (tx): Promise<QuickCheckSaveResult> => {
+  return saveOnce(viewer.tenantId, send, `check:${profileId}`, async (tx): Promise<QuickCheckSaveResult> => {
     const profile = await profileSets(tx, customerId, profileId, null);
     if (!profile) return { ok: false, reason: 'notFound' };
     const { latest } = profile;

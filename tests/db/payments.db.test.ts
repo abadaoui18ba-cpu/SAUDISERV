@@ -10,7 +10,9 @@ import { addDays, riyadhDay } from '@/domain/calendar';
 import type { Role } from '@/domain/roles';
 import { saveDirectGarment } from '@/server/catalog';
 import { cancelOrder, createOrder, getOrder, openBalances, type NewOrderInput } from '@/server/orders';
-import { cashDrawer, closeDay, handOver, recordPayment, type HandOverInput } from '@/server/payments';
+import { cashDrawer, closeDay, correctPayment, handOver, recordPayment, type HandOverInput } from '@/server/payments';
+import { linkToken } from '@/server/link-tokens';
+import { openReceipt } from '@/server/receipts';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
 import { createShop, dropShops, type TestShop } from './helpers';
@@ -153,6 +155,134 @@ describe('payments after the deposit', () => {
     await expect(recordPayment(tailor, o.id, 1_000, 'cash')).rejects.toBeInstanceOf(PermissionError);
     expect(await recordPayment(foreign, o.id, 1_000, 'cash')).toEqual({ ok: false, reason: 'notFound' });
     expect((await getOrder(owner, String(o.number)))?.paid).toBe(10_000);
+  });
+});
+
+
+describe('correcting a payment (decision 348)', () => {
+  const paymentsOf = async (viewer: Viewer, number: number) => (await getOrder(viewer, String(number)))?.payments ?? [];
+  const fix = (amount: number | null, method = 'cash', reason = 'صفر زائد') => ({ amount, method, reason });
+
+  it('takes the wrong one back, records what was received, and keeps the whole story', async () => {
+    const o = await abayaOrder(shop.branchId, { amount: 30_000, method: 'cash' });
+    const [wrong] = await paymentsOf(reception, o.number);
+    expect(wrong).toMatchObject({ corrected: false, note: null, correction: { limit: ABAYA, closedOn: null } });
+    // Whoever recorded it corrects it the same day.
+    expect(await correctPayment(reception, o.id, wrong!.id, fix(3_000, 'mada', '  صفر   زائد '))).toEqual({ ok: true, number: o.number, balance: ABAYA - 3_000 });
+
+    const view = await getOrder(owner, String(o.number));
+    expect(view).toMatchObject({ paid: 3_000, balance: ABAYA - 3_000 });
+    expect(view?.payments.map((p) => [p.kind, p.method, p.amount, p.corrected, p.note, p.correction !== null])).toEqual([
+      ['deposit', 'cash', 30_000, true, null, false],
+      ['correction', 'cash', -30_000, false, 'صفر زائد', false],
+      ['deposit', 'mada', 3_000, false, null, true],
+    ]);
+    const said = { from: { amount: 30_000, method: 'cash' }, to: { amount: 3_000, method: 'mada' } };
+    expect((await eventsOf(o.id)).find((e) => e.kind === 'payment_corrected')).toMatchObject({ staffId: reception.staffId, data: said });
+    expect(view?.events.find((e) => e.detail.kind === 'payment_corrected')?.detail).toEqual({ kind: 'payment_corrected', ...said, reason: 'صفر زائد' });
+    expect((await auditOf(o.id)).find((a) => a.action === 'payment.corrected')).toMatchObject({
+      actorId: reception.staffId,
+      after: { number: o.number, amount: 3_000, method: 'mada', reason: 'صفر زائد' },
+    });
+  });
+
+  it('records nothing in its place when nothing was received, and the customer reads only what came in', async () => {
+    const o = await abayaOrder(shop.branchId, { amount: 10_000, method: 'cash' });
+    expect(await recordPayment(reception, o.id, 5_000, 'mada')).toMatchObject({ ok: true });
+    const [deposit, second] = await paymentsOf(owner, o.number);
+    expect(await correctPayment(owner, o.id, second!.id, fix(0, 'mada', 'على طلب آخر'))).toEqual({ ok: true, number: o.number, balance: ABAYA - 10_000 });
+    expect((await paymentsOf(owner, o.number)).map((p) => p.amount)).toEqual([10_000, 5_000, -5_000]);
+    expect(await correctPayment(owner, o.id, deposit!.id, fix(9_000))).toMatchObject({ ok: true, balance: ABAYA - 9_000 });
+
+    const link = await withTenant(shop.tenantId, (tx) => tx.orderLink.findFirstOrThrow({ where: { orderId: o.id, revokedAt: null }, select: { id: true } }));
+    const receipt = await openReceipt(linkToken('order', link.id));
+    expect(receipt?.order).toMatchObject({ paid: 9_000, balance: ABAYA - 9_000, payments: [{ kind: 'deposit', method: 'cash', amount: 9_000, at: deposit!.at }] });
+    expect(JSON.stringify(receipt)).not.toContain('على طلب آخر');
+  });
+
+  it('is up to what the order still costs, must change something, and says why', async () => {
+    const o = await abayaOrder(shop.branchId, { amount: 10_000, method: 'cash' });
+    expect(await recordPayment(reception, o.id, 20_000, 'cash')).toMatchObject({ ok: true });
+    const [deposit, second] = await paymentsOf(owner, o.number);
+    expect(second!.correction?.limit).toBe(ABAYA - 10_000);
+    expect(await correctPayment(owner, o.id, second!.id, fix(ABAYA - 10_000 + 1))).toEqual({ ok: false, reason: 'tooMuch', limit: ABAYA - 10_000 });
+    expect(await correctPayment(owner, o.id, second!.id, fix(20_000, 'cash'))).toEqual({ ok: false, reason: 'same' });
+    expect(await correctPayment(owner, o.id, second!.id, fix(null))).toEqual({ ok: false, reason: 'amount' });
+    expect(await correctPayment(owner, o.id, second!.id, fix(-1))).toEqual({ ok: false, reason: 'amount' });
+    expect(await correctPayment(owner, o.id, second!.id, fix(2_000, 'cheque'))).toEqual({ ok: false, reason: 'method' });
+    expect(await correctPayment(owner, o.id, second!.id, fix(2_000, 'cash', '   '))).toEqual({ ok: false, reason: 'reason' });
+    expect(await correctPayment(owner, o.id, second!.id, fix(2_000, 'cash', 'x'.repeat(201)))).toEqual({ ok: false, reason: 'reason' });
+    expect((await paymentsOf(owner, o.number)).length).toBe(2);
+
+    // Once: neither the corrected payment, nor its correction, nor a payment of another order.
+    expect(await correctPayment(owner, o.id, second!.id, fix(2_000))).toMatchObject({ ok: true, balance: ABAYA - 12_000 });
+    expect(await correctPayment(owner, o.id, second!.id, fix(3_000))).toEqual({ ok: false, reason: 'gone' });
+    const back = (await paymentsOf(owner, o.number)).find((p) => p.kind === 'correction');
+    expect(await correctPayment(owner, o.id, back!.id, fix(3_000))).toEqual({ ok: false, reason: 'gone' });
+    const another = await abayaOrder(shop.branchId);
+    expect(await correctPayment(owner, another.id, deposit!.id, fix(3_000))).toEqual({ ok: false, reason: 'gone' });
+    expect(await correctPayment(owner, o.id, 'not-an-id', fix(3_000))).toEqual({ ok: false, reason: 'notFound' });
+    expect(await cancelOrder(owner, another.id, { reason: 'غيّر رأيه', refund: { amount: 10_000, method: 'cash' } })).toMatchObject({ ok: true });
+    const [paid, refund] = await paymentsOf(owner, another.number);
+    expect(paid?.correction).toBeNull();
+    for (const p of [paid, refund]) expect(await correctPayment(owner, another.id, p!.id, fix(3_000))).toEqual({ ok: false, reason: 'gone' });
+  });
+
+  it('is for whoever recorded it, that day and before the drawer is closed; for the owner always', async () => {
+    const branch = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'معرض التصحيح', kind: 'showroom' } }))).id;
+    const o = await abayaOrder(branch, { amount: 20_000, method: 'cash' });
+    const [deposit] = await paymentsOf(driver, o.number);
+    expect(deposit!.correction).toBeNull();
+    expect(await correctPayment(driver, o.id, deposit!.id, fix(2_000))).toEqual({ ok: false, reason: 'notYours' });
+    await expect(correctPayment(tailor, o.id, deposit!.id, fix(2_000))).rejects.toBeInstanceOf(PermissionError);
+    expect(await correctPayment(foreign, o.id, deposit!.id, fix(2_000))).toEqual({ ok: false, reason: 'notFound' });
+
+    // Recorded yesterday: no longer the front desk's to change.
+    const yesterday = await withTenant(shop.tenantId, (tx) =>
+      tx.payment.create({ data: { orderId: o.id, branchId: branch, at: new Date(Date.now() - 86_400_000), kind: 'payment', method: 'cash', amount: 1_000, staffId: reception.staffId } }),
+    );
+    expect((await paymentsOf(reception, o.number)).map((p) => p.correction !== null)).toEqual([false, true]);
+    expect(await correctPayment(reception, o.id, yesterday.id, fix(2_000))).toEqual({ ok: false, reason: 'notYours' });
+
+    // Once the drawer is closed over them, only the owner; the next close shows the difference the other way.
+    expect(await closeDay(owner, branch, { opening: 0, counted: 3_000, kept: 3_000, reason: 'ناقص 180', cash: 21_000 })).toEqual({ ok: true, difference: -18_000 });
+    expect((await paymentsOf(owner, o.number)).map((p) => p.correction?.closedOn)).toEqual([today(), today()]);
+    expect(await correctPayment(reception, o.id, deposit!.id, fix(2_000))).toEqual({ ok: false, reason: 'notYours' });
+    expect(await correctPayment(owner, o.id, deposit!.id, fix(2_000))).toMatchObject({ ok: true });
+    const next = await cashDrawer(owner, branch);
+    expect(next).toMatchObject({ openingFloat: 3_000, totals: { cashIn: 2_000, cashOut: 20_000 }, cash: -18_000, expected: -15_000 });
+    expect(next.payments.map((p) => [p.kind, p.amount, p.corrected, p.note])).toEqual([
+      ['correction', -20_000, false, 'صفر زائد'],
+      ['deposit', 2_000, false, null],
+    ]);
+  });
+
+  it('leaves the drawer as the money is, when it is corrected before the close, and what a customer owes after the handover', async () => {
+    const branch = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'معرض رابع', kind: 'showroom' } }))).id;
+    const o = await abayaOrder(branch, { amount: 30_000, method: 'cash' });
+    await ready(o.id);
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'mada' }))).toMatchObject({ ok: true, owed: 0 });
+    const [deposit] = await paymentsOf(reception, o.number);
+    expect(await correctPayment(reception, o.id, deposit!.id, fix(3_000))).toMatchObject({ ok: true, balance: 27_000 });
+    expect((await cashDrawer(owner, branch)).totals).toEqual({ cashIn: 3_000, cashOut: 0, mada: 6_000, bank: 0 });
+    expect((await openBalances(owner, branch)).items.map((i) => [i.number, i.balance])).toEqual([[o.number, 27_000]]);
+  });
+
+  it('the database keeps the pair whole: a correction names its payment and says why, once', async () => {
+    const o = await abayaOrder(shop.branchId, { amount: 10_000, method: 'cash' });
+    const [deposit] = await paymentsOf(owner, o.number);
+    const entry = { orderId: o.id, branchId: shop.branchId, method: 'cash' as const, staffId: owner.staffId };
+    const write = (data: { kind: 'correction' | 'payment'; amount: number; correctsId?: string; note?: string }) =>
+      withTenant(shop.tenantId, (tx) => tx.payment.create({ data: { ...entry, ...data } }));
+    await expect(write({ kind: 'correction', amount: -10_000 })).rejects.toThrow();
+    await expect(write({ kind: 'correction', amount: -10_000, correctsId: deposit!.id })).rejects.toThrow();
+    await expect(write({ kind: 'correction', amount: 10_000, correctsId: deposit!.id, note: 'سبب' })).rejects.toThrow();
+    await expect(write({ kind: 'payment', amount: 10_000, correctsId: deposit!.id, note: 'سبب' })).rejects.toThrow();
+    await expect(write({ kind: 'payment', amount: -10_000 })).rejects.toThrow();
+    await write({ kind: 'correction', amount: -10_000, correctsId: deposit!.id, note: 'سبب' });
+    await expect(write({ kind: 'correction', amount: -10_000, correctsId: deposit!.id, note: 'سبب' })).rejects.toThrow();
+    // What was recorded is never changed.
+    await expect(withTenant(shop.tenantId, (tx) => tx.payment.update({ where: { id: deposit!.id }, data: { amount: 1 } }))).rejects.toThrow();
   });
 });
 

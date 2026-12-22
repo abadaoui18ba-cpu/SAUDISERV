@@ -11,7 +11,7 @@ import { designNumber } from '@/domain/design';
 import { DESIGN_IMAGE, SIGNATURE } from '@/domain/image';
 import { canDesign } from '@/domain/roles';
 import { approveAtCounter, copyDesign, createDesign, isCounterTarget, LINKS_PER_DAY, saveDesign, sendDesign, stopLink, type SaveDesignResult, type SpecInput } from '@/server/designs';
-import { drawnFile, FormReader } from '@/server/form';
+import { drawnFile, FormReader, sendOf } from '@/server/form';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
 /**
@@ -52,6 +52,11 @@ async function refusedSave(form: FormReader, result: SaveRefusal, designId: stri
       return { status: 'error', message: t('unchanged') };
     case 'notFound':
       return { status: 'error', message: t('notFound') };
+    case 'savedBefore': {
+      // What was saved is behind the link; the studio keeps the choices made since.
+      const { values: _values, ...answer } = form.savedBefore(`/studio/${result.saved.id}`);
+      return answer;
+    }
   }
 }
 
@@ -60,7 +65,7 @@ export async function createDesignAction(customerId: string, profileId: string, 
   const viewer = await studioViewer();
   if (!isViewer(viewer)) return viewer;
   const form = await FormReader.from(formData);
-  const result = await createDesign(viewer, customerId, profileId, specInput(form));
+  const result = await createDesign(viewer, customerId, profileId, specInput(form), form.send());
   if (!result.ok) return refusedSave(form, result, null);
   revalidatePath('/studio', 'layout');
   revalidatePath(`/customers/${customerId}`);
@@ -73,7 +78,7 @@ export async function saveDesignAction(id: string, _: FormState, formData: FormD
   if (!isViewer(viewer)) return viewer;
   const form = await FormReader.from(formData);
   const revision = Number(form.raw('revision'));
-  const result = await saveDesign(viewer, id, Number.isInteger(revision) ? revision : -1, specInput(form));
+  const result = await saveDesign(viewer, id, Number.isInteger(revision) ? revision : -1, specInput(form), form.send());
   if (!result.ok) return refusedSave(form, result, id);
   revalidatePath('/studio', 'layout');
   revalidatePath('/customers', 'layout');
@@ -82,10 +87,10 @@ export async function saveDesignAction(id: string, _: FormState, formData: FormD
 }
 
 /** The same design as a new draft, to change its colour (the prototype's "copy in another colour"). */
-export async function copyDesignAction(id: string, _: FormState): Promise<FormState> {
+export async function copyDesignAction(id: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await studioViewer();
   if (!isViewer(viewer)) return viewer;
-  const result = await copyDesign(viewer, id);
+  const result = await copyDesign(viewer, id, sendOf(formData));
   if (!result.ok) return { status: 'error', message: (await getTranslations('studio.save'))('notFound') };
   revalidatePath('/studio', 'layout');
   revalidatePath('/customers', 'layout');
@@ -97,7 +102,7 @@ export async function sendDesignAction(id: string, _: SendState, formData: FormD
   const viewer = await studioViewer();
   if (!isViewer(viewer)) return viewer;
   const revision = Number(formData.get('revision'));
-  const result = await sendDesign(viewer, id, Number.isInteger(revision) ? revision : -1);
+  const result = await sendDesign(viewer, id, Number.isInteger(revision) ? revision : -1, sendOf(formData));
   const t = await getTranslations('studio');
   if (!result.ok) {
     switch (result.reason) {
@@ -160,6 +165,7 @@ export async function approveAtCounterAction(
     'id' in target ? { id: target.id, revision: Number.isInteger(revision) ? revision : -1, input } : { ...target, input },
     Number.isSafeInteger(shownTotal) ? shownTotal : -1,
     { signature, image },
+    form.send(),
   );
   if (!result.ok) {
     // The page gets today's prices, so the screen shows the price the customer would approve.

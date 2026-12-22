@@ -39,6 +39,7 @@ import { smsTexts } from './i18n';
 import { isUuid, uuidv7 } from './ids';
 import { LINK_TOKEN, linkHash, linkHashFor } from './link-tokens';
 import { lockOrder } from './locks';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { sendsByHand } from './provider';
 import { closeByHand, CUSTOMER, droppedByHand, enqueue, handState, handText, recipientOf, SENDING_SELECT, type HandText, type StopNote } from './sending';
 import { loadSettings } from './settings';
@@ -201,8 +202,15 @@ export interface MarketingInput extends TemplateInput {
   nameEn: string;
 }
 
+type SavedOffer = { ok: true; id: string; changed: boolean };
+
 /** Adds a marketing message, or changes one (id). It says what it says: no values, and the link that stops offers is added when it goes. */
-export async function saveMarketingTemplate(viewer: Viewer, id: string | null, input: MarketingInput): Promise<SaveTemplateResult | { ok: true; id: string; changed: boolean }> {
+export async function saveMarketingTemplate(
+  viewer: Viewer,
+  id: string | null,
+  input: MarketingInput,
+  send: Send | null = null,
+): Promise<SavedOffer | Extract<SaveTemplateResult, { ok: false }> | SavedBefore<SavedOffer>> {
   assertCanManageShop(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
   const problems: Partial<Record<TemplateField, TemplateFieldProblem>> = {};
@@ -217,7 +225,7 @@ export async function saveMarketingTemplate(viewer: Viewer, id: string | null, i
   if (!en.ok) problems.bodyEn = en.problem;
   if (!nameAr.ok || (nameEn && !nameEn.ok) || !ar.ok || !en.ok) return { ok: false, reason: 'invalid', problems };
   const data = { nameAr: nameAr.name, nameEn: nameEn?.ok ? nameEn.name : null, bodyAr: ar.body, bodyEn: en.body };
-  return withTenant(viewer.tenantId, async (tx) => {
+  return saveOnce(viewer.tenantId, send, `offer:${id ?? 'new'}`, async (tx): Promise<SavedOffer | { ok: false; reason: 'notFound' }> => {
     if (id === null) {
       const row = await tx.messageTemplate.create({ data: { key: `offer-${uuidv7()}`, purpose: 'marketing', enabled: true, ...data }, select: { id: true } });
       await audit(tx, { actorId: viewer.staffId, action: 'message_template.created', entity: 'message_template', entityId: row.id, after: data });

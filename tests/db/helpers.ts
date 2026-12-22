@@ -160,6 +160,7 @@ export async function createShop(label: string): Promise<TestShop> {
         staffId: staff.id,
       },
     });
+    await tx.savedSend.create({ data: { kind: `payment:${order.id}`, key: randomUUID(), print: 'print', result: { ok: true, number: order.number, balance: 14_000 } } });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {

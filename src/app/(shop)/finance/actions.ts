@@ -36,9 +36,12 @@ export async function closeDayAction(branchId: string, cash: number, _: FormStat
   if (kept !== null && Number.isNaN(kept)) form.fail('kept', t('errors.kept'));
   if (!form.ok) return form.refused();
 
-  const result = await closeDay(viewer, branchId, { opening, counted, kept, reason, cash });
+  const result = await closeDay(viewer, branchId, { opening, counted, kept, reason, cash }, form.send());
   if (!result.ok) {
     switch (result.reason) {
+      case 'savedBefore':
+        revalidatePath('/', 'layout');
+        return form.savedBefore();
       case 'invalid': {
         const text: Record<CloseField, string> = { opening: t('errors.opening'), counted: t('errors.counted'), kept: t('errors.kept'), reason: t('errors.reason') };
         for (const [field, problem] of Object.entries(result.problems) as [CloseField, string][]) {

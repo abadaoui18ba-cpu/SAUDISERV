@@ -9,6 +9,7 @@ import { db } from './db';
 import { env } from './env';
 import { isUuid } from './ids';
 import { overLimit, type PlanLimit } from './limits';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
@@ -101,7 +102,8 @@ export type SaveStaffResult =
   | { ok: true; id: string }
   | { ok: false; reason: 'notFound' | 'mobileTaken' | 'keepOwner' | 'branchInactive' }
   /** The shop's plan covers no more people (decision 317). */
-  | ({ ok: false } & PlanLimit);
+  | ({ ok: false } & PlanLimit)
+  | SavedBefore<{ ok: true; id: string }>;
 
 /**
  * One change to a shop's team at a time: two owners changing each other's role at once can't
@@ -117,12 +119,12 @@ async function lockTeam(tx: TenantDb, tenantId: string): Promise<void> {
  * their account joined (decision 257). Deactivating them cancels their invitation link. Adding an
  * active person, or making one active again, is refused beyond what the shop's plan covers.
  */
-export async function saveStaff(viewer: Viewer, id: string | null, input: StaffInput): Promise<SaveStaffResult> {
+export async function saveStaff(viewer: Viewer, id: string | null, input: StaffInput, send: Send | null = null): Promise<SaveStaffResult> {
   assertCanManageShop(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
   if (!isUuid(input.branchId)) return { ok: false, reason: 'branchInactive' };
 
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveStaffResult> => {
+  return saveOnce(viewer.tenantId, send, `staff:${id ?? 'new'}`, async (tx): Promise<SaveStaffResult> => {
     await lockTeam(tx, viewer.tenantId);
     const existing = id
       ? await tx.staff.findUnique({

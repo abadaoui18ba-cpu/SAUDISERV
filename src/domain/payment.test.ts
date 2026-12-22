@@ -4,14 +4,20 @@ import {
   balanceOf,
   canHandOver,
   checkClose,
+  checkCorrection,
   checkPayment,
   closedOn,
+  correctionLimit,
   drawerTotals,
   expectedCash,
+  isCorrectable,
   isOwed,
+  mayCorrect,
   paidOf,
   pickupCodeMatches,
+  receivedPayments,
   settle,
+  type PaymentEntry,
 } from './payment';
 
 const SAR = (riyals: number) => riyals * 100;
@@ -47,6 +53,58 @@ describe('a payment', () => {
   it('is refused when nothing is due', () => {
     expect(checkPayment(SAR(10), 0)).toBe('nothingDue');
     expect(checkPayment(SAR(10), -SAR(10))).toBe('nothingDue');
+  });
+});
+
+describe('a payment recorded wrongly (decision 348)', () => {
+  it('is corrected once, on an order that stands, and never a refund or a correction', () => {
+    for (const kind of ['deposit', 'payment'] as const) {
+      expect(isCorrectable({ kind, corrected: false }, { cancelled: false })).toBe(true);
+      expect(isCorrectable({ kind, corrected: true }, { cancelled: false })).toBe(false);
+      expect(isCorrectable({ kind, corrected: false }, { cancelled: true })).toBe(false);
+    }
+    expect(isCorrectable({ kind: 'refund', corrected: false }, { cancelled: false })).toBe(false);
+    expect(isCorrectable({ kind: 'correction', corrected: false }, { cancelled: false })).toBe(false);
+  });
+
+  it('by the owner at any time; by whoever recorded it, that day, until the drawer is closed', () => {
+    const today = '2026-12-22';
+    expect(mayCorrect({ owner: true, own: false }, { day: '2026-11-02', closed: true }, today)).toBe(true);
+    expect(mayCorrect({ owner: false, own: true }, { day: today, closed: false }, today)).toBe(true);
+    expect(mayCorrect({ owner: false, own: true }, { day: today, closed: true }, today)).toBe(false);
+    expect(mayCorrect({ owner: false, own: true }, { day: '2026-12-21', closed: false }, today)).toBe(false);
+    expect(mayCorrect({ owner: false, own: false }, { day: today, closed: false }, today)).toBe(false);
+  });
+
+  it('becomes another amount or method, or nothing, up to what the order still costs without it', () => {
+    // 450 in all, of which 100 paid before and 500 typed for 50 is impossible: 350 was the most.
+    const limit = correctionLimit(SAR(450), SAR(450), SAR(350));
+    expect(limit).toBe(SAR(350));
+    const wrong = { amount: SAR(350), method: 'cash' as const };
+    expect(checkCorrection(wrong, { amount: SAR(35), method: 'cash' }, limit)).toBe('ok');
+    expect(checkCorrection(wrong, { amount: SAR(350), method: 'mada' }, limit)).toBe('ok');
+    expect(checkCorrection(wrong, { amount: 0, method: 'cash' }, limit)).toBe('ok');
+    expect(checkCorrection(wrong, { amount: SAR(350), method: 'cash' }, limit)).toBe('same');
+    expect(checkCorrection(wrong, { amount: SAR(350) + 1, method: 'cash' }, limit)).toBe('tooMuch');
+    expect(checkCorrection(wrong, { amount: SAR(35), method: 'cheque' }, limit)).toBe('method');
+    for (const amount of [null, -1, 10.5]) expect(checkCorrection(wrong, { amount, method: 'cash' }, limit)).toBe('amount');
+  });
+
+  it('is left out of what the customer reads, and the right one keeps the day the money came in', () => {
+    const at = (day: number, hour = 9) => new Date(Date.UTC(2026, 11, day, hour));
+    const entry = (id: string, over: Partial<PaymentEntry>): PaymentEntry => ({ id, at: at(1), kind: 'payment', method: 'cash', amount: SAR(100), correctsId: null, ...over });
+    const deposit = entry('a', { kind: 'deposit', amount: SAR(500) });
+    const back = entry('b', { kind: 'correction', at: at(3), amount: -SAR(500), correctsId: 'a' });
+    const right = entry('c', { kind: 'deposit', at: at(3), amount: SAR(50), method: 'mada' });
+    const later = entry('d', { at: at(5) });
+    expect(receivedPayments([deposit, later])).toEqual([deposit, later]);
+    expect(receivedPayments([deposit, back, right, later])).toEqual([{ ...right, at: at(1) }, later]);
+    // Nothing was received: neither the payment nor what took it back.
+    expect(receivedPayments([deposit, back, later])).toEqual([later]);
+    // Corrected twice in a row, it still came in on the first day.
+    const again = entry('e', { kind: 'correction', at: at(4), method: 'mada', amount: -SAR(50), correctsId: 'c' });
+    const last = entry('f', { kind: 'deposit', at: at(4), amount: SAR(60) });
+    expect(receivedPayments([deposit, back, right, again, last])).toEqual([{ ...last, at: at(1) }]);
   });
 });
 
@@ -113,6 +171,16 @@ describe('the cash close', () => {
   it('adds the payments up by method, cash given back apart', () => {
     expect(drawerTotals(payments)).toEqual({ cashIn: SAR(450), cashOut: SAR(100), mada: SAR(480), bank: SAR(1000) });
     expect(drawerTotals([])).toEqual({ cashIn: 0, cashOut: 0, mada: 0, bank: 0 });
+  });
+
+  it('leaves out cash recorded wrongly and corrected before the close, and takes off what an earlier close counted', () => {
+    const wrong = { id: 'a', method: 'cash' as const, amount: SAR(500) };
+    const back = { id: 'b', method: 'cash' as const, amount: -SAR(500), correctsId: 'a' };
+    const right = { id: 'c', method: 'cash' as const, amount: SAR(50) };
+    expect(drawerTotals([wrong, back, right])).toEqual({ cashIn: SAR(50), cashOut: 0, mada: 0, bank: 0 });
+    expect(drawerTotals([back, right])).toEqual({ cashIn: SAR(50), cashOut: SAR(500), mada: 0, bank: 0 });
+    const card = { id: 'd', method: 'mada' as const, amount: SAR(500) };
+    expect(drawerTotals([wrong, back, card])).toEqual({ cashIn: 0, cashOut: 0, mada: SAR(500), bank: 0 });
   });
 
   it('expects the float left at the last close, plus cash in, less cash out', () => {

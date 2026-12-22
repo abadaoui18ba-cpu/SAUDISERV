@@ -305,6 +305,8 @@
       "updated": "حُدّث خيط وهذه الصفحة مفتوحة. أعد تحميل الصفحة ثم اكتبها مرة أخرى.",
       "reload": "أعد تحميل الصفحة"
     },
+    "savedBefore": "ما أرسلته أول مرة حُفظ، أما ما غيّرته بعده فلم يُحفظ.",
+    "seeSaved": "اعرض ما حُفظ",
     "optional": "اختياري",
     "required": "هذه الخانة مطلوبة.",
     "tooLong": "{max, plural, one {حرف واحد} two {حرفان} few {# أحرف} many {# حرفاً} other {# حرف}} على الأكثر.",
@@ -1519,13 +1521,37 @@
         "kinds": {
           "deposit": "عربون",
           "payment": "دفعة",
-          "refund": "استرداد"
+          "refund": "استرداد",
+          "correction": "تصحيح"
         },
+        "corrected": "صُحّحت",
+        "correct": "تصحيح",
+        "correctThis": "تصحيح هذه الدفعة بمبلغ {amount}",
         "none": "لا توجد دفعات بعد.",
         "record": "تسجيل دفعة",
         "recordTitle": "تسجيل دفعة",
         "owed": "مستحق على العميل",
         "done": "تم تسجيل الدفعة.",
+        "fix": {
+          "title": "تصحيح دفعة",
+          "recorded": "المسجّل",
+          "recordedLine": "{amount} · {method} · {date} · {name}",
+          "amount": "المبلغ المستلم فعلاً",
+          "amountHint": "اكتب 0 إذا لم يُستلم شيء. الحد الأعلى {limit}.",
+          "reason": "سبب التصحيح",
+          "reasonHint": "يبقى في سجل الطلب وسجل النشاط.",
+          "closed": "دخلت هذه الدفعة في إغلاق الصندوق ليوم {date}. يُحسب التصحيح في الإغلاق القادم، فيظهر فيه الفرق بالعكس.",
+          "submit": "احفظ التصحيح",
+          "leave": "اتركها كما هي",
+          "done": "صُحّحت الدفعة.",
+          "errors": {
+            "amount": "أدخل المبلغ المستلم، أو 0.",
+            "same": "هذا هو المسجّل أصلاً. غيّر المبلغ أو الطريقة.",
+            "tooMuch": "الحد الأعلى {limit}، فباقي الطلب مدفوع.",
+            "gone": "لم يعد بالإمكان تصحيح هذه الدفعة.",
+            "notYours": "تصحيح هذه الدفعة الآن لصاحب المحل فقط."
+          }
+        },
         "errors": {
           "amount": "أدخل مبلغاً أكبر من صفر.",
           "tooMuch": "هذا أكثر من المبلغ المتبقي.",
@@ -1565,6 +1591,9 @@
         "created_from_design": "أُنشئ الطلب من التصميم المعتمد {design} نسخة {version}. النسخة المعتمدة مثبّتة في الطلب",
         "deposit": "دُفع عربون {amount} · {method}",
         "refunded": "استُرد {amount} · {method}",
+        "payment_corrected": "صُحّحت دفعة: سُجّل {from}، والمستلم {to}. السبب: {reason}",
+        "payment_taken_back": "صُحّحت دفعة: سُجّل {from}، ولم يُستلم شيء. السبب: {reason}",
+        "money": "{amount} ({method})",
         "promised_changed": "تغيّر موعد التسليم من {from} إلى {to}",
         "fitting_booked": "تم حجز بروفة في {at}",
         "fitting_moved": "نُقلت البروفة من {from} إلى {to}",
@@ -2657,7 +2686,9 @@
       "payment": {
         "deposit": "عربون {amount} {method} على الطلب {order}",
         "payment": "دفعة {amount} {method} على الطلب {order}",
-        "refund": "استرداد {amount} {method} من الطلب {order}"
+        "refund": "استرداد {amount} {method} من الطلب {order}",
+        "corrected": "تصحيح دفعة على الطلب {order}: المسجّل {from}، والمستلم {to}",
+        "takenBack": "تصحيح دفعة على الطلب {order}: المسجّل {from}، ولم يُستلم شيء"
       },
       "invoice": {
         "issued": "إصدار الفاتورة {invoice}: {total}",

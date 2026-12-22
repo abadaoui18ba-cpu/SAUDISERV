@@ -4,6 +4,7 @@ import { FINISHED_MESSAGE_STATUSES, RETENTION, retentionCutoffs } from '@/domain
 import { deleteCustomerTx } from './customers';
 import { db } from './db';
 import { deleteFiles } from './designs';
+import { forgetOldSends } from './once';
 import { closeByHand } from './sending';
 import { withTenant, type TenantDb } from './tenant';
 
@@ -64,6 +65,7 @@ export async function applyShopRetention(tenantId: string, now: Date = new Date(
   const cut = retentionCutoffs(now);
   const { messages, accessLogs } = await withTenant(tenantId, async (tx) => {
     await closeByHand(tx, now);
+    await forgetOldSends(tx, now);
     const gone = await tx.outboundMessage.deleteMany({ where: { status: { in: [...FINISHED_MESSAGE_STATUSES] }, createdAt: { lt: cut.messages } } });
     const logs = await tx.$queryRaw<{ n: number }[]>`SELECT app_forget_old_access_logs() AS n`;
     return { messages: gone.count, accessLogs: logs[0]?.n ?? 0 };

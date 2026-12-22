@@ -56,8 +56,14 @@ export function useServerAction<S extends FormState>(action: (state: Awaited<S>,
       key.current = null;
       return answer;
     } catch (err) {
-      // A redirect or a missing page is an answer too: Next.js carries them as errors.
-      unstable_rethrow(err);
+      try {
+        // A redirect or a missing page is an answer too: Next.js carries them as errors.
+        unstable_rethrow(err);
+      } catch (answer) {
+        // The form may stay on the page it leads to (a second payment on the same order): its next send is a new one.
+        key.current = null;
+        throw answer;
+      }
       const unanswered = unstable_isUnrecognizedActionError(err) ? 'updated' : err instanceof TypeError ? 'dropped' : 'failed';
       return { status: 'error', message: t(`unanswered.${unanswered}`), values: typedValues(data), unanswered } as S;
     }

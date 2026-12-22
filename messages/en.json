@@ -305,6 +305,8 @@
       "updated": "Khayt was updated while this page was open. Reload the page, then type it again.",
       "reload": "Reload the page"
     },
+    "savedBefore": "What you sent the first time was saved. What you changed since then was not.",
+    "seeSaved": "See what was saved",
     "optional": "optional",
     "required": "This field is required.",
     "tooLong": "{max, plural, one {# character} other {# characters}} at most.",
@@ -1519,13 +1521,37 @@
         "kinds": {
           "deposit": "Deposit",
           "payment": "Payment",
-          "refund": "Refund"
+          "refund": "Refund",
+          "correction": "Correction"
         },
+        "corrected": "Corrected",
+        "correct": "Correct",
+        "correctThis": "Correct this payment of {amount}",
         "none": "No payment yet.",
         "record": "Record payment",
         "recordTitle": "Record a payment",
         "owed": "Owed by the customer",
         "done": "Payment recorded.",
+        "fix": {
+          "title": "Correct a payment",
+          "recorded": "Recorded",
+          "recordedLine": "{amount} · {method} · {date} · {name}",
+          "amount": "Amount really received",
+          "amountHint": "0 when nothing was received. At most {limit}.",
+          "reason": "What went wrong",
+          "reasonHint": "It stays in the order’s timeline and the activity log.",
+          "closed": "This payment was counted in the cash close of {date}. The correction goes into the next close, so its difference will show the other way.",
+          "submit": "Save the correction",
+          "leave": "Leave it as it is",
+          "done": "Payment corrected.",
+          "errors": {
+            "amount": "Enter the amount received, or 0.",
+            "same": "That is what is recorded already. Change the amount or the method.",
+            "tooMuch": "At most {limit}: the rest of the order is paid.",
+            "gone": "This payment can’t be corrected any more.",
+            "notYours": "Only the shop’s owner can correct this payment now."
+          }
+        },
         "errors": {
           "amount": "Enter an amount above zero.",
           "tooMuch": "That is more than the balance due.",
@@ -1565,6 +1591,9 @@
         "created_from_design": "Order created from approved design {design} v{version}. The approved version is frozen on the order",
         "deposit": "Deposit of {amount} paid · {method}",
         "refunded": "{amount} refunded · {method}",
+        "payment_corrected": "Payment corrected: {from} was recorded, {to} was received. Reason: {reason}",
+        "payment_taken_back": "Payment corrected: {from} was recorded, nothing was received. Reason: {reason}",
+        "money": "{amount} ({method})",
         "promised_changed": "Promised date changed from {from} to {to}",
         "fitting_booked": "Fitting booked for {at}",
         "fitting_moved": "Fitting moved from {from} to {to}",
@@ -2657,7 +2686,9 @@
       "payment": {
         "deposit": "Deposit of {amount} {method} on order {order}",
         "payment": "Payment of {amount} {method} on order {order}",
-        "refund": "Refund of {amount} {method} on order {order}"
+        "refund": "Refund of {amount} {method} on order {order}",
+        "corrected": "Payment on order {order} corrected: {from} recorded, {to} received",
+        "takenBack": "Payment on order {order} corrected: {from} recorded, nothing received"
       },
       "invoice": {
         "issued": "Invoice {invoice} issued: {total}",

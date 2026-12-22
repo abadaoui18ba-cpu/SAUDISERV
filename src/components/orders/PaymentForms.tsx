@@ -1,13 +1,16 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
+import Link from 'next/link';
 import { useState } from 'react';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { CheckboxField, SelectField, SubmitButton, TextField } from '@/components/forms/fields';
 import type { FormAction } from '@/components/forms/state';
+import { buttonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { parsePrice, priceInput } from '@/domain/catalog';
-import { PAYMENT_METHODS } from '@/domain/order';
+import { PAYMENT_METHODS, type PaymentMethod } from '@/domain/order';
+import { CORRECTION_REASON_MAX } from '@/domain/payment';
 import { formatMoney } from '@/i18n/format';
 
 /**
@@ -32,6 +35,39 @@ export function PaymentForm({ action, balance }: { action: FormAction; balance: 
         <SelectField name="method" label={t('page.payments.method')} options={methods} defaultValue="cash" className="w-[190px]" />
       </div>
       <SubmitButton className="self-start">{t('page.payments.record')}</SubmitButton>
+      <FormMessage />
+    </ActionForm>
+  );
+}
+
+/** What was really received, in place of a payment recorded wrongly (decision 348). `leave` closes the form without a change. */
+export function CorrectionForm({ action, payment, limit, leave }: { action: FormAction; payment: { amount: number; method: PaymentMethod }; limit: number; leave: string }) {
+  const t = useTranslations('orders');
+  const locale = useLocale();
+  const methods = useMethods();
+  return (
+    <ActionForm action={action} className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start gap-3">
+        <TextField
+          name="amount"
+          label={t('page.payments.fix.amount')}
+          hint={t('page.payments.fix.amountHint', { limit: formatMoney(limit, locale) })}
+          defaultValue={priceInput(payment.amount)}
+          inputMode="decimal"
+          dir="ltr"
+          autoComplete="off"
+          autoFocus
+          className="w-[210px]"
+        />
+        <SelectField name="method" label={t('page.payments.method')} options={methods} defaultValue={payment.method} className="w-[190px]" />
+      </div>
+      <TextField name="reason" label={t('page.payments.fix.reason')} hint={t('page.payments.fix.reasonHint')} maxLength={CORRECTION_REASON_MAX} autoComplete="off" />
+      <div className="flex flex-wrap items-center gap-2">
+        <SubmitButton>{t('page.payments.fix.submit')}</SubmitButton>
+        <Link href={leave} scroll={false} className={buttonClass('quiet')}>
+          {t('page.payments.fix.leave')}
+        </Link>
+      </div>
       <FormMessage />
     </ActionForm>
   );

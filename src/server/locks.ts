@@ -32,4 +32,6 @@ export const LOCK = {
   resetEmailAddress: 9,
   /** One request for a link at a time per email address asked for */
   resetEmail: 10,
+  /** One send of a form at a time per key (before anything else a service locks) */
+  send: 11,
 } as const;

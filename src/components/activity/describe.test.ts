@@ -83,6 +83,14 @@ const orderRules = { depositPercent: 50, rushPercent: 30, rushDaysPercent: 50, q
 const FIXTURES: Record<string, ActivityEntry> = {
   'payment.created': entry('payment.created', 'order', IDS.order, { number: 1042, kind: 'deposit', method: 'cash', amount: 20_000 }, undefined, IDS.reception),
   'payment.refunded': entry('payment.refunded', 'order', IDS.order, { number: 1042, kind: 'refund', method: 'mada', amount: -15_000 }),
+  'payment.corrected': entry(
+    'payment.corrected',
+    'order',
+    IDS.order,
+    { number: 1042, amount: 5_000, method: 'mada', reason: 'One zero too many' },
+    { amount: 50_000, method: 'cash' },
+    IDS.reception,
+  ),
   'invoice.issued': entry('invoice.issued', 'order', IDS.order, { number: 'INV-12', kind: 'simplified', total: 45_000 }),
   'invoice.credited': entry('invoice.credited', 'order', IDS.order, { number: 'CN-3', invoice: 'INV-12', total: 45_000, reason: 'Wrong size' }),
   'cash.closed': entry('cash.closed', 'branch', IDS.branch, {
@@ -223,6 +231,18 @@ describe('money', () => {
     expect(en('payment.created')).toEqual({ title: 'Deposit of SAR 200 in cash on order A-1042', details: [], href: '/orders/1042', actor: 'Layla' });
     expect(ar('payment.created')).toMatchObject({ title: 'عربون 200 ر.س نقداً على الطلب A-1042', actor: 'ليلى' });
     expect(en('payment.refunded').title).toBe('Refund of SAR 150 by card (mada) on order A-1042');
+  });
+
+  it('shows a corrected payment with what was recorded, what was received, and why', () => {
+    expect(en('payment.corrected')).toEqual({
+      title: 'Payment on order A-1042 corrected: SAR 500 in cash recorded, SAR 50 by card (mada) received',
+      details: ['Reason: One zero too many'],
+      href: '/orders/1042',
+      actor: 'Layla',
+    });
+    expect(ar('payment.corrected').title).toBe('تصحيح دفعة على الطلب A-1042: المسجّل 500 ر.س نقداً، والمستلم 50 ر.س ببطاقة مدى');
+    const nothing = entry('payment.corrected', 'order', IDS.order, { number: 1042, amount: 0, reason: 'Wrong order' }, { amount: 50_000, method: 'cash' });
+    expect(plain(describeEntry(nothing, NAMES, EN).title)).toBe('Payment on order A-1042 corrected: SAR 500 in cash recorded, nothing received');
   });
 
   it('names an invoice and a credit note, with their order when it is still there', () => {

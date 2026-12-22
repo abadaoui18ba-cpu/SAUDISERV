@@ -1,12 +1,30 @@
 import 'server-only';
 import { getTranslations } from 'next-intl/server';
-import type { FormState } from '@/components/forms/state';
+import { REQUEST_KEY, type FormState } from '@/components/forms/state';
 import { meantEmail, normalizeEmail, PASSWORD, passwordProblem } from '@/domain/accounts';
 import { normalizeSaudiMobile, normalizeSaudiPhone } from '@/domain/phone';
 import { hasWebAddress, NAME_MAX } from '@/domain/shop';
 import { ltr } from '@/i18n/text';
+import { keyedHash } from './auth/crypto';
+import { isUuid } from './ids';
+import type { Send } from './once';
 
 type FormsT = Awaited<ReturnType<typeof getTranslations<'forms'>>>;
+
+/**
+ * This send of a form, for a service that saves it once (src/server/once.ts): its key, and a keyed
+ * hash of what the form held (a file by its size and type). Null when the browser posted the form
+ * by itself, before the page had taken over: it then carries no key.
+ */
+export function sendOf(data: FormData): Send | null {
+  const key = data.get(REQUEST_KEY);
+  if (!isUuid(key)) return null;
+  const held = [...data.entries()]
+    .filter(([name]) => name !== REQUEST_KEY && !name.startsWith('$ACTION'))
+    .map(([name, value]) => JSON.stringify([name, typeof value === 'string' ? value : [value.size, value.type]]))
+    .sort();
+  return { key, print: keyedHash('send', held.join('\n')) };
+}
 
 /**
  * Reads a submitted form field by field and collects translated errors, so a server action
@@ -144,6 +162,16 @@ export class FormReader {
     this.errors[name] = message;
   }
 
+  /** This send of the form, for a service that saves it once (sendOf). */
+  send(): Send | null {
+    return sendOf(this.data);
+  }
+
+  /** The form was saved the first time it was sent, for want of an answer, and changed before it was sent again: `href` is where what was saved is. */
+  savedBefore(href?: string): FormState {
+    return { status: 'error', message: this.t('savedBefore'), values: this.values(), link: href ? { href, label: this.t('seeSaved') } : undefined };
+  }
+
   /** The form sent back with its errors and what was typed. */
   refused(message?: string): FormState {
     return { status: 'error', errors: this.errors, values: this.values(), message: message ?? this.t('invalid') };
@@ -153,7 +181,7 @@ export class FormReader {
   values(): Record<string, string> {
     const values: Record<string, string> = {};
     for (const [key, value] of this.data.entries()) {
-      if (typeof value === 'string' && !key.startsWith('$ACTION') && !/password/i.test(key)) values[key] = value;
+      if (typeof value === 'string' && !key.startsWith('$ACTION') && key !== REQUEST_KEY && !/password/i.test(key)) values[key] = value;
     }
     return values;
   }

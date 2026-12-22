@@ -125,6 +125,16 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
         o.href,
       );
     }
+    case 'payment.corrected': {
+      const o = order(num(after.number));
+      const money = (v: Record<string, unknown>) => {
+        const method = str(v.method);
+        return `${f.money(num(v.amount) ?? 0)} ${method ? t(`methods.${method}`) : ''}`.trim();
+      };
+      const values = { order: o.text, from: isolate(money(before)) };
+      const nothing = !num(after.amount);
+      return done(nothing ? t('entries.payment.takenBack', values) : t('entries.payment.corrected', { ...values, to: isolate(money(after)) }), o.href, reason(after.reason));
+    }
     case 'invoice.issued':
     case 'invoice.credited': {
       // The entry names the order by its id; the number comes from the order, if it is still there.

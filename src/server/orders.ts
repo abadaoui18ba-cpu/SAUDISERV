@@ -39,8 +39,9 @@ import {
 } from '@/domain/order';
 import { orderLinkExpiry, type InvoiceGap, type InvoiceKind } from '@/domain/invoice';
 import { isDelay } from '@/domain/messages';
+import { correctionLimit, isCorrectable, mayCorrect, paidOf, type PaymentKind } from '@/domain/payment';
 import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot } from '@/domain/order-item';
-import { can, canOpen } from '@/domain/roles';
+import { can, canManageShop, canOpen } from '@/domain/roles';
 import { parseCustomerQuery } from '@/domain/search';
 import type { OrderSettings } from '@/domain/settings';
 import { logAccess } from './access-log';
@@ -51,6 +52,7 @@ import { isUuid } from './ids';
 import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type InvoiceSummary, type IssueResult } from './invoices';
 import { lockOrder } from './locks';
 import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { loadSettings } from './settings';
 import { getFile } from './storage';
@@ -358,7 +360,8 @@ export type CreateOrderResult =
    * notOffered: the garment or an add-on was switched off; notDelivered: only a delivered
    * piece is made again as rework
    */
-  | { ok: false; reason: 'notFound' | 'notApproved' | 'notOffered' | 'notDelivered' };
+  | { ok: false; reason: 'notFound' | 'notApproved' | 'notOffered' | 'notDelivered' }
+  | SavedBefore<{ ok: true; id: string; number: number }>;
 
 /** What is being ordered, resolved from the source and frozen into the item. */
 interface Piece {
@@ -536,9 +539,10 @@ async function resolvePiece(tx: TenantDb, input: NewOrderInput, profile: Profile
 /**
  * Takes an order (rule 5): checks what is ordered, the price the counter showed, the deposit,
  * the promised date and the fitting, then creates the order with its pickup code, the deposit
- * as a payment, the fitting, and the first entries of its timeline.
+ * as a payment, the fitting, and the first entries of its timeline. Sent again for want of an
+ * answer, the same form gives back the order it took (`send`, decision 347).
  */
-export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise<CreateOrderResult> {
+export async function createOrder(viewer: Viewer, input: NewOrderInput, send: Send | null = null): Promise<CreateOrderResult> {
   assertTakeOrders(viewer);
   if (!isUuid(input.customerId) || !isUuid(input.profileId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
@@ -568,7 +572,7 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise
   if (deliveryNote && deliveryNote.length > DELIVERY_NOTE_MAX) problems.deliveryNote = 'tooLong';
   if (!isUuid(input.branchId)) problems.branch = 'invalid';
 
-  return withTenant(viewer.tenantId, async (tx): Promise<CreateOrderResult> => {
+  return saveOnce(viewer.tenantId, send, 'order', async (tx): Promise<CreateOrderResult> => {
     const customer = await tx.customer.findFirst({ where: { id: input.customerId, deletedAt: null }, select: CUSTOMER_SELECT });
     const profile = customer ? await tx.customerProfile.findFirst({ where: { id: input.profileId, customerId: customer.id }, select: PROFILE_SELECT }) : null;
     if (!customer || !profile) return { ok: false, reason: 'notFound' };
@@ -978,6 +982,7 @@ export type OrderEventKind =
   | 'delivery_changed'
   | 'cancelled'
   | 'refunded'
+  | 'payment_corrected'
   | 'invoiced'
   | 'credited'
   | 'receipt_sent'
@@ -995,11 +1000,19 @@ export interface NamedPerson {
   nameEn: string | null;
 }
 
+/** An amount and how it was paid, as an entry of the timeline keeps them. */
+interface EventMoney {
+  amount: number | null;
+  method: PaymentMethod | null;
+}
+
 /** What an entry of the timeline says, read from what was stored with it. `piece` is the item's position when the order has several. */
 export type OrderEventDetail =
   | { kind: 'created' }
   | { kind: 'created_from_design'; design: number | null; version: number | null }
   | { kind: 'deposit' | 'paid' | 'refunded'; amount: number | null; method: PaymentMethod | null }
+  /** to: what was really received; none when nothing was */
+  | { kind: 'payment_corrected'; from: EventMoney; to: EventMoney | null; reason: string | null }
   | { kind: 'handed_over'; owed: number; delivery: boolean }
   | { kind: 'promised_changed'; from: Day | null; to: Day | null }
   | { kind: 'fitting_booked' | 'fitting_cancelled' | 'fitting_done'; at: string | null }
@@ -1032,9 +1045,11 @@ interface EventAbout {
 }
 
 function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, about: EventAbout): OrderEventDetail {
-  const d = (data && typeof data === 'object' && !Array.isArray(data) ? data : {}) as Record<string, unknown>;
+  const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const d = record(data);
   const num = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const money = (v: Record<string, unknown>): EventMoney => ({ amount: num(v.amount), method: isPaymentMethod(v.method) ? v.method : null });
   switch (kind) {
     case 'created':
       return { kind };
@@ -1043,7 +1058,9 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
     case 'deposit':
     case 'paid':
     case 'refunded':
-      return { kind, amount: num(d.amount), method: isPaymentMethod(d.method) ? d.method : null };
+      return { kind, ...money(d) };
+    case 'payment_corrected':
+      return { kind, from: money(record(d.from)), to: d.to ? money(record(d.to)) : null, reason: note };
     case 'handed_over':
       return { kind, owed: num(d.owed) ?? 0, delivery: d.delivery === true };
     case 'promised_changed':
@@ -1113,11 +1130,18 @@ export interface OrderItemView {
 export interface PaymentView {
   id: string;
   at: Date;
-  kind: 'deposit' | 'payment' | 'refund';
+  kind: PaymentKind;
   method: PaymentMethod;
+  /** Halalas; negative for a refund and for a correction */
   amount: number;
   staffNameAr: string;
   staffNameEn: string | null;
+  /** Taken back by a correction since (decision 348) */
+  corrected: boolean;
+  /** On a correction, why */
+  note: string | null;
+  /** The viewer may correct it: the most that can have been received instead, and the day of the cash close that counted it */
+  correction: { limit: number; closedOn: Day | null } | null;
 }
 
 export interface FittingView {
@@ -1219,7 +1243,21 @@ const ORDER_SELECT = {
       garmentType: { select: { code: true, kind: true, nameAr: true, nameEn: true } },
     },
   },
-  payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, method: true, amount: true, staff: { select: { nameAr: true, nameEn: true } } } },
+  payments: {
+    orderBy: [{ at: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      at: true,
+      kind: true,
+      method: true,
+      amount: true,
+      note: true,
+      staffId: true,
+      staff: { select: { nameAr: true, nameEn: true } },
+      correctedBy: { select: { id: true } },
+      closes: { take: 1, select: { close: { select: { day: true } } } },
+    },
+  },
   fittings: { orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { id: true, at: true, status: true } },
   events: {
     orderBy: [{ at: 'desc' }, { id: 'desc' }],
@@ -1279,7 +1317,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
 
     const promisedOn = dayOf(o.promisedOn);
     const pieces = o.items.map((i) => ({ stage: i.stage, needsEmbroidery: i.needsEmbroidery }));
-    const paid = o.payments.reduce((sum, p) => sum + p.amount, 0);
+    const paid = paidOf(o.payments);
     const seq = stagesFor(pieces.some((p) => p.needsEmbroidery));
     const fitting = o.fittings.find((f) => f.status === 'booked') ?? o.fittings.find((f) => f.status === 'done') ?? null;
     const cancelled = o.cancelledAt !== null;
@@ -1323,7 +1361,26 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       },
       profile: o.profile,
       items,
-      payments: o.payments.map((p) => ({ id: p.id, at: p.at, kind: p.kind, method: p.method, amount: p.amount, staffNameAr: p.staff.nameAr, staffNameEn: p.staff.nameEn })),
+      payments: o.payments.map((p): PaymentView => {
+        const corrected = p.correctedBy !== null;
+        const close = p.closes[0]?.close ?? null;
+        const may =
+          can(viewer.role, 'takePayment') &&
+          isCorrectable({ kind: p.kind, corrected }, { cancelled }) &&
+          mayCorrect({ owner: canManageShop(viewer.role), own: p.staffId === viewer.staffId }, { day: riyadhDay(p.at), closed: close !== null }, today);
+        return {
+          id: p.id,
+          at: p.at,
+          kind: p.kind,
+          method: p.method,
+          amount: p.amount,
+          staffNameAr: p.staff.nameAr,
+          staffNameEn: p.staff.nameEn,
+          corrected,
+          note: p.note,
+          correction: may ? { limit: correctionLimit(o.total, paid, p.amount), closedOn: close ? dayOf(close.day) : null } : null,
+        };
+      }),
       fitting,
       fittingDay: fittingDayFor(today, promisedOn, settings.workDays),
       events: o.events.map((e) => ({
@@ -1503,7 +1560,8 @@ export type CancelOrderResult =
    * closed: already cancelled; started: a piece went to cutting; method: money was paid and the
    * way to give it back is missing; changed: a payment came in since the page showed the amount
    */
-  | { ok: false; reason: 'notFound' | 'closed' | 'started' | 'reason' | 'method' | 'changed' };
+  | { ok: false; reason: 'notFound' | 'closed' | 'started' | 'reason' | 'method' | 'changed' }
+  | SavedBefore<{ ok: true; refunded: number; creditNote: number | null }>;
 
 /**
  * Cancels an order taken by mistake or that the customer called off, before anything is cut.
@@ -1511,13 +1569,13 @@ export type CancelOrderResult =
  * order's invoice is cancelled with a credit note (rule 10, decision 104). The order stays,
  * marked cancelled, with its timeline; its booked fitting is called off.
  */
-export async function cancelOrder(viewer: Viewer, orderId: string, input: CancelOrderInput): Promise<CancelOrderResult> {
+export async function cancelOrder(viewer: Viewer, orderId: string, input: CancelOrderInput, send: Send | null = null): Promise<CancelOrderResult> {
   assertTakeOrders(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
   const reason = input.reason.trim();
   if (!reason || reason.length > CANCEL_REASON_MAX) return { ok: false, reason: 'reason' };
   const now = new Date();
-  return withTenant(viewer.tenantId, async (tx): Promise<CancelOrderResult> => {
+  return saveOnce(viewer.tenantId, send, `cancel:${orderId}`, async (tx): Promise<CancelOrderResult> => {
     const o = await lockedOrder(tx, orderId);
     if (!o) return { ok: false, reason: 'notFound' };
     if (o.cancelledAt) return { ok: false, reason: 'closed' };

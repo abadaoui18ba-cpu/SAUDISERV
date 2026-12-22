@@ -9,7 +9,7 @@ import { MessageItem, placeholderLabels } from '@/components/messages/MessageIte
 import { ToSendCard } from '@/components/messages/ToSend';
 import { OrderStatus } from '@/components/link/OrderStatus';
 import { CustomerLinkCard, InvoiceCard } from '@/components/orders/OrderDocuments';
-import { HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
+import { CorrectionForm, HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
 import { PieceButton, PieceForm, PieceSelect, ProductionForms } from '@/components/production/forms';
@@ -44,6 +44,7 @@ import {
   changeDeliveryAction,
   changePromisedAction,
   closeFittingAction,
+  correctPaymentAction,
   handOverAction,
   issueInvoiceAction,
   recordPaymentAction,
@@ -117,6 +118,11 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           <span role="status">{t('page.payments.done')}</span>
         </Note>
       ) : null}
+      {query.done === 'corrected' ? (
+        <Note tone="good" icon="check">
+          <span role="status">{t('page.payments.fix.done')}</span>
+        </Note>
+      ) : null}
       {query.done === 'handed' && order.deliveredAt ? (
         <Note tone={order.balance > 0 ? 'late' : 'good'} icon="check">
           <span role="status">
@@ -138,7 +144,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           {tab === 'overview' ? <Overview order={order} seesCustomers={seesCustomers} seesStudio={canOpen(viewer.role, 'studio')} locale={locale} t={t} /> : null}
           {tab === 'production' ? <Production order={order} viewer={viewer} locale={locale} t={t} /> : null}
           {tab === 'measurements' ? <MeasurementsTab order={order} locale={locale} t={t} /> : null}
-          {tab === 'payments' ? <Payments order={order} viewer={viewer} locale={locale} t={t} /> : null}
+          {tab === 'payments' ? <Payments order={order} viewer={viewer} fix={typeof query.fix === 'string' ? query.fix : ''} locale={locale} t={t} /> : null}
           {tab === 'customer' ? <CustomerView order={order} viewer={viewer} t={t} /> : null}
           {tab === 'timeline' ? <Timeline order={order} locale={locale} t={t} /> : null}
         </div>
@@ -528,7 +534,13 @@ function handedText(order: OrderView, locale: string, t: T): string {
   return t(order.delivery ? 'page.handoverForm.doneDeliveryOwed' : 'page.handoverForm.doneOwed', { amount: formatMoney(order.balance, locale) });
 }
 
-async function Payments({ order, viewer, locale, t }: { order: OrderView; viewer: Viewer; locale: string; t: T }) {
+/**
+ * What the order costs, what was paid, and its invoice. A payment recorded wrongly is corrected
+ * here (decision 348): `fix` is the one whose form is open, kept in the address.
+ */
+async function Payments({ order, viewer, fix, locale, t }: { order: OrderView; viewer: Viewer; fix: string; locale: string; t: T }) {
+  const here = `/orders/${order.number}?tab=payments`;
+  const wrong = order.payments.find((p) => p.id === fix && p.correction) ?? null;
   const rows: { term: ReactNode; value: ReactNode; key: string }[] = order.items.map((i) => ({
     key: i.id,
     term: t('page.payments.line', { quantity: i.quantity, price: formatMoney(i.unitPrice, locale) }),
@@ -573,16 +585,31 @@ async function Payments({ order, viewer, locale, t }: { order: OrderView; viewer
                   <tr key={p.id}>
                     <td className="max-wide:hidden">{formatDate(p.at, locale)}</td>
                     <td>
-                      {t(`page.payments.kinds.${p.kind}`)}
+                      {t(`page.payments.kinds.${p.kind}`)} {p.corrected ? <Chip tone="late">{t('page.payments.corrected')}</Chip> : null}
                       <small className="block text-[12.5px] text-muted wide:hidden">
                         {formatDate(p.at, locale)} · <bdi>{localName(locale, p.staffNameAr, p.staffNameEn)}</bdi>
                       </small>
+                      {p.note ? (
+                        <small className="block text-[12.5px] text-muted">
+                          <bdi>{p.note}</bdi>
+                        </small>
+                      ) : null}
+                      {p.correction && p.id !== wrong?.id ? (
+                        <Link
+                          href={`${here}&fix=${p.id}#fix-payment`}
+                          prefetch={false}
+                          aria-label={t('page.payments.correctThis', { amount: formatMoney(p.amount, locale) })}
+                          className="flex min-h-7 w-fit items-center text-[12.5px] text-info underline underline-offset-[3px] max-wide:min-h-11"
+                        >
+                          {t('page.payments.correct')}
+                        </Link>
+                      ) : null}
                     </td>
                     <td>{t(`methods.${p.method}`)}</td>
                     <td className="max-wide:hidden">
                       <bdi>{localName(locale, p.staffNameAr, p.staffNameEn)}</bdi>
                     </td>
-                    <td className="n whitespace-nowrap">{formatMoney(p.amount, locale)}</td>
+                    <td className="n whitespace-nowrap">{p.corrected ? <s className="text-muted">{formatMoney(p.amount, locale)}</s> : formatMoney(p.amount, locale)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -592,6 +619,27 @@ async function Payments({ order, viewer, locale, t }: { order: OrderView; viewer
           <p className="m-0 text-muted">{t('page.payments.none')}</p>
         )}
       </Card>
+      {wrong?.correction ? (
+        <Card id="fix-payment" title={t('page.payments.fix.title')} titleId="fix-payment-title">
+          <p className="m-0">
+            <span className="text-muted">{t('page.payments.fix.recorded')}:</span>{' '}
+            <b>
+              {t('page.payments.fix.recordedLine', {
+                amount: formatMoney(wrong.amount, locale),
+                method: t(`methods.${wrong.method}`),
+                date: formatDate(wrong.at, locale),
+                name: isolate(localName(locale, wrong.staffNameAr, wrong.staffNameEn)),
+              })}
+            </b>
+          </p>
+          {wrong.correction.closedOn ? (
+            <Note tone="late" icon="alert">
+              {t('page.payments.fix.closed', { date: formatDay(wrong.correction.closedOn, locale) })}
+            </Note>
+          ) : null}
+          <CorrectionForm key={wrong.id} action={correctPaymentAction.bind(null, order.id, wrong.id)} payment={{ amount: wrong.amount, method: wrong.method }} limit={wrong.correction.limit} leave={here} />
+        </Card>
+      ) : null}
       {order.canTakePayment && !order.cancelledAt && order.balance > 0 ? (
         <Card title={t('page.payments.recordTitle')} titleId="record-payment">
           <PaymentForm action={recordPaymentAction.bind(null, order.id)} balance={order.balance} />
@@ -688,6 +736,7 @@ const DOT: Record<OrderEventDetail['kind'], string> = {
   paid: 'bg-good',
   handed_over: 'bg-good',
   refunded: 'bg-late',
+  payment_corrected: 'bg-late',
   promised_changed: 'bg-info',
   fitting_booked: 'bg-info',
   fitting_moved: 'bg-info',
@@ -733,6 +782,11 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
       case 'paid':
       case 'refunded':
         return t(`page.timeline.${d.kind}`, { amount: money(d.amount), method: method(d.method) });
+      case 'payment_corrected': {
+        const paid = (m: { amount: number | null; method: string | null }) => isolate(t('page.timeline.money', { amount: money(m.amount), method: method(m.method) }));
+        const values = { from: paid(d.from), reason: d.reason ?? '–' };
+        return d.to ? t('page.timeline.payment_corrected', { ...values, to: paid(d.to) }) : t('page.timeline.payment_taken_back', values);
+      }
       case 'handed_over': {
         const line = t(d.delivery ? 'page.timeline.handed_over_delivery' : 'page.timeline.handed_over');
         return d.owed > 0 ? t('page.timeline.owed', { text: line, amount: money(d.owed) }) : line;

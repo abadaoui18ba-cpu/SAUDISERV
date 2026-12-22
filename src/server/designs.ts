@@ -26,6 +26,7 @@ import { nextNumber } from './counters';
 import { isUuid, uuidv7 } from './ids';
 import { linkHashFor, linkToken, linkUrl } from './link-tokens';
 import { approvalByHand, approvalMessage, type MessageRowView } from './messages';
+import { once, saveOnce, type SavedBefore, type Send } from './once';
 import { inkPixels, readDrawn, writePng } from './png';
 import { deleteFile, newShopFileKey, putFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
@@ -474,21 +475,25 @@ export async function getDesign(viewer: Viewer, id: string): Promise<DesignView 
 
 export type SpecInput = Partial<Record<SpecField, string>>;
 
-export type SaveDesignResult =
-  /** newVersion: the change started the next version; revision: the design's, after the change */
-  | { ok: true; id: string; version: number; revision: number; newVersion: boolean }
+/** newVersion: the change started the next version; revision: the design's, after the change */
+type SavedDesign = { ok: true; id: string; version: number; revision: number; newVersion: boolean };
+
+type SaveDesignAnswer =
+  | SavedDesign
   /** stale: someone changed the design since it was opened; unchanged: nothing to save */
   | { ok: false; reason: 'notFound' | 'stale' | 'unchanged' }
   | { ok: false; reason: 'invalid'; problems: Partial<Record<SpecField, SpecProblem>> };
 
+export type SaveDesignResult = SaveDesignAnswer | SavedBefore<SavedDesign>;
+
 /** Starts a design for one of the customer's people (studio.js dzMake), as chosen in the studio. */
-export async function createDesign(viewer: Viewer, customerId: string, profileId: string, input: SpecInput): Promise<SaveDesignResult> {
+export async function createDesign(viewer: Viewer, customerId: string, profileId: string, input: SpecInput, send: Send | null = null): Promise<SaveDesignResult> {
   assertStudio(viewer);
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
-  return withTenant(viewer.tenantId, (tx) => createIn(tx, viewer, customerId, profileId, input));
+  return saveOnce(viewer.tenantId, send, `design:${profileId}`, (tx) => createIn(tx, viewer, customerId, profileId, input));
 }
 
-async function createIn(tx: TenantDb, viewer: Viewer, customerId: string, profileId: string, input: SpecInput): Promise<SaveDesignResult> {
+async function createIn(tx: TenantDb, viewer: Viewer, customerId: string, profileId: string, input: SpecInput): Promise<SaveDesignAnswer> {
   const profile = await tx.customerProfile.findFirst({ where: { id: profileId, customerId, customer: { deletedAt: null } }, select: { id: true } });
   if (!profile) return { ok: false, reason: 'notFound' };
   const check = checkSpec(input, await loadCatalog(tx));
@@ -507,13 +512,13 @@ async function createIn(tx: TenantDb, viewer: Viewer, customerId: string, profil
  * version (sent, change requested) or approved it, the version stays as it was and the
  * changes start the next one, which needs approval again (brief rule 4).
  */
-export async function saveDesign(viewer: Viewer, id: string, revision: number, input: SpecInput): Promise<SaveDesignResult> {
+export async function saveDesign(viewer: Viewer, id: string, revision: number, input: SpecInput, send: Send | null = null): Promise<SaveDesignResult> {
   assertStudio(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
-  return withTenant(viewer.tenantId, (tx) => saveIn(tx, viewer, id, revision, input));
+  return saveOnce(viewer.tenantId, send, `design:${id}`, (tx) => saveIn(tx, viewer, id, revision, input));
 }
 
-async function saveIn(tx: TenantDb, viewer: Viewer, id: string, revision: number, input: SpecInput): Promise<SaveDesignResult> {
+async function saveIn(tx: TenantDb, viewer: Viewer, id: string, revision: number, input: SpecInput): Promise<SaveDesignAnswer> {
   await lockDesign(tx, id);
   const d = await tx.design.findUnique({ where: { id }, select: { status: true, version: true, revision: true, spec: true, customerId: true } });
   if (!d) return { ok: false, reason: 'notFound' };
@@ -534,13 +539,13 @@ async function saveIn(tx: TenantDb, viewer: Viewer, id: string, revision: number
   return { ok: true, id, version, revision: d.revision + 1, newVersion };
 }
 
-export type CopyDesignResult = { ok: true; id: string } | { ok: false; reason: 'notFound' };
+export type CopyDesignResult = { ok: true; id: string } | { ok: false; reason: 'notFound' } | SavedBefore<{ ok: true; id: string }>;
 
 /** A new draft with the same choices for the same person (the prototype's "copy in another colour"). */
-export async function copyDesign(viewer: Viewer, id: string): Promise<CopyDesignResult> {
+export async function copyDesign(viewer: Viewer, id: string, send: Send | null = null): Promise<CopyDesignResult> {
   assertStudio(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
-  return withTenant(viewer.tenantId, async (tx): Promise<CopyDesignResult> => {
+  return saveOnce(viewer.tenantId, send, `copy:${id}`, async (tx): Promise<CopyDesignResult> => {
     const d = await tx.design.findUnique({ where: { id }, select: { number: true, customerId: true, profileId: true, spec: true } });
     const spec = d ? parseSpec(d.spec) : null;
     if (!d || !spec) return { ok: false, reason: 'notFound' };
@@ -572,60 +577,70 @@ export type SendDesignResult =
   | { ok: false; reason: 'notFound' | 'stale' | 'approved' | 'noMobile' | 'noMessages' | 'dailyLimit' | PriceProblem }
   | { ok: false; reason: 'tooSoon'; seconds: number };
 
+/** What sending it saves: the link's id, from which the link itself is made again, and never the link. */
+type SentLink = { ok: true; linkId: string; byHand: boolean };
+
 /**
  * Sends the design for approval: a private link, in a message in the customer's language on the
  * channel they chose (src/server/messages.ts). A newer link replaces the one before.
  */
-export async function sendDesign(viewer: Viewer, id: string, revision: number): Promise<SendDesignResult> {
+export async function sendDesign(viewer: Viewer, id: string, revision: number, send: Send | null = null): Promise<SendDesignResult> {
   assertStudio(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
-  const now = new Date();
-  const linkId = uuidv7();
-
-  const result = await withTenant(viewer.tenantId, async (tx) => {
-    await lockDesign(tx, id);
-    const d = await tx.design.findUnique({
-      where: { id },
-      select: {
-        number: true,
-        status: true,
-        version: true,
-        revision: true,
-        spec: true,
-        customer: { select: { mobile: true, channel: true } },
-        profile: { select: { birthYear: true } },
-      },
-    });
-    const spec = d ? parseSpec(d.spec) : null;
-    if (!d || !spec) return { ok: false as const, reason: 'notFound' as const };
-    if (d.revision !== revision) return { ok: false as const, reason: 'stale' as const };
-    if (!canSend(d.status)) return { ok: false as const, reason: 'approved' as const };
-    if (!d.customer.mobile) return { ok: false as const, reason: 'noMobile' as const };
-    if (d.customer.channel === 'receipt') return { ok: false as const, reason: 'noMessages' as const };
-    const priced = priceNow(spec, await loadCatalog(tx), childNow(d.profile.birthYear, now));
-    if (!priced.ok) return priced;
-
-    // A double tap is already stale (sending moves the revision on). This wait is for sending the
-    // same version again; a new version, after a change, can go at once.
-    const last = await tx.designEvent.findFirst({ where: { designId: id, version: d.version, kind: 'sent' }, orderBy: { at: 'desc' }, select: { at: true } });
-    const waitMs = last ? last.at.getTime() + RESEND_AFTER_SECONDS * 1000 - now.getTime() : 0;
-    if (waitMs > 0) return { ok: false as const, reason: 'tooSoon' as const, seconds: Math.ceil(waitMs / 1000) };
-    const sentToday = await tx.designEvent.count({ where: { kind: 'sent', at: { gt: new Date(now.getTime() - 86_400_000) } } });
-    if (sentToday >= LINKS_PER_DAY) return { ok: false as const, reason: 'dailyLimit' as const };
-
-    await tx.designLink.updateMany({ where: { designId: id, revokedAt: null }, data: { revokedAt: now } });
-    await tx.designLink.create({
-      data: { id: linkId, tokenHash: linkHashFor('design', linkId), designId: id, version: d.version, createdById: viewer.staffId, createdAt: now, expiresAt: linkExpiry(now) },
-    });
-    await tx.design.update({ where: { id }, data: { status: 'sent', revision: d.revision + 1, changeNote: null } });
-    const message = await approvalMessage(tx, viewer.tenantId, { designId: id, designLinkId: linkId, designNumber: designNumber(d.number), actorId: viewer.staffId, now });
-    const byHand = message.ok && message.byHand;
-    // The channel says how the link went: one the shop sends itself hasn't gone yet.
-    await tx.designEvent.create({ data: { designId: id, version: d.version, kind: 'sent', staffId: viewer.staffId, channel: byHand ? null : d.customer.channel, at: now } });
-    return { ok: true as const, mobile: d.customer.mobile, byHand };
+  return withTenant(viewer.tenantId, async (tx): Promise<SendDesignResult> => {
+    const sent = await once(tx, send, `link:${id}`, () => sendIn(tx, viewer, id, revision, new Date()));
+    if (!sent.ok && sent.reason !== 'savedBefore') return sent;
+    // The form holds only the revision it showed: whatever changed since, that send made the link.
+    const link = sent.ok ? sent : sent.saved;
+    const d = await tx.design.findUnique({ where: { id }, select: { customer: { select: { mobile: true } } } });
+    return { ok: true, url: linkUrl('design', linkToken('design', link.linkId)), mobile: d?.customer.mobile ?? '', byHand: link.byHand };
   });
-  if (!result.ok) return result;
-  return { ok: true, url: linkUrl('design', linkToken('design', linkId)), mobile: result.mobile, byHand: result.byHand };
+}
+
+type SendRefusal = Extract<SendDesignResult, { ok: false }>;
+
+async function sendIn(tx: TenantDb, viewer: Viewer, id: string, revision: number, now: Date): Promise<SentLink | SendRefusal> {
+  const linkId = uuidv7();
+  await lockDesign(tx, id);
+  const d = await tx.design.findUnique({
+    where: { id },
+    select: {
+      number: true,
+      status: true,
+      version: true,
+      revision: true,
+      spec: true,
+      customer: { select: { mobile: true, channel: true } },
+      profile: { select: { birthYear: true } },
+    },
+  });
+  const spec = d ? parseSpec(d.spec) : null;
+  if (!d || !spec) return { ok: false, reason: 'notFound' };
+  if (d.revision !== revision) return { ok: false, reason: 'stale' };
+  if (!canSend(d.status)) return { ok: false, reason: 'approved' };
+  if (!d.customer.mobile) return { ok: false, reason: 'noMobile' };
+  if (d.customer.channel === 'receipt') return { ok: false, reason: 'noMessages' };
+  const priced = priceNow(spec, await loadCatalog(tx), childNow(d.profile.birthYear, now));
+  if (!priced.ok) return priced;
+
+  // A double tap is already stale (sending moves the revision on). This wait is for sending the
+  // same version again; a new version, after a change, can go at once.
+  const last = await tx.designEvent.findFirst({ where: { designId: id, version: d.version, kind: 'sent' }, orderBy: { at: 'desc' }, select: { at: true } });
+  const waitMs = last ? last.at.getTime() + RESEND_AFTER_SECONDS * 1000 - now.getTime() : 0;
+  if (waitMs > 0) return { ok: false, reason: 'tooSoon', seconds: Math.ceil(waitMs / 1000) };
+  const sentToday = await tx.designEvent.count({ where: { kind: 'sent', at: { gt: new Date(now.getTime() - 86_400_000) } } });
+  if (sentToday >= LINKS_PER_DAY) return { ok: false, reason: 'dailyLimit' };
+
+  await tx.designLink.updateMany({ where: { designId: id, revokedAt: null }, data: { revokedAt: now } });
+  await tx.designLink.create({
+    data: { id: linkId, tokenHash: linkHashFor('design', linkId), designId: id, version: d.version, createdById: viewer.staffId, createdAt: now, expiresAt: linkExpiry(now) },
+  });
+  await tx.design.update({ where: { id }, data: { status: 'sent', revision: d.revision + 1, changeNote: null } });
+  const message = await approvalMessage(tx, viewer.tenantId, { designId: id, designLinkId: linkId, designNumber: designNumber(d.number), actorId: viewer.staffId, now });
+  const byHand = message.ok && message.byHand;
+  // The channel says how the link went: one the shop sends itself hasn't gone yet.
+  await tx.designEvent.create({ data: { designId: id, version: d.version, kind: 'sent', staffId: viewer.staffId, channel: byHand ? null : d.customer.channel, at: now } });
+  return { ok: true, linkId, byHand };
 }
 
 export type StopLinkResult = { ok: true } | { ok: false; reason: 'notFound' | 'noLink' };
@@ -832,34 +847,62 @@ export type CounterApproveResult =
  * Approval on the shop's customer screen: the customer signs at the counter. Saving the
  * choices and approving them happen in one transaction: either both or neither.
  */
-export async function approveAtCounter(viewer: Viewer, target: CounterApproval, shownTotal: number, files: ApprovalFiles): Promise<CounterApproveResult> {
+export async function approveAtCounter(
+  viewer: Viewer,
+  target: CounterApproval,
+  shownTotal: number,
+  files: ApprovalFiles,
+  send: Send | null = null,
+): Promise<CounterApproveResult> {
   assertStudio(viewer);
   if (!isCounterTarget(target)) return { ok: false, reason: 'notFound' };
   return withApprovalFiles(viewer.tenantId, files, async (tx, keys): Promise<CounterApproveResult> => {
-    const refuse = (result: Exclude<SaveDesignResult, { ok: true }>): never => {
-      // "unchanged" is not a refusal here (the choices are approved as saved); it can't reach this.
-      throw new Refusal<CounterApproveResult>(result.reason === 'invalid' ? result : { ok: false, reason: result.reason === 'unchanged' ? 'stale' : result.reason });
-    };
-    let id: string;
-    let revision: number;
-    if ('id' in target) {
-      id = target.id;
-      revision = target.revision;
-      if (target.input) {
-        const saved = await saveIn(tx, viewer, id, revision, target.input);
-        if (saved.ok) revision = saved.revision;
-        else if (saved.reason !== 'unchanged') refuse(saved);
-      }
-    } else {
-      const created = await createIn(tx, viewer, target.customerId, target.profileId, target.input);
-      if (!created.ok) return refuse(created);
-      id = created.id;
-      revision = created.revision;
-    }
-    await freezeApproval(tx, id, { channel: 'counter', staffId: viewer.staffId, revision }, shownTotal, keys, new Date());
-    const d = await tx.design.findUniqueOrThrow({ where: { id }, select: { number: true, version: true } });
-    return { ok: true, id, number: d.number, version: d.version };
+    const about = 'id' in target ? target.id : target.profileId;
+    let approvedNow = false;
+    const result = await once(tx, send, `approval:${about}`, async () => {
+      const approved = await approveIn(tx, viewer, target, shownTotal, keys);
+      approvedNow = true;
+      return approved;
+    });
+    // Approved the first time this was sent: the files sent with it then are the ones kept.
+    if (!approvedNow) await deleteFiles([keys.signatureKey, keys.imageKey]);
+    return result.ok ? result : result.saved;
   });
+}
+
+type CounterApproved = Extract<CounterApproveResult, { ok: true }>;
+
+/** Saves the choices and approves them, inside the shop's transaction; a refusal undoes both. */
+async function approveIn(
+  tx: TenantDb,
+  viewer: Viewer,
+  target: CounterApproval,
+  shownTotal: number,
+  keys: { signatureKey: string; imageKey: string },
+): Promise<CounterApproved> {
+  const refuse = (result: Exclude<SaveDesignAnswer, { ok: true }>): never => {
+    // "unchanged" is not a refusal here (the choices are approved as saved); it can't reach this.
+    throw new Refusal<CounterApproveResult>(result.reason === 'invalid' ? result : { ok: false, reason: result.reason === 'unchanged' ? 'stale' : result.reason });
+  };
+  let id: string;
+  let revision: number;
+  if ('id' in target) {
+    id = target.id;
+    revision = target.revision;
+    if (target.input) {
+      const saved = await saveIn(tx, viewer, id, revision, target.input);
+      if (saved.ok) revision = saved.revision;
+      else if (saved.reason !== 'unchanged') refuse(saved);
+    }
+  } else {
+    const created = await createIn(tx, viewer, target.customerId, target.profileId, target.input);
+    if (!created.ok) return refuse(created);
+    id = created.id;
+    revision = created.revision;
+  }
+  await freezeApproval(tx, id, { channel: 'counter', staffId: viewer.staffId, revision }, shownTotal, keys, new Date());
+  const d = await tx.design.findUniqueOrThrow({ where: { id }, select: { number: true, version: true } });
+  return { ok: true, id, number: d.number, version: d.version };
 }
 
 /* ---------- files ---------- */

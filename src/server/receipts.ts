@@ -3,6 +3,7 @@ import { invoiceNumber, parseInvoiceNumber, receiptLinkState, type ReceiptLinkSt
 import { riyadhDay, type Day } from '@/domain/calendar';
 import type { PaymentMethod, Stage } from '@/domain/order';
 import { parseItemSnapshot } from '@/domain/order-item';
+import { paidOf, receivedPayments, type PaymentKind } from '@/domain/payment';
 import { can, canOpen } from '@/domain/roles';
 import { db } from './db';
 import { isUuid } from './ids';
@@ -98,7 +99,8 @@ export interface ReceiptPage {
     paid: number;
     /** Still owed by the customer */
     balance: number;
-    payments: { at: Date; kind: 'deposit' | 'payment' | 'refund'; method: PaymentMethod; amount: number }[];
+    /** As the customer made them: one recorded wrongly and its correction are left out (decision 348) */
+    payments: { at: Date; kind: PaymentKind; method: PaymentMethod; amount: number }[];
     documents: InvoiceDocumentData[];
   } | null;
   expiresAt: Date;
@@ -125,7 +127,7 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true } },
         branch: { select: { nameAr: true, nameEn: true, phone: true, address: true } },
         items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
-        payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { at: true, kind: true, method: true, amount: true } },
+        payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, method: true, amount: true, correctsId: true } },
       },
     });
     if (!o) return null;
@@ -133,7 +135,7 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
     const shop = { nameAr: o.tenant.nameAr, nameEn: o.tenant.nameEn, hasLogo: !!o.tenant.logoKey, isDemo: o.tenant.isDemo };
     if (state !== 'open') return { state, shop, order: null, expiresAt: link.expiresAt };
     await tx.orderLink.update({ where: { id: link.id }, data: { openedAt: now } });
-    const paid = o.payments.reduce((sum, p) => sum + p.amount, 0);
+    const paid = paidOf(o.payments);
     const promisedOn = o.promisedOn.toISOString().slice(0, 10);
     const open = !o.deliveredAt && !o.cancelledAt;
     return {
@@ -158,7 +160,7 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         total: o.total,
         paid,
         balance: (o.cancelledAt ? 0 : o.total) - paid,
-        payments: o.payments,
+        payments: receivedPayments(o.payments).map((p) => ({ at: p.at, kind: p.kind, method: p.method, amount: p.amount })),
         documents: await orderDocuments(tx, link.orderId),
       },
     };

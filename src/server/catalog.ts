@@ -13,6 +13,7 @@ import { toLatinDigits } from '@/domain/phone';
 import { can, canOpen } from '@/domain/roles';
 import { audit } from './audit';
 import { isUuid } from './ids';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, PermissionError, type Viewer } from './permissions';
 
@@ -341,7 +342,8 @@ export interface DirectGarmentInput {
 export type SaveItemResult<F extends string> =
   | { ok: true; id: string; changed: boolean }
   | { ok: false; reason: 'notFound' }
-  | { ok: false; reason: 'invalid'; problems: Partial<Record<F, ItemProblem>> };
+  | { ok: false; reason: 'invalid'; problems: Partial<Record<F, ItemProblem>> }
+  | SavedBefore<{ ok: true; id: string; changed: boolean }>;
 
 function checkNames(nameAr: string, nameEn: string | null, problems: Partial<Record<'nameAr' | 'nameEn', ItemProblem>>) {
   const ar = nameAr.trim();
@@ -363,6 +365,7 @@ export async function saveDirectGarment(
   viewer: Viewer,
   id: string | null,
   input: DirectGarmentInput,
+  send: Send | null = null,
 ): Promise<SaveItemResult<'nameAr' | 'nameEn' | 'price' | 'workDays'>> {
   assertEditPrices(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
@@ -377,7 +380,7 @@ export async function saveDirectGarment(
   if (Object.keys(problems).length || price === null || workDays === null) return { ok: false, reason: 'invalid', problems };
 
   const want = { kind: input.kind, ...names, basePrice: price, workDays, active: input.active };
-  return withTenant(viewer.tenantId, async (tx) => {
+  return saveOnce(viewer.tenantId, send, `garment:${id ?? 'new'}`, async (tx): Promise<SaveItemResult<'nameAr' | 'nameEn' | 'price' | 'workDays'>> => {
     if (id === null) {
       const last = await tx.garmentType.aggregate({ _max: { sortOrder: true } });
       const created = await tx.garmentType.create({
@@ -409,7 +412,7 @@ export interface AddOnInput {
 }
 
 /** Adds an add-on (id null) or changes one. */
-export async function saveAddOn(viewer: Viewer, id: string | null, input: AddOnInput): Promise<SaveItemResult<'nameAr' | 'nameEn' | 'price'>> {
+export async function saveAddOn(viewer: Viewer, id: string | null, input: AddOnInput, send: Send | null = null): Promise<SaveItemResult<'nameAr' | 'nameEn' | 'price'>> {
   assertEditPrices(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
   const problems: Partial<Record<'nameAr' | 'nameEn' | 'price', ItemProblem>> = {};
@@ -420,7 +423,7 @@ export async function saveAddOn(viewer: Viewer, id: string | null, input: AddOnI
   if (Object.keys(problems).length || price === null) return { ok: false, reason: 'invalid', problems };
 
   const want = { nameAr: names.nameAr, nameEn: names.nameEn, price, needsEmbroidery: input.needsEmbroidery, active: input.active };
-  return withTenant(viewer.tenantId, async (tx) => {
+  return saveOnce(viewer.tenantId, send, `addOn:${id ?? 'new'}`, async (tx): Promise<SaveItemResult<'nameAr' | 'nameEn' | 'price'>> => {
     if (id === null) {
       const last = await tx.addOn.aggregate({ _max: { sortOrder: true } });
       const created = await tx.addOn.create({ data: { ...want, code: newCode('a'), sortOrder: (last._max.sortOrder ?? 0) + 1 }, select: { id: true } });
