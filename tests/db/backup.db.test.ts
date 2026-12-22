@@ -2,10 +2,11 @@
  * Backups end to end, as an operator runs them (scripts/backup.ts, scripts/restore.ts): a backup of
  * this database, restored into a new one, gives back every shop's rows, every stored file, the guards
  * (row-level security, the app role's limits) and the messages still waiting to go; and a restore
- * refuses a database in use or a backup that changed.
+ * refuses a database in use or a backup that changed. A backup shares unchanged files with the one
+ * before, and leaves nothing half-made.
  */
 import { randomBytes } from 'node:crypto';
-import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import pg from 'pg';
@@ -15,25 +16,26 @@ import { readStoredFile, removeStoredFiles, writeStoredFile } from '../../script
 import type { FileEntry, Manifest } from '../../scripts/pg-tools';
 import { asOwner, createShop, dropShops, pnpm, tenantTables, type TestShop } from './helpers';
 
-/** The new database the backup goes into, on the same server. */
+/** The new databases the backups go into, on the same server. */
 const RESTORED = `khayt_restore_${randomBytes(4).toString('hex')}`;
-const toRestored = (url: string) => {
+const FROM_OLDER = `${RESTORED}_older`;
+const inDatabase = (name: string, url: string) => {
   const u = new URL(url);
-  u.pathname = `/${RESTORED}`;
+  u.pathname = `/${name}`;
   return u.toString();
 };
-const restoredEnv = () => ({ DATABASE_URL: toRestored(process.env.DATABASE_URL!), DATABASE_OWNER_URL: toRestored(process.env.DATABASE_OWNER_URL!) });
+const restoredEnv = (name = RESTORED) => ({ DATABASE_URL: inDatabase(name, process.env.DATABASE_URL!), DATABASE_OWNER_URL: inDatabase(name, process.env.DATABASE_OWNER_URL!) });
 
 let shop: TestShop;
 let folder = '';
 let backupDir = '';
-let created = false;
+const created: string[] = [];
 const picture = { key: '', body: randomBytes(4096) };
 let waiting: { id: string; sendAt: Date };
 
 /** A connection to the restored database, as the owner or as the app's role. */
-async function inRestored<T>(as: 'owner' | 'app', fn: (client: pg.Client) => Promise<T>): Promise<T> {
-  const env = restoredEnv();
+async function inRestored<T>(as: 'owner' | 'app', fn: (client: pg.Client) => Promise<T>, name = RESTORED): Promise<T> {
+  const env = restoredEnv(name);
   const client = new pg.Client({ connectionString: as === 'owner' ? env.DATABASE_OWNER_URL : env.DATABASE_URL });
   await client.connect();
   try {
@@ -96,7 +98,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  if (created) await asOwner((client) => client.query(`DROP DATABASE IF EXISTS ${RESTORED} WITH (FORCE)`));
+  for (const name of created) await asOwner((client) => client.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`));
   if (folder) await rm(folder, { recursive: true, force: true });
   if (shop) await dropShops([shop.tenantId]);
 });
@@ -131,12 +133,16 @@ describe('backup and restore', () => {
     expect(files.find((f) => f.key === picture.key)).toMatchObject({ bytes: picture.body.length, contentType: 'image/png' });
     expect(manifest.files.count).toBe(files.length);
 
+    // The console and the outside check read when it was made.
+    const noted = await asOwner((client) => client.query<{ at: Date }>("SELECT at FROM system_beats WHERE name = 'backup'"));
+    expect(noted.rows[0]!.at.getTime()).toBeGreaterThanOrEqual(new Date(manifest.createdAt).getTime());
+
     // The picture is lost after the backup; the restore puts it back.
     await removeStoredFiles({ keys: [picture.key] });
     expect(await readStoredFile(picture.key)).toBeNull();
 
     await asOwner((client) => client.query(`CREATE DATABASE ${RESTORED}`));
-    created = true;
+    created.push(RESTORED);
     const restore = await pnpm(['restore', backupDir], restoredEnv());
     expect(restore.out).toContain('every count as in the backup');
     expect(restore.code).toBe(0);
@@ -175,6 +181,43 @@ describe('backup and restore', () => {
     });
   });
 
+  it('shares the files that haven’t changed with the backup before, and clears what unfinished ones left', { timeout: 60_000 }, async () => {
+    expect(backupDir).not.toBe('');
+    const inside = path.join('files', ...picture.key.split('/'));
+    const damaged = { key: `shops/${shop.tenantId}/design-${randomBytes(8).toString('hex')}.png`, body: randomBytes(1024) };
+    await writeStoredFile(damaged.key, damaged.body, 'image/png');
+    const first = await pnpm(['backup', folder]);
+    expect(first.code).toBe(0);
+    const firstDir = /Backup made in (.+)/.exec(first.out)![1]!;
+    // The same picture, once on the disk; a new file has nothing to share.
+    expect((await stat(path.join(firstDir, inside))).ino).toBe((await stat(path.join(backupDir, inside))).ino);
+
+    // A copy damaged since isn't passed on. Two backups stopped halfway, long ago and just now.
+    const damagedInside = path.join('files', ...damaged.key.split('/'));
+    await writeFile(path.join(firstDir, damagedInside), 'damaged');
+    const now = new Date().toISOString().replace(/[:.]/g, '-');
+    for (const name of ['2026-01-05T01-30-00-000Z.unfinished', '2026-01-06T01-30-00-000Z', `${now}.unfinished`]) {
+      await mkdir(path.join(folder, name));
+      await writeFile(path.join(folder, name, 'database.dump'), 'half of it');
+    }
+    const second = await pnpm(['backup', folder]);
+    expect(second.code).toBe(0);
+    expect(second.out).toContain('Removed what 2 unfinished backups left.');
+    const secondDir = /Backup made in (.+)/.exec(second.out)![1]!;
+    expect((await readFile(path.join(secondDir, damagedInside))).equals(damaged.body)).toBe(true);
+    expect((await stat(path.join(secondDir, inside))).ino).toBe((await stat(path.join(backupDir, inside))).ino);
+    expect((await readdir(folder)).sort()).toEqual(['notes', 'recent', `${now}.unfinished`, ...[backupDir, firstDir, secondDir].map((dir) => path.basename(dir))].sort());
+  });
+
+  it('leaves nothing behind when it fails', { timeout: 60_000 }, async () => {
+    const before = (await readdir(folder)).sort();
+    // The app's role reads one shop at a time: a backup made with it would be partial.
+    const failed = await pnpm(['backup', folder], { DATABASE_OWNER_URL: process.env.DATABASE_URL! });
+    expect(failed.code).toBe(1);
+    expect(failed.out).not.toContain('Backup made in');
+    expect((await readdir(folder)).sort()).toEqual(before);
+  });
+
   it('refuses a database already in use, and a database file that is not the one the backup made', { timeout: 60_000 }, async () => {
     expect(backupDir).not.toBe('');
     const again = await pnpm(['restore', backupDir], restoredEnv());
@@ -191,5 +234,28 @@ describe('backup and restore', () => {
     const refused = await pnpm(['restore', changed], restoredEnv());
     expect(refused.out).toContain('checksum differs');
     expect(refused.code).toBe(1);
+  });
+
+  it('brings a backup made before an update up to this version', { timeout: 120_000 }, async () => {
+    expect(created).toContain(RESTORED);
+    // The restored copy, as the version before the signs of life had it.
+    await inRestored('owner', async (client) => {
+      await client.query('DROP TABLE system_beats');
+      await client.query("DELETE FROM _prisma_migrations WHERE migration_name LIKE '%_signs_of_life'");
+    });
+    const older = path.join(folder, 'older');
+    const backup = await pnpm(['backup', older], restoredEnv());
+    expect(backup.code).toBe(0);
+    const [made] = await readdir(older);
+
+    await asOwner((client) => client.query(`CREATE DATABASE ${FROM_OLDER}`));
+    created.push(FROM_OLDER);
+    const restore = await pnpm(['restore', path.join(older, made!)], restoredEnv(FROM_OLDER));
+    expect(restore.out).toContain('every count as in the backup');
+    expect(restore.code).toBe(0);
+    // The table the update brought, open to the app; and the shop, as it was.
+    expect((await inRestored('app', (client) => client.query<{ name: string }>('SELECT name FROM system_beats'), FROM_OLDER)).rows).toEqual([{ name: 'counting' }]);
+    const tables = ['tenants', ...(await tenantTables())];
+    expect(await inRestored('owner', (client) => shopRows(client, shop.tenantId, tables), FROM_OLDER)).toEqual(await inRestored('owner', (client) => shopRows(client, shop.tenantId, tables)));
   });
 });

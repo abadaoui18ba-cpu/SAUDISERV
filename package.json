@@ -20,7 +20,7 @@
     "test:e2e": "playwright test",
     "check": "pnpm lint && pnpm typecheck && pnpm test:unit",
     "db:setup": "tsx scripts/db-setup.ts",
-    "db:migrate": "prisma migrate deploy && tsx scripts/db-setup.ts",
+    "db:migrate": "tsx scripts/migrations.ts && prisma migrate deploy && tsx scripts/db-setup.ts",
     "db:migrate:dev": "sh -c 'prisma migrate dev \"$@\" && tsx scripts/db-setup.ts' --",
     "db:generate": "prisma generate",
     "db:seed": "tsx prisma/seed.ts",
