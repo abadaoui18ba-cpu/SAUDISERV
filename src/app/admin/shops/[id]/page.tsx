@@ -121,7 +121,7 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
                 ),
               },
               { key: 'cr', term: t('shop.crNumber'), value: detail.crNumber ? <bdi>{detail.crNumber}</bdi> : '—' },
-              { key: 'vat', term: t('shop.vatNumber'), value: detail.vatNumber ? <bdi>{detail.vatNumber}</bdi> : '—' },
+              { key: 'vat', term: t('shop.vatNumber'), value: detail.vatNumber ? <bdi>{detail.vatNumber}</bdi> : detail.noVat ? t('shop.noVat') : '—' },
               {
                 key: 'branches',
                 term: t('shop.branches'),

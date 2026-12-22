@@ -6,7 +6,7 @@
  * Prototype: pay, payfull, handover and closeday (app.js); the order's pay tab (drawer in
  * app.js); the finance view's open balances and cash close (views.js).
  */
-import type { Day } from './calendar';
+import { riyadhDay, type Day } from './calendar';
 import { isPaymentMethod, type PaymentMethod, type PieceStage } from './order';
 import { toLatinDigits } from './phone';
 
@@ -186,9 +186,17 @@ export function expectedCash(openingFloat: number, totals: Pick<DrawerTotals, 'c
   return openingFloat + totals.cashIn - totals.cashOut;
 }
 
+/** The hour (in Riyadh) a drawer's new day starts: a shop that works past midnight is still closing the evening before. */
+const DRAWER_DAY_STARTS = 5;
+
+/** The day a drawer is closed for, and a payment counts in, at a moment (decision 353). */
+export function drawerDay(at: Date): Day {
+  return riyadhDay(new Date(at.getTime() - DRAWER_DAY_STARTS * 3_600_000));
+}
+
 /** A showroom closes its drawer once a day; what is paid after that goes into the next close. */
 export function closedOn(lastClose: { day: Day } | null, today: Day): boolean {
-  return lastClose?.day === today;
+  return lastClose !== null && lastClose.day >= today;
 }
 
 /** Why the count differs from what was expected. */

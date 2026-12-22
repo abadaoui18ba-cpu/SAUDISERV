@@ -41,14 +41,15 @@ const LIST_MAX = 8;
 /** The owner's first steps, as the prototype's step cards, until done or put away. */
 async function StartHere({ viewer }: { viewer: Viewer }) {
   const progress = await setupProgress(viewer);
+  const { addressesDone } = progress;
   const steps = [
-    { key: 'profile', done: progress.profileDone, href: '/settings/shop' },
-    { key: 'addresses', done: progress.addressesDone, href: '/settings/branches' },
-    { key: 'prices', done: progress.pricesDone, href: '/settings/catalog' },
-    { key: 'team', done: progress.people > 1, href: '/settings/team/new' },
-    { key: 'workshop', done: progress.workshopDone, href: '/settings/team#tablets' },
-    { key: 'order', done: progress.orderDone, href: '/take' },
-  ] as const;
+    { key: 'profile' as const, done: progress.profileDone, href: '/settings/shop' },
+    ...(addressesDone === null ? [] : [{ key: 'addresses' as const, done: addressesDone, href: '/settings/branches' }]),
+    { key: 'prices' as const, done: progress.pricesDone, href: '/settings/catalog' },
+    { key: 'team' as const, done: progress.people > 1, href: '/settings/team/new' },
+    { key: 'workshop' as const, done: progress.workshopDone, href: '/settings/team#tablets' },
+    { key: 'order' as const, done: progress.orderDone, href: '/take' },
+  ];
   if (progress.hidden || steps.every((s) => s.done)) return null;
   const t = await getTranslations('checklist');
 
@@ -295,6 +296,7 @@ export default async function DashboardPage() {
           uncollected: { orders: uncollected.length, toCollect: uncollected.reduce((sum, o) => sum + Math.max(0, o.balance), 0) },
           designs: data.designs,
           failedMessages: data.failedMessages,
+          owedInvoices: data.owedInvoices,
           season: seasonNotice(data.today, data.ramadan),
         }}
       />
@@ -311,7 +313,9 @@ export default async function DashboardPage() {
         {board ? <LoadCard load={board.load} locale={locale} t={tp} tr={tr} /> : null}
         {sales ? (
           <Card title={t('sales.title')} titleId="sales">
-            <p className="m-0 -mt-1.5 text-[12.5px] text-muted">{t('sales.lead')}</p>
+            <p className="m-0 -mt-1.5 text-[12.5px] text-muted">
+              {t('sales.lead')} {data.vat ? t('sales.vat') : null}
+            </p>
             <SalesChart weeks={sales} locale={locale} />
           </Card>
         ) : null}

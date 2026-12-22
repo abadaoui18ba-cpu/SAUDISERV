@@ -41,6 +41,7 @@ export default async function ApprovalLinkPage({ params }: { params: Promise<{ t
         <ApprovalLink
           open={page.state === 'open'}
           design={design}
+          vat={page.shop.vat}
           approvedAt={page.approvedAt}
           expiresAt={page.expiresAt}
           changeRequest={page.changeRequest}

@@ -1,6 +1,6 @@
 /**
  * The dashboard from the shop's own data (M9), through the real service as the app's database
- * role: the day's figures, sales as invoices less credit notes in Riyadh weeks, designs waiting
+ * role: the day's figures, sales as the orders taken in Riyadh weeks, designs waiting
  * for the customer or for measurements, failed messages, today's fittings and the Ramadan dates;
  * each part for the roles that open it, and nothing from another shop.
  */
@@ -83,31 +83,6 @@ async function addOrder(s: TestShop, o: { promisedOn: Day; stage: Stage; quantit
   });
 }
 
-/** A tax invoice or credit note of the shop's first order, issued at a moment. */
-async function addInvoice(s: TestShop, type: 'invoice' | 'credit_note', total: number, issuedAt: Date): Promise<void> {
-  await withTenant(s.tenantId, async (tx) => {
-    await tx.invoice.create({
-      data: {
-        type,
-        kind: 'simplified',
-        number: await nextNumber(tx, type === 'invoice' ? 'invoice' : 'credit_note'),
-        issuedAt,
-        orderId: s.orderId,
-        branchId: s.branchId,
-        invoiceId: type === 'credit_note' ? s.invoiceId : null,
-        reason: type === 'credit_note' ? 'إرجاع' : null,
-        net: Math.round(total / 1.15),
-        vat: total - Math.round(total / 1.15),
-        total,
-        seller: {},
-        lines: [],
-        qr: 'AQ==',
-        staffId: s.staffId,
-      },
-    });
-  });
-}
-
 beforeAll(async () => {
   shop = await createShop('Dashboard');
   other = await createShop('Dashboard other');
@@ -147,22 +122,35 @@ describe('the dashboard', () => {
     expect(theirs.figures.ready.orders).toBe(0);
   });
 
-  it('adds up sales as invoices less credit notes, in Riyadh weeks from Saturday', async () => {
-    const thisWeek = weekStart(today);
-    // Friday 21:30 UTC is already Saturday in Riyadh: this week, not the last.
-    await addInvoice(shop, 'invoice', 11_500, riyadhMoment(thisWeek, '00:30'));
-    await addInvoice(shop, 'credit_note', 5_000, riyadhMoment(thisWeek, '01:00'));
-    await addInvoice(shop, 'invoice', 23_000, riyadhMoment(addDays(thisWeek, -7), '12:00'));
-    await addInvoice(shop, 'invoice', 99_000, riyadhMoment(addDays(thisWeek, -7 * 12), '12:00'));
-    await addInvoice(other, 'invoice', 50_000, riyadhMoment(thisWeek, '12:00'));
+  it('adds up sales as the orders taken, less those cancelled since, in Riyadh weeks from Saturday (decision 352)', async () => {
+    const shopA = await createShop('Dashboard sales');
+    const shopB = await createShop('Dashboard sales other');
+    try {
+      const viewer = await viewerAs(shopA, 'owner');
+      const thisWeek = weekStart(today);
+      const takenAt = async (s: TestShop, total: number, at: Date, cancelled = false) => {
+        const order = await addOrder(s, { promisedOn: today, stage: 'new', total });
+        await withTenant(s.tenantId, (tx) =>
+          tx.order.update({ where: { id: order.id }, data: { createdAt: at, ...(cancelled ? { cancelledAt: now, cancelReason: 'غيّر رأيه' } : {}) } }),
+        );
+      };
+      // Friday 21:30 UTC is already Saturday in Riyadh: this week, not the last.
+      await takenAt(shopA, 11_500, riyadhMoment(thisWeek, '00:30'));
+      await takenAt(shopA, 5_000, riyadhMoment(thisWeek, '01:00'), true);
+      await takenAt(shopA, 23_000, riyadhMoment(addDays(thisWeek, -7), '12:00'));
+      await takenAt(shopA, 99_000, riyadhMoment(addDays(thisWeek, -7 * 12), '12:00'));
+      await takenAt(shopB, 50_000, riyadhMoment(thisWeek, '12:00'));
 
-    const sales = (await getDashboard(owner, now)).sales;
-    expect(sales).toHaveLength(12);
-    expect(sales?.at(-1)).toEqual({ start: thisWeek, amount: 28_000 + 11_500 - 5_000 });
-    expect(sales?.at(-2)).toEqual({ start: addDays(thisWeek, -7), amount: 23_000 });
-    // Twelve weeks back is before the chart starts.
-    expect(sales?.reduce((sum, w) => sum + w.amount, 0)).toBe(28_000 + 11_500 - 5_000 + 23_000);
-    expect((await getDashboard(otherOwner, now)).sales?.at(-1)?.amount).toBe(28_000 + 50_000);
+      const sales = (await getDashboard(viewer, now)).sales;
+      expect(sales).toHaveLength(12);
+      // The order every test shop has was taken now, for SAR 280.
+      expect(sales?.at(-1)).toEqual({ start: thisWeek, amount: 28_000 + 11_500 });
+      expect(sales?.at(-2)).toEqual({ start: addDays(thisWeek, -7), amount: 23_000 });
+      // Twelve weeks back is before the chart starts.
+      expect(sales?.reduce((sum, w) => sum + w.amount, 0)).toBe(28_000 + 11_500 + 23_000);
+    } finally {
+      await dropShops([shopA.tenantId, shopB.tenantId]);
+    }
   });
 
   it('finds designs waiting a day for the customer, and in-progress designs without measurements', async () => {

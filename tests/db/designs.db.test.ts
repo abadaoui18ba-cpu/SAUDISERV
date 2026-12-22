@@ -138,7 +138,7 @@ afterAll(async () => {
 
 describe("the shop's catalog", () => {
   it('prices the thobe from its garment type and keeps only what the shop changed', async () => {
-    expect(await getShopCatalog(reception)).toEqual({ thobe: 28_000, kidThobe: null, prices: { 'collar.qatari': 2_500 }, off: [] });
+    expect(await getShopCatalog(reception)).toEqual({ vat: false, thobe: 28_000, kidThobe: null, prices: { 'collar.qatari': 2_500 }, off: [] });
     expect((await getCatalogSettings(owner)).garments).toEqual([
       { code: 'thobe', price: 28_000, workDays: 5 },
       { code: 'kid_thobe', price: null, workDays: null },

@@ -48,7 +48,7 @@ export function SpecRows({
 }
 
 /** The price lines and the total, VAT included (dzLines). */
-export function PriceList({ price, approved, canSetPrices }: { price: DesignPrice | null; approved: boolean; canSetPrices: boolean }) {
+export function PriceList({ price, vat, approved, canSetPrices }: { price: DesignPrice | null; vat: boolean; approved: boolean; canSetPrices: boolean }) {
   const t = useTranslations('studio');
   const tc = useTranslations('catalog');
   const locale = useLocale();
@@ -77,7 +77,7 @@ export function PriceList({ price, approved, canSetPrices }: { price: DesignPric
           </div>
         ))}
         <div className="flex justify-between gap-4 py-2 text-base font-bold">
-          <dt>{t('price.total')}</dt>
+          <dt>{t(vat ? 'price.total' : 'price.totalPlain')}</dt>
           <dd className="m-0 text-end [font-variant-numeric:tabular-nums]">{formatMoney(price.total, locale)}</dd>
         </div>
       </dl>

@@ -149,6 +149,9 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
         [...ofOrder, ...reason(after.reason)],
       );
     }
+    case 'invoice.left':
+    case 'invoice.asked':
+      return done(t(entry.action === 'invoice.left' ? 'entries.invoice.left' : 'entries.invoice.asked', { count: num(after.orders) ?? 0 }), '/finance');
     case 'cash.closed': {
       const branch = id ? names.branches[id] : undefined;
       const difference = num(after.difference) ?? 0;
@@ -348,7 +351,7 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       const fields: string[] = [];
       if (before.nameAr !== after.nameAr || (before.nameEn ?? null) !== (after.nameEn ?? null)) fields.push(t('fields.shop.name'));
       if ((before.crNumber ?? null) !== (after.crNumber ?? null)) fields.push(t('fields.shop.crNumber'));
-      if ((before.vatNumber ?? null) !== (after.vatNumber ?? null)) fields.push(t('fields.shop.vatNumber'));
+      if ((before.vatNumber ?? null) !== (after.vatNumber ?? null) || !!before.noVat !== !!after.noVat) fields.push(t('fields.shop.vatNumber'));
       return done(t('entries.shop.updated'), '/settings/shop', changed(fields));
     }
     case 'shop.logo.changed':

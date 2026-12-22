@@ -506,7 +506,7 @@ describe('sign-up', () => {
     expect(await named('خياط النور www.example.com', null)).toEqual({ ok: false, reason: 'webAddress', field: 'nameAr' });
     expect(await named('خياط النور', 'Noor tailors.example')).toEqual({ ok: false, reason: 'webAddress', field: 'nameEn' });
     const viewer = await viewerOf(owner, await newShop(owner, 'خياط النور'));
-    const profile = { nameAr: 'خياط النور', crNumber: null, vatNumber: null };
+    const profile = { nameAr: 'خياط النور', crNumber: null, vatNumber: null, noVat: false };
     expect(await updateShopProfile(viewer, { ...profile, nameEn: 'Visit https://x.co' })).toEqual({ ok: false, reason: 'webAddress', field: 'nameEn' });
     expect((await getShopProfile(viewer)).nameEn).toBe('Test shop');
     expect(await updateShopProfile(viewer, { ...profile, nameEn: 'Al Noor Tailoring Co.' })).toEqual({ ok: true });
@@ -736,7 +736,7 @@ describe('team and invitations', () => {
     await expect(
       saveBranch(deskView, null, { nameAr: 'فرع', nameEn: null, kind: 'showroom', phone: null, address: null, active: true }),
     ).rejects.toThrow(PermissionError);
-    await expect(updateShopProfile(deskView, { nameAr: 'x', nameEn: null, crNumber: null, vatNumber: null })).rejects.toThrow(
+    await expect(updateShopProfile(deskView, { nameAr: 'x', nameEn: null, crNumber: null, vatNumber: null, noVat: false })).rejects.toThrow(
       PermissionError,
     );
   });
@@ -802,7 +802,15 @@ describe('branches and shop details', () => {
     expect(await saveGarments(viewer, { thobe: { price: '250', workDays: '6' }, kid_thobe: { price: '', workDays: '' } })).toEqual({ ok: true, changed: true });
     expect((await setupProgress(viewer)).pricesDone).toBe(true);
 
-    await updateShopProfile(viewer, { nameAr: 'محل الاختبار', nameEn: 'Test shop', crNumber: '1010123456', vatNumber: '300000000000003' });
+    const profile = { nameAr: 'محل الاختبار', nameEn: 'Test shop', crNumber: '1010123456' };
+    // It says whether it is registered for VAT: with its number, or that it isn't; never both.
+    await updateShopProfile(viewer, { ...profile, vatNumber: null, noVat: false });
+    expect((await setupProgress(viewer)).profileDone).toBe(false);
+    expect(await updateShopProfile(viewer, { ...profile, vatNumber: '300000000000003', noVat: true })).toEqual({ ok: false, reason: 'vatBoth' });
+    await updateShopProfile(viewer, { ...profile, vatNumber: null, noVat: true });
+    // Not registered, it issues no tax invoice: no showroom needs an address for them.
+    expect(await setupProgress(viewer)).toMatchObject({ profileDone: true, addressesDone: null });
+    await updateShopProfile(viewer, { ...profile, vatNumber: '300000000000003', noVat: false });
     expect(await getShopProfile(viewer)).toMatchObject({ crNumber: '1010123456', vatNumber: '300000000000003' });
     expect((await setupProgress(viewer)).profileDone).toBe(true);
     // Its showroom's address, which its invoices print; a workshop needs none.
@@ -815,7 +823,7 @@ describe('branches and shop details', () => {
     expect((await setupProgress(viewer)).hidden).toBe(true);
     const log = await withTenant(tenantId, (tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'shop.updated' } }));
     expect(log.before).toMatchObject({ crNumber: null });
-    expect(log.after).toMatchObject({ crNumber: '1010123456' });
+    expect(log.after).toMatchObject({ crNumber: '1010123456', vatNumber: null, noVat: false });
   });
 });
 

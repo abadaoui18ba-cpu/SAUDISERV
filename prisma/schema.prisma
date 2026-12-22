@@ -30,6 +30,8 @@ model Tenant {
   vatNumber String?  @map("vat_number")
   /// The shop said it isn't registered for VAT (decision 350): it then has no number and issues no tax invoice
   noVat     Boolean  @default(false) @map("no_vat")
+  /// Orders taken before this need no tax invoice (decision 351): the owner said so, or the shop wasn't registered for VAT yet
+  invoicesFrom DateTime? @map("invoices_from") @db.Timestamptz(3)
   /// Storage key of the shop's logo
   logoKey   String?  @map("logo_key")
   /// Shop settings, validated by src/domain/settings.ts

@@ -1,5 +1,5 @@
 import 'server-only';
-import { riyadhDay, type Day } from '@/domain/calendar';
+import type { Day } from '@/domain/calendar';
 import { isPaymentMethod, type PaymentMethod } from '@/domain/order';
 import {
   balanceOf,
@@ -10,6 +10,7 @@ import {
   closedOn,
   CORRECTION_REASON_MAX,
   correctionLimit,
+  drawerDay,
   drawerTotals,
   expectedCash,
   isCorrectable,
@@ -146,7 +147,7 @@ export async function correctPayment(viewer: Viewer, orderId: string, paymentId:
     });
     if (!p || !isCorrectable({ kind: p.kind, corrected: p.correctedBy !== null }, { cancelled: o.cancelledAt !== null })) return { ok: false, reason: 'gone' };
     const who = { owner: canManageShop(viewer.role), own: p.staffId === viewer.staffId };
-    if (!mayCorrect(who, { day: riyadhDay(p.at), closed: p.closes.length > 0 }, riyadhDay(now))) return { ok: false, reason: 'notYours' };
+    if (!mayCorrect(who, { day: drawerDay(p.at), closed: p.closes.length > 0 }, drawerDay(now))) return { ok: false, reason: 'notYours' };
 
     const paid = await paidSoFar(tx, o.id);
     const limit = correctionLimit(o.total, paid, p.amount);
@@ -355,15 +356,28 @@ async function openPayments(tx: TenantDb, branchId: string) {
   });
 }
 
+/** The drawers to count: the open showrooms', and any other branch's with payments nobody has counted yet, such as a showroom closed since. */
+async function drawers(tx: TenantDb): Promise<BranchOption[]> {
+  const open = await showrooms(tx);
+  const uncounted = await tx.payment.groupBy({ by: ['branchId'], where: { branchId: { notIn: open.map((b) => b.id) }, closes: { none: {} } } });
+  if (!uncounted.length) return open;
+  const others = await tx.branch.findMany({
+    where: { id: { in: uncounted.map((u) => u.branchId) } },
+    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    select: { id: true, nameAr: true, nameEn: true },
+  });
+  return [...open, ...others];
+}
+
 /**
  * A showroom's drawer (the prototype's cash close): the float left at the last close, the
  * payments taken since by method, the cash that should be there, and the closes before.
  */
 export async function cashDrawer(viewer: Viewer, branchId: string | null): Promise<CashDrawer> {
   assertFinance(viewer);
-  const today = riyadhDay(new Date());
+  const today = drawerDay(new Date());
   return withTenant(viewer.tenantId, async (tx): Promise<CashDrawer> => {
-    const branches = await showrooms(tx);
+    const branches = await drawers(tx);
     const branch = branches.find((b) => b.id === branchId) ?? branches[0] ?? null;
     const empty = { cashIn: 0, cashOut: 0, mada: 0, bank: 0 };
     if (!branch) return { today, branches, branch: null, last: null, closedToday: false, openingFloat: 0, totals: empty, cash: 0, expected: 0, payments: [], history: [] };
@@ -426,12 +440,11 @@ export async function closeDay(viewer: Viewer, branchId: string, input: CloseDay
   assertFinance(viewer);
   if (!isUuid(branchId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
-  const today = riyadhDay(now);
+  const today = drawerDay(now);
   return saveOnce(viewer.tenantId, send, `close:${branchId}`, async (tx): Promise<CloseDayResult> => {
     // One close at a time per showroom.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash-close:${branchId}`}))`;
-    const branch = await tx.branch.findFirst({ where: { id: branchId, kind: 'showroom' }, select: { id: true } });
-    if (!branch) return { ok: false, reason: 'notFound' };
+    if (!(await drawers(tx)).some((b) => b.id === branchId)) return { ok: false, reason: 'notFound' };
     const last = await tx.cashClose.findFirst({ where: { branchId }, orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { day: true, kept: true } });
     if (closedOn(last ? { day: dayOf(last.day) } : null, today)) return { ok: false, reason: 'closed' };
     const rows = await openPayments(tx, branchId);

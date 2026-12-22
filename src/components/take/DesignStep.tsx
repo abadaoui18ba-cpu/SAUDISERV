@@ -223,7 +223,7 @@ export function DesignStep({
 
       <TakeFoot>
         <div className="flex items-baseline justify-between gap-3">
-          <span className="text-[12.5px] text-muted">{t('phoneOrder.design.vat')}</span>
+          <span className="text-[12.5px] text-muted">{t(catalog.vat ? 'phoneOrder.design.vat' : 'phoneOrder.design.price')}</span>
           <b className="text-2xl [font-variant-numeric:tabular-nums]">{price ? formatMoney(price.total, locale) : '–'}</b>
         </div>
         {approvedAsIs && design ? (

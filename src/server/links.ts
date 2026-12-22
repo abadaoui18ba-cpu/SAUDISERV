@@ -40,7 +40,8 @@ async function findLink(token: string): Promise<FoundLink | null> {
 
 export interface LinkPageView {
   state: ApprovalLinkState;
-  shop: { nameAr: string; nameEn: string | null; hasLogo: boolean };
+  /** `vat`: its prices include VAT (decision 350) */
+  shop: { nameAr: string; nameEn: string | null; hasLogo: boolean; vat: boolean };
   /** A phone number of the shop (E.164): the customer's branch first */
   phone: string | null;
   /**
@@ -82,7 +83,7 @@ export async function openLink(token: string): Promise<LinkPageView | null> {
         status: true,
         version: true,
         spec: true,
-        tenant: { select: { nameAr: true, nameEn: true, logoKey: true } },
+        tenant: { select: { nameAr: true, nameEn: true, logoKey: true, vatNumber: true } },
         customer: { select: { homeBranchId: true } },
         profile: { select: { name: true, birthYear: true } },
         approvals: { where: { version: link.version }, select: { approvedAt: true, snapshot: true } },
@@ -126,7 +127,7 @@ export async function openLink(token: string): Promise<LinkPageView | null> {
     const latest = requests[0];
     return {
       state,
-      shop: { nameAr: d.tenant.nameAr, nameEn: d.tenant.nameEn, hasLogo: !!d.tenant.logoKey },
+      shop: { nameAr: d.tenant.nameAr, nameEn: d.tenant.nameEn, hasLogo: !!d.tenant.logoKey, vat: d.tenant.vatNumber !== null },
       phone,
       design,
       expiresAt: link.expiresAt,

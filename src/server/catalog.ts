@@ -38,6 +38,7 @@ export async function loadCatalog(tx: TenantDb): Promise<ShopCatalog> {
     select: { code: true, basePrice: true },
   });
   const choices = await tx.catalogChoice.findMany({ select: { key: true, price: true, offered: true } });
+  const shop = await tx.tenant.findFirst({ select: { vatNumber: true } });
   const prices: Record<string, number> = {};
   const off: string[] = [];
   for (const c of choices) {
@@ -47,6 +48,7 @@ export async function loadCatalog(tx: TenantDb): Promise<ShopCatalog> {
     if (!c.offered) off.push(c.key);
   }
   return {
+    vat: !!shop?.vatNumber,
     thobe: garments.find((g) => g.code === 'thobe')?.basePrice ?? null,
     kidThobe: garments.find((g) => g.code === 'kid_thobe')?.basePrice ?? null,
     prices,

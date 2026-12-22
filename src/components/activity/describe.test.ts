@@ -93,6 +93,8 @@ const FIXTURES: Record<string, ActivityEntry> = {
   ),
   'invoice.issued': entry('invoice.issued', 'order', IDS.order, { number: 'INV-12', kind: 'simplified', total: 45_000 }),
   'invoice.credited': entry('invoice.credited', 'order', IDS.order, { number: 'CN-3', invoice: 'INV-12', total: 45_000, reason: 'Wrong size' }),
+  'invoice.left': entry('invoice.left', 'tenant', id(1), { orders: 12 }),
+  'invoice.asked': entry('invoice.asked', 'tenant', id(1), { orders: 1 }),
   'cash.closed': entry('cash.closed', 'branch', IDS.branch, {
     day: '2026-12-19',
     payments: 4,
@@ -249,6 +251,11 @@ describe('money', () => {
     expect(en('invoice.issued')).toMatchObject({ title: 'Invoice INV-12 issued: SAR 450', details: ['Order A-1042'], href: '/orders/1042' });
     expect(en('invoice.credited')).toMatchObject({ title: 'Credit note CN-3 cancels invoice INV-12: SAR 450', details: ['Order A-1042', 'Reason: Wrong size'] });
     expect(en('invoice.issued', { ...NAMES, orders: {} })).toMatchObject({ details: [], href: null });
+  });
+
+  it('says how many orders were left without a tax invoice, and when they are asked for again (decision 351)', () => {
+    expect(en('invoice.left')).toMatchObject({ title: '12 orders left without a tax invoice', details: [], href: '/finance' });
+    expect(en('invoice.asked').title).toBe('Tax invoice of 1 order asked for again');
   });
 
   it('shows a cash close with what was expected and counted, and why it differed', () => {

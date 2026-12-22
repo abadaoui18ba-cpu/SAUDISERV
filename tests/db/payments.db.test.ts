@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays, riyadhDay } from '@/domain/calendar';
+import { drawerDay } from '@/domain/payment';
 import type { Role } from '@/domain/roles';
 import { saveDirectGarment } from '@/server/catalog';
 import { cancelOrder, createOrder, getOrder, openBalances, type NewOrderInput } from '@/server/orders';
@@ -29,6 +30,8 @@ let room: string;
 let abaya: string;
 
 const today = () => riyadhDay(new Date());
+/** The day a drawer is closed for: until 5 am, the evening before (decision 353). */
+const drawerToday = () => drawerDay(new Date());
 const ABAYA = 36_000;
 const MM = { length: 1480, shoulder: 470, sleeve: 620, chest: 1120, waist: 1040, hip: 1100, neck: 410, cuff: 240, hem: 620 };
 
@@ -417,7 +420,7 @@ describe('the daily cash close', () => {
     const closed = await cashDrawer(owner, room);
     expect(closed).toMatchObject({ closedToday: true, openingFloat: 50_000, cash: 0, expected: 50_000, payments: [] });
     expect(closed.last).toMatchObject({
-      day: today(),
+      day: drawerToday(),
       openingFloat: 50_000,
       cashIn: 14_000,
       cashOut: 0,
@@ -433,7 +436,7 @@ describe('the daily cash close', () => {
     const covered = await withTenant(shop.tenantId, (tx) => tx.cashClosePayment.count({ where: { closeId: closed.last?.id } }));
     expect(covered).toBe(4);
     const log = await withTenant(shop.tenantId, (tx) => tx.auditLog.findFirst({ where: { action: 'cash.closed', entityId: room }, select: { actorId: true, after: true } }));
-    expect(log).toMatchObject({ actorId: owner.staffId, after: { day: today(), payments: 4, opening: 50_000, expected: 64_000, counted: 63_000, difference: -1_000, kept: 50_000 } });
+    expect(log).toMatchObject({ actorId: owner.staffId, after: { day: drawerToday(), payments: 4, opening: 50_000, expected: 64_000, counted: 63_000, difference: -1_000, kept: 50_000 } });
 
     // Once a day; what is paid afterwards waits for the next close, from the float left.
     expect(await closeDay(owner, room, { ...input, opening: null, counted: 50_000, cash: 0 })).toEqual({ ok: false, reason: 'closed' });
@@ -450,7 +453,7 @@ describe('the daily cash close', () => {
       tx.cashClose.create({
         data: {
           branchId: branch,
-          day: new Date(`${addDays(today(), -1)}T00:00:00.000Z`),
+          day: new Date(`${addDays(drawerToday(), -1)}T00:00:00.000Z`),
           at: new Date(Date.now() - 86_400_000),
           openingFloat: 0,
           cashIn: 2_000,
@@ -469,8 +472,21 @@ describe('the daily cash close', () => {
     expect(await cashDrawer(owner, branch)).toMatchObject({ closedToday: false, openingFloat: 2_000, cash: 10_000, expected: 12_000 });
     // The float a first close would say is not asked again.
     expect(await closeDay(owner, branch, { opening: 99_000, counted: 12_000, kept: 2_000, reason: null, cash: 10_000 })).toEqual({ ok: true, difference: 0 });
-    const close = await withTenant(shop.tenantId, (tx) => tx.cashClose.findFirstOrThrow({ where: { branchId: branch, day: new Date(`${today()}T00:00:00.000Z`) } }));
+    const close = await withTenant(shop.tenantId, (tx) => tx.cashClose.findFirstOrThrow({ where: { branchId: branch, day: new Date(`${drawerToday()}T00:00:00.000Z`) } }));
     expect(close).toMatchObject({ openingFloat: 2_000, cashIn: 10_000, expected: 12_000, counted: 12_000, difference: 0, kept: 2_000, reason: null });
+  });
+
+  it('counts what a showroom took before it was closed for good (decision 353)', async () => {
+    const branch = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'معرض أُغلق', kind: 'showroom' } }))).id;
+    await abayaOrder(branch, { amount: 10_000, method: 'cash' });
+    await withTenant(shop.tenantId, (tx) => tx.branch.update({ where: { id: branch }, data: { active: false } }));
+    const drawer = await cashDrawer(owner, branch);
+    expect(drawer).toMatchObject({ branch: { id: branch }, cash: 10_000 });
+    expect(drawer.branches.map((b) => b.id)).toContain(branch);
+    expect(await closeDay(owner, branch, { opening: null, counted: 10_000, kept: null, reason: null, cash: 10_000 })).toEqual({ ok: true, difference: 0 });
+    // Nothing is left to count there: it is no longer offered.
+    expect((await cashDrawer(owner, branch)).branches.map((b) => b.id)).not.toContain(branch);
+    expect(await closeDay(owner, branch, { opening: null, counted: 0, kept: null, reason: null, cash: 0 })).toEqual({ ok: false, reason: 'notFound' });
   });
 
   it('is for the owner, at a showroom of their own shop', async () => {

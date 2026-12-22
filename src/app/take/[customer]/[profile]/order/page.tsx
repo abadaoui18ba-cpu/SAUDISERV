@@ -88,6 +88,7 @@ export default async function TakeOrderPage({ params, searchParams }: { params: 
           today={context.today}
           settings={context.settings}
           workload={context.workload}
+          vat={context.vat}
           piece={{
             note: 'note',
             noteRequired: needsNote('design', design.garment),

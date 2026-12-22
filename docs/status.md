@@ -23,7 +23,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Fixes from the owner's testing | Done; on the live site after the server's next update |
 | The free trial and the subscription (the owner's request) | Done; on the live site after the server's next update |
 | Plans and flexible subscriptions (the owner's request) | Done; on the live site after the server's next update |
-| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | In progress: signing up, the landing page and customer messages are done |
+| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | In progress: signing up, the landing page, customer messages and money are done |
 
 ## Ready for the first campaign
 
@@ -37,6 +37,10 @@ The owner's request (December 2026): try everything as a new shop would, from th
 - **Ads opened inside Instagram, TikTok, Snapchat or Facebook**: Google's button, which can't work there, gives way to the email sign-up, and the console says which app or ad the visit came from even when the link had no tags.
 - **A new owner's first steps** now lead to the workshop and the first order, and the WhatsApp number and email address typed in the console show on the landing page and beside the email code.
 - **Customer messages**: until an SMS or WhatsApp provider is connected, Khayt writes each message and the shop sends it from its own WhatsApp with one press: on the order's page, the phone's last step, the studio, and a list on the dashboard with the most pressing first. A message says "Sent" only when someone sent it, a changed date or payment changes the waiting ones, and those nobody sent are closed after 3 days. The messages shown as sent before, which reached nobody, are put right when the server is updated.
+- **Nothing is booked twice**: when the connection drops after a press, pressing again gives the first answer back, for an order, a payment, a handover, a customer, measurements, a design, the cash close and the rest.
+- **A payment recorded wrongly can be put right**, by the owner any time and by whoever recorded it the same day; the wrong entry stays, marked, with why.
+- **VAT**: a shop that isn't registered says so once, and nothing then speaks of VAT or tax invoices. Orders that owe a tax invoice and have none are said on the dashboard and listed in Finance with what is missing, and issued together with one press.
+- **Sales** on the dashboard are the orders taken, so every shop sees them; the drawer can be closed after midnight for the evening before.
 
 **Checked**
 - Lint and typecheck clean; unit tests: 46 files, 635 tests; database tests: 25 files, 355 tests; browser tests: 148, on a computer and a phone, against a production build, with a second copy of the app where shops send their messages themselves.

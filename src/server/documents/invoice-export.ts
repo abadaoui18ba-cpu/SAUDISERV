@@ -28,11 +28,15 @@ function typeOf(doc: InvoiceDocumentData): 'simplified' | 'standard' | 'creditSi
   return doc.kind;
 }
 
-/** The list, in the owner's language, with a byte order mark so that spreadsheets read Arabic. */
+/**
+ * The list, in the owner's language, with a byte order mark so that spreadsheets read Arabic. A
+ * credit note's amounts are negative, as in Finance: the columns add up to what is due.
+ */
 function csvOf(docs: readonly InvoiceDocumentData[], t: CsvT): Uint8Array {
   const columns = ['type', 'number', 'date', 'time', 'order', 'customer', 'buyerVat', 'net', 'vat', 'total', 'original', 'reason', 'file'] as const;
   const rows = docs.map((d) => {
     const { date, time } = riyadhStamp(d.issuedAt);
+    const sign = d.type === 'credit_note' ? -1 : 1;
     return [
       t(`types.${typeOf(d)}`),
       d.number,
@@ -41,9 +45,9 @@ function csvOf(docs: readonly InvoiceDocumentData[], t: CsvT): Uint8Array {
       orderNumber(d.order.number),
       d.buyer?.name ?? '',
       d.buyer?.vatNumber ?? '',
-      sar(d.net),
-      sar(d.vat),
-      sar(d.total),
+      sar(sign * d.net),
+      sar(sign * d.vat),
+      sar(sign * d.total),
       d.credits?.number ?? '',
       d.reason ?? '',
       fileOf(d),

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
+import Link from 'next/link';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { PlanRoom } from '@/components/subscription/PlanRoom';
 import { CheckboxField, SubmitButton, TextField } from '@/components/forms/fields';
@@ -10,11 +11,13 @@ import { Icon } from '@/components/ui/Icon';
 import { addDays, WEEK } from '@/domain/calendar';
 import { formatSaudiPhone } from '@/domain/phone';
 import { PERCENT_SETTINGS, type PercentSetting } from '@/domain/settings';
+import { vatStatus } from '@/domain/shop';
 import { formatWeekday } from '@/i18n/format';
 import { localName, ltr } from '@/i18n/text';
 import { listBranches } from '@/server/branches';
 import { planUse } from '@/server/limits';
 import { getOrderSettings } from '@/server/settings';
+import { getShopProfile } from '@/server/shops';
 import { requireSection } from '@/server/viewer';
 import { saveOrderRulesAction } from '../actions';
 
@@ -36,7 +39,14 @@ const A_SUNDAY = '2026-12-20';
 /** Branches and rules: a card per branch, then the shop's rules for tax, orders and the working week. */
 export default async function BranchesPage({ searchParams }: { searchParams: Promise<{ added?: string }> }) {
   const viewer = await requireSection('settings');
-  const [t, locale, branches, rules, use] = await Promise.all([getTranslations(), getLocale(), listBranches(viewer), getOrderSettings(viewer), planUse(viewer)]);
+  const [t, locale, branches, rules, use, shop] = await Promise.all([
+    getTranslations(),
+    getLocale(),
+    listBranches(viewer),
+    getOrderSettings(viewer),
+    planUse(viewer),
+    getShopProfile(viewer),
+  ]);
   const added = (await searchParams).added === '1';
 
   return (
@@ -89,7 +99,21 @@ export default async function BranchesPage({ searchParams }: { searchParams: Pro
         })}
       </div>
       <Card title={t('branches.rules')} titleId="rules">
-        <DefinitionList items={[{ term: t('branches.vat'), value: t('branches.vatValue') }]} />
+        <DefinitionList
+          items={[
+            {
+              term: t('branches.vat'),
+              value: (
+                <>
+                  {t(`branches.vatStatus.${vatStatus(shop)}`)} ·{' '}
+                  <Link href="/settings/shop" className="font-normal text-info underline underline-offset-[3px]">
+                    {t('branches.vatChange')}
+                  </Link>
+                </>
+              ),
+            },
+          ]}
+        />
         <ActionForm action={saveOrderRulesAction} className="flex flex-col gap-4 border-t border-line pt-4">
           <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] items-start gap-4">
             {PERCENT_SETTINGS.map((setting) => (

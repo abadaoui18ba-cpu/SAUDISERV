@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasWebAddress, normalizeCrNumber, normalizeVatNumber } from './shop';
+import { hasWebAddress, normalizeCrNumber, normalizeVatNumber, vatStatus } from './shop';
 
 describe('commercial registration number', () => {
   it('takes 10 digits, Arabic digits and spaces included', () => {
@@ -11,6 +11,14 @@ describe('commercial registration number', () => {
     expect(normalizeCrNumber('101012345')).toBeNull();
     expect(normalizeCrNumber('10101234567')).toBeNull();
     expect(normalizeCrNumber('CR1010123456')).toBeNull();
+  });
+});
+
+describe('what a shop said about VAT (decision 350)', () => {
+  it('is that it is registered, by its number; that it isn’t; or nothing yet', () => {
+    expect(vatStatus({ vatNumber: '300000000000003', noVat: false })).toBe('registered');
+    expect(vatStatus({ vatNumber: null, noVat: true })).toBe('notRegistered');
+    expect(vatStatus({ vatNumber: null, noVat: false })).toBe('unsaid');
   });
 });
 

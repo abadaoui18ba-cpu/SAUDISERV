@@ -123,6 +123,11 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           <span role="status">{t('page.payments.fix.done')}</span>
         </Note>
       ) : null}
+      {query.done === 'before' ? (
+        <Note tone="late">
+          <span role="status">{(await getTranslations('forms'))('savedBefore')}</span>
+        </Note>
+      ) : null}
       {query.done === 'handed' && order.deliveredAt ? (
         <Note tone={order.balance > 0 ? 'late' : 'good'} icon="check">
           <span role="status">
@@ -546,8 +551,8 @@ async function Payments({ order, viewer, fix, locale, t }: { order: OrderView; v
     term: t('page.payments.line', { quantity: i.quantity, price: formatMoney(i.unitPrice, locale) }),
     value: i.total === 0 ? t('free') : formatMoney(i.total, locale),
   }));
+  if (order.vat) rows.push({ key: 'vat', term: t('take.form.vat'), value: formatMoney(vatIncluded(order.total), locale) });
   rows.push(
-    { key: 'vat', term: t('take.form.vat'), value: formatMoney(vatIncluded(order.total), locale) },
     { key: 'paid', term: t('page.payments.paid'), value: formatMoney(order.paid, locale) },
     {
       key: 'balance',
@@ -642,7 +647,8 @@ async function Payments({ order, viewer, fix, locale, t }: { order: OrderView; v
       ) : null}
       {order.canTakePayment && !order.cancelledAt && order.balance > 0 ? (
         <Card title={t('page.payments.recordTitle')} titleId="record-payment">
-          <PaymentForm action={recordPaymentAction.bind(null, order.id)} balance={order.balance} />
+          {/* Made again when the balance changes, so that it never proposes the one before. */}
+          <PaymentForm key={order.balance} action={recordPaymentAction.bind(null, order.id)} balance={order.balance} />
         </Card>
       ) : null}
       <InvoiceCard
@@ -872,7 +878,7 @@ function Changes({ order, open, locale, t }: { order: OrderView; open: boolean; 
     <aside aria-label={t('page.changes.title')} className="flex min-w-0 flex-col gap-4">
       {handsOver(order) ? (
         <Card title={order.delivery ? t('page.handoverForm.titleDelivery') : t('page.handoverForm.title')} titleId="hand-over">
-          <HandOverForm action={handOverAction.bind(null, order.id)} balance={order.balance} delivery={order.delivery} />
+          <HandOverForm key={order.balance} action={handOverAction.bind(null, order.id)} balance={order.balance} delivery={order.delivery} />
         </Card>
       ) : null}
       {open && order.canEdit ? (

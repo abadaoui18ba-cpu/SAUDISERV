@@ -181,6 +181,7 @@ function ScreenBody({
   const look = useMemo(() => lookOf(spec, view), [spec, view]);
   const shopName = lang === 'en' ? (shop.nameEn ?? shop.nameAr) : shop.nameAr;
   const total = price ? formatMoney(price.total, lang) : null;
+  const priceLabel = t(catalog.vat ? 'price' : 'pricePlain');
   const preset = matchingPreset(spec, PRESETS.filter((p) => presetOffered(catalog, p)));
   const listed = <G extends keyof DesignOptions>(group: G, first?: number) => {
     const all = (OPTIONS[group] as unknown as readonly DesignOptions[G][]).filter((o) => offered(catalog, key.option(group, o)));
@@ -268,7 +269,7 @@ function ScreenBody({
             ))}
           </ScreenGroup>
         ))}
-        <PriceRow label={t('price')} total={total} />
+        <PriceRow label={priceLabel} total={total} />
         {price ? null : <ScreenNote>{t('errors.noPrice')}</ScreenNote>}
         <button type="button" disabled={!price} onClick={() => setStep('sign')} className={CTA}>
           {t('like')}
@@ -281,7 +282,7 @@ function ScreenBody({
         <p className="m-0 text-[13px] font-bold text-tape">{t('approval')}</p>
         <Heading ref={heading}>{t('check')}</Heading>
         <SpecRows spec={spec} kid={asKidThobe(catalog, child)} compact />
-        <PriceRow label={t('price')} total={total} />
+        <PriceRow label={priceLabel} total={total} />
         <p id="customer-screen-sign-hint" className="m-0 text-muted">
           {t('signHint')}
         </p>

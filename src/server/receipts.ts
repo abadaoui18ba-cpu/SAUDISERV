@@ -102,6 +102,8 @@ export interface ReceiptPage {
     /** As the customer made them: one recorded wrongly and its correction are left out (decision 348) */
     payments: { at: Date; kind: PaymentKind; method: PaymentMethod; amount: number }[];
     documents: InvoiceDocumentData[];
+    /** The prices include VAT: the shop is registered for it, or it has an invoice (decision 350) */
+    vat: boolean;
   } | null;
   expiresAt: Date;
 }
@@ -124,7 +126,7 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         promisedOn: true,
         pickupCode: true,
         delivery: true,
-        tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true } },
+        tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true, vatNumber: true } },
         branch: { select: { nameAr: true, nameEn: true, phone: true, address: true } },
         items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
         payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, method: true, amount: true, correctsId: true } },
@@ -138,6 +140,7 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
     const paid = paidOf(o.payments);
     const promisedOn = o.promisedOn.toISOString().slice(0, 10);
     const open = !o.deliveredAt && !o.cancelledAt;
+    const documents = await orderDocuments(tx, link.orderId);
     return {
       state,
       shop,
@@ -161,7 +164,8 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         paid,
         balance: (o.cancelledAt ? 0 : o.total) - paid,
         payments: receivedPayments(o.payments).map((p) => ({ at: p.at, kind: p.kind, method: p.method, amount: p.amount })),
-        documents: await orderDocuments(tx, link.orderId),
+        documents,
+        vat: documents.length > 0 || o.tenant.vatNumber !== null,
       },
     };
   });

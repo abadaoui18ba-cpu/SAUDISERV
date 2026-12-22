@@ -8,6 +8,7 @@ import {
   checkPayment,
   closedOn,
   correctionLimit,
+  drawerDay,
   drawerTotals,
   expectedCash,
   isCorrectable,
@@ -188,10 +189,19 @@ describe('the cash close', () => {
     expect(expectedCash(0, { cashIn: 0, cashOut: SAR(30) })).toBe(-SAR(30));
   });
 
+  it('counts the hours after midnight with the evening before, until 5 am in Riyadh', () => {
+    expect(drawerDay(new Date('2026-12-20T20:00:00Z'))).toBe('2026-12-20'); // 23:00
+    expect(drawerDay(new Date('2026-12-20T22:30:00Z'))).toBe('2026-12-20'); // 01:30 the next day
+    expect(drawerDay(new Date('2026-12-21T01:59:59Z'))).toBe('2026-12-20'); // 04:59:59
+    expect(drawerDay(new Date('2026-12-21T02:00:00Z'))).toBe('2026-12-21'); // 05:00
+  });
+
   it('closes a showroom once a day', () => {
     expect(closedOn({ day: '2026-12-20' }, '2026-12-20')).toBe(true);
     expect(closedOn({ day: '2026-12-19' }, '2026-12-20')).toBe(false);
     expect(closedOn(null, '2026-12-20')).toBe(false);
+    // Closed by the calendar's day before the drawer's day started at 5 am: that day is closed too.
+    expect(closedOn({ day: '2026-12-21' }, '2026-12-20')).toBe(true);
   });
 
   it('needs the cash counted', () => {

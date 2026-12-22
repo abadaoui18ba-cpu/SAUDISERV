@@ -39,7 +39,7 @@ import {
 } from '@/domain/order';
 import { orderLinkExpiry, type InvoiceGap, type InvoiceKind } from '@/domain/invoice';
 import { isDelay } from '@/domain/messages';
-import { correctionLimit, isCorrectable, mayCorrect, paidOf, type PaymentKind } from '@/domain/payment';
+import { correctionLimit, drawerDay, isCorrectable, mayCorrect, paidOf, type PaymentKind } from '@/domain/payment';
 import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot } from '@/domain/order-item';
 import { can, canManageShop, canOpen } from '@/domain/roles';
 import { parseCustomerQuery } from '@/domain/search';
@@ -55,6 +55,7 @@ import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, s
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { loadSettings } from './settings';
+import { chargesVat } from './shops';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
@@ -191,6 +192,8 @@ export interface NewOrderContext {
   today: Day;
   settings: OrderSettings;
   workload: Workload;
+  /** Its prices include VAT (decision 350) */
+  vat: boolean;
   person: DesignPerson;
   /** The customer's people, to order for another of them */
   profiles: { id: string; name: string }[];
@@ -311,6 +314,7 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
       today: riyadhDay(now),
       settings,
       workload,
+      vat: await chargesVat(tx),
       person: personOf(customer, profile, now),
       profiles: customer.profiles,
       designs,
@@ -1195,9 +1199,11 @@ export interface OrderView {
   cancellable: boolean;
   /** Pieces delivered: one can be made again at no charge */
   reworkable: boolean;
+  /** Its total includes VAT: the shop is registered for it, or it has an invoice (decision 350) */
+  vat: boolean;
   /** Its invoices and credit notes, oldest first */
   invoices: InvoiceSummary[];
-  /** What stops its invoice, when one is due and it has none (empty: it can be issued now); else null */
+  /** What stops its invoice, when it owes one and has none (empty: it can be issued now); else null */
   invoiceGaps: InvoiceGap[] | null;
   /** The customer's latest link: the order's status, then its receipt */
   receiptLink: ReceiptLinkInfo | null;
@@ -1323,8 +1329,9 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
     const cancelled = o.cancelledAt !== null;
     const settings = (await loadSettings(tx)).orders;
     const invoices = await orderInvoices(tx, o.id);
-    const invoiceDue = !cancelled && o.total > 0 && !invoices.some((i) => i.type === 'invoice' && !i.creditedBy);
-    const invoiceGaps = invoiceDue ? await invoiceGapsOf(tx, viewer.tenantId, { branchId: o.branch.id, customerId: o.customer.id }) : null;
+    const invoiced = invoices.some((i) => i.type === 'invoice' && !i.creditedBy);
+    const invoiceGaps = invoiced ? null : await invoiceGapsOf(tx, { branchId: o.branch.id, customerId: o.customer.id, total: o.total, cancelled, takenAt: o.createdAt });
+    const vat = invoices.length > 0 || (await chargesVat(tx));
     // The page shows the customer's details and measurements: opening it is logged.
     await logAccess(tx, viewer, o.customer.id, 'customer.view', now);
 
@@ -1367,7 +1374,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         const may =
           can(viewer.role, 'takePayment') &&
           isCorrectable({ kind: p.kind, corrected }, { cancelled }) &&
-          mayCorrect({ owner: canManageShop(viewer.role), own: p.staffId === viewer.staffId }, { day: riyadhDay(p.at), closed: close !== null }, today);
+          mayCorrect({ owner: canManageShop(viewer.role), own: p.staffId === viewer.staffId }, { day: drawerDay(p.at), closed: close !== null }, drawerDay(now));
         return {
           id: p.id,
           at: p.at,
@@ -1402,6 +1409,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       canHandOver: can(viewer.role, 'handOver'),
       cancellable: pieces.length > 0 && canCancel({ cancelled, items: pieces }),
       reworkable: !cancelled && o.items.some((i) => i.stage === 'done'),
+      vat,
       invoices,
       invoiceGaps,
       receiptLink: await receiptLinkOf(tx, o.id, now),

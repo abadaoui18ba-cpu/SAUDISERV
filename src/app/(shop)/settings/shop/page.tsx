@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
-import { FileField, SubmitButton, TextField } from '@/components/forms/fields';
+import { CheckboxField, FileField, SubmitButton, TextField } from '@/components/forms/fields';
 import { PlanCard } from '@/components/subscription/PlanCard';
 import { Card } from '@/components/ui/Card';
 import { IMAGE_MIME, LOGO, logoVersion } from '@/domain/image';
@@ -47,6 +47,9 @@ export default async function ShopPage() {
             hint={t('shop.vatHint')}
             optional
           />
+          <div className="wide:col-span-2">
+            <CheckboxField name="noVat" label={t('shop.noVat')} hint={t('shop.noVatHint')} defaultChecked={shop.noVat} />
+          </div>
           <div className="flex flex-col gap-3 wide:col-span-2">
             <FormMessage />
             <SubmitButton className="self-start">{t('forms.save')}</SubmitButton>

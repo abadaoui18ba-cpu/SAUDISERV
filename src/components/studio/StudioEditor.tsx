@@ -484,7 +484,7 @@ export function StudioEditor(props: Props) {
 
           <div hidden={panel !== 'spec'} className="flex flex-col gap-3">
             <SpecRows spec={spec} kid={asKidThobe(catalog, person.child)} />
-            <PriceList price={price} approved={design?.status === 'approved' && !dirty} canSetPrices={canSetPrices} />
+            <PriceList price={price} vat={catalog.vat} approved={design?.status === 'approved' && !dirty} canSetPrices={canSetPrices} />
             {actions}
           </div>
 

@@ -45,10 +45,11 @@ export interface NewOrderFormProps {
   today: Day;
   settings: OrderSettings;
   workload: Workload;
+  /** Its prices include VAT: the shop is registered for it (decision 350) */
+  vat: boolean;
   piece: NewOrderPiece;
   addOns: { id: string; name: string; price: number }[];
-  /** Who it is for, at the head of the summary */
-  /** who the order is for: the person, then the customer when they differ */
+  /** Who the order is for, at the head of the summary: the person, then the customer when they differ */
   forWhom: string[];
   branches: { id: string; name: string }[];
   branchId: string | null;
@@ -72,7 +73,7 @@ export function NewOrderForm(props: NewOrderFormProps) {
   );
 }
 
-function Fields({ today, settings, workload, piece, addOns, forWhom, branches, branchId, phone = false }: NewOrderFormProps) {
+function Fields({ today, settings, workload, vat, piece, addOns, forWhom, branches, branchId, phone = false }: NewOrderFormProps) {
   const t = useTranslations('orders');
   const tf = useTranslations('forms');
   const locale = useLocale();
@@ -194,7 +195,7 @@ function Fields({ today, settings, workload, piece, addOns, forWhom, branches, b
           value={t('item', { quantity, name: piece.garmentName })}
         />
         <Row term={t('take.form.unitPrice')} value={piece.free ? t('free') : money(price.unit)} />
-        <Row term={t('take.form.vat')} value={money(vatIncluded(price.total))} />
+        {vat ? <Row term={t('take.form.vat')} value={money(vatIncluded(price.total))} /> : null}
         <Row term={t('take.form.total')} value={piece.free ? t('free') : money(price.total)} total />
       </dl>
 

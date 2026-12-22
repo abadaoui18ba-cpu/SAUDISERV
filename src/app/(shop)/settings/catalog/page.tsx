@@ -78,7 +78,10 @@ export default async function CatalogPage() {
 
   return (
     <NextIntlClientProvider messages={{ forms: messages.forms, catalogSetup: messages.catalogSetup }}>
-      <p className="m-0 max-w-[70ch] text-muted">{t('lead')}</p>
+      <p className="m-0 max-w-[70ch] text-muted">
+        {catalog.vat ? `${t('vat')} ` : null}
+        {t('lead')}
+      </p>
 
       <Card title={t('garments.title')}>
         <p className="m-0 text-muted">{t('garments.lead')}</p>

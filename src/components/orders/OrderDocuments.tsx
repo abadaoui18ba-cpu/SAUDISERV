@@ -106,7 +106,7 @@ export async function CustomerLinkCard({ order, send, stop }: { order: OrderView
   return (
     <Card title={t('title')} titleId="receipt-link-title">
       <p className="m-0">{status}</p>
-      <p className="m-0 text-[12.5px] text-muted">{order.deliveredAt ? t('showsReceipt') : t('shows')}</p>
+      <p className="m-0 text-[12.5px] text-muted">{t(!order.deliveredAt ? 'shows' : order.vat ? 'showsReceipt' : 'showsReceiptPlain')}</p>
       {link?.openedAt && link.state === 'open' ? <p className="m-0 text-[12.5px] text-muted">{t('opened', { date: formatDateTime(link.openedAt, locale) })}</p> : null}
       {!order.customer.mobile ? (
         <p className="m-0 text-[12.5px] text-muted">{t('noMobile')}</p>

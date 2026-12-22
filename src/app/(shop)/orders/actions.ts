@@ -344,6 +344,15 @@ export async function bookOfferedFittingAction(orderId: string, day: string, _: 
 
 /* ---------- money ---------- */
 
+/**
+ * The first send was saved, its answer never came, and the form was changed before it was sent
+ * again (src/server/once.ts). The form may be gone from the page by now, so the page says it.
+ */
+function savedBefore(number: number, tab?: 'payments'): never {
+  ordersChanged();
+  redirect(`/orders/${number}?${tab ? `tab=${tab}&` : ''}done=before`);
+}
+
 /** A payment after the deposit, up to the balance; the page then says it was recorded. */
 export async function recordPaymentAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await mayDo('takePayment');
@@ -359,8 +368,7 @@ export async function recordPaymentAction(orderId: string, _: FormState, formDat
   if (!result.ok) {
     switch (result.reason) {
       case 'savedBefore':
-        ordersChanged();
-        return form.savedBefore();
+        savedBefore(result.saved.number, 'payments');
       case 'amount':
         form.fail('amount', t('page.payments.errors.amount'));
         return form.refused();
@@ -398,8 +406,7 @@ export async function correctPaymentAction(orderId: string, paymentId: string, _
   if (!result.ok) {
     switch (result.reason) {
       case 'savedBefore':
-        ordersChanged();
-        return form.savedBefore();
+        savedBefore(result.saved.number, 'payments');
       case 'amount':
         form.fail('amount', t('page.payments.fix.errors.amount'));
         return form.refused();
@@ -440,8 +447,7 @@ export async function handOverAction(orderId: string, _: FormState, formData: Fo
   if (!result.ok) {
     switch (result.reason) {
       case 'savedBefore':
-        ordersChanged();
-        return form.savedBefore();
+        savedBefore(result.saved.number);
       case 'code':
         form.fail('code', t('page.handoverForm.errors.wrongCode'));
         return form.refused();

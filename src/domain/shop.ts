@@ -17,6 +17,17 @@ export function normalizeVatNumber(input: string): string | null {
   return /^3\d{13}3$/.test(digits) ? digits : null;
 }
 
+/**
+ * What a shop said about VAT (decision 350): that it is registered, by giving its number; that it
+ * isn't; or nothing yet. Only a registered shop's prices include VAT, and only it issues tax invoices.
+ */
+export type VatStatus = 'registered' | 'notRegistered' | 'unsaid';
+
+export function vatStatus(shop: { vatNumber: string | null; noVat: boolean }): VatStatus {
+  if (shop.vatNumber) return 'registered';
+  return shop.noVat ? 'notRegistered' : 'unsaid';
+}
+
 /** Longest shop, branch or person name we accept. */
 export const NAME_MAX = 80;
 

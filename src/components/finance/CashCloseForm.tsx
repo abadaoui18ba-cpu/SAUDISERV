@@ -67,7 +67,7 @@ export function CashCloseForm({ action, cash, opening, kept }: { action: FormAct
           {t('columns.difference')}: <bdi>{signedMoney(difference, locale)}</bdi>
         </p>
       ) : null}
-      <TextArea name="reason" label={t('reason')} hint={t('reasonHint')} optional maxLength={CLOSE_REASON_MAX} rows={2} />
+      <TextArea name="reason" label={t('reason')} hint={t('reasonHint')} optional={!difference} maxLength={CLOSE_REASON_MAX} rows={2} />
       <SubmitButton className="self-start">
         <Icon name="check" size={16} />
         {t('submit')}

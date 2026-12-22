@@ -1,7 +1,7 @@
 import 'server-only';
 import { checkLogo, IMAGE_EXTENSION, IMAGE_MIME, type LogoCheck } from '@/domain/image';
 import { WORKSHOP_ROLES } from '@/domain/roles';
-import { FIRST_BRANCH, hasWebAddress, MAX_SHOPS_PER_PERSON } from '@/domain/shop';
+import { FIRST_BRANCH, hasWebAddress, MAX_SHOPS_PER_PERSON, vatStatus } from '@/domain/shop';
 import { trialEndsFrom } from '@/domain/subscription';
 import { audit } from './audit';
 import { uuidv7 } from './ids';
@@ -76,6 +76,7 @@ export interface ShopProfile {
   nameEn: string | null;
   crNumber: string | null;
   vatNumber: string | null;
+  noVat: boolean;
   logoKey: string | null;
   isDemo: boolean;
 }
@@ -84,7 +85,7 @@ export async function getShopProfile(viewer: Viewer): Promise<ShopProfile> {
   return withTenant(viewer.tenantId, async (tx) => {
     const shop = await tx.tenant.findUniqueOrThrow({
       where: { id: viewer.tenantId },
-      select: { nameAr: true, nameEn: true, crNumber: true, vatNumber: true, logoKey: true, isDemo: true },
+      select: { nameAr: true, nameEn: true, crNumber: true, vatNumber: true, noVat: true, logoKey: true, isDemo: true },
     });
     return shop;
   });
@@ -95,21 +96,37 @@ export interface ShopProfileInput {
   nameEn: string | null;
   crNumber: string | null;
   vatNumber: string | null;
+  /** The shop isn't registered for VAT (decision 350): only without a number */
+  noVat: boolean;
 }
 
-export async function updateShopProfile(viewer: Viewer, input: ShopProfileInput): Promise<{ ok: true } | NameWithLink> {
+export type UpdateShopResult = { ok: true } | NameWithLink | { ok: false; reason: 'vatBoth' };
+
+/**
+ * The shop's names, registration and VAT. A shop that wasn't registered for VAT and gives its
+ * number starts issuing tax invoices from then: the orders taken before owe none (decision 351).
+ */
+export async function updateShopProfile(viewer: Viewer, input: ShopProfileInput): Promise<UpdateShopResult> {
   assertCanManageShop(viewer);
   const link = webAddressIn(input.nameAr, input.nameEn);
   if (link) return link;
+  if (input.noVat && input.vatNumber) return { ok: false, reason: 'vatBoth' };
   await withTenant(viewer.tenantId, async (tx) => {
     const before = await tx.tenant.findUniqueOrThrow({
       where: { id: viewer.tenantId },
-      select: { nameAr: true, nameEn: true, crNumber: true, vatNumber: true },
+      select: { nameAr: true, nameEn: true, crNumber: true, vatNumber: true, noVat: true },
     });
-    await tx.tenant.update({ where: { id: viewer.tenantId }, data: input });
+    const registers = vatStatus(before) === 'notRegistered' && vatStatus(input) === 'registered';
+    await tx.tenant.update({ where: { id: viewer.tenantId }, data: { ...input, ...(registers ? { invoicesFrom: new Date() } : {}) } });
     await audit(tx, { actorId: viewer.staffId, action: 'shop.updated', entity: 'tenant', entityId: viewer.tenantId, before, after: { ...input } });
   });
   return { ok: true };
+}
+
+/** Whether the shop's prices include VAT (decision 350), inside its transaction. */
+export async function chargesVat(tx: TenantDb): Promise<boolean> {
+  const shop = await tx.tenant.findFirstOrThrow({ select: { vatNumber: true } });
+  return shop.vatNumber !== null;
 }
 
 export type LogoResult = { ok: true } | { ok: false; reason: Extract<LogoCheck, { ok: false }>['reason'] | 'storage' };
@@ -182,8 +199,8 @@ export interface SetupProgress {
   profileDone: boolean;
   /** The thobe has a price, so the studio can price designs. */
   pricesDone: boolean;
-  /** Every showroom has the address its tax invoices print. */
-  addressesDone: boolean;
+  /** Every showroom has the address its tax invoices print; null when the shop isn't registered for VAT, so issues none. */
+  addressesDone: boolean | null;
   branches: number;
   people: number;
   joined: number;
@@ -201,7 +218,7 @@ const settingsOf = (value: unknown): Record<string, unknown> =>
 export async function setupProgress(viewer: Viewer): Promise<SetupProgress> {
   return withTenant(viewer.tenantId, async (tx) => {
     // A transaction is one connection: its queries run one after another.
-    const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { crNumber: true, vatNumber: true, settings: true } });
+    const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { crNumber: true, vatNumber: true, noVat: true, settings: true } });
     const thobes = await tx.garmentType.count({ where: { code: 'thobe', active: true } });
     const branches = await tx.branch.count({ where: { active: true } });
     const withoutAddress = await tx.branch.count({ where: { active: true, kind: 'showroom', OR: [{ address: null }, { address: '' }] } });
@@ -213,9 +230,9 @@ export async function setupProgress(viewer: Viewer): Promise<SetupProgress> {
     const tablets = withPin ? await tx.workshopDevice.count({ where: { expiresAt: { gt: new Date() } } }) : 0;
     const orders = await tx.order.findFirst({ select: { id: true } });
     return {
-      profileDone: !!shop.crNumber && !!shop.vatNumber,
+      profileDone: !!shop.crNumber && vatStatus(shop) !== 'unsaid',
       pricesDone: thobes > 0,
-      addressesDone: withoutAddress === 0,
+      addressesDone: vatStatus(shop) === 'notRegistered' ? null : withoutAddress === 0,
       branches,
       people,
       joined,

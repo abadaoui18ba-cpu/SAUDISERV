@@ -458,7 +458,12 @@
     "edit": "Edit",
     "rules": "Rules",
     "vat": "VAT",
-    "vatValue": "15%, included in prices",
+    "vatStatus": {
+      "registered": "15%, included in prices",
+      "notRegistered": "The shop isn’t registered for VAT",
+      "unsaid": "Not said yet"
+    },
+    "vatChange": "Shop details",
     "backToBranches": "Branches and rules",
     "form": {
       "nameAr": "Branch name in Arabic",
@@ -485,6 +490,8 @@
     "crHint": "10 digits.",
     "vat": "VAT number",
     "vatHint": "15 digits, shown on tax invoices.",
+    "noVat": "The shop isn’t registered for VAT",
+    "noVatHint": "Its prices are then shown without VAT, and it issues no tax invoices.",
     "demo": "This is a demo shop; all its data is invented.",
     "logo": "Logo",
     "logoAlt": "{name} logo",
@@ -500,7 +507,8 @@
       "logoTooBig": "The image is larger than {mb} MB.",
       "logoNotImage": "The logo must be a PNG, JPEG or WebP image.",
       "logoDimensions": "Each side of the image must be between {min} and {max} pixels.",
-      "storage": "The image couldn’t be saved just now. Try again in a moment."
+      "storage": "The image couldn’t be saved just now. Try again in a moment.",
+      "vatBoth": "A shop with a VAT number is registered: empty the number, or untick this."
     }
   },
   "account": {
@@ -554,7 +562,7 @@
     "hide": "Hide this list",
     "profile": {
       "title": "Shop details",
-      "body": "Commercial registration and VAT numbers, for tax invoices.",
+      "body": "Commercial registration and VAT numbers, for tax invoices. Not registered for VAT? Say so there.",
       "action": "Complete the details"
     },
     "addresses": {
@@ -1020,6 +1028,7 @@
     "price": {
       "title": "Price",
       "total": "Total, VAT included",
+      "totalPlain": "Total",
       "monogram": "Monogram {text}",
       "none": "No price yet: the owner sets the thobe price in Settings.",
       "setPrices": "Set prices",
@@ -1113,6 +1122,7 @@
       "style": "Style",
       "colour": "Colour",
       "price": "Price, VAT included",
+      "pricePlain": "Price",
       "like": "I like it. Approve",
       "approval": "Approval",
       "check": "Please check, then sign",
@@ -1216,7 +1226,8 @@
     }
   },
   "catalogSetup": {
-    "lead": "Prices include VAT. What you switch off, the studio stops offering; a design that uses it has to be changed before it is sent.",
+    "lead": "What you switch off, the studio stops offering; a design that uses it has to be changed before it is sent.",
+    "vat": "Prices include VAT.",
     "saved": "Saved. Designs not yet approved show the new prices; approved designs keep theirs.",
     "unchanged": "Nothing changed.",
     "offer": "Offer",
@@ -1705,7 +1716,8 @@
           "gaps": "Something the invoice needs is still missing.",
           "cancelled": "This order is cancelled.",
           "free": "Nothing is charged on this order, so it has no invoice.",
-          "invoiced": "This order already has its invoice."
+          "invoiced": "This order already has its invoice.",
+          "notOwed": "This order needs no tax invoice."
         }
       },
       "receipt": {
@@ -1733,6 +1745,7 @@
         },
         "shows": "The link shows the customer where the order stands, the pickup code once it’s ready, and the balance.",
         "showsReceipt": "The link shows the customer the receipt: the pieces, the payments and the tax invoice.",
+        "showsReceiptPlain": "The link shows the customer the receipt: the pieces and the payments.",
         "made": "Made on {date}. It opens until {until}.",
         "make": "Make the link",
         "makeAgain": "Make a new link",
@@ -1957,6 +1970,7 @@
   },
   "finance": {
     "lead": "Tax invoices, balances still to collect, and each showroom’s daily cash close.",
+    "leadPlain": "Balances still to collect, and each showroom’s daily cash close.",
     "tabs": {
       "label": "Finance",
       "invoices": "Invoices",
@@ -2008,7 +2022,7 @@
       "reason": "Reason for a difference",
       "reasonHint": "A difference is logged with your name and a reason.",
       "submit": "Close the day",
-      "closedToday": "Today’s drawer was closed at {time} by {name}. Payments taken now go into tomorrow’s close.",
+      "closedToday": "Today’s drawer was closed at {time} by {name}. Payments taken now go into the next close.",
       "done": "Day closed and logged.",
       "doneDifference": "Day closed with a difference of {amount}, logged with your name and the reason.",
       "payments": "Payments since the last close",
@@ -2072,8 +2086,8 @@
       },
       "deleted": "Deleted customer",
       "none": "No invoice this month.",
-      "noVat": "Tax invoices need the shop’s VAT number.",
-      "addVat": "Add it in Setup",
+      "noVat": "Is the shop registered for VAT? Its tax invoices need its VAT number.",
+      "addVat": "Answer in the shop’s details",
       "csv": "Download the list (CSV)",
       "zip": "Download the PDFs (ZIP)",
       "exportHint": "Every invoice and credit note of the month, for your accountant and your records. The PDFs take a moment for a busy month.",
@@ -2098,6 +2112,25 @@
         "creditSimplified": "Simplified credit note",
         "creditStandard": "Credit note"
       }
+    },
+    "owedInvoices": {
+      "title": "Orders without a tax invoice",
+      "sum": "{count, plural, one {# order, {total}.} other {# orders, {total} in all.}}",
+      "unsaid": "Is the shop registered for VAT? If it is, add its VAT number, then issue their invoices here. If it isn’t, say so: they then need none.",
+      "answer": "Open the shop’s details",
+      "missing": "What is missing:",
+      "address": "The address of {name}: {count, plural, one {# order waits for it} other {# orders wait for it}}",
+      "add": "Add it",
+      "ready": "{count, plural, one {# invoice can be issued now, dated today.} other {# invoices can be issued now, each dated today.}}",
+      "issue": "Issue the tax invoices",
+      "more": "and {count} more",
+      "issuedNow": "The tax invoices are issued, dated today: they are in the list below.",
+      "noneIssued": "No invoice was issued: reload the page to see what is left.",
+      "leaveTitle": "They don’t need one",
+      "leaveBody": "For orders from before the shop was registered for VAT, or invoiced outside Khayt. They leave this list; the orders taken from now on get their invoices as usual.",
+      "leave": "Leave them without one",
+      "left": "{count, plural, one {# order from before {date} was left without a tax invoice.} other {# orders from before {date} were left without a tax invoice.}}",
+      "askAgain": "List them again"
     }
   },
   "invoiceDocument": {
@@ -2497,6 +2530,7 @@
       "colour": "Colour",
       "cloth": "Cloth",
       "vat": "VAT included",
+      "price": "Price",
       "show": "Show the customer",
       "toOrder": "Continue to the order",
       "unsaved": "Nothing is kept until the customer approves on the screen.",
@@ -2584,6 +2618,14 @@
         "body": "In the last {days} days. The outbox says why, and sends them again.",
         "action": "Open the outbox"
       },
+      "invoices": {
+        "title": "{count, plural, one {# order has no tax invoice} other {# orders have no tax invoice}}",
+        "unsaid": "Is the shop registered for VAT? Add its VAT number, or say that it isn’t registered.",
+        "ready": "Everything they need is there now: issue them together, dated today.",
+        "missing": "An address is missing: a showroom’s or a company’s. Finance says which.",
+        "shop": "Open the shop’s details",
+        "action": "Open Finance"
+      },
       "ramadan": {
         "title": "{days, plural, one {Ramadan starts tomorrow} other {Ramadan is about # days away}}",
         "body": "Thobe orders rise before Eid al-Fitr. Decide the last day you take orders for Eid, and tell customers early."
@@ -2626,7 +2668,8 @@
     },
     "sales": {
       "title": "Sales, last 12 weeks (SAR)",
-      "lead": "Tax invoices less credit notes, VAT included, in weeks from Saturday.",
+      "lead": "The orders taken, less those cancelled since, in weeks from Saturday.",
+      "vat": "VAT included.",
       "chart": "Sales per week for the last 12 weeks, this week last",
       "week": "Week of {date}",
       "thisWeek": "This week",
@@ -2692,7 +2735,9 @@
       },
       "invoice": {
         "issued": "Invoice {invoice} issued: {total}",
-        "credited": "Credit note {note} cancels invoice {invoice}: {total}"
+        "credited": "Credit note {note} cancels invoice {invoice}: {total}",
+        "left": "{count, plural, one {# order left without a tax invoice} other {# orders left without a tax invoice}}",
+        "asked": "{count, plural, one {Tax invoice of # order asked for again} other {Tax invoices of # orders asked for again}}"
       },
       "cash": {
         "closed": "Cash closed at {branch} for {day}"
@@ -3626,6 +3671,7 @@
       "state": "State",
       "crNumber": "Commercial registration",
       "vatNumber": "VAT number",
+      "noVat": "Not registered",
       "owner": "Owner",
       "branches": "Branches",
       "figures": "The shop’s figures",

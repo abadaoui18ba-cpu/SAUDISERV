@@ -27,6 +27,7 @@ type Panel = 'sign' | 'change';
 export function ApprovalLink({
   open,
   design,
+  vat,
   approvedAt,
   expiresAt,
   changeRequest,
@@ -37,6 +38,8 @@ export function ApprovalLink({
   /** Waiting for the customer's answer; otherwise approved */
   open: boolean;
   design: Shown;
+  /** The shop's prices include VAT */
+  vat: boolean;
   approvedAt: Date | null;
   expiresAt: Date;
   changeRequest: LinkPageView['changeRequest'];
@@ -251,6 +254,7 @@ export function ApprovalLink({
       heading={heading}
       lead={lead}
       price={design.price ? formatMoney(design.price.total, locale) : null}
+      vat={vat}
       signature={approved ? signature : null}
       before={waiting ? <Asked request={changeRequest} /> : null}
       after={waiting ? <WorksUntil date={expiresAt} /> : null}
@@ -270,6 +274,7 @@ function Layout({
   heading,
   lead,
   price,
+  vat,
   signature,
   before,
   after,
@@ -283,6 +288,7 @@ function Layout({
   heading: string;
   lead: ReactNode;
   price: string | null;
+  vat: boolean;
   /** Just drawn on this page */
   signature: string | null;
   before: ReactNode;
@@ -330,7 +336,7 @@ function Layout({
         {before}
         <SpecRows spec={design.spec} kid={design.kid} />
         <div className="flex items-baseline justify-between gap-3 border-t border-line pt-3">
-          <span className="text-muted">{ts('screen.price')}</span>
+          <span className="text-muted">{ts(vat ? 'screen.price' : 'screen.pricePlain')}</span>
           <b className="text-[28px] [font-variant-numeric:tabular-nums]">{price ?? '–'}</b>
         </div>
         {children}

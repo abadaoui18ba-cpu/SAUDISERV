@@ -238,7 +238,7 @@ describe('tax invoices (rule 10)', () => {
     await withTenant(shop.tenantId, (tx) => tx.tenant.update({ where: { id: shop.tenantId }, data: { vatNumber: null } }));
     try {
       expect((await getOrder(owner, String(o.number)))?.invoiceGaps).toEqual(['vatNumber', 'address']);
-      expect((await invoiceMonth(owner, null)).hasVatNumber).toBe(false);
+      expect((await invoiceMonth(owner, null)).vat).toBe('unsaid');
     } finally {
       await withTenant(shop.tenantId, (tx) => tx.tenant.update({ where: { id: shop.tenantId }, data: { vatNumber: VAT_NUMBER } }));
     }
@@ -325,7 +325,7 @@ describe('the month’s invoices in Finance', () => {
     await expect(invoiceMonth(reception, null)).rejects.toBeInstanceOf(PermissionError);
     await expect(monthDocuments(reception, today().slice(0, 7))).rejects.toBeInstanceOf(PermissionError);
     const month = await invoiceMonth(owner, null);
-    expect(month).toMatchObject({ month: today().slice(0, 7), hasVatNumber: true });
+    expect(month).toMatchObject({ month: today().slice(0, 7), vat: 'registered' });
     expect(month.months[0]).toBe(month.month);
 
     const invoices = month.rows.filter((r) => r.type === 'invoice');

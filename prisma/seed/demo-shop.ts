@@ -809,6 +809,7 @@ type SeedTx = Prisma.TransactionClient;
 async function seedDesigns(tx: SeedTx, staffIds: Map<string | undefined, string>, now: number): Promise<void> {
   const garments = await tx.garmentType.findMany({ where: { tenantId: DEMO_TENANT_ID, code: { in: ['thobe', 'kid_thobe'] } } });
   const catalog: ShopCatalog = {
+    vat: true,
     thobe: garments.find((g) => g.code === 'thobe')?.basePrice ?? null,
     kidThobe: garments.find((g) => g.code === 'kid_thobe')?.basePrice ?? null,
     prices: Object.fromEntries(demoCatalog.map((c) => [c.key, c.price])),

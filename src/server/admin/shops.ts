@@ -213,6 +213,8 @@ export interface ShopDetail {
   shop: AdminShop;
   crNumber: string | null;
   vatNumber: string | null;
+  /** The shop said it isn't registered for VAT (decision 350) */
+  noVat: boolean;
   /** Why Khayt's team paused it, while it is paused (only the console shows it) */
   pausedReason: string | null;
   branchNames: { nameAr: string; nameEn: string | null; active: boolean }[];
@@ -226,7 +228,7 @@ export async function shopDetail(shopId: string): Promise<ShopDetail | null> {
   const [shop] = await figures(shopId);
   if (!shop) return null;
   const inside = await withTenant(shopId, async (tx) => {
-    const facts = await tx.tenant.findUnique({ where: { id: shopId }, select: { crNumber: true, vatNumber: true, suspendedReason: true } });
+    const facts = await tx.tenant.findUnique({ where: { id: shopId }, select: { crNumber: true, vatNumber: true, noVat: true, suspendedReason: true } });
     const branches = await tx.branch.findMany({ select: { nameAr: true, nameEn: true, active: true }, orderBy: [{ active: 'desc' }, { createdAt: 'asc' }] });
     const team = await tx.staff.findMany({
       select: {
@@ -252,6 +254,7 @@ export async function shopDetail(shopId: string): Promise<ShopDetail | null> {
     shop,
     crNumber: inside.facts?.crNumber ?? null,
     vatNumber: inside.facts?.vatNumber ?? null,
+    noVat: inside.facts?.noVat ?? false,
     pausedReason: shop.suspendedAt ? (inside.facts?.suspendedReason ?? null) : null,
     branchNames: inside.branches,
     team: inside.team.map((m) => ({

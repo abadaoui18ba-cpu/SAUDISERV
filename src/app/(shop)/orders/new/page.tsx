@@ -446,6 +446,7 @@ async function PriceStep({ context, design, garment, rework, locale, t }: Chosen
       today={context.today}
       settings={context.settings}
       workload={context.workload}
+      vat={context.vat}
       piece={piece}
       addOns={garment ? context.addOns.map((a) => ({ id: a.id, name: localName(locale, a.nameAr, a.nameEn), price: a.price })) : []}
       forWhom={person.profileName === person.customerName ? [person.customerName] : [person.profileName, person.customerName]}

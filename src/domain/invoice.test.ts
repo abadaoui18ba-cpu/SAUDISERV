@@ -5,6 +5,7 @@ import {
   invoiceGaps,
   invoiceKind,
   invoiceNumber,
+  owesInvoice,
   parseInvoiceNumber,
   qrTimestamp,
   readZatcaQr,
@@ -24,6 +25,28 @@ const line = (unitPrice: number, quantity = 1, extra: Partial<InvoiceLineInput> 
   unitPrice,
   total: unitPrice * quantity,
   ...extra,
+});
+
+describe('which orders owe a tax invoice (decision 351)', () => {
+  const takenAt = new Date('2026-11-10T09:00:00Z');
+  const order = { total: SAR(280), cancelled: false, takenAt };
+  const shop = { vat: 'registered' as const, invoicesFrom: null };
+
+  it('every order that charges something, unless it was cancelled', () => {
+    expect(owesInvoice(order, shop)).toBe(true);
+    expect(owesInvoice({ ...order, cancelled: true }, shop)).toBe(false);
+    expect(owesInvoice({ ...order, total: 0 }, shop)).toBe(false);
+  });
+
+  it('while the shop hasn’t said that it isn’t registered for VAT', () => {
+    expect(owesInvoice(order, { ...shop, vat: 'unsaid' })).toBe(true);
+    expect(owesInvoice(order, { ...shop, vat: 'notRegistered' })).toBe(false);
+  });
+
+  it('and from the moment the shop’s invoices start', () => {
+    expect(owesInvoice(order, { ...shop, invoicesFrom: takenAt })).toBe(true);
+    expect(owesInvoice(order, { ...shop, invoicesFrom: new Date(takenAt.getTime() + 1) })).toBe(false);
+  });
 });
 
 describe('invoice numbers', () => {

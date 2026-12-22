@@ -90,7 +90,10 @@ export default async function ReceiptLinkPage({ params, searchParams }: { params
       <div className="grid items-start gap-4 wide:grid-cols-2">
         <Card title={order.deliveredAt ? t('title') : t('items')} titleId="receipt-items">
           <DefinitionList items={rows} />
-          <p className="m-0 text-[12.5px] text-muted">{order.cancelledAt ? null : order.balance <= 0 ? `${t('settled')} ` : null}{t('vatIncluded')}</p>
+          <p className="m-0 text-[12.5px] text-muted empty:hidden">
+            {order.cancelledAt || order.balance > 0 ? null : `${t('settled')} `}
+            {order.vat ? t('vatIncluded') : null}
+          </p>
         </Card>
         <div className="flex flex-col gap-4">
           {order.documents.length ? (

@@ -8,6 +8,7 @@ import { parsePrice } from '@/domain/catalog';
 import { CLOSE_REASON_MAX, type CloseField } from '@/domain/payment';
 import { canOpen } from '@/domain/roles';
 import { FormReader } from '@/server/form';
+import { issueOwedInvoices, leaveWithoutInvoices } from '@/server/invoices';
 import { closeDay } from '@/server/payments';
 import { requireViewer } from '@/server/viewer';
 
@@ -40,8 +41,9 @@ export async function closeDayAction(branchId: string, cash: number, _: FormStat
   if (!result.ok) {
     switch (result.reason) {
       case 'savedBefore':
+        // The day is closed now, so the form is gone: the page says it.
         revalidatePath('/', 'layout');
-        return form.savedBefore();
+        redirect(`/finance?tab=cash&branch=${branchId}&done=before`);
       case 'invalid': {
         const text: Record<CloseField, string> = { opening: t('errors.opening'), counted: t('errors.counted'), kept: t('errors.kept'), reason: t('errors.reason') };
         for (const [field, problem] of Object.entries(result.problems) as [CloseField, string][]) {
@@ -60,4 +62,22 @@ export async function closeDayAction(branchId: string, cash: number, _: FormStat
   }
   revalidatePath('/', 'layout');
   redirect(`/finance?tab=cash&branch=${branchId}&done=closed`);
+}
+
+/** Issues the tax invoices of the orders that have none and miss nothing (decision 351). Pressed twice, it issues each once. */
+export async function issueOwedInvoicesAction(_: FormState): Promise<FormState> {
+  const viewer = await requireViewer();
+  if (!canOpen(viewer.role, 'finance')) return { status: 'error', message: (await getTranslations('forms'))('notAllowed') };
+  const { issued } = await issueOwedInvoices(viewer);
+  revalidatePath('/', 'layout');
+  redirect(`/finance?done=${issued ? 'issued' : 'none'}`);
+}
+
+/** The orders without a tax invoice so far need none, or are listed again. */
+export async function leaveWithoutInvoicesAction(leave: boolean, _: FormState): Promise<FormState> {
+  const viewer = await requireViewer();
+  if (!canOpen(viewer.role, 'finance')) return { status: 'error', message: (await getTranslations('forms'))('notAllowed') };
+  await leaveWithoutInvoices(viewer, leave);
+  revalidatePath('/', 'layout');
+  redirect('/finance');
 }

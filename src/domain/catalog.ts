@@ -178,17 +178,19 @@ export function isCatalogKey(value: string): boolean {
 
 /** A shop's prices and offer, as the studio uses them. */
 export interface ShopCatalog {
-  /** Price of a thobe in halalas, VAT included; null until the shop sets it. */
+  /** The prices include VAT: the shop is registered for it (decision 350) */
+  vat: boolean;
+  /** Price of a thobe in halalas, with the VAT where there is one; null until the shop sets it. */
   thobe: number | null;
   /** Price of a boy's thobe; null means boys pay the thobe price. */
   kidThobe: number | null;
-  /** Extra charge per key in halalas, VAT included; a key not listed costs nothing extra. */
+  /** Extra charge per key in halalas, like the thobe's price; a key not listed costs nothing extra. */
   prices: Readonly<Record<string, number>>;
   /** Keys of the choices the shop doesn't offer. */
   off: readonly string[];
 }
 
-export const EMPTY_CATALOG: ShopCatalog = { thobe: null, kidThobe: null, prices: {}, off: [] };
+export const EMPTY_CATALOG: ShopCatalog = { vat: false, thobe: null, kidThobe: null, prices: {}, off: [] };
 
 /** A child's thobe is named and priced as a boy's thobe only where the shop has that price. */
 export function asKidThobe(catalog: ShopCatalog, child: boolean): boolean {

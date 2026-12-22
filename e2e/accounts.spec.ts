@@ -657,7 +657,7 @@ test('the owner adds a branch and fills in the shop details and logo', async ({ 
   await expect(page.getByRole('heading', { level: 2, name: 'ورشة الحي' })).toBeVisible();
   await expect(page.getByRole('definition').filter({ hasText: '011 234 5678' })).toBeVisible();
 
-  await page.getByRole('link', { name: 'بيانات المحل' }).click();
+  await page.getByRole('navigation', { name: 'أقسام الإعدادات' }).getByRole('link', { name: 'بيانات المحل' }).click();
   await expect(page).toHaveURL(/\/settings\/shop$/);
   await page.getByLabel('رقم السجل التجاري').fill('12');
   await page.getByRole('button', { name: 'حفظ' }).click();
