@@ -111,9 +111,17 @@ secret() {
   printf '%s' "$value"
 }
 
+# What this script wrote before shops could send their customers' messages themselves.
+OLD_SMS_NOTE='# No SMS provider yet: sign-in codes wait on /dev/outbox?key=<DEV_OUTBOX_KEY>.'
+SMS_NOTE='# No provider sends texts or WhatsApp messages yet: Khayt writes each one, and the shop sends it from its own WhatsApp.'
+
 write_env() {
   local domain=$1 file="$DIR/.env"
   if [ -f "$file" ]; then
+    if grep -qxF "$OLD_SMS_NOTE" "$file"; then
+      sed -i -e "s|^$OLD_SMS_NOTE\$|$SMS_NOTE|" -e 's/^SMS_DRIVER=dev$/SMS_DRIVER=hand/' -e '/^DEV_OUTBOX_KEY=/d' "$file"
+      echo "Shops now send their customers' messages themselves, from their own WhatsApp (SMS_DRIVER=hand)."
+    fi
     local current
     current=$(sed -n 's/^DOMAIN=//p' "$file")
     if [ -n "$domain" ] && [ "$domain" != "$current" ]; then
@@ -124,12 +132,11 @@ write_env() {
   fi
   [ -n "$domain" ] || fail 'Give the domain name the first time: ... | bash -s -- example.com'
   say 'Writing .env with new random secrets'
-  local owner_password app_password storage_secret auth_secret outbox_key
+  local owner_password app_password storage_secret auth_secret
   owner_password=$(secret 24)
   app_password=$(secret 24)
   storage_secret=$(secret 24)
   auth_secret=$(secret 32)
-  outbox_key=$(secret 16)
   (
     umask 077
     cat > "$file" << EOF
@@ -152,9 +159,8 @@ S3_SECRET_ACCESS_KEY=$storage_secret
 
 AUTH_SECRET=$auth_secret
 
-# No SMS provider yet: sign-in codes wait on /dev/outbox?key=<DEV_OUTBOX_KEY>.
-SMS_DRIVER=dev
-DEV_OUTBOX_KEY=$outbox_key
+$SMS_NOTE
+SMS_DRIVER=hand
 
 NEXT_TELEMETRY_DISABLED=1
 EOF
@@ -203,6 +209,17 @@ main() {
     [[ $domain =~ ^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$ ]] || fail "Not a domain name: $1"
   fi
 
+  # An update starts from the version already on the server: the rest is the new version's work.
+  if [ -z "${KHAYT_CODE_READY:-}" ]; then
+    if ! command -v git > /dev/null || ! command -v curl > /dev/null; then
+      say 'System packages'
+      DEBIAN_FRONTEND=noninteractive "${APT[@]}" update
+      DEBIAN_FRONTEND=noninteractive "${APT[@]}" install ca-certificates curl git
+    fi
+    get_code
+    KHAYT_CODE_READY=yes exec bash "$DIR/deploy/setup-server.sh" "$@"
+  fi
+
   local ip
   ip=$(own_ipv4)
   if [ -n "$domain" ]; then
@@ -222,7 +239,6 @@ main() {
   systemctl enable --now cron > /dev/null 2>&1 || true
   add_swap
 
-  get_code
   write_env "$domain"
   domain=$(sed -n 's/^DOMAIN=//p' "$DIR/.env")
   cd "$DIR"
@@ -248,9 +264,8 @@ main() {
     docker compose run --rm -T tools pnpm -s admin add "$admin" < /dev/null || echo "Could not add $admin; try: cd $DIR && docker compose run --rm tools pnpm admin add you@example.com"
   fi
 
-  local dns outbox reachable=no
+  local dns reachable=no
   dns=$(getent ahostsv4 "$domain" 2> /dev/null | awk 'NR == 1 { print $1 }' || true)
-  outbox="https://$domain/dev/outbox?key=$(sed -n 's/^DEV_OUTBOX_KEY=//p' .env)"
 
   say "Checking https://$domain"
   if [ -z "$ip" ] || [ "$dns" = "$ip" ]; then
@@ -278,9 +293,6 @@ Confirm an address by hand:     cd $DIR && docker compose run --rm tools pnpm ac
 Update to the latest version:   bash $DIR/deploy/setup-server.sh
 The app's log:                  cd $DIR && docker compose logs --tail 100 app
 Backups:                        $DIR/backups, every night, kept 30 days: copy them off this server too.
-Accounts made with a mobile number sign in at /sign-in/mobile; no SMS provider is connected yet,
-so their codes wait on this page (keep the address private):
-  $outbox
 EOF
 }
 

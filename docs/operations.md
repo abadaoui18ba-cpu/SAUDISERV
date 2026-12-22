@@ -37,8 +37,8 @@ elsewhere). Caddy gets the certificate from Let's Encrypt by itself once they po
 ### The server's secrets
 
 `/srv/khayt/.env` holds them: the database owner's and the app's passwords, the storage key,
-`AUTH_SECRET` and `DEV_OUTBOX_KEY`, Google's client secret once Google sign-in is on, and Resend's
-API key once emails are on. They are made on the server (`openssl rand`, or typed into
+`AUTH_SECRET`, Google's client secret once Google sign-in is on, and Resend's API key once emails
+are on. They are made on the server (`openssl rand`, or typed into
 `deploy/set-google.sh` and `deploy/set-email.sh`), the file is readable by
 root only, and they go nowhere else: not into the repository, not into a chat. Keep a
 copy of the file somewhere safe: a backup restored with another `AUTH_SECRET` loses the customers'
@@ -53,7 +53,15 @@ bash /srv/khayt/deploy/setup-server.sh
 
 It takes the latest `main`, builds, migrates and restarts what changed; the site is unavailable for
 a few seconds while the app restarts. Changes made to the code on the server are put aside
-(`git stash list`), never lost.
+(`git stash list`), never lost. The script takes the new code first, then hands over to the script
+that came with it, so a change to the script itself works from the same update.
+
+A server installed before December 2026's messages update has the older script, which doesn't hand
+over: for that one update, run the newest script itself (or the command above twice).
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/abadaoui18ba-cpu/SAUDISERV/main/deploy/setup-server.sh | bash
+```
 
 ### Every day on the server
 
@@ -65,14 +73,19 @@ docker compose logs --tail 100 app                                       # the a
 docker compose run --rm tools pnpm admin add you@example.com             # an admin, who opens the console at /admin (also list, remove)
 docker compose run --rm tools pnpm account reset-link their@example.com  # a new password for someone who forgot theirs
 docker compose run --rm tools pnpm account confirm their@example.com     # an address confirmed by hand ("Emails")
-grep DEV_OUTBOX_KEY .env                                                 # the key of /dev/outbox
+docker compose run --rm tools pnpm account set-email 05XXXXXXXX their@example.com  # an email address for an account made with a mobile number
 ```
 
 Shops sign up with an email address and a password, or with Google ("Accounts and signing in").
-Accounts made earlier with a mobile number sign in at `/sign-in/mobile`; until an SMS provider is
-chosen (decision 8), their codes go to `/dev/outbox`, which opens only as
-`https://<domain>/dev/outbox?key=<DEV_OUTBOX_KEY>`: whoever has the key can sign in with any
-number, so it stays with the people who run Khayt.
+Until an SMS provider is chosen (decision 8), nobody signs in with a texted code: an account made
+earlier with a mobile number gets an email address and a link to choose its password with the last
+command above, once you know it is its owner who asks (decision 345).
+
+### The shops' messages to their customers
+
+Until a provider sends texts and WhatsApp messages (`SMS_DRIVER=hand`, as the script sets it), each
+shop sends its messages itself, from its own WhatsApp: Khayt writes them and shows them where the
+work is (decision 342). Nothing needs doing on the server.
 
 The demo shop, for showing Khayt, is optional on the server; it replaces only that shop:
 `docker compose run --rm -e DEMO_OWNER_MOBILE=05XXXXXXXX tools pnpm db:seed` (the number signs in
@@ -104,7 +117,7 @@ replaces any `X-Forwarded-For` the caller sent with the caller's address:
 32 characters (`openssl rand -base64 48`), kept as secret as the database password: it makes the
 customers' private links (whoever has it and a link's id can make that link) and keys the hashes of
 sign-in codes, PINs and network addresses. The built app refuses to work with the example value,
-and with the example `DEV_OUTBOX_KEY`. Changing `AUTH_SECRET` later stops every customer link sent
+and with the example `DEV_OUTBOX_KEY` (only a test server has one). Changing `AUTH_SECRET` later stops every customer link sent
 before, makes every worker's PIN stop matching (the owner sets new ones) and ends the sign-in codes
 waiting to be typed; nobody is signed out and no data is lost.
 

@@ -77,7 +77,7 @@ the commands for one shop set the shop first and name it, which works either way
      | The owner's password (`DATABASE_OWNER_URL`) | Change it in the database or the hosting console. |
      | `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Make new keys in the storage service and remove the old ones. |
      | The SMS or WhatsApp provider's key | Make a new one in the provider's console. |
-     | `DEV_OUTBOX_KEY` | Change it; it only opens the development outbox. |
+     | `DEV_OUTBOX_KEY` | Change it; it only opens the development outbox, which a server with real shops doesn't have. |
 
    - **A server or the database broken into**: take the app and the worker offline, keep the server
      for investigation, change every secret above, and start clean servers from the last backup

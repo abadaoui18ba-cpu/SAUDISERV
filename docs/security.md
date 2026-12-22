@@ -101,8 +101,9 @@ days, and their restore is tested by CI and by a drill (210, 211; `docs/operatio
 
 **Settings.** No secrets are in the repository. The built app refuses to start with the example
 `AUTH_SECRET` or the example `DEV_OUTBOX_KEY` (220). The development outbox, which shows sign-in
-codes, works only with the development text-message driver, and without its key only under
-`pnpm dev`.
+codes, works only with a development driver (for texts or for emails), and without its key only
+under `pnpm dev`. With no driver chosen for texts there is no outbox and no texted code: the shops
+send their messages themselves (342, 345, 346).
 
 ## What the review found, and what changed
 
@@ -166,8 +167,8 @@ Before these, in the same milestone: the Content-Security-Policy with a nonce fo
   database and the storage are never reachable from the internet.
 - **Settings.** An `AUTH_SECRET` of the deployment's own, kept like the database password; no
   `DEV_OUTBOX_KEY` where real shops work.
-- **A text-message provider.** Set `SMS_DRIVER` to it: real shops never run on the development
-  driver. Before sign-ups open to the public, add a budget of texts per shop per day and an alert on
+- **A text-message provider.** Set `SMS_DRIVER` to it; until there is one it is `hand` (342): real
+  shops never run on the development driver. Before sign-ups open to the public, add a budget of texts per shop per day and an alert on
   new shops that send many (214).
 - **Logs.** Kept as privately as the database and deleted within 30 days, like the backups.
 - **Backups.** Copied off the server encrypted, and the restore drill run (`docs/operations.md`).
