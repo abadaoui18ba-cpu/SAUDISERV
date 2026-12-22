@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { SearchBox } from '@/components/customers/SearchBox';
 import { NewOrderForm, type NewOrderPiece } from '@/components/orders/NewOrderForm';
 import { Tape } from '@/components/orders/Tape';
 import { designName } from '@/components/studio/text';
@@ -10,7 +11,7 @@ import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
 import { Avatar } from '@/components/ui/Avatar';
 import { BackLink } from '@/components/ui/BackLink';
-import { buttonClass, ButtonLink } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip, type ChipTone } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
@@ -106,26 +107,7 @@ async function ChooseCustomer({ query, t }: { query: string; t: T }) {
       <Header step={0} t={t} />
       <Card title={t('take.customer.title')} titleId="customer">
         <p className="m-0 text-muted">{t('take.customer.lead')}</p>
-        <form action="/orders/new" method="get" role="search" className="flex min-w-0 gap-2">
-          <label className="relative flex min-w-0 flex-1 items-center">
-            <span className="sr-only">{tc('search.label')}</span>
-            <Icon name="search" className="pointer-events-none absolute start-3 text-muted" />
-            <input
-              type="search"
-              name="q"
-              defaultValue={query}
-              placeholder={tc('search.placeholder')}
-              autoComplete="off"
-              enterKeyHint="search"
-              maxLength={100}
-              autoFocus
-              className="min-h-11 w-full min-w-0 rounded-full border border-line bg-surface ps-10 pe-4 text-ink placeholder:text-muted"
-            />
-          </label>
-          <button type="submit" className={buttonClass('secondary')}>
-            {tc('search.submit')}
-          </button>
-        </form>
+        <SearchBox action="/orders/new" query={query} autoFocus />
         <h3 className="m-0 text-[13px] font-bold text-muted">{query ? tc('list.results') : tc('list.recent')}</h3>
         {found.items.length ? (
           <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-1 p-0">

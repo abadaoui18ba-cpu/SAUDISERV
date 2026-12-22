@@ -719,7 +719,7 @@ async function CustomerView({ order, viewer, t }: { order: OrderView; viewer: Vi
         <Card title={t('page.customerView.title')} titleId="customer-view">
           <div className="w-full max-w-[360px] overflow-hidden rounded-[18px] border border-line bg-bg">
             <div className="k-dark flex flex-col bg-bg px-3.5 py-3 text-ink">
-              <b dir="auto" className="truncate font-display">
+              <b dir="auto" className="w-fit max-w-full truncate font-display">
                 {localName(locale, viewer.shopNameAr, viewer.shopNameEn)}
               </b>
               <small className="text-muted">{t('number', { number: orderNumber(order.number) })}</small>

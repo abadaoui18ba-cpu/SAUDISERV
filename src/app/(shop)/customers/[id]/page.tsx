@@ -95,7 +95,7 @@ export default async function CustomerPage({ params, searchParams }: Props) {
       <div className="flex flex-wrap items-start gap-4">
         <aside aria-label={t('list.label')} className="flex max-w-[320px] min-w-0 flex-[1_1_250px] flex-col gap-2.5 rounded-card border border-line bg-surface p-1.5 max-wide:hidden">
           <div className="p-1.5 pb-0">
-            <SearchBox query={query} />
+            <SearchBox query={query} narrow />
           </div>
           {list.items.length ? (
             <CustomerList items={list.items} query={query} selectedId={customer.id} />

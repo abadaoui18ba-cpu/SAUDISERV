@@ -38,7 +38,7 @@ export async function LinkFrame({
             <img src={logoSrc} alt="" className="size-11 flex-none rounded-[10px] bg-white object-contain p-1" />
           ) : null}
           <div className="min-w-0 flex-1">
-            <b dir="auto" className="block truncate font-display text-lg leading-tight font-semibold">
+            <b dir="auto" className="block w-fit max-w-full truncate font-display text-lg leading-tight font-semibold">
               {localName(locale, shop.nameAr, shop.nameEn)}
             </b>
             {subtitle ? <small className="block truncate text-[13px] text-muted">{subtitle}</small> : null}

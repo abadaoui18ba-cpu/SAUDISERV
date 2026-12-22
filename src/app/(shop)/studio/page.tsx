@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
+import { SearchBox } from '@/components/customers/SearchBox';
 import { DesignCard } from '@/components/studio/DesignCard';
 import { Avatar } from '@/components/ui/Avatar';
-import { buttonClass, ButtonLink } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { maskedMobile, newCustomerHref } from '@/domain/customer';
@@ -31,25 +32,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
     <>
       <Card title={t('start.title')} titleId="start">
         <p className="m-0 text-muted">{t('start.lead')}</p>
-        <form action="/studio#start" method="get" role="search" className="flex min-w-0 gap-2">
-          <label className="relative flex min-w-0 flex-1 items-center">
-            <span className="sr-only">{tc('search.label')}</span>
-            <Icon name="search" className="pointer-events-none absolute start-3 text-muted" />
-            <input
-              type="search"
-              name="q"
-              defaultValue={query}
-              placeholder={tc('search.placeholder')}
-              autoComplete="off"
-              enterKeyHint="search"
-              maxLength={100}
-              className="min-h-11 w-full min-w-0 rounded-full border border-line bg-surface ps-10 pe-4 text-ink placeholder:text-muted"
-            />
-          </label>
-          <button type="submit" className={buttonClass('secondary')}>
-            {tc('search.submit')}
-          </button>
-        </form>
+        <SearchBox action="/studio#start" query={query} />
         <h3 className="m-0 text-[13px] font-bold text-muted">{query ? tc('list.results') : tc('list.recent')}</h3>
         {found.items.length ? (
           <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-1 p-0">
@@ -62,7 +45,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
                 >
                   <Avatar name={c.name} />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <b dir="auto" className="truncate font-semibold">
+                    <b dir="auto" className="w-fit max-w-full truncate font-semibold">
                       {c.name}
                     </b>
                     <small className="text-[12.5px] whitespace-nowrap text-muted">{c.mobileTail ? <bdi dir="ltr">{maskedMobile(c.mobileTail)}</bdi> : tc('list.noPhone')}</small>

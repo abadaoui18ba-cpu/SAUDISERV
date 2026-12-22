@@ -24,7 +24,7 @@ export async function CustomerList({ items, query, selectedId }: { items: Custom
           >
             <Avatar name={c.name} />
             <span className="flex min-w-0 flex-1 flex-col">
-              <b dir="auto" className="truncate font-semibold">
+              <b dir="auto" className="w-fit max-w-full truncate font-semibold">
                 {c.name}
               </b>
               <small className="text-[12.5px] whitespace-nowrap text-muted">{c.mobileTail ? <bdi dir="ltr">{maskedMobile(c.mobileTail)}</bdi> : t('list.noPhone')}</small>
