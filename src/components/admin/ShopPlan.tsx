@@ -8,13 +8,14 @@ import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { planState } from '@/domain/admin';
 import { EXTRA_ITEMS, PACK_ITEMS, packFits, type Pack } from '@/domain/packs';
-import { canAddDays, EXTRA_DAYS, paidTime, PERIODS, REFERENCE_MAX, shopAccess } from '@/domain/subscription';
+import { canAddDays, EXTRA_DAYS, paidTime, PERIODS, shopAccess } from '@/domain/subscription';
 import { formatDate, formatDateTimeYear } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import type { AdminShop } from '@/server/admin/shops';
 import { addFreeDaysAction, changePlanAction, confirmPaymentAction } from '@/app/admin/actions';
 import { PlanPicker, type PickerPack } from './PlanPicker';
 import { PLAN_TONE } from './text';
+import { TransferReference } from './TransferReference';
 
 /**
  * A shop's subscription in the console (decisions 297, 298, 303, 315, 316 and 319): where it stands
@@ -105,7 +106,7 @@ export async function ShopPlanCard({ shop, packs, now }: { shop: AdminShop; pack
                   hint: t('shop.plan.pay.until', { date: formatDate(paidTime(shop, period, now).until, locale) }),
                 }))}
               />
-              <TextField name="reference" label={t('shop.plan.pay.reference')} hint={t('shop.plan.pay.referenceHint')} maxLength={REFERENCE_MAX} dir="auto" autoComplete="off" />
+              <TransferReference />
               <FormMessage />
               <div>
                 <SubmitButton>{t('shop.plan.pay.submit')}</SubmitButton>
@@ -126,7 +127,7 @@ export async function ShopPlanCard({ shop, packs, now }: { shop: AdminShop; pack
             <ActionForm action={changePlanAction} className="flex flex-col gap-3">
               <input type="hidden" name="shopId" value={shop.id} />
               <PlanPicker packs={picker} defaultPackId={start} counts={shop.counts} />
-              <TextField name="reference" label={t('shop.plan.pay.reference')} hint={t('shop.plan.pay.referenceHint')} maxLength={REFERENCE_MAX} dir="auto" autoComplete="off" />
+              <TransferReference />
               <FormMessage />
               <div>
                 <SubmitButton variant="secondary">{t('shop.plan.change.submit')}</SubmitButton>

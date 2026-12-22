@@ -1,17 +1,17 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
+import { WriteToUs } from '@/components/brand/WriteToUs';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { Panel } from '@/components/ui/Panel';
 import { accountName } from '@/domain/accounts';
-import { localName, ltr } from '@/i18n/text';
+import { isolate, localName, ltr } from '@/i18n/text';
 import { currentAdmin } from '@/server/admins';
 import { listMemberships } from '@/server/auth/memberships';
 import { confirmFirst } from '@/server/auth/confirm-first';
 import { currentSession } from '@/server/auth/session';
-import { env } from '@/server/env';
 import { chooseShopAction, signOutAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -31,7 +31,6 @@ export default async function ChooseShopPage() {
   }
   const [t, locale] = await Promise.all([getTranslations(), getLocale()]);
   const [shops, admin] = await Promise.all([listMemberships({ userId: session.userId }), currentAdmin()]);
-  const support = env().SUPPORT_EMAIL;
 
   return (
     <Panel title={t('auth.shops.title')} lead={t('auth.shops.lead', { account: ltr(accountName(session)) })}>
@@ -53,14 +52,7 @@ export default async function ChooseShopPage() {
                     <Chip tone="late">{t('auth.shops.paused')}</Chip>
                   </div>
                   <p className="m-0 text-[13.5px]">{t('auth.shops.pausedNote')}</p>
-                  {support ? (
-                    <p className="m-0 text-[13.5px]">
-                      {t('auth.shops.pausedWrite')}{' '}
-                      <a href={`mailto:${support}`} dir="ltr" className="font-semibold text-ink underline underline-offset-4 hover:no-underline">
-                        {support}
-                      </a>
-                    </p>
-                  ) : null}
+                  <WriteToUs about="paused" lead={t('auth.shops.pausedWrite')} shop={isolate(localName(locale, shop.shopNameAr, shop.shopNameEn))} className="text-[13.5px]" />
                 </li>
               ) : (
               <li key={shop.tenantId}>
@@ -102,6 +94,10 @@ export default async function ChooseShopPage() {
             {t('admin.link')}
           </ButtonLink>
         ) : null}
+        {/* My account opens with or without a shop (decision 365). */}
+        <ButtonLink href="/account" variant="quiet" prefetch={false}>
+          {t('shell.account')}
+        </ButtonLink>
         <form action={signOutAction} className="ms-auto flex items-center gap-1">
           <span className="text-[12.5px] text-muted">{t('auth.shops.notYou')}</span>
           <button type="submit" className={buttonClass('quiet', 'sm')}>

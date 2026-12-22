@@ -9,6 +9,7 @@ import { confirmationEmail, resetEmail } from '../email-templates';
 import { env } from '../env';
 import { isUuid } from '../ids';
 import { LOCK } from '../locks';
+import { contactOf, subscriptionSettings } from '../subscription';
 import { addressHashOf, emailHashOf, resetUrl } from './accounts';
 import { keyedHash, newNumericCode, sameHash } from './crypto';
 
@@ -44,6 +45,9 @@ function confirmLinkUrl(row: { id: string; userId: string; email: string }): str
 
 /** The address people know Khayt by, which the emails name. */
 const site = () => new URL(env().APP_URL).host;
+
+/** Where an answer to one of Khayt's emails goes: to Khayt's team, whose address the console has (decision 364). */
+const replyTo = async () => contactOf(await subscriptionSettings()).email;
 
 /** Whether the account must confirm its address before it uses Khayt (decision 267). */
 export async function accountMustConfirm(userId: string): Promise<boolean> {
@@ -144,7 +148,11 @@ export async function sendConfirmationCode(input: { userId: string; address: str
   if (!made.ok || !('id' in made)) return made;
 
   const url = confirmLinkUrl({ id: made.id, userId, email: made.email });
-  const sent = await sendEmail({ to: made.email, ...confirmationEmail({ locale: input.locale, code, url, name: made.name, site: site() }) }, `email-code-${made.id}`, driver);
+  const sent = await sendEmail(
+    { to: made.email, replyTo: await replyTo(), ...confirmationEmail({ locale: input.locale, code, url, name: made.name, site: site() }) },
+    `email-code-${made.id}`,
+    driver,
+  );
   const now = new Date();
   if (!sent.ok) {
     await db().emailCode.update({ where: { id: made.id }, data: { expiresAt: now } });
@@ -300,6 +308,10 @@ export async function requestPasswordEmail(input: { email: string; address: stri
   // A turned-off account (decision 282) gets none: it couldn't sign in with it. The answer stays the same.
   if (!user?.email || user.disabledAt) return { ok: true };
   const { url } = resetUrl(user, 'email');
-  const sent = await sendEmail({ to: user.email, ...resetEmail({ locale: input.locale, url, email: user.email, name: user.name, site: site() }) }, `password-${counted.id}`, driver);
+  const sent = await sendEmail(
+    { to: user.email, replyTo: await replyTo(), ...resetEmail({ locale: input.locale, url, email: user.email, name: user.name, site: site() }) },
+    `password-${counted.id}`,
+    driver,
+  );
   return sent.ok ? { ok: true } : { ok: false, reason: 'failed' };
 }

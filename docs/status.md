@@ -23,7 +23,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Fixes from the owner's testing | Done; on the live site after the server's next update |
 | The free trial and the subscription (the owner's request) | Done; on the live site after the server's next update |
 | Plans and flexible subscriptions (the owner's request) | Done; on the live site after the server's next update |
-| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | In progress: signing up, the landing page, customer messages, money, the workshop and customers are done; the server and Khayt's console next |
+| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | In progress: signing up, the landing page, customer messages, money, the workshop, customers and Khayt's console are done; the server next |
 
 ## Ready for the first campaign
 
@@ -47,6 +47,8 @@ The owner's request (December 2026): try everything as a new shop would, from th
 - **An offer deleted before it went out** takes back the messages still waiting, and says how many.
 - **The driver** sees on their list each delivery's address and where it is on the map, and can call or write to the customer from the order. Whoever takes orders can too.
 - **"Opened" means a person opened it**: the preview that WhatsApp makes of a link no longer counts as the customer opening it.
+- **Someone who is stuck can write to you**: the pages for a locked or paused shop, an account turned off and a forgotten password show the email address and WhatsApp number typed in the console, and My account opens whatever the shop's state. Until a contact, a price or the bank account is typed, the pages say that it isn't there yet instead of asking to write to nobody.
+- **Khayt's console** opens on what is still missing before a shop can pay (a contact, the bank account, a plan with a price, emails), with where to add each. A transfer's reference recorded before, for this shop or another, is asked about before it counts again, and a payment sent twice counts once.
 - **Smaller things**: a number pasted with hidden marks is taken; "عبدالله" finds "عبد الله"; searching orders looks in every tab; a customer's page says what they owe; fittings that passed are listed until they are dealt with; the number typed in a search goes with you to the new customer's form; a large photo is made smaller before it is sent as the shop's logo; a pressed button shows that it is working when the connection is slow.
 
 **Checked**

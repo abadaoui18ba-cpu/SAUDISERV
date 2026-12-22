@@ -9,8 +9,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NO_LIMITS, type PackInput } from '@/domain/packs';
-import { REFERENCE_MAX, TRIAL_DAYS, type SubscriptionSettings } from '@/domain/subscription';
+import { NO_SETTINGS, REFERENCE_MAX, TRIAL_DAYS, type SubscriptionSettings } from '@/domain/subscription';
 import { adminEvents } from '@/server/admin/activity';
+import { missingNeeds } from '@/server/admin/needs';
 import { allShops, listShops, shopsPerPack } from '@/server/admin/shops';
 import { addFreeDays, changePlan, confirmPayment, retirePack, savePack, saveSubscriptionSettings, type PlanChoice } from '@/server/admin/subscription';
 import type { Admin } from '@/server/admins';
@@ -368,6 +369,72 @@ describe('free days Khayt’s team adds', () => {
   });
 });
 
+describe('a transfer’s reference', () => {
+  /** A reference no other test used, as a bank writes one. */
+  const newReference = () => `FT${Date.now()}${Math.floor(Math.random() * 1000)}`;
+
+  it('used before, for this shop or another, is asked about; it is recorded once Khayt’s admin says it is another transfer', async () => {
+    const admin = await newAdmin();
+    const [first, second] = [await newShop(await signUp(), 'محل أول'), await newShop(await signUp(), 'محل ثان')];
+    const reference = newReference();
+    const now = new Date('2027-03-10T09:00:00Z');
+    expect(await confirmPayment(admin, first, 'month', anyPlan, reference, now)).toMatchObject({ ok: true });
+    const { paidUntil } = await planOf(first);
+
+    // Typed otherwise, for the same shop, then for another: nothing is saved.
+    const again = await confirmPayment(admin, first, 'month', anyPlan, `${reference.slice(0, 5).toLowerCase()} ${reference.slice(5)}`, now);
+    expect(again).toMatchObject({ ok: false, reason: 'referenceUsed', key: reference, used: { sameShop: true, amount: 19_900, shop: { nameAr: 'محل أول' } } });
+    const elsewhere = await confirmPayment(admin, second, 'month', anyPlan, reference, now);
+    expect(elsewhere).toMatchObject({ ok: false, reason: 'referenceUsed', used: { sameShop: false, shop: { nameAr: 'محل أول' } } });
+    expect((await planOf(first)).paidUntil).toEqual(paidUntil);
+    expect((await planOf(second)).paidUntil).toBeNull();
+    expect(await eventsOf(second)).toEqual([]);
+
+    // The answer is about that reference alone; then the second shop's change of plan is asked about too.
+    expect(await confirmPayment(admin, second, 'month', anyPlan, reference, now, { otherTransfer: 'FT0000' })).toMatchObject({ reason: 'referenceUsed' });
+    expect(await confirmPayment(admin, second, 'month', anyPlan, reference, now, { otherTransfer: reference })).toMatchObject({ ok: true });
+    expect(await changePlan(admin, second, anyPlan, reference, now)).toMatchObject({ ok: false, reason: 'referenceUsed', used: { sameShop: true } });
+    expect(await changePlan(admin, second, anyPlan, reference, now, { otherTransfer: reference })).toEqual({ ok: true });
+  });
+
+  it('is asked about when it was a plan change’s, and never for a note that names no transfer', async () => {
+    const admin = await newAdmin();
+    const shopId = await newShop(await signUp());
+    const reference = newReference();
+    expect(await confirmPayment(admin, shopId, 'month', anyPlan, 'نقداً')).toMatchObject({ ok: true });
+    expect(await confirmPayment(admin, shopId, 'month', anyPlan, 'نقداً')).toMatchObject({ ok: true });
+    expect(await changePlan(admin, shopId, anyPlan, reference)).toEqual({ ok: true });
+    expect(await confirmPayment(admin, shopId, 'month', anyPlan, reference)).toMatchObject({ ok: false, reason: 'referenceUsed', used: { amount: null, sameShop: true } });
+  });
+});
+
+describe('a form of the console sent again because no answer came', () => {
+  it('gives the shop one month and one record, and says so when the form was changed since', async () => {
+    const admin = await newAdmin();
+    const shopId = await newShop(await signUp());
+    const now = new Date('2027-03-10T09:00:00Z');
+    await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY }, now);
+    const send = { key: randomUUID(), print: 'as typed' };
+    const paid = { ok: true, until: new Date('2027-04-10T09:00:00Z') };
+    expect(await Promise.all([1, 2].map(() => confirmPayment(admin, shopId, 'month', anyPlan, 'FT 5566', now, { send, otherTransfer: 'FT5566' })))).toEqual([paid, paid]);
+    expect((await planOf(shopId)).paidUntil).toEqual(paid.until);
+    expect(await confirmPayment(admin, shopId, 'year', anyPlan, 'FT 5566', now, { send: { ...send, print: 'changed' } })).toMatchObject({ ok: false, reason: 'savedBefore' });
+    expect(await eventsOf(shopId)).toHaveLength(1);
+  });
+
+  it('adds the free days once', async () => {
+    const admin = await newAdmin();
+    const shopId = await newShop(await signUp());
+    const before = (await planOf(shopId)).trialEndsAt;
+    const send = { key: randomUUID(), print: 'as typed' };
+    const until = new Date(before.getTime() + 5 * DAY);
+    expect(await addFreeDays(admin, shopId, 5, new Date(), send)).toEqual({ ok: true, until });
+    expect(await addFreeDays(admin, shopId, 5, new Date(), send)).toEqual({ ok: true, until });
+    expect((await planOf(shopId)).trialEndsAt).toEqual(until);
+    expect(await eventsOf(shopId)).toHaveLength(1);
+  });
+});
+
 describe('changing a shop’s plan', () => {
   it('applies at once while paid time runs, keeps its end, and is in the shop’s activity and Khayt’s record', async () => {
     const admin = await newAdmin();
@@ -552,6 +619,18 @@ describe('Khayt’s subscription settings', () => {
     expect(await subscriptionSettings()).toEqual({ ...settings, accountName: null, whatsapp: null });
     const events = (await adminEvents({})).rows.filter((e) => e.action === 'settings.subscription' && e.admin?.id === admin.userId);
     expect(events).toHaveLength(2);
+  });
+
+  it('say what Khayt still needs before shops can pay, until it is typed', async () => {
+    const admin = await newAdmin();
+    await saveSubscriptionSettings(admin, NO_SETTINGS);
+    // A plan with a price is there (anyPlan), whatever else this database has.
+    expect(await missingNeeds()).toEqual(expect.arrayContaining(['bank']));
+    expect(await missingNeeds()).not.toContain('plan');
+    await saveSubscriptionSettings(admin, { ...NO_SETTINGS, iban: 'SA0380000000608010167519', whatsapp: '+966509000002' });
+    const left = await missingNeeds();
+    expect(left).not.toContain('bank');
+    expect(left).not.toContain('contact');
   });
 
   it('keep to their forms in the database, and the app can’t delete them', async () => {

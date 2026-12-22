@@ -13,6 +13,7 @@ import {
   isAdminAction,
   isNewShop,
   isStarting,
+  khaytNeeds,
   lastUsed,
   matchesQuery,
   needsHelp,
@@ -270,5 +271,23 @@ describe('a note or a reason', () => {
   it('is never longer than its limit, counted in letters', () => {
     expect(cleanText('ا'.repeat(10), 10)).toEqual({ ok: true, text: 'ا'.repeat(10) });
     expect(cleanText('ا'.repeat(11), 10)).toEqual({ ok: false, problem: 'long' });
+  });
+});
+
+describe('what Khayt still needs before shops can pay', () => {
+  const nothing = { contact: { email: null, whatsapp: null }, iban: null, shownPrices: [], emails: false };
+  const ready = { contact: { email: 'help@example.com', whatsapp: null }, iban: 'SA0380000000608010167519', shownPrices: [{ month: 19_900, year: null }], emails: true };
+
+  it('lists what is missing, in the order to do it, and nothing once it is all there', () => {
+    expect(khaytNeeds(nothing)).toEqual(['contact', 'bank', 'plan', 'emails']);
+    expect(khaytNeeds(ready)).toEqual([]);
+    expect(khaytNeeds({ ...ready, iban: null })).toEqual(['bank']);
+    expect(khaytNeeds({ ...ready, emails: false })).toEqual(['emails']);
+  });
+
+  it('takes a WhatsApp number as a contact, and only a shown plan with a price as a price', () => {
+    expect(khaytNeeds({ ...ready, contact: { email: null, whatsapp: '+966509000001' } })).toEqual([]);
+    expect(khaytNeeds({ ...ready, shownPrices: [{ month: null, year: null }] })).toEqual(['plan']);
+    expect(khaytNeeds({ ...ready, shownPrices: [{ month: null, year: null }, { month: null, year: 199_000 }] })).toEqual([]);
   });
 });

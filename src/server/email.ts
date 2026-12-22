@@ -15,6 +15,8 @@ export interface OutgoingEmail {
   subject: string;
   html: string;
   text: string;
+  /** Where an answer to it goes: the contact typed in the console, when there is one */
+  replyTo?: string | null;
 }
 
 export type EmailOutcome =
@@ -58,6 +60,7 @@ export function resendDriver(settings: { apiKey: string; from: string; replyTo?:
   return {
     name: 'resend',
     async send(email, key) {
+      const replyTo = email.replyTo ?? settings.replyTo;
       let response: Response;
       try {
         response = await fetcher(RESEND_URL, {
@@ -74,7 +77,7 @@ export function resendDriver(settings: { apiKey: string; from: string; replyTo?:
             subject: email.subject,
             html: email.html,
             text: email.text,
-            ...(settings.replyTo ? { reply_to: settings.replyTo } : {}),
+            ...(replyTo ? { reply_to: replyTo } : {}),
           }),
           signal: AbortSignal.timeout(TIMEOUT_MS),
         });

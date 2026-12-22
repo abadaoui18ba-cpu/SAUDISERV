@@ -181,7 +181,7 @@
       "open": "Open",
       "paused": "Paused",
       "pausedNote": "Khayt’s team paused this shop, so it doesn’t open for now. Its data is kept, and its customers’ links still work.",
-      "pausedWrite": "To ask why, write to us at:",
+      "pausedWrite": "To ask why, write to us:",
       "none": "Your account isn’t on a shop’s team yet. If you work at a shop, ask its owner for an invitation link.",
       "create": "Create a new shop",
       "notYou": "Not your account?",
@@ -209,7 +209,7 @@
       "title": "Forgot your password",
       "lead": "Khayt doesn’t send emails yet, so a new password comes with a link from Khayt’s team.",
       "how": "Ask Khayt’s team for the link, with the email address of your account. The link works once, within {hours, plural, one {# hour} other {# hours}}.",
-      "write": "Write to us at:",
+      "write": "Write to us:",
       "staff": "If you work at a shop, its owner knows how to reach us.",
       "google": "If you made your account with Google, use the Google button on the sign-in page.",
       "back": "Back to sign in",
@@ -218,7 +218,7 @@
       "sent": "If an account has this address, we emailed it a link. It works once, within {hours, plural, one {# hour} other {# hours}}. Look in the spam folder too.",
       "tooMany": "Too many links were asked for this address or from this network. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
       "tooManyToday": "Too many links were asked for this address today. Try again in {hours, plural, one {# hour} other {# hours}}.",
-      "stuck": "No email? Write to us at:"
+      "stuck": "No email? Write to us:"
     },
     "join": {
       "title": "Join {shop}’s team",
@@ -279,8 +279,8 @@
     "off": {
       "title": "This account is turned off",
       "lead": "Khayt’s team turned this account off, so it can’t sign in for now.",
-      "write": "To ask why, or to have it turned back on, write to us at:",
-      "ask": "To ask why, or to have it turned back on, contact Khayt’s team.",
+      "write": "To ask why, or to have it turned back on, write to us:",
+      "ask": "To ask why, or to have it turned back on, ask Khayt’s team.",
       "back": "Back to sign in"
     },
     "confirmLink": {
@@ -547,6 +547,10 @@
     "shops": "Shops",
     "currentShop": "Current shop",
     "switchShop": "Change shop",
+    "shopLocked": "Locked",
+    "shopPaused": "Paused",
+    "back": "Back",
+    "noShop": "No shop is open on this device.",
     "signOutHint": "From this device only.",
     "others": {
       "title": "Other devices",
@@ -3337,6 +3341,7 @@
   "contact": {
     "us": "Contact us",
     "whatsapp": "WhatsApp",
+    "whatsappNumber": "WhatsApp {number}",
     "email": "Email",
     "start": {
       "ask": "A question before you start?",
@@ -3347,6 +3352,18 @@
       "ask": "Still stuck? Write to us:",
       "text": "Hello, I’m signing up to Khayt and need help with the email code.",
       "subject": "Help with the email code"
+    },
+    "forgot": {
+      "text": "Hello, I can’t get into my Khayt account and need a new password.",
+      "subject": "A new password for my Khayt account"
+    },
+    "off": {
+      "text": "Hello, my Khayt account is turned off and I’d like to know why.",
+      "subject": "My Khayt account is turned off"
+    },
+    "paused": {
+      "text": "Hello, my shop {shop} is paused on Khayt and I’d like to know why.",
+      "subject": "My shop {shop} is paused on Khayt"
     }
   },
   "leads": {
@@ -3598,6 +3615,7 @@
       "whatsapp": "Write a Saudi mobile number, or leave it empty.",
       "email": "Write an email address, or leave it empty.",
       "pack": "Choose a plan that is given now.",
+      "referenceUsed": "This reference is already in Khayt’s record {where, select, same {for this shop} gone {for a shop that is gone} other {for {shop}}}, on {date}{priced, select, yes {: {amount}} other {}}. If this is another transfer, tick the box and send again.",
       "numbers": "{item}: a whole number from {min}.",
       "over": "This shop has more open than the plan covers: {items}. Choose a bigger plan, or more of them.",
       "notPaid": "The shop has no paid time running: confirm a payment instead.",
@@ -3606,6 +3624,29 @@
     "overview": {
       "title": "Overview",
       "lead": "Khayt’s shops and accounts today. Figures only: what a shop holds stays the shop’s.",
+      "needs": {
+        "title": "Still to set up",
+        "lead": "Until these are done, a shop whose free days end can’t pay you, or someone who is stuck can’t reach you.",
+        "contact": {
+          "title": "How to reach you",
+          "why": "There is no email address or WhatsApp number, so a locked or paused shop, or someone who can’t sign in, has nowhere to write.",
+          "do": "Add a contact"
+        },
+        "bank": {
+          "title": "Your bank account",
+          "why": "Shops pay by bank transfer, and their subscription page shows no account to transfer to.",
+          "do": "Add the bank account"
+        },
+        "plan": {
+          "title": "A plan with a price",
+          "why": "Shops see no price on their subscription page.",
+          "do": "Open the plans"
+        },
+        "emails": {
+          "title": "Khayt’s emails",
+          "why": "Khayt sends no emails: nobody confirms their address, and whoever forgets their password must ask you for a link. With your Resend key ready, run this on the server:"
+        }
+      },
       "kpis": {
         "label": "Shops in figures",
         "accountsLabel": "Accounts in figures",
@@ -3763,6 +3804,7 @@
           "until": "Open until {date}",
           "reference": "Transfer reference (optional)",
           "referenceHint": "The bank’s reference, or a note. Kept in Khayt’s record.",
+          "otherTransfer": "It’s another transfer, with the same reference",
           "submit": "Confirm the payment",
           "plan": "Plan",
           "numbers": "How many, for this shop",
@@ -4087,12 +4129,14 @@
     "how": {
       "title": "How to subscribe",
       "lead": "Pay by bank transfer, then send us the receipt. The Khayt team opens your shop once the payment is confirmed.",
+      "notYet": "Khayt’s team hasn’t put the plans and the bank account here yet. Nothing in your shop is lost: look at this page again soon.",
       "early": "Paying before your time ends adds to it: no day is lost.",
       "month": "A month",
       "year": "A year",
       "vat": "VAT included",
       "save": "Save {amount}",
       "noPrice": "Write to us for the price.",
+      "noPriceYet": "The price isn’t here yet.",
       "account": "Transfer to",
       "bank": "Bank",
       "holder": "Account holder",
@@ -4100,13 +4144,14 @@
       "copy": "Copy",
       "copied": "Copied",
       "noBank": "Write to us and we’ll send you the bank account.",
+      "noBankYet": "The bank account isn’t here yet.",
       "receipt": "Send us the receipt",
       "receiptLead": "With your shop’s name, so we know whose it is.",
       "email": "Email the receipt",
       "whatsapp": "Send it on WhatsApp",
       "subject": "Khayt subscription: {shop}",
       "message": "Hello, here is the transfer receipt for the Khayt subscription of {shop}.",
-      "noContact": "Ask Khayt’s team where to send it.",
+      "noContact": "Where to send it isn’t here yet.",
       "after": "Once the payment is confirmed, your shop opens at once, with everything as you left it.",
       "questions": "A question? Write to us",
       "questionsSubject": "Question about the Khayt subscription: {shop}",
@@ -4118,6 +4163,7 @@
       "forShop": "The price covers what you have open: {items}.",
       "fitsNot": "Covers less than you have open: {items}.",
       "askFirst": "This plan’s price is on request: ask us for it first.",
+      "askFirstOnly": "This plan’s price is on request.",
       "askPrice": "Ask for its price",
       "askSubject": "Khayt plan {plan}: {shop}",
       "askMessage": "Hello, we’d like the price of the {plan} plan for {shop}.",

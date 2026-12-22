@@ -63,7 +63,12 @@ export default async function SubscribePage({ searchParams }: { searchParams: Pr
           <Icon name="prev" size={16} className="rtl:-scale-x-100" />
           {t('page.back')}
         </ButtonLink>
-      ) : null}
+      ) : (
+        // The shop's menu, which has it, doesn't open while the shop is locked (decision 365).
+        <ButtonLink href="/account" variant="quiet" size="sm" prefetch={false}>
+          {shell('account')}
+        </ButtonLink>
+      )}
       {shops.length > 1 ? (
         <ButtonLink href="/sign-in/shop" variant="quiet" size="sm">
           {t('page.otherShops')}

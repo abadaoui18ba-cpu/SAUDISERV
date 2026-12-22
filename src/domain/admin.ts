@@ -45,6 +45,33 @@ export function isAdminAction(value: unknown): value is AdminAction {
   return typeof value === 'string' && (ADMIN_ACTIONS as readonly string[]).includes(value);
 }
 
+/* ------------------------------------------------------------------ Khayt's own set-up */
+
+/**
+ * What Khayt needs before a shop can subscribe by itself and someone who is stuck can go on
+ * (decision 366), in the order to do it: a contact, the bank account, a plan with a price on the
+ * subscription page, and Khayt's emails.
+ */
+export const KHAYT_NEEDS = ['contact', 'bank', 'plan', 'emails'] as const;
+export type KhaytNeed = (typeof KHAYT_NEEDS)[number];
+
+/** Which of them are still missing, in that order; none once Khayt is ready. */
+export function khaytNeeds(has: {
+  contact: { email: string | null; whatsapp: string | null };
+  iban: string | null;
+  /** The plans shops see */
+  shownPrices: readonly { month: number | null; year: number | null }[];
+  emails: boolean;
+}): KhaytNeed[] {
+  const done: Record<KhaytNeed, boolean> = {
+    contact: has.contact.email !== null || has.contact.whatsapp !== null,
+    bank: has.iban !== null,
+    plan: has.shownPrices.some((p) => p.month !== null || p.year !== null),
+    emails: has.emails,
+  };
+  return KHAYT_NEEDS.filter((need) => !done[need]);
+}
+
 /* ------------------------------------------------------------------ Lists */
 
 export const SHOP_FILTERS = ['all', 'new', 'active', 'quiet', 'starting', 'paused', 'trial', 'subscribed', 'locked'] as const;

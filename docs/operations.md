@@ -136,8 +136,10 @@ opens Khayt, and the forgot-password page emails the link itself.
 ### A forgotten password
 
 With emails on, the page "Forgot your password?" asks for the account's address and emails it a
-link (decision 268). Without them, it tells the person to write to Khayt's team, at
-`SUPPORT_EMAIL` when it is set. Either way, Khayt's team can make a link: once you know it is the
+link (decision 268). Without them, it tells the person to write to Khayt's team. Either way it
+shows how: the email address and the WhatsApp number typed in the console (Subscription, "The bank
+account and the contact"), which the pages of a paused shop and of an account turned off show too
+(decision 364). Khayt's team can make a link: once you know it is the
 account's owner who asks (call the shop's number, for example), make it and send it to them
 yourself:
 
@@ -146,11 +148,7 @@ docker compose run --rm tools pnpm account reset-link their@example.com
 ```
 
 The link sets a new password; it works once, for an hour, and signs the account out on every
-device. To show the address on that page, put it in `.env` and restart the app:
-
-```bash
-cd /srv/khayt && sed -i '/^SUPPORT_EMAIL=/d' .env && echo 'SUPPORT_EMAIL=help@example.com' >> .env && docker compose up -d app
-```
+device. `SUPPORT_EMAIL` in `.env` is the address these pages use while none is typed in the console.
 
 ### Signing in with Google
 
@@ -208,7 +206,8 @@ bash /srv/khayt/deploy/set-email.sh
 It restarts the app, and puts the earlier settings back if the app doesn't start with the new ones.
 From then on, a new account confirms its address before it opens Khayt; an account made earlier is
 asked at its next visit, and presses "Send the code" (the page also corrects a mistyped address,
-with the account's password). Replies to Khayt's emails go to `SUPPORT_EMAIL` when it is set. Run
+with the account's password). Replies to Khayt's emails go to the email address typed in the console,
+or to `SUPPORT_EMAIL` while there is none. Run
 the script again to change the key or the sender; leave the key empty to turn emails off.
 
 An account whose address you know is right, but whose inbox can't receive the code yet (an address
@@ -307,7 +306,11 @@ console's **Subscription** section (decisions 312 to 324):
 - **The bank account and the contact**, below the plans: the bank's name, the account holder's
   name, the IBAN, and the email address and WhatsApp number that receive the receipts. What is left
   empty doesn't show: without an IBAN the page asks the owner to write to Khayt, and without an email
-  address it uses `SUPPORT_EMAIL`. A change shows on every shop's page at once.
+  address it uses `SUPPORT_EMAIL`. A change shows on every shop's page at once. The contact is also
+  what the landing page, a paused shop, an account turned off and a forgotten password show.
+
+The console's first page, "Still to set up", lists what is missing of all this, and whether emails
+are on; it goes once nothing is.
 
 The update that brought plans made a first plan, "Basic" (الأساسية), from the price typed before,
 without limits, and put the shops that had paid on it, so nothing they have changes. With no price
@@ -320,7 +323,9 @@ choose the plan; for a flexible plan, how many points of sale and workshops the 
 starts at what the shop has open, and fewer is refused); a month or a year; and type the bank's
 reference. The console shows the price as you choose. The shop opens at once. The time paid for
 follows on from what the shop already has (the rest of its free days or of its paid time), so paying
-early loses nothing. While a shop's paid time runs, **Change the plan** moves it to another plan or
+early loses nothing. A reference that Khayt's record already has, for this shop or another, is asked
+about first: tick "It's another transfer" only when the bank really shows two. While a shop's paid
+time runs, **Change the plan** moves it to another plan or
 other numbers (an extra point of sale in the middle of a year, a move to a bigger plan): it applies
 at once and the paid time keeps its end; what it costs is agreed with the shop and transferred
 outside the app, so type its reference. **Add free days** gives a shop with no paid time running 1

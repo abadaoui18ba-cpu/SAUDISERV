@@ -15,6 +15,7 @@ import {
   paidTime,
   planNotice,
   planPriceOf,
+  referenceKey,
   shopAccess,
   timeLeft,
   trialEndsFrom,
@@ -208,5 +209,17 @@ describe('the console’s settings', () => {
     expect(
       checkSettings({ ...empty, bankName: 'x'.repeat(121), iban: 'SA04 8000 0000 6080 1016 7519', contactEmail: 'no-at-sign', whatsapp: '011 234 5678' }),
     ).toEqual({ ok: false, problems: { bankName: 'tooLong', iban: 'iban', contactEmail: 'email', whatsapp: 'whatsapp' } });
+  });
+});
+
+describe('a transfer’s reference', () => {
+  it('is the same however it is typed', () => {
+    const key = 'TRX20261221';
+    for (const typed of ['TRX 20261221', 'trx-2026-1221', ' TRX٢٠٢٦١٢٢١ ', '\u200fTRX/20261221.']) expect(referenceKey(typed), typed).toBe(key);
+    expect(referenceKey('حوالة 7781')).toBe('حوالة7781');
+  });
+
+  it('is nothing to compare for a note that names no transfer', () => {
+    for (const typed of [null, '', '  ', 'نقداً', 'cash', 'سنة 27']) expect(referenceKey(typed), String(typed)).toBeNull();
   });
 });

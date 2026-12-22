@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
+import { NeedsCard } from '@/components/admin/NeedsCard';
 import { ShopTable } from '@/components/admin/ShopTable';
 import { contactOf } from '@/components/admin/text';
 import { countText, percentOf } from '@/components/leads/text';
@@ -10,6 +11,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { lastUsed } from '@/domain/admin';
 import { formatDate } from '@/i18n/format';
 import { localName } from '@/i18n/text';
+import { missingNeeds } from '@/server/admin/needs';
 import { adminOverview } from '@/server/admin/overview';
 import type { AdminShop } from '@/server/admin/shops';
 import { requireAdmin } from '@/server/admins';
@@ -60,14 +62,14 @@ async function CallList({ title, hint, shops, when, all }: { title: string; hint
 }
 
 /**
- * The console's first page (decision 280): Khayt's shops, their subscriptions and accounts in
- * figures, how far the shops made in the last 30 days got, the shops to call, and the newest shops.
- * Khayt's demo shop is left out of the figures.
+ * The console's first page (decision 280): what Khayt still needs before shops can pay (decision
+ * 366), its shops, their subscriptions and accounts in figures, how far the shops made in the last
+ * 30 days got, the shops to call, and the newest shops. Khayt's demo shop is left out of the figures.
  */
 export default async function AdminOverviewPage() {
   await requireAdmin();
   const now = new Date();
-  const [t, o] = await Promise.all([getTranslations('admin'), adminOverview(now)]);
+  const [t, o, needs] = await Promise.all([getTranslations('admin'), adminOverview(now), missingNeeds()]);
   const funnel = (['made', 'customer', 'order', 'invoice'] as const).map((step) => {
     const count = { made: o.activation.shops, customer: o.activation.customers, order: o.activation.orders, invoice: o.activation.invoices }[step];
     return { step, count, percent: percentOf(count, o.activation.shops) };
@@ -76,6 +78,7 @@ export default async function AdminOverviewPage() {
   return (
     <>
       <PageHeader title={t('overview.title')} subtitle={t('overview.lead')} />
+      <NeedsCard needs={needs} />
 
       <KpiList label={t('overview.kpis.label')}>
         <Kpi label={t('overview.kpis.shops')} value={countText(o.shops)} sub={t('overview.kpis.shopsSub', { count: countText(o.newShops) })} href="/admin/shops" />

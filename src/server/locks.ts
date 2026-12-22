@@ -34,4 +34,6 @@ export const LOCK = {
   resetEmail: 10,
   /** One send of a form at a time per key (before anything else a service locks) */
   send: 11,
+  /** One payment or plan change at a time per transfer reference (after the shop's plan and row) */
+  transferReference: 12,
 } as const;

@@ -1,13 +1,15 @@
 import 'server-only';
 import { chooseNumbers, itemsOver, packPrice, type ExtraItem, type Pack, type PackInput, type PackItem, type PackLimits } from '@/domain/packs';
-import { addedDays, canAddDays, EXTRA_DAYS, paidTime, REFERENCE_MAX, shopAccess, type Period, type SubscriptionSettings } from '@/domain/subscription';
+import { addedDays, canAddDays, EXTRA_DAYS, paidTime, REFERENCE_MAX, referenceKey, shopAccess, type Period, type SubscriptionSettings } from '@/domain/subscription';
 import type { Admin } from '../admins';
 import { audit } from '../audit';
 import { db } from '../db';
 import { isUuid } from '../ids';
 import { lockPlan, shopCounts } from '../limits';
+import { LOCK } from '../locks';
+import { saveOnce, type SavedBefore, type Send } from '../once';
 import { packById, packNamesIn } from '../subscription';
-import { withTenant, type TenantDb } from '../tenant';
+import type { TenantDb } from '../tenant';
 import { recordAdmin } from './record';
 
 /*
@@ -15,10 +17,18 @@ import { recordAdmin } from './record';
  * 316), Khayt's plans (decisions 312 to 314) and its subscription settings (decision 296). Only
  * for src/app/admin, behind requireAdmin(). A change to a shop is written in the shop's own
  * transaction: its row, its activity record (the shop sees that Khayt's team opened it until a
- * date, or changed its plan), and Khayt's record of who did it, with what.
+ * date, or changed its plan), and Khayt's record of who did it, with what. It is made once per
+ * send of its form (decision 347): pressed again after the connection dropped, a payment doesn't
+ * give the shop a second month.
  */
 
-export type SubscriptionChange = { ok: true; until: Date } | { ok: false; reason: 'notFound' | 'demo' | 'paid' | 'days' };
+/** The form's send (src/server/once.ts), and the reference that Khayt's admin said is another transfer's (referenceKey). */
+export interface ChangeSend {
+  send?: Send | null;
+  otherTransfer?: string | null;
+}
+
+export type SubscriptionChange = { ok: true; until: Date } | { ok: false; reason: 'notFound' | 'demo' | 'paid' | 'days' } | SavedBefore<object>;
 
 /** Why a payment or a plan change was refused. */
 export type PlanRefusal =
@@ -26,7 +36,18 @@ export type PlanRefusal =
   /** A number of extras isn't one the plan sells */
   | { ok: false; reason: 'numbers'; problems: Partial<Record<ExtraItem, { min: number }>> }
   /** The shop has more open than those numbers cover */
-  | { ok: false; reason: 'over'; items: PackItem[] };
+  | { ok: false; reason: 'over'; items: PackItem[] }
+  /** Khayt's record has a payment or a plan change with this reference already (decision 367) */
+  | { ok: false; reason: 'referenceUsed'; key: string; used: UsedReference }
+  | SavedBefore<object>;
+
+/** Where a transfer's reference was used before: the shop then (its names now; null once it is gone), when, and the amount of a payment. */
+export interface UsedReference {
+  at: Date;
+  shop: { nameAr: string; nameEn: string | null } | null;
+  sameShop: boolean;
+  amount: number | null;
+}
 
 /** The plan and the numbers Khayt's admin chose: the numbers as typed, for a flexible plan. */
 export interface PlanChoice {
@@ -36,9 +57,37 @@ export interface PlanChoice {
 
 const PLAN = { isDemo: true, trialStartsAt: true, trialEndsAt: true, paidUntil: true } as const;
 
+/** The answer with its date, which an answer kept for a second send (saveOnce) holds as text. */
+const dated = <R extends object>(answer: R): R => ('until' in answer ? { ...answer, until: new Date(answer.until as Date) } : answer);
+
 function referenceOf(typed: string): { ok: true; reference: string | null } | { ok: false } {
   const reference = typed.trim().replace(/\s+/g, ' ') || null;
   return reference && reference.length > REFERENCE_MAX ? { ok: false } : { ok: true, reference };
+}
+
+/**
+ * The payment or plan change that carries this reference already, unless Khayt's admin said it is
+ * another transfer: a receipt sent twice, or for two shops, would open a shop that hasn't paid.
+ * Two admins at once with the same reference wait for each other.
+ */
+async function usedBefore(
+  tx: TenantDb,
+  shopId: string,
+  reference: string | null,
+  otherTransfer: string | null | undefined,
+): Promise<{ ok: false; reason: 'referenceUsed'; key: string; used: UsedReference } | null> {
+  const key = referenceKey(reference);
+  if (!key || otherTransfer === key) return null;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.transferReference}::int, hashtext(${key}))`;
+  const [row] = await tx.$queryRaw<{ at: Date; shop_id: string | null; amount: number | null; name_ar: string | null; name_en: string | null }[]>`
+    SELECT e.at, e.shop_id, (e.details->>'amount')::int AS amount, n.name_ar, n.name_en
+      FROM (SELECT at, id, shop_id, details FROM admin_events
+             WHERE action IN ('shop.payment', 'shop.plan') AND details->>'referenceKey' = ${key}
+             ORDER BY at DESC, id DESC LIMIT 1) e
+      LEFT JOIN LATERAL app_shop_names(ARRAY[e.shop_id]) n ON true`;
+  if (!row) return null;
+  const shop = row.name_ar === null ? null : { nameAr: row.name_ar, nameEn: row.name_en };
+  return { ok: false, reason: 'referenceUsed', key, used: { at: row.at, shop, sameShop: row.shop_id === shopId, amount: row.amount } };
 }
 
 /** The plan chosen, if it may be given, and its numbers. */
@@ -85,6 +134,7 @@ export async function confirmPayment(
   choice: PlanChoice,
   typedReference: string,
   now: Date = new Date(),
+  { send = null, otherTransfer }: ChangeSend = {},
 ): Promise<{ ok: true; until: Date } | PlanRefusal> {
   if (!isUuid(shopId)) return { ok: false, reason: 'notFound' };
   const reference = referenceOf(typedReference);
@@ -92,11 +142,13 @@ export async function confirmPayment(
   const plan = await chosen(choice);
   if (!plan.ok) return plan;
   const { pack, limits } = plan;
-  return withTenant(shopId, async (tx) => {
+  const answer = await saveOnce(shopId, send, 'subscription.payment', async (tx) => {
     const { shop, over } = await lockedShop(tx, shopId, limits, now);
     if (!shop) return { ok: false, reason: 'notFound' } as const;
     if (shop.isDemo) return { ok: false, reason: 'demo' } as const;
     if (over.length) return { ok: false, reason: 'over', items: over } as const;
+    const used = await usedBefore(tx, shopId, reference.reference, otherTransfer);
+    if (used) return used;
     const { from, until } = paidTime(shop, period, now);
     await tx.tenant.update({ where: { id: shopId }, data: { paidUntil: until, ...packColumns(pack, limits) } });
     await audit(tx, {
@@ -112,6 +164,7 @@ export async function confirmPayment(
         period,
         amount: packPrice(pack, period, limits),
         reference: reference.reference,
+        referenceKey: referenceKey(reference.reference),
         from: from.toISOString(),
         until: until.toISOString(),
         plan: planDetails(pack, limits),
@@ -119,6 +172,7 @@ export async function confirmPayment(
     });
     return { ok: true, until } as const;
   });
+  return dated(answer);
 }
 
 /**
@@ -126,19 +180,28 @@ export async function confirmPayment(
  * paid time keeping its end. What it costs is agreed and transferred outside the app; its
  * reference is kept in Khayt's record.
  */
-export async function changePlan(admin: Admin, shopId: string, choice: PlanChoice, typedReference: string, now: Date = new Date()): Promise<{ ok: true } | PlanRefusal> {
+export async function changePlan(
+  admin: Admin,
+  shopId: string,
+  choice: PlanChoice,
+  typedReference: string,
+  now: Date = new Date(),
+  { send = null, otherTransfer }: ChangeSend = {},
+): Promise<{ ok: true } | PlanRefusal> {
   if (!isUuid(shopId)) return { ok: false, reason: 'notFound' };
   const reference = referenceOf(typedReference);
   if (!reference.ok) return { ok: false, reason: 'reference' };
   const plan = await chosen(choice);
   if (!plan.ok) return plan;
   const { pack, limits } = plan;
-  return withTenant(shopId, async (tx) => {
+  return saveOnce(shopId, send, 'subscription.plan', async (tx) => {
     const { shop, over } = await lockedShop(tx, shopId, limits, now);
     if (!shop) return { ok: false, reason: 'notFound' } as const;
     if (shop.isDemo) return { ok: false, reason: 'demo' } as const;
     if (shopAccess(shop, now).state !== 'paid') return { ok: false, reason: 'notPaid' } as const;
     if (over.length) return { ok: false, reason: 'over', items: over } as const;
+    const used = await usedBefore(tx, shopId, reference.reference, otherTransfer);
+    if (used) return used;
     const before = await tx.tenant.findUniqueOrThrow({
       where: { id: shopId },
       select: { packId: true, packPointsOfSale: true, packWorkshops: true, packTeam: true, packTablets: true },
@@ -157,6 +220,7 @@ export async function changePlan(admin: Admin, shopId: string, choice: PlanChoic
       shopId,
       details: {
         reference: reference.reference,
+        referenceKey: referenceKey(reference.reference),
         before: {
           id: before.packId,
           nameAr: was?.nameAr ?? null,
@@ -171,20 +235,21 @@ export async function changePlan(admin: Admin, shopId: string, choice: PlanChoic
 }
 
 /** Free days Khayt's team added (1 to 30), to a shop that has no paid time running. */
-export async function addFreeDays(admin: Admin, shopId: string, days: number, now: Date = new Date()): Promise<SubscriptionChange> {
+export async function addFreeDays(admin: Admin, shopId: string, days: number, now: Date = new Date(), send: Send | null = null): Promise<SubscriptionChange> {
   if (!isUuid(shopId)) return { ok: false, reason: 'notFound' };
   if (!Number.isInteger(days) || days < EXTRA_DAYS.min || days > EXTRA_DAYS.max) return { ok: false, reason: 'days' };
-  return withTenant(shopId, async (tx) => {
+  const answer = await saveOnce(shopId, send, 'subscription.days', async (tx) => {
     await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${shopId}::uuid FOR UPDATE`;
     const shop = await tx.tenant.findUnique({ where: { id: shopId }, select: PLAN });
-    if (!shop) return { ok: false, reason: 'notFound' };
-    if (!canAddDays(shop, now)) return { ok: false, reason: shop.isDemo ? 'demo' : 'paid' };
+    if (!shop) return { ok: false, reason: 'notFound' } as const;
+    if (!canAddDays(shop, now)) return { ok: false, reason: shop.isDemo ? 'demo' : 'paid' } as const;
     const until = addedDays(shop, days, now);
     await tx.tenant.update({ where: { id: shopId }, data: { trialEndsAt: until } });
     await audit(tx, { actorId: null, action: 'shop.trial_extended', entity: 'tenant', entityId: shopId, after: { until: until.toISOString() } });
     await recordAdmin(tx, admin, 'shop.add_days', { shopId, details: { days, until: until.toISOString() } });
-    return { ok: true, until };
+    return { ok: true, until } as const;
   });
+  return dated(answer);
 }
 
 /** Khayt's subscription settings as typed (checked by the action), and Khayt's record of the change. */

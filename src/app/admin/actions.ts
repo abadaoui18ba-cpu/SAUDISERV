@@ -4,6 +4,8 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { countText } from '@/components/leads/text';
+import { formatDate, formatMoney } from '@/i18n/format';
+import { isolate, localName } from '@/i18n/text';
 import { NOTE_MAX, REASON_MAX } from '@/domain/admin';
 import { checkPack, EXTRA_ITEMS, PACK_FIELDS, type ExtraItem, type PackField } from '@/domain/packs';
 import { toLatinDigits } from '@/domain/phone';
@@ -22,6 +24,7 @@ import {
   type SubscriptionChange,
 } from '@/server/admin/subscription';
 import { requireAdmin } from '@/server/admins';
+import { sendOf } from '@/server/form';
 import { isUuid } from '@/server/ids';
 
 /*
@@ -109,6 +112,12 @@ export async function accountAction(_: FormState, data: FormData): Promise<FormS
 
 /* ---------------------------------------------------------------- The subscription (decisions 296 to 298) */
 
+/** Saved the first time it was sent, for want of an answer, and changed before it was sent again (decision 347): the shop's page says what was saved. */
+async function changedSince(shopId: string, values: Record<string, string>): Promise<FormState> {
+  const t = await getTranslations('forms');
+  return { status: 'error', message: t('savedBefore'), values, link: { href: `/admin/shops/${shopId}`, label: t('seeSaved') } };
+}
+
 async function planRefused(result: Extract<SubscriptionChange, { ok: false }>, values: Record<string, string>): Promise<FormState> {
   const t = await getTranslations('admin.errors');
   switch (result.reason) {
@@ -120,6 +129,8 @@ async function planRefused(result: Extract<SubscriptionChange, { ok: false }>, v
       return { status: 'error', message: t('paidRunning'), values };
     case 'notFound':
       return { status: 'error', message: t('notFound'), values };
+    case 'savedBefore':
+      return changedSince(values.shopId ?? '', values);
   }
 }
 
@@ -129,6 +140,21 @@ async function packRefused(result: PlanRefusal, values: Record<string, string>):
   switch (result.reason) {
     case 'reference':
       return { status: 'error', errors: { reference: t('tooLong', { max: countText(REFERENCE_MAX) }) }, values };
+    case 'referenceUsed': {
+      const locale = await getLocale();
+      const { at, shop, sameShop, amount } = result.used;
+      const said = {
+        where: sameShop ? 'same' : shop ? 'other' : 'gone',
+        shop: shop ? isolate(localName(locale, shop.nameAr, shop.nameEn)) : '',
+        date: formatDate(at, locale),
+        priced: amount === null ? 'no' : 'yes',
+        amount: amount === null ? '' : formatMoney(amount, locale),
+      };
+      // The box "It's another transfer" then shows under the reference (TransferReference).
+      return { status: 'error', errors: { reference: t('referenceUsed', said) }, values: { ...values, usedReference: result.key } };
+    }
+    case 'savedBefore':
+      return changedSince(values.shopId ?? '', values);
     case 'pack':
       return { status: 'error', errors: { packId: t('pack') }, values };
     case 'numbers':
@@ -169,7 +195,7 @@ export async function confirmPaymentAction(_: FormState, data: FormData): Promis
     const t = await getTranslations('admin.errors');
     return { status: 'error', errors: { period: t('period') }, values: { ...values, reference } };
   }
-  const result = await confirmPayment(admin, shopId, period, choice, reference);
+  const result = await confirmPayment(admin, shopId, period, choice, reference, new Date(), { send: sendOf(data), otherTransfer: typed(data, 'otherTransfer') });
   if (!result.ok) return packRefused(result, { ...values, shopId, reference, period });
   redirect(`/admin/shops/${shopId}?done=paid#plan`);
 }
@@ -180,7 +206,7 @@ export async function changePlanAction(_: FormState, data: FormData): Promise<Fo
   const shopId = idOf(data, 'shopId');
   const reference = typed(data, 'reference');
   const { choice, values } = planChoiceOf(data);
-  const result = await changePlan(admin, shopId, choice, reference);
+  const result = await changePlan(admin, shopId, choice, reference, new Date(), { send: sendOf(data), otherTransfer: typed(data, 'otherTransfer') });
   if (!result.ok) return packRefused(result, { ...values, shopId, reference });
   redirect(`/admin/shops/${shopId}?done=planChanged#plan`);
 }
@@ -191,8 +217,8 @@ export async function addFreeDaysAction(_: FormState, data: FormData): Promise<F
   const shopId = idOf(data, 'shopId');
   const typedDays = toLatinDigits(typed(data, 'days')).trim();
   const days = /^\d{1,3}$/.test(typedDays) ? Number(typedDays) : NaN;
-  const result = await addFreeDays(admin, shopId, days);
-  if (!result.ok) return planRefused(result, { days: typedDays });
+  const result = await addFreeDays(admin, shopId, days, new Date(), sendOf(data));
+  if (!result.ok) return planRefused(result, { shopId, days: typedDays });
   redirect(`/admin/shops/${shopId}?done=daysAdded#plan`);
 }
 

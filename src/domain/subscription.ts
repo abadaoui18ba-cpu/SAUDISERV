@@ -157,6 +157,18 @@ export function extraDaysOf(value: unknown): number | null {
   return days >= EXTRA_DAYS.min && days <= EXTRA_DAYS.max ? days : null;
 }
 
+/**
+ * A transfer's reference in the form it is compared in (decision 367): Latin digits and letters
+ * alone, in capitals. Null for a note that names no transfer ("cash"): a bank's reference has 4
+ * digits at least.
+ */
+export function referenceKey(reference: string | null): string | null {
+  const key = toLatinDigits(reference ?? '')
+    .toUpperCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+  return (key.match(/\d/g)?.length ?? 0) >= 4 ? key : null;
+}
+
 /* ------------------------------------------------------------------ The console's settings */
 
 /** Khayt's subscription settings (decisions 296 and 320: the prices are the plans'), as kept: every field may be empty. */

@@ -39,6 +39,13 @@ describe('the Resend driver', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('sends answers to the address the email names, before the settings’ own', async () => {
+    const { fetcher, calls } = api(200, { id: 'x' });
+    await resendDriver(SETTINGS, fetcher).send({ ...EMAIL, replyTo: 'team@example.com' }, 'k');
+    await resendDriver(SETTINGS, fetcher).send({ ...EMAIL, replyTo: null }, 'k');
+    expect(calls.map((c) => JSON.parse(String(c.init.body)).reply_to)).toEqual(['team@example.com', SETTINGS.replyTo]);
+  });
+
   it('sends no reply address when Khayt has none', async () => {
     const { fetcher, calls } = api(200, { id: 'x' });
     await resendDriver({ apiKey: SETTINGS.apiKey, from: SETTINGS.from }, fetcher).send(EMAIL, 'k');

@@ -111,11 +111,25 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   await expect(owner.page.getByRole('heading', { level: 2, name: 'طريقة الاشتراك' })).toBeVisible();
   await expect(owner.page.getByRole('link', { name: 'العودة إلى المحل' })).toHaveCount(0);
   await expectNoSidewaysScroll(owner.page);
-  for (const path of ['/customers', '/orders/new', '/settings/shop', '/account', '/welcome']) {
+  for (const path of ['/customers', '/orders/new', '/settings/shop', '/more', '/welcome']) {
     await owner.page.goto(path);
     await expect(owner.page, path).toHaveURL(/\/subscribe$/);
   }
   expect((await owner.page.request.get('/api/shop/logo')).status()).toBe(404);
+  // The account is the person's: it opens, its password can be changed, and it leads back (decision 365).
+  await owner.page.getByRole('link', { name: 'حسابي' }).click();
+  await expect(owner.page).toHaveURL(/\/account$/);
+  await expect(owner.page.getByRole('heading', { level: 1 })).toHaveText('حسابي');
+  await expect(owner.page.getByRole('navigation', { name: 'أقسام التطبيق' })).toHaveCount(0);
+  await expect(owner.page.getByText('مقفل', { exact: true })).toBeVisible();
+  const newPassword = `مخمل-${info.workerIndex}-kh2027`;
+  await owner.page.getByLabel('كلمة المرور الحالية').fill(owner.account.password);
+  await owner.page.getByLabel('كلمة المرور الجديدة').fill(newPassword);
+  await owner.page.getByRole('button', { name: 'غيّر كلمة المرور' }).click();
+  await expect(owner.page.getByText('غُيّرت كلمة المرور، وسُجّل الخروج من الأجهزة الأخرى.')).toBeVisible();
+  await expectNoSidewaysScroll(owner.page);
+  await owner.page.getByRole('link', { name: 'رجوع' }).click();
+  await expect(owner.page).toHaveURL(/\/subscribe$/);
   // The rest of the team is told that only the owner subscribes.
   await colleague.reload();
   await expect(colleague).toHaveURL(/\/subscribe$/);
@@ -164,7 +178,8 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   await pay.getByRole('button', { name: 'أكّد الدفع' }).click();
   await expect(pay.getByText('اختر شهراً أو سنة.')).toBeVisible();
   await pay.getByRole('radio', { name: /^شهر/ }).check();
-  await pay.getByLabel('مرجع التحويل (اختياري)').fill('TRX 20261221');
+  const reference = `TRX ${Date.now()}${info.workerIndex}`;
+  await pay.getByLabel('مرجع التحويل (اختياري)').fill(reference);
   await pay.getByRole('button', { name: 'أكّد الدفع' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'سُجّل الدفع: المحل على باقته، ومفتوح حتى نهاية المدة المدفوعة.' })).toBeVisible();
   await expect(plan.getByText('مشترك', { exact: true })).toBeVisible();
@@ -179,11 +194,24 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   await expect(record).toHaveCount(2);
   await expect(record.nth(0)).toContainText(`سجّل دفعة من ${owner.shopName}`);
   await expect(record.nth(0)).toContainText(/شهر حتى /);
-  await expect(record.nth(0)).toContainText('المرجع: TRX 20261221');
+  await expect(record.nth(0)).toContainText(`المرجع: ${reference}`);
   await expect(record.nth(0)).toContainText(`الباقة: ${planName}`);
   await expect(record.nth(0)).toContainText('السعر وقتها: 49 ر.س');
   await expect(record.nth(1)).toContainText(`أضاف أياماً مجانية إلى ${owner.shopName}`);
   await expect(record.nth(1)).toContainText(/5 أيام، حتى /);
+
+  // The same transfer again, typed otherwise, is noticed: it is recorded only once said to be another one (decision 367).
+  await pay.getByRole('radio', { name: planName }).check();
+  await pay.getByRole('radio', { name: /^شهر/ }).check();
+  await pay.getByLabel('مرجع التحويل (اختياري)').fill(reference.toLowerCase().replace(' ', '-'));
+  await pay.getByRole('button', { name: 'أكّد الدفع' }).click();
+  await expect(pay.getByText(/^هذا المرجع في سجل خيط من قبل لهذا المحل، في .+ بمبلغ 49 ر\.س\./)).toBeVisible();
+  await expect(record).toHaveCount(2);
+  await expectNoSidewaysScroll(page);
+  await pay.getByRole('checkbox', { name: 'إنه تحويل آخر بالمرجع نفسه' }).check();
+  await pay.getByRole('button', { name: 'أكّد الدفع' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'سُجّل الدفع: المحل على باقته، ومفتوح حتى نهاية المدة المدفوعة.' })).toBeVisible();
+  await expect(record).toHaveCount(3);
 
   // The owner: subscribed, with nothing to say above the pages until the last 7 days.
   await owner.page.goto('/subscribe');
@@ -209,7 +237,8 @@ test('a plan, the bank account and the contact typed in the console are what a l
   test.skip(isMobile, 'run once: the computer project also opens the shop on a phone');
   const before = await asOwner(async (c) => (await c.query<Record<string, unknown>>('SELECT * FROM subscription_settings')).rows[0]);
   try {
-    // A locked shop, before anything is typed: it is asked to write for the account, nothing is made up.
+    // A locked shop, before anything is typed: it is told that the account isn't there yet. Nothing is made up,
+    // and it isn't asked to write when there is nowhere to write to (decision 364).
     await asOwner((c) => c.query('DELETE FROM subscription_settings'));
     const theirs = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
     csp.watch(theirs);
@@ -217,13 +246,18 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await openSecondShowroom(owner.shopId);
     await endFreeDays(owner.shopId);
     await owner.page.goto('/subscribe');
-    await expect(owner.page.getByText('راسلنا ونرسل لك الحساب البنكي.')).toBeVisible();
+    await expect(owner.page.getByText(/الحساب البنكي (غير موجود )?هنا بعد/)).toBeVisible();
+    await expect(owner.page.getByRole('main').getByText(/راسلنا/)).toHaveCount(0);
 
+    // The console's first page says what is missing, and where to add it (decision 366).
     await signInAsAdmin(page.context(), baseURL, info);
     await page.goto('/admin');
     const sections = page.getByRole('navigation', { name: 'أقسام الإدارة' });
-    await sections.getByRole('link', { name: 'الاشتراك', exact: true }).click();
-    await expect(page).toHaveURL(/\/admin\/subscription$/);
+    const needs = page.getByRole('region', { name: 'ما بقي تجهيزه' });
+    await expect(needs.getByRole('heading', { level: 3 }).filter({ hasText: /^(كيف يصلون إليك|حسابك البنكي)$/ })).toHaveCount(2);
+    await expectNoSidewaysScroll(page);
+    await needs.getByRole('link', { name: 'أضف الحساب البنكي' }).click();
+    await expect(page).toHaveURL(/\/admin\/subscription#details$/);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('الاشتراك');
     await expectNoSidewaysScroll(page);
 
@@ -304,7 +338,28 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await expect(start.getByRole('link', { name: 'واتساب' })).toHaveAttribute('href', /^https:\/\/wa\.me\/966509000001\?text=/);
     await expect(start.getByRole('link', { name: 'البريد الإلكتروني' })).toHaveAttribute('href', /^mailto:billing@example\.com\?subject=/);
     await expect(visitor.getByRole('contentinfo').getByRole('link', { name: 'تواصل معنا' })).toHaveAttribute('href', /^mailto:billing@example\.com/);
+    // So does someone who can't sign in, with the address and the number written out.
+    await visitor.goto('/sign-in/forgot');
+    await expect(visitor.getByRole('link', { name: 'billing@example.com' })).toHaveAttribute('href', /^mailto:billing@example\.com\?subject=/);
+    await expect(visitor.getByRole('link', { name: /^واتساب .*050 900 0001/ })).toHaveAttribute('href', /^https:\/\/wa\.me\/966509000001\?text=/);
+    await expectNoSidewaysScroll(visitor);
     await visitors.close();
+    // And whoever works in a shop that Khayt's team paused: the message names the shop.
+    await asOwner((c) => c.query('UPDATE tenants SET suspended_at = now() WHERE id = $1', [owner.shopId]));
+    await owner.page.goto('/dashboard');
+    await expect(owner.page).toHaveURL(/\/sign-in\/shop$/);
+    const paused = owner.page.getByRole('link', { name: 'billing@example.com' });
+    expect(decodeURIComponent((await paused.getAttribute('href')) ?? '')).toContain(owner.shopName);
+    await owner.page.getByRole('link', { name: 'حسابي' }).click();
+    await expect(owner.page.getByText('موقوف مؤقتاً', { exact: true })).toBeVisible();
+    await owner.page.getByRole('link', { name: 'رجوع' }).click();
+    await expect(owner.page).toHaveURL(/\/sign-in\/shop$/);
+    await asOwner((c) => c.query('UPDATE tenants SET suspended_at = NULL WHERE id = $1', [owner.shopId]));
+    await owner.page.goto('/subscribe');
+    // Nothing of it is missing on the console's first page any more.
+    await page.goto('/admin');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('نظرة عامة');
+    await expect(page.getByRole('heading', { level: 3 }).filter({ hasText: /^(كيف يصلون إليك|حسابك البنكي|باقة بسعر)$/ })).toHaveCount(0);
 
     // The locked shop's page: the owner chooses the plan, priced for the two points of sale it has open.
     await owner.page.reload();

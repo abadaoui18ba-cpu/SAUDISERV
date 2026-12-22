@@ -39,7 +39,8 @@ export function contactLink(contact: Contact, subject: string): string | null {
  * How a shop subscribes (decisions 295, 296 and 318): the plan, chosen among those Khayt shows, with
  * its prices for this shop; the amount and Khayt's bank account; and where to send the receipt, as
  * Khayt's admins typed them in the console, in three steps along a stitched thread. What they
- * haven't typed isn't made up: the shop is asked to write instead.
+ * haven't typed isn't made up: the shop is asked to write instead, when there is an address or a
+ * number to write to, and told that it isn't there yet when there is none (decision 364).
  */
 export async function HowToSubscribe({
   shop,
@@ -77,6 +78,18 @@ export async function HowToSubscribe({
   const whatsapp = contact.whatsapp ? whatsappTo(contact.whatsapp, message) : null;
   const ask = contactLink(contact, t('questionsSubject', { shop }));
   const list = (items: string[]) => new Intl.ListFormat(locale, { type: 'conjunction' }).format(items);
+  const reachable = contact.email !== null || contact.whatsapp !== null;
+
+  if (packs.length === 0 && !settings.iban && !reachable) {
+    return (
+      <section id="how" aria-labelledby="how-title" className="flex scroll-mt-4 flex-col gap-2">
+        <h2 id="how-title" className="m-0 font-display text-[1.35rem] leading-tight font-extrabold">
+          {t('title')}
+        </h2>
+        <p className="m-0">{t('notYet')}</p>
+      </section>
+    );
+  }
 
   return (
     <section id="how" aria-labelledby="how-title" className="flex scroll-mt-4 flex-col gap-5">
@@ -161,7 +174,7 @@ export async function HowToSubscribe({
               </ul>
             </>
           ) : (
-            <p className="m-0">{t('noPrice')}</p>
+            <p className="m-0">{t(reachable ? 'noPrice' : 'noPriceYet')}</p>
           )}
         </Step>
         <Step n={2} title={t('amount')}>
@@ -183,7 +196,7 @@ export async function HowToSubscribe({
           ) : chosen && plan ? (
             <AskPrice shop={shop} plan={plan} contact={contact} />
           ) : packs.length > 0 ? (
-            <p className="m-0">{t('noPrice')}</p>
+            <p className="m-0">{t(reachable ? 'noPrice' : 'noPriceYet')}</p>
           ) : null}
           {settings.iban ? (
             <>
@@ -202,7 +215,7 @@ export async function HowToSubscribe({
               </dl>
             </>
           ) : (
-            <p className="m-0">{t('noBank')}</p>
+            <p className="m-0">{t(reachable ? 'noBank' : 'noBankYet')}</p>
           )}
         </Step>
         <Step n={3} title={t('receipt')} last>
@@ -251,7 +264,7 @@ async function AskPrice({ shop, plan, contact }: { shop: string; plan: string; c
   const whatsapp = contact.whatsapp ? whatsappTo(contact.whatsapp, words) : null;
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-bg px-4 py-3 max-wide:px-3">
-      <p className="m-0 font-semibold">{t('askFirst')}</p>
+      <p className="m-0 font-semibold">{t(contact.email || whatsapp ? 'askFirst' : 'askFirstOnly')}</p>
       {contact.email || whatsapp ? (
         <div className="flex flex-wrap gap-2">
           {contact.email ? (
@@ -267,9 +280,7 @@ async function AskPrice({ shop, plan, contact }: { shop: string; plan: string; c
             </a>
           ) : null}
         </div>
-      ) : (
-        <p className="m-0">{t('noContact')}</p>
-      )}
+      ) : null}
     </div>
   );
 }
