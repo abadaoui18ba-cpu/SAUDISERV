@@ -252,7 +252,7 @@ describe('taking an order from an approved design', () => {
     const design = await approvedDesign(person);
     const input = order(person, { kind: 'design', designId: design.id, version: 1 }, { quantity: 3, shownTotal: design.total });
     expect(await createOrder(reception, input)).toEqual({ ok: false, reason: 'priceChanged', total: design.total * 3 });
-    expect(await customerOrders(reception, person.customerId)).toEqual([]);
+    expect(await customerOrders(reception, person.customerId)).toEqual({ items: [], due: 0, owed: 0 });
   });
 
   it('refuses a design that is not approved as shown, or is for someone else', async () => {
@@ -466,6 +466,49 @@ describe('the list and the order page', () => {
     expect((await listOrders(reception, { filter: 'all', sort: 'promised', q: '', branchId: workshopId })).items).toEqual([]);
   });
 
+  it('gives the driver the deliveries that are ready first, with where to go, and the customer’s number while one is on its way', async () => {
+    const address = 'حي الملقا، https://maps.app.goo.gl/abc123';
+    const pickup = await designOrder();
+    await withTenant(shop.tenantId, (tx) => tx.order.update({ where: { id: pickup.id }, data: { promisedOn: new Date(`${addDays(today(), -30)}T00:00:00Z`) } }));
+    const delivery = await designOrder({ delivery: { note: address } });
+    const making = await designOrder({ delivery: { note: address } });
+    // Being made: the driver has nothing to do yet, neither an address nor a number.
+    expect((await getOrder(driver, String(making.number)))?.customer.call).toBeNull();
+    for (const o of [pickup, delivery]) await setStage(o.id, 'ready');
+
+    const forDriver = await listOrders(driver, { filter: 'ready', sort: 'promised', q: '', branchId: null });
+    const numbers = forDriver.items.map((i) => i.number);
+    expect(numbers.indexOf(delivery.number)).toBeLessThan(numbers.indexOf(pickup.number));
+    expect(forDriver.items.find((i) => i.number === delivery.number)).toMatchObject({ delivery: true, deliveryNote: address });
+    expect(forDriver.items.find((i) => i.number === pickup.number)).toMatchObject({ delivery: false, deliveryNote: null });
+    // The counter's list keeps the order asked for: the oldest promise first.
+    const forDesk = (await listOrders(reception, { filter: 'ready', sort: 'promised', q: '', branchId: null })).items.map((i) => i.number);
+    expect(forDesk.indexOf(pickup.number)).toBeLessThan(forDesk.indexOf(delivery.number));
+    // An address isn't shown for an order that isn't ready.
+    const open = await listOrders(driver, { filter: 'open', sort: 'promised', q: '', branchId: null });
+    expect(open.items.find((i) => i.number === making.number)).toMatchObject({ delivery: true, deliveryNote: null });
+
+    const { mobile } = await withTenant(shop.tenantId, (tx) => tx.customer.findUniqueOrThrow({ where: { id: delivery.person.customerId } }));
+    expect((await getOrder(driver, String(delivery.number)))?.customer.call).toBe(mobile);
+    expect((await getOrder(driver, String(pickup.number)))?.customer.call).toBeNull();
+    expect((await getOrder(reception, String(pickup.number)))?.customer.call).not.toBeNull();
+    await setStage(delivery.id, 'done');
+    expect((await getOrder(driver, String(delivery.number)))?.customer.call).toBeNull();
+  });
+
+  it('adds up what a customer still owes, for orders not collected yet and for those they took home', async () => {
+    const person = await newCustomer();
+    const direct = (over: Partial<NewOrderInput> = {}) => take(order(person, { kind: 'garment', garmentTypeId: abaya, addOnIds: [] }, { shownTotal: 36_000, ...over }));
+    const collected = await direct({ deposit: { amount: 10_000, method: 'cash' } });
+    await direct({ deposit: { amount: 6_000, method: 'mada' } });
+    const called = await direct();
+    expect(await cancelOrder(reception, called.id, { reason: 'خطأ', refund: null })).toMatchObject({ ok: true });
+    await setStage(collected.id, 'done');
+    const sums = await customerOrders(reception, person.customerId);
+    expect(sums).toMatchObject({ due: 30_000, owed: 26_000 });
+    expect(sums.items).toHaveLength(3);
+  });
+
   it('shows the driver the order without the measurements, and logs who opened it', async () => {
     const { number, person } = await designOrder();
     const forDriver = await getOrder(driver, String(number));
@@ -478,7 +521,7 @@ describe('the list and the order page', () => {
   it("never shows another shop's orders", async () => {
     const { id, number } = await designOrder();
     expect((await getOrder(foreign, String(number)))?.id).not.toBe(id);
-    expect(await customerOrders(foreign, (await getOrder(reception, String(number)))?.customer.id ?? '')).toEqual([]);
+    expect(await customerOrders(foreign, (await getOrder(reception, String(number)))?.customer.id ?? '')).toEqual({ items: [], due: 0, owed: 0 });
     expect(await changePromisedDate(foreign, id, addDays(today(), 20))).toEqual({ ok: false, reason: 'notFound' });
     expect(await cancelOrder(foreign, id, { reason: 'خطأ', refund: null })).toEqual({ ok: false, reason: 'notFound' });
     expect((await listOrders(foreign, { filter: 'all', sort: 'newest', q: '', branchId: null })).items.map((i) => i.id)).not.toContain(id);
@@ -511,6 +554,17 @@ describe('changing an order', () => {
     expect(await closeFitting(reception, id, 'done')).toEqual({ ok: true });
     expect((await getOrder(reception, String(number)))?.fitting).toMatchObject({ status: 'done' });
     expect((await eventsOf(id)).map((e) => e.kind)).toEqual(['created_from_design', 'fitting_booked', 'fitting_moved', 'fitting_done']);
+  });
+
+  it('keeps a fitting whose day passed in sight until someone says how it went', async () => {
+    const { id, number } = await designOrder({ fitting: { day: addDays(today(), 3), time: '17:00' } });
+    const missed = async () => (await fittingsWeek(reception, null)).missed.map((f) => f.number);
+    expect(await missed()).not.toContain(number);
+    await withTenant(shop.tenantId, (tx) => tx.fitting.updateMany({ where: { orderId: id }, data: { at: new Date(Date.now() - 2 * 86_400_000) } }));
+    expect(await missed()).toContain(number);
+    expect((await fittingsWeek(foreign, null)).missed).toEqual([]);
+    expect(await closeFitting(reception, id, 'done')).toEqual({ ok: true });
+    expect(await missed()).not.toContain(number);
   });
 
   it('lists orders in production without a fitting, with the next working day to book when there is time', async () => {

@@ -20,6 +20,31 @@ export async function signInOnAnotherDevice(context: BrowserContext, baseURL: st
   await addSession(context, baseURL, await sessionFor(mobile.e164));
 }
 
+/**
+ * Someone who works at the shop, with their own account, signed in on their own browser, as after
+ * joining on the owner's invitation (accounts.spec.ts goes through that).
+ */
+export async function signInAsColleague(
+  context: BrowserContext,
+  baseURL: string | undefined,
+  info: TestInfo,
+  shopId: string,
+  person: { name: string; role: 'reception' | 'driver' },
+): Promise<void> {
+  const email = testEmail(info.workerIndex);
+  await newEmailAccountSession({ name: person.name, email, password: `زرار-${info.workerIndex}-kh2026` });
+  await asOwner((c) =>
+    c.query(
+      `INSERT INTO staff (id, tenant_id, branch_id, name_ar, role, user_id, created_at, updated_at)
+       SELECT gen_random_uuid(), b.tenant_id, b.id, $3, $4::staff_role, u.id, now(), now()
+         FROM branches b CROSS JOIN users u WHERE b.tenant_id = $1 AND u.email = $2
+        ORDER BY b.created_at LIMIT 1`,
+      [shopId, email, person.name, person.role],
+    ),
+  );
+  await addSession(context, baseURL, await sessionFor(email, shopId));
+}
+
 /** A new account for this number, signed in on this device without the code screens (see newAccountSession). */
 export async function signInAsNewAccount(context: BrowserContext, baseURL: string | undefined, mobile: TestMobile): Promise<void> {
   await addSession(context, baseURL, await newAccountSession(mobile.e164));

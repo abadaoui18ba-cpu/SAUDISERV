@@ -8,8 +8,8 @@
  * and English, on a computer and a 390 px phone.
  */
 import type { BrowserContext, TestInfo } from '@playwright/test';
-import { asOwner, newEmailAccountSession, sessionFor, testEmail } from './support/db';
-import { expectNoSidewaysScroll, signInAsAdmin, signUpWithEmailAccount } from './support/flows';
+import { asOwner, testEmail } from './support/db';
+import { expectNoSidewaysScroll, signInAsAdmin, signInAsColleague, signUpWithEmailAccount } from './support/flows';
 import { expect, test } from './support/test';
 
 const LOCKED = 'انتهت أيامك المجانية. عملاؤك ومقاساتهم وطلباتك محفوظة. اشترك لتفتح المحل من جديد.';
@@ -30,26 +30,6 @@ async function newOwner(context: BrowserContext, info: TestInfo) {
   });
   if (!shopId) throw new Error(`No shop for ${account.email}`);
   return { page, account, shopName, shopId };
-}
-
-/**
- * Someone at the shop's counter with their own account, signed in on their own browser, as after
- * joining on the owner's invitation (accounts.spec.ts goes through that).
- */
-async function signInAsColleague(context: BrowserContext, baseURL: string | undefined, info: TestInfo, shopId: string): Promise<void> {
-  if (!baseURL) throw new Error('baseURL is not set in playwright.config.ts');
-  const email = testEmail(info.workerIndex);
-  await newEmailAccountSession({ name: 'ريم', email, password: `زرار-${info.workerIndex}-kh2026` });
-  await asOwner((c) =>
-    c.query(
-      `INSERT INTO staff (id, tenant_id, branch_id, name_ar, role, user_id, created_at, updated_at)
-       SELECT gen_random_uuid(), b.tenant_id, b.id, 'ريم', 'reception', u.id, now(), now()
-         FROM branches b CROSS JOIN users u WHERE b.tenant_id = $1 AND u.email = $2
-        ORDER BY b.created_at LIMIT 1`,
-      [shopId, email],
-    ),
-  );
-  await context.addCookies([{ name: 'khayt_session', value: await sessionFor(email, shopId), url: baseURL, httpOnly: true, sameSite: 'Lax' }]);
 }
 
 interface PlanRow {
@@ -112,7 +92,7 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   const owner = await newOwner(theirs, info);
   const colleagues = await browser.newContext();
   csp.watch(colleagues);
-  await signInAsColleague(colleagues, baseURL, info, owner.shopId);
+  await signInAsColleague(colleagues, baseURL, info, owner.shopId, { name: 'ريم', role: 'reception' });
   const colleague = await colleagues.newPage();
 
   // During the free days: the shop opens for everyone, and only the owner sees the time left.

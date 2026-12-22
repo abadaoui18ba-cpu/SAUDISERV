@@ -487,7 +487,7 @@ describe('the customer’s changes', () => {
     expect(waiting.status).toBe('queued');
     expect(await saveCustomer(reception, fan.customerId, await customerInput(shop, fan.customerId, { marketingConsent: false }))).toMatchObject({ ok: true });
     expect(await messageIn(shop, waiting.id)).toMatchObject({ status: 'cancelled', note: 'optedOut' });
-    expect(await deleteMarketingTemplate(owner, offer.id)).toEqual({ ok: true });
+    expect(await deleteMarketingTemplate(owner, offer.id)).toEqual({ ok: true, stopped: 0 });
   });
 });
 
@@ -512,7 +512,7 @@ describe('marketing (rule 12)', () => {
     eid = made.id;
     expect(await saveMarketingTemplate(marketOwner, eid, EID)).toEqual({ ok: true, id: eid, changed: true });
     expect(await saveMarketingTemplate(marketOwner, eid, EID)).toEqual({ ok: true, id: eid, changed: false });
-    expect((await getMessageSetup(marketOwner)).marketing).toEqual([{ id: eid, ...EID, lastSent: null }]);
+    expect((await getMessageSetup(marketOwner)).marketing).toEqual([{ id: eid, ...EID, lastSent: null, waiting: 0 }]);
     // Only the shop's owner sends it, and only to someone.
     expect(await sendMarketing(marketOwner, eid)).toEqual({ ok: false, reason: 'nobody' });
     await expect(sendMarketing(marketReception, eid)).rejects.toThrow(PermissionError);
@@ -548,16 +548,53 @@ describe('marketing (rule 12)', () => {
     const other = await saveMarketingTemplate(marketOwner, null, { ...EID, nameAr: 'عرض آخر', nameEn: 'Another offer' });
     if (!other.ok || !('id' in other)) throw new Error('not saved');
     expect(await sendMarketing(marketOwner, other.id)).toEqual({ ok: false, reason: 'tooSoon', hours: 24 });
-    expect(await deleteMarketingTemplate(marketOwner, other.id)).toEqual({ ok: true });
+    expect(await deleteMarketingTemplate(marketOwner, other.id)).toEqual({ ok: true, stopped: 0 });
     const [audit] = await withTenant(market.tenantId, (tx) => tx.auditLog.findMany({ where: { action: 'marketing.sent' } }));
     expect(audit).toMatchObject({ actorId: marketOwner.staffId, entityId: eid, after: { batchId: rows[0]?.batchId, count: 2 } });
-    expect((await getMessageSetup(marketOwner)).marketing[0]?.lastSent).toEqual({ at: rows.at(-1)?.createdAt, count: 2 });
+    expect((await getMessageSetup(marketOwner)).marketing[0]).toMatchObject({ lastSent: { at: rows.at(-1)?.createdAt, count: 2 }, waiting: 2 });
 
     expect(await sendQueued(market.tenantId)).toEqual(['sent', 'sent']);
+    expect((await getMessageSetup(marketOwner)).marketing[0]?.waiting).toBe(0);
     for (const m of rows) {
       const stop = linkUrl('optOut', linkToken('optOut', m.id));
       const fan = m.customerId === fanAr.customerId ? fanAr : fanEn;
       expect(await lastText(fan.mobile)).toBe(fan === fanAr ? `محل MSG3: ${EID.bodyAr}\nلإيقاف العروض: ${stop}` : `Shop MSG3: ${EID.bodyEn}\nTo stop offers: ${stop}`);
+    }
+  });
+
+  it('an offer deleted before it went goes to nobody, and the day’s one offer is still there to send (decision 356)', async () => {
+    const pop = await createShop('MSG4');
+    try {
+      const popOwner = await viewerAs(pop, 'owner');
+      const popReception = await viewerAs(pop, 'reception');
+      await newCustomer(pop, { consent: true });
+      await newCustomer(pop, { consent: true, language: 'en' });
+      const make = async (nameAr: string) => {
+        const made = await saveMarketingTemplate(popOwner, null, { ...EID, nameAr });
+        if (!made.ok || !('id' in made)) throw new Error(JSON.stringify(made));
+        return made.id;
+      };
+      const wrong = await make('عرض بسعر خاطئ');
+      expect(await sendMarketing(popOwner, wrong)).toMatchObject({ ok: true, count: 2 });
+      await expect(deleteMarketingTemplate(popReception, wrong)).rejects.toThrow(PermissionError);
+      expect(await deleteMarketingTemplate(popOwner, wrong)).toEqual({ ok: true, stopped: 2 });
+      expect(await deleteMarketingTemplate(popOwner, wrong)).toEqual({ ok: false });
+      expect(await sendQueued(pop.tenantId)).toEqual([]);
+      const rows = await withTenant(pop.tenantId, (tx) => tx.outboundMessage.findMany({ where: { templateId: wrong }, select: { status: true, note: true } }));
+      expect(rows).toEqual([
+        { status: 'cancelled', note: 'stopped' },
+        { status: 'cancelled', note: 'stopped' },
+      ]);
+
+      // It reached nobody, so the right one can go today; one sent halfway counts for those it reached.
+      const right = await make('عرض بالسعر الصحيح');
+      expect(await sendMarketing(popOwner, right)).toMatchObject({ ok: true, count: 2 });
+      const [first] = await withTenant(pop.tenantId, (tx) => tx.outboundMessage.findMany({ where: { templateId: right }, orderBy: { id: 'asc' }, select: { id: true } }));
+      expect(await stopMessage(popOwner, first?.id ?? '')).toMatchObject({ ok: true });
+      expect((await getMessageSetup(popOwner)).marketing).toMatchObject([{ id: right, lastSent: { count: 1 }, waiting: 1 }]);
+      expect(await sendMarketing(popOwner, right)).toMatchObject({ ok: false, reason: 'tooSoon' });
+    } finally {
+      await dropShops([pop.tenantId]);
     }
   });
 
@@ -603,7 +640,7 @@ describe('marketing (rule 12)', () => {
 
   it('a marketing message deleted from Setup stays in the outbox, as sent', async () => {
     await expect(deleteMarketingTemplate(marketReception, eid)).rejects.toThrow(PermissionError);
-    expect(await deleteMarketingTemplate(marketOwner, eid)).toEqual({ ok: true });
+    expect(await deleteMarketingTemplate(marketOwner, eid)).toEqual({ ok: true, stopped: 0 });
     expect(await deleteMarketingTemplate(marketOwner, eid)).toEqual({ ok: false });
     expect(await deleteMarketingTemplate(marketOwner, 'nope')).toEqual({ ok: false });
     const rows = (await outbox(marketOwner, 'all')).rows.filter((r) => r.kind === 'marketing' && r.status === 'sent');

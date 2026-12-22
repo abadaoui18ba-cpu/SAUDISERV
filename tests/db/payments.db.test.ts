@@ -10,7 +10,7 @@ import { addDays, riyadhDay } from '@/domain/calendar';
 import { drawerDay } from '@/domain/payment';
 import type { Role } from '@/domain/roles';
 import { saveDirectGarment } from '@/server/catalog';
-import { cancelOrder, createOrder, getOrder, openBalances, type NewOrderInput } from '@/server/orders';
+import { bookFitting, cancelOrder, createOrder, fittingsWeek, getOrder, openBalances, type NewOrderInput } from '@/server/orders';
 import { cashDrawer, closeDay, correctPayment, handOver, recordPayment, type HandOverInput } from '@/server/payments';
 import { linkToken } from '@/server/link-tokens';
 import { openReceipt } from '@/server/receipts';
@@ -290,6 +290,21 @@ describe('correcting a payment (decision 348)', () => {
 });
 
 describe('handing an order over (rule 9)', () => {
+  it('calls off a fitting still to come: the customer has the clothes', async () => {
+    const o = await abayaOrder(shop.branchId);
+    const day = addDays(today(), 2);
+    expect(await bookFitting(reception, o.id, day, '17:00')).toEqual({ ok: true });
+    await ready(o.id);
+    expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA - 10_000, method: 'cash' }))).toMatchObject({ ok: true });
+    const view = await getOrder(owner, String(o.number));
+    expect(view?.fitting).toBeNull();
+    const events = await eventsOf(o.id);
+    expect(events.map((e) => e.kind).filter((k) => k.startsWith('fitting'))).toEqual(['fitting_booked', 'fitting_cancelled']);
+    expect(events.at(-1)?.kind).toBe('handed_over');
+    const week = await fittingsWeek(owner, null);
+    expect(week.days.flatMap((d) => d.fittings).map((f) => f.number)).not.toContain(o.number);
+  });
+
   it('needs every piece ready and the pickup code; then the balance is paid and every piece delivered', async () => {
     const o = await abayaOrder(shop.branchId);
     expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: ABAYA - 10_000, method: 'cash' }))).toEqual({ ok: false, reason: 'notReady' });

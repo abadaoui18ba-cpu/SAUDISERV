@@ -7,9 +7,11 @@ import { Card, DefinitionList } from '@/components/ui/Card';
 import { Note } from '@/components/ui/Note';
 import { RECEIPT_LINK_DAYS } from '@/domain/invoice';
 import { orderNumber } from '@/domain/order';
+import { isRobot } from '@/domain/tracking';
 import { formatDate, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { openReceipt } from '@/server/receipts';
+import { userAgent } from '@/server/request';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('receiptLink');
@@ -26,7 +28,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function ReceiptLinkPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ print?: string | string[] }> }) {
   const [{ token }, query] = await Promise.all([params, searchParams]);
-  const page = await openReceipt(token);
+  const page = await openReceipt(token, !isRobot(await userAgent()));
   if (!page) notFound();
   const [locale, t, to] = await Promise.all([getLocale(), getTranslations('receiptLink'), getTranslations('orders')]);
   const order = page.order;

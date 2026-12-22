@@ -6,7 +6,9 @@ import type { ReactNode } from 'react';
 import { CustomerList } from '@/components/customers/CustomerList';
 import { itemsLine, relDay, STATE_TONE } from '@/components/orders/text';
 import { DesignCard } from '@/components/studio/DesignCard';
+import { ContactLinks } from '@/components/customers/ContactLinks';
 import { SearchBox } from '@/components/customers/SearchBox';
+import { Remeasured } from '@/components/orders/Remeasured';
 import { Avatar } from '@/components/ui/Avatar';
 import { BackLink } from '@/components/ui/BackLink';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
@@ -18,15 +20,17 @@ import { SegLinks } from '@/components/ui/SegLinks';
 import { riyadhDay } from '@/domain/calendar';
 import { maskedMobile, mobileTail } from '@/domain/customer';
 import { fromMm, QUICK_CHECK, UNITS, type Unit } from '@/domain/measurements';
-import { orderNumber } from '@/domain/order';
+import { orderNumber, parseOrderNumber } from '@/domain/order';
 import { can, canDesign, canManageShop, canOpen } from '@/domain/roles';
-import { formatDate, formatDateTime, formatMonthYear, riyadhYear } from '@/i18n/format';
+import { formatDate, formatDateTime, formatMoney, formatMonthYear, riyadhYear } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { customerAccessLog, getCustomer, searchCustomers, type AccessEntry, type CustomerView, type ProfileView } from '@/server/customers';
 import { customerDesigns, type DesignListItem } from '@/server/designs';
-import { customerOrders, type OrderListItem } from '@/server/orders';
+import { customerOrders, type CustomerOrders } from '@/server/orders';
 import { measurementUnit } from '@/server/preferences';
+import { openWithEarlier, type OpenWithEarlier } from '@/server/remeasured';
 import { requireSection } from '@/server/viewer';
+import { answerMeasurementsAction } from '../../orders/actions';
 import { quickCheckAction, saveMeasurementsAction, setUnitAction } from '../actions';
 import { MeasurementForm } from './MeasurementForm';
 import { QuickCheckForm } from './QuickCheckForm';
@@ -38,7 +42,7 @@ export async function generateMetadata(): Promise<Metadata> {
 type Param = string | string[] | undefined;
 type Props = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ q?: Param; p?: Param; set?: Param; created?: Param; added?: Param; checked?: Param }>;
+  searchParams: Promise<{ q?: Param; p?: Param; set?: Param; created?: Param; added?: Param; checked?: Param; done?: Param; order?: Param }>;
 };
 
 const one = (value: Param) => (typeof value === 'string' ? value : '');
@@ -71,14 +75,17 @@ export default async function CustomerPage({ params, searchParams }: Props) {
   ]);
   if (!customer) notFound();
   // After the view above is logged, so the owner sees their own visit too.
-  const [access, designs, orders] = await Promise.all([
+  const [access, designs, orders, earlier, to, tf] = await Promise.all([
     canManageShop(viewer.role) ? customerAccessLog(viewer, customer.id, 10) : null,
     canDesign(viewer.role) ? customerDesigns(viewer, customer.id) : null,
     canOpen(viewer.role, 'orders') ? customerOrders(viewer, customer.id) : null,
+    canOpen(viewer.role, 'orders') ? openWithEarlier(viewer, customer.id) : [],
+    getTranslations('orders'),
+    getTranslations('forms'),
   ]);
 
   const profile = customer.profiles.find((p) => p.id === one(search.p)) ?? customer.profiles[0] ?? null;
-  const flash = flashOf(search, profile, t);
+  const flash = flashOf(search, profile, t, to, tf);
 
   return (
     <>
@@ -101,7 +108,19 @@ export default async function CustomerPage({ params, searchParams }: Props) {
           <CustomerHead customer={customer} locale={locale} t={t} />
           <Card title={t('measurements.title')} titleId="measurements">
             {profile ? (
-              <Measurements customer={customer} profile={profile} query={query} setId={one(search.set)} unit={unit} canMeasure={can(viewer.role, 'measure')} locale={locale} t={t} />
+              <Measurements
+                customer={customer}
+                profile={profile}
+                earlier={earlier.filter((o) => o.profileId === profile.id)}
+                query={query}
+                setId={one(search.set)}
+                unit={unit}
+                canMeasure={can(viewer.role, 'measure')}
+                takesOrders={can(viewer.role, 'takeOrders')}
+                locale={locale}
+                t={t}
+                to={to}
+              />
             ) : (
               <>
                 <p className="m-0 text-muted">{t('measurements.noPeople')}</p>
@@ -121,8 +140,14 @@ export default async function CustomerPage({ params, searchParams }: Props) {
   );
 }
 
-/** What the last step on another page or form said: a new customer, a new person, a quick check. */
-function flashOf(search: Awaited<Props['searchParams']>, profile: ProfileView | null, t: T): ReactNode {
+/** What the last step on another page or form said: a new customer, a new person, a quick check, an order's measurements. */
+function flashOf(
+  search: Awaited<Props['searchParams']>,
+  profile: ProfileView | null,
+  t: T,
+  to: Awaited<ReturnType<typeof getTranslations<'orders'>>>,
+  tf: Awaited<ReturnType<typeof getTranslations<'forms'>>>,
+): ReactNode {
   const line = (tone: 'good' | 'late', text: string) => (
     <div role="status">
       <Note tone={tone} icon={tone === 'good' ? 'check' : 'alert'}>
@@ -131,11 +156,17 @@ function flashOf(search: Awaited<Props['searchParams']>, profile: ProfileView | 
     </div>
   );
   const created = one(search.created);
-  if (created === 'person' || created === 'company') return line('good', t(created === 'company' ? 'form.createdCompany' : 'form.created'));
+  // "Take the measurements now" is done with once they are taken.
+  if (created === 'company' || (created === 'person' && !profile?.sets.length)) return line('good', t(created === 'company' ? 'form.createdCompany' : 'form.created'));
   if (one(search.added) === '1' && profile) return line('good', t('profile.created', { name: isolate(profile.name) }));
   const checked = one(search.checked);
   if (checked === 'ok') return line('good', t('quick.saved'));
   if (checked === 'big') return line('late', t('quick.savedBig'));
+  const done = one(search.done);
+  const order = parseOrderNumber(one(search.order));
+  if (order !== null && done === 'remeasured') return line('good', to('remeasured.used', { number: isolate(orderNumber(order)) }));
+  if (order !== null && done === 'measuresKept') return line('good', to('remeasured.kept', { number: isolate(orderNumber(order)) }));
+  if (done === 'before') return line('late', tf('savedBefore'));
   return null;
 }
 
@@ -165,7 +196,7 @@ function CustomerHead({ customer, locale, t }: { customer: CustomerView; locale:
     <section aria-labelledby="customer-name" className="flex min-w-0 flex-col gap-3 rounded-card border border-line bg-surface p-4">
       <div className="flex flex-wrap items-center gap-3">
         <Avatar name={customer.name} size="lg" />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-[200px]">
           <h2 id="customer-name" className="m-0 flex flex-wrap items-center gap-2 text-[15px] font-bold">
             <span dir="auto">{customer.name}</span>
             {customer.vip ? <Chip tone="tape">VIP</Chip> : null}
@@ -176,10 +207,13 @@ function CustomerHead({ customer, locale, t }: { customer: CustomerView; locale:
             {t('page.since', { date: formatMonthYear(customer.createdAt, locale) })}
           </p>
         </div>
-        <ButtonLink href={`/customers/${customer.id}/edit`} size="sm">
-          <Icon name="edit" size={16} />
-          {t('page.edit')}
-        </ButtonLink>
+        <div className="flex flex-wrap gap-2">
+          {customer.mobile ? <ContactLinks mobile={customer.mobile} /> : null}
+          <ButtonLink href={`/customers/${customer.id}/edit`} size="sm">
+            <Icon name="edit" size={16} />
+            {t('page.edit')}
+          </ButtonLink>
+        </div>
       </div>
       <dl className="m-0 grid grid-cols-[repeat(auto-fit,minmax(130px,1fr))] gap-px overflow-hidden rounded-lg border border-line bg-line">
         {stats.map((s) => (
@@ -204,21 +238,28 @@ function CustomerHead({ customer, locale, t }: { customer: CustomerView; locale:
 function Measurements({
   customer,
   profile,
+  earlier,
   query,
   setId,
   unit,
   canMeasure,
+  takesOrders,
   locale,
   t,
+  to,
 }: {
   customer: CustomerView;
   profile: ProfileView;
+  /** Their open orders still made from earlier measurements */
+  earlier: OpenWithEarlier[];
   query: string;
   setId: string;
   unit: Unit;
   canMeasure: boolean;
+  takesOrders: boolean;
   locale: string;
   t: T;
+  to: Awaited<ReturnType<typeof getTranslations<'orders'>>>;
 }) {
   // The current version, or an earlier one chosen in the history.
   const index = Math.max(0, profile.sets.findIndex((s) => s.id === setId));
@@ -255,6 +296,35 @@ function Measurements({
       </div>
 
       <Passport customerId={customer.id} profile={profile} canMeasure={canMeasure} takenBy={takenBy} locale={locale} t={t} />
+
+      {earlier.map((o) => (
+        <Remeasured
+          key={o.orderId}
+          number={o.number}
+          newer={o}
+          name={profile.name}
+          what={to.rich('remeasured.order', {
+            link: (chunks) => (
+              <Link href={`/orders/${o.number}`} prefetch={false} className="font-bold text-info underline underline-offset-[3px]">
+                {chunks}
+              </Link>
+            ),
+            number: isolate(orderNumber(o.number)),
+            items: itemsLine(
+              to,
+              o.items.map((i) => ({ quantity: i.quantity, nameAr: i.garment.nameAr, nameEn: i.garment.nameEn })),
+              locale,
+            ),
+          })}
+          stage={o.stage}
+          unit={unit}
+          actions={
+            takesOrders
+              ? { use: answerMeasurementsAction.bind(null, 'customer', o.orderId, o.setId, true), keep: answerMeasurementsAction.bind(null, 'customer', o.orderId, o.setId, false) }
+              : null
+          }
+        />
+      ))}
 
       {viewing ? (
         <Note tone="info">
@@ -458,7 +528,7 @@ async function Orders({
 }: {
   customer: CustomerView;
   profile: ProfileView | null;
-  orders: OrderListItem[];
+  orders: CustomerOrders;
   takesOrders: boolean;
   locale: string;
 }) {
@@ -476,9 +546,11 @@ async function Orders({
         ) : null
       }
     >
-      {orders.length ? (
+      {orders.due > 0 ? <p className="m-0 font-semibold">{t('orders.due', { amount: formatMoney(orders.due, locale) })}</p> : null}
+      {orders.owed > 0 ? <p className="m-0 font-semibold text-late">{t('orders.owed', { amount: formatMoney(orders.owed, locale) })}</p> : null}
+      {orders.items.length ? (
         <ul className="m-0 flex list-none flex-col p-0">
-          {orders.map((o) => (
+          {orders.items.map((o) => (
             <li key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 last:border-b-0">
               <Link href={`/orders/${o.number}`} className="font-bold text-info underline underline-offset-[3px] [font-variant-numeric:tabular-nums]">
                 <bdi dir="ltr">{orderNumber(o.number)}</bdi>
@@ -496,6 +568,7 @@ async function Orders({
               <small className={`text-[12.5px] ${o.state === 'late' ? 'font-semibold text-bad' : 'text-muted'}`}>
                 {to('page.promised', { date: relDay(to, o.promisedOn, today(), locale) })}
               </small>
+              {o.balance > 0 ? <small className="text-[12.5px] font-semibold text-late">{t('orders.balance', { amount: formatMoney(o.balance, locale) })}</small> : null}
             </li>
           ))}
         </ul>

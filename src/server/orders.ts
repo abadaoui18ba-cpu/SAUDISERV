@@ -40,8 +40,8 @@ import {
 import { orderLinkExpiry, type InvoiceGap, type InvoiceKind } from '@/domain/invoice';
 import { isDelay } from '@/domain/messages';
 import { correctionLimit, drawerDay, isCorrectable, mayCorrect, paidOf, type PaymentKind } from '@/domain/payment';
-import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot } from '@/domain/order-item';
-import { can, canManageShop, canOpen } from '@/domain/roles';
+import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot, type NewerMeasurements } from '@/domain/order-item';
+import { can, canManageShop, canOpen, delivers } from '@/domain/roles';
 import { parseCustomerQuery } from '@/domain/search';
 import type { OrderSettings } from '@/domain/settings';
 import { logAccess } from './access-log';
@@ -54,6 +54,7 @@ import { lockOrder } from './locks';
 import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
+import { latestSets, newerForOrder } from './remeasured';
 import { loadSettings } from './settings';
 import { chargesVat } from './shops';
 import { getFile } from './storage';
@@ -692,6 +693,8 @@ export interface OrderListItem {
   balance: number;
   createdAt: Date;
   delivery: boolean;
+  /** Where to, while a delivery is ready to go */
+  deliveryNote: string | null;
   customerId: string;
   customerName: string;
   /** The person it is for, when not the customer */
@@ -713,6 +716,7 @@ interface ListRow {
   createdAt: Date;
   cancelledAt: Date | null;
   delivery: boolean;
+  deliveryNote: string | null;
   customerId: string;
   customerName: string;
   mobile: string | null;
@@ -735,7 +739,7 @@ interface ListItemJson {
 
 const LIST_SQL = Prisma.sql`
   SELECT o.id, o.number, o.type::text AS type, o.rush, to_char(o.promised_on, 'YYYY-MM-DD') AS "promisedOn", o.stage::text AS stage, o.total,
-         o.created_at AS "createdAt", o.cancelled_at AS "cancelledAt", o.delivery,
+         o.created_at AS "createdAt", o.cancelled_at AS "cancelledAt", o.delivery, o.delivery_note AS "deliveryNote",
          c.id AS "customerId", c.name AS "customerName", c.mobile, p.name AS "profileName", p.relation::text AS relation,
          b.name_ar AS "branchAr", b.name_en AS "branchEn",
          pay.paid, (CASE WHEN o.cancelled_at IS NULL THEN o.total ELSE 0 END - pay.paid) AS balance,
@@ -769,6 +773,7 @@ function listItem(row: ListRow, today: Day): OrderListItem {
     balance: row.balance,
     createdAt: row.createdAt,
     delivery: row.delivery,
+    deliveryNote: row.delivery && row.stage === 'ready' && !row.cancelledAt ? row.deliveryNote : null,
     customerId: row.customerId,
     customerName: row.customerName,
     profileName: row.relation === 'self' ? null : row.profileName,
@@ -867,7 +872,8 @@ export async function listOrders(viewer: Viewer, query: OrderListQuery): Promise
     const branches = await showrooms(tx);
     const branchId = query.branchId && isUuid(query.branchId) ? query.branchId : null;
     const branch = branchId ? Prisma.sql`o.branch_id = ${branchId}::uuid` : Prisma.sql`TRUE`;
-    const items = await selectOrders(tx, [branch, filterSql(query.filter, today), searchSql(query.q)], query.sort, ORDER_LIST_LIMIT + 1, today);
+    const sort = delivers(viewer.role) && query.filter === 'ready' ? Prisma.sql`o.delivery DESC, ${SORT_SQL[query.sort]}` : query.sort;
+    const items = await selectOrders(tx, [branch, filterSql(query.filter, today), searchSql(query.q)], sort, ORDER_LIST_LIMIT + 1, today);
     const [c] = await tx.$queryRaw<Record<OrderFilter, number>[]>`
       SELECT count(*) FILTER (WHERE ${filterSql('open', today)})::int AS open,
              count(*) FILTER (WHERE ${filterSql('late', today)})::int AS late,
@@ -929,12 +935,28 @@ export async function openBalances(viewer: Viewer, branchId: string | null): Pro
   });
 }
 
-/** A customer's orders, the latest first, for their page. */
-export async function customerOrders(viewer: Viewer, customerId: string): Promise<OrderListItem[]> {
+export interface CustomerOrders {
+  items: OrderListItem[];
+  /** Still to pay on all their orders: before the pickup, and on those handed over already (decision 1) */
+  due: number;
+  owed: number;
+}
+
+/** A customer's orders, the latest first, for their page, and what they still have to pay. */
+export async function customerOrders(viewer: Viewer, customerId: string): Promise<CustomerOrders> {
   assertOrders(viewer);
-  if (!isUuid(customerId)) return [];
+  if (!isUuid(customerId)) return { items: [], due: 0, owed: 0 };
   const today = riyadhDay(new Date());
-  return withTenant(viewer.tenantId, (tx) => selectOrders(tx, [Prisma.sql`o.customer_id = ${customerId}::uuid`], 'newest', 50, today));
+  return withTenant(viewer.tenantId, async (tx) => {
+    const items = await selectOrders(tx, [Prisma.sql`o.customer_id = ${customerId}::uuid`], 'newest', 50, today);
+    const [sum] = await tx.$queryRaw<{ due: number; owed: number }[]>`
+      SELECT COALESCE(sum(o.total - pay.paid) FILTER (WHERE o.stage <> 'done'), 0)::int AS due,
+             COALESCE(sum(o.total - pay.paid) FILTER (WHERE o.stage = 'done'), 0)::int AS owed
+        FROM orders o
+        CROSS JOIN LATERAL (SELECT COALESCE(sum(y.amount), 0)::int AS paid FROM payments y WHERE y.tenant_id = o.tenant_id AND y.order_id = o.id) pay
+       WHERE o.tenant_id = app_current_tenant() AND o.customer_id = ${customerId}::uuid AND ${OWES_SQL}`;
+    return { items, due: sum?.due ?? 0, owed: sum?.owed ?? 0 };
+  });
 }
 
 export interface DesignOrder {
@@ -996,7 +1018,8 @@ export type OrderEventKind =
   | 'stage_back'
   | 'rework'
   | 'assigned'
-  | 'problem';
+  | 'problem'
+  | 'measurements_changed';
 
 /** Who an entry is about, by name. */
 export interface NamedPerson {
@@ -1031,7 +1054,9 @@ export type OrderEventDetail =
   | { kind: 'stage_done' | 'stage_redone'; stage: Stage | null; worker: NamedPerson | null; piece: number | null }
   | { kind: 'stage_back'; stage: Stage | null; piece: number | null }
   | { kind: 'rework' | 'problem'; stage: Stage | null; note: string | null; piece: number | null }
-  | { kind: 'assigned'; stage: Stage | null; worker: NamedPerson | null; piece: number | null };
+  | { kind: 'assigned'; stage: Stage | null; worker: NamedPerson | null; piece: number | null }
+  /** takenAt: when the person was measured again; use: whether the order is made from those */
+  | { kind: 'measurements_changed'; takenAt: string | null; use: boolean };
 
 export interface OrderEventView {
   id: string;
@@ -1097,6 +1122,8 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
       return { kind, stage: about.stage, note, piece: about.piece };
     case 'assigned':
       return { kind, stage: about.stage, worker: about.worker, piece: about.piece };
+    case 'measurements_changed':
+      return { kind, takenAt: str(d.takenAt), use: d.use === true };
   }
 }
 
@@ -1108,6 +1135,8 @@ export interface ItemMeasurements {
   takenByEn: string | null;
   /** Millimetres */
   values: Measurements;
+  /** What the order was taken with, when the shop has changed them on it since (decision 354), and when */
+  was: { values: Measurements; at: Date } | null;
 }
 
 export interface OrderItemView {
@@ -1178,10 +1207,15 @@ export interface OrderView {
   /** Handed over to the customer */
   deliveredAt: Date | null;
   branch: BranchOption;
-  /** notes: the customer's preferences, for those who open customers */
-  customer: { id: string; name: string; mobile: string | null; channel: Channel; notes: string | null; deleted: boolean };
+  /**
+   * notes: the customer's preferences, for those who open customers. call: their number, for the same
+   * people, and for the driver while the order is ready to be delivered.
+   */
+  customer: { id: string; name: string; mobile: string | null; call: string | null; channel: Channel; notes: string | null; deleted: boolean };
   profile: { id: string; name: string; relation: Relation };
   items: OrderItemView[];
+  /** The person was measured again since, and the shop hasn't said whether the order uses it (decision 354); only for those who open customers */
+  newer: NewerMeasurements | null;
   payments: PaymentView[];
   /** The fitting booked, else the last one done */
   fitting: FittingView | null;
@@ -1316,7 +1350,15 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         basePrice: snap?.kind === 'garment' ? snap.basePrice : null,
         addOns: snap?.kind === 'garment' ? snap.addOns : [],
         measurements: m
-          ? { setId: m.setId, takenAt: new Date(m.takenAt), source: m.source, takenByAr: by?.nameAr ?? null, takenByEn: by?.nameEn ?? null, values: m.mm }
+          ? {
+              setId: m.setId,
+              takenAt: new Date(m.takenAt),
+              source: m.source,
+              takenByAr: by?.nameAr ?? null,
+              takenByEn: by?.nameEn ?? null,
+              values: m.mm,
+              was: m.was ? { values: m.was.mm, at: new Date(m.was.at) } : null,
+            }
           : null,
       };
     });
@@ -1327,6 +1369,10 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
     const seq = stagesFor(pieces.some((p) => p.needsEmbroidery));
     const fitting = o.fittings.find((f) => f.status === 'booked') ?? o.fittings.find((f) => f.status === 'done') ?? null;
     const cancelled = o.cancelledAt !== null;
+    const onItsWay = o.delivery && o.stage === 'ready' && !cancelled;
+    const callsCustomer = showMeasurements || (delivers(viewer.role) && onItsWay);
+    const inWork = !cancelled && o.stage !== 'ready' && o.stage !== 'done';
+    const newer = showMeasurements && inWork ? newerForOrder(o.items, (await latestSets(tx, [o.profile.id])).get(o.profile.id) ?? null) : null;
     const settings = (await loadSettings(tx)).orders;
     const invoices = await orderInvoices(tx, o.id);
     const invoiced = invoices.some((i) => i.type === 'invoice' && !i.creditedBy);
@@ -1362,12 +1408,14 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         id: o.customer.id,
         name: o.customer.name,
         mobile: o.customer.mobile,
+        call: callsCustomer ? o.customer.mobile : null,
         channel: o.customer.channel,
         notes: showMeasurements ? o.customer.notes : null,
         deleted: o.customer.deletedAt !== null,
       },
       profile: o.profile,
       items,
+      newer,
       payments: o.payments.map((p): PaymentView => {
         const corrected = p.correctedBy !== null;
         const close = p.closes[0]?.close ?? null;
@@ -1659,6 +1707,8 @@ export interface FittingsWeek {
   today: Day;
   /** Today and the six days after it */
   days: { day: Day; working: boolean; fittings: FittingCard[] }[];
+  /** Booked for a day that has passed, and nobody has said whether they took place: the order is still at the shop */
+  missed: FittingCard[];
   /** Orders in cutting, sewing or embroidery that have no fitting (new garments only) */
   without: WithoutFitting[];
   branches: BranchOption[];
@@ -1722,6 +1772,13 @@ export async function fittingsWeek(viewer: Viewer, branchId: string | null): Pro
       return { day, working: settings.workDays.includes(weekdayOf(day)), fittings };
     });
 
+    const missed = await tx.fitting.findMany({
+      where: { status: 'booked', at: { lt: riyadhMoment(today) }, order: { cancelledAt: null, stage: { not: 'done' }, ...branch } },
+      orderBy: [{ at: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: { at: true, status: true, order: { select: CARD_ORDER_SELECT } },
+    });
+
     const open = await tx.order.findMany({
       where: { cancelledAt: null, type: 'new', stage: { in: ['cut', 'sew', 'emb'] }, fittings: { none: { status: { in: ['booked', 'done'] } } }, ...branch },
       orderBy: [{ promisedOn: 'asc' }, { number: 'asc' }],
@@ -1743,7 +1800,7 @@ export async function fittingsWeek(viewer: Viewer, branchId: string | null): Pro
         branchId: o.branchId,
       };
     });
-    return { today, days, without, branches: await showrooms(tx) };
+    return { today, days, missed: missed.map(fittingCard), without, branches: await showrooms(tx) };
   });
 }
 

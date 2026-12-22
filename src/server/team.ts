@@ -10,6 +10,7 @@ import { env } from './env';
 import { isUuid } from './ids';
 import { overLimit, type PlanLimit } from './limits';
 import { saveOnce, type SavedBefore, type Send } from './once';
+import { releaseStages } from './production';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
@@ -99,11 +100,12 @@ export interface StaffInput {
 }
 
 export type SaveStaffResult =
-  | { ok: true; id: string }
+  /** released: pieces at their stage now that went back to everyone of it (decision 355), when they left or changed jobs */
+  | { ok: true; id: string; released?: number }
   | { ok: false; reason: 'notFound' | 'mobileTaken' | 'keepOwner' | 'branchInactive' }
   /** The shop's plan covers no more people (decision 317). */
   | ({ ok: false } & PlanLimit)
-  | SavedBefore<{ ok: true; id: string }>;
+  | SavedBefore<{ ok: true; id: string; released?: number }>;
 
 /**
  * One change to a shop's team at a time: two owners changing each other's role at once can't
@@ -116,8 +118,9 @@ async function lockTeam(tx: TenantDb, tenantId: string): Promise<void> {
 
 /**
  * Adds a person (id null) or changes one. The number is the person's contact: changing it leaves
- * their account joined (decision 257). Deactivating them cancels their invitation link. Adding an
- * active person, or making one active again, is refused beyond what the shop's plan covers.
+ * their account joined (decision 257). Deactivating them cancels their invitation link, and the
+ * pieces waiting for them go back to everyone of that stage. Adding an active person, or making one
+ * active again, is refused beyond what the shop's plan covers.
  */
 export async function saveStaff(viewer: Viewer, id: string | null, input: StaffInput, send: Send | null = null): Promise<SaveStaffResult> {
   assertCanManageShop(viewer);
@@ -172,7 +175,9 @@ export async function saveStaff(viewer: Viewer, id: string | null, input: StaffI
     const { userId: _userId, ...before } = existing;
     const action = existing.role !== input.role ? 'staff.role_changed' : existing.active && !input.active ? 'staff.deactivated' : 'staff.updated';
     await audit(tx, { actorId: viewer.staffId, action, entity: 'staff', entityId: id, before, after: { ...data } });
-    return { ok: true, id };
+    const leaves = existing.role !== input.role || (existing.active && !input.active);
+    const released = leaves ? await releaseStages(tx, { id, role: input.role, active: input.active }, viewer.staffId) : 0;
+    return { ok: true, id, ...(released ? { released } : {}) };
   });
 }
 

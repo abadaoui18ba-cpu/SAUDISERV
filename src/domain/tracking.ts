@@ -121,14 +121,22 @@ export function campaignOf(sent: unknown): Campaign {
   return out;
 }
 
-/**
- * Robots, and automated browsers that say what they are (the browser tests' own say "Playwright"):
- * their pages aren't a person's. A browser that gives no description counts as one.
- */
-const AUTOMATED = /bot\b|crawl|spider|slurp|headless|playwright|puppeteer|selenium|webdriver|phantomjs|lighthouse|facebookexternalhit|^curl|^wget|^python|^go-http|okhttp|^java|node-fetch|axios/i;
+/** Programs that say what they are: search engines, scripts, and the ones that draw a link's preview in a chat. (Cubot makes phones.) */
+const ROBOT = /(?<!cu)bot\b|crawl|spider|slurp|preview|pagerenderer|facebookexternalhit|^whatsapp\/|^curl|^wget|^python|^go-http|okhttp|^java|node-fetch|axios/i;
+/** Browsers a program drives, the browser tests' own among them ("Playwright"). */
+const DRIVEN = /headless|playwright|puppeteer|selenium|webdriver|phantomjs|lighthouse/i;
 
+/**
+ * Not a person looking: WhatsApp opens a link by itself to show its preview, on the sender's own
+ * phone, before the customer has the message. A program that gives no description counts as one.
+ */
+export function isRobot(userAgent: string | null | undefined): boolean {
+  return !userAgent || ROBOT.test(userAgent);
+}
+
+/** Robots, and automated browsers that say what they are: their pages aren't a person's visit. */
 export function isAutomated(userAgent: string | null | undefined): boolean {
-  return !userAgent || AUTOMATED.test(userAgent);
+  return isRobot(userAgent) || DRIVEN.test(userAgent ?? '');
 }
 
 export const DEVICES = ['phone', 'tablet', 'computer'] as const;

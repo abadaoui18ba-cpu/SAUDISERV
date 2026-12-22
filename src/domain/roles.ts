@@ -119,6 +119,11 @@ export function keepsAnOwner(team: readonly TeamSeat[], change: TeamSeat): boole
   return after.some((s) => s.role === 'owner' && s.active && s.joined);
 }
 
+/** Takes the orders out to customers: their list puts the deliveries first, and they can call a customer whose order is ready to go. */
+export function delivers(role: Role): boolean {
+  return role === 'driver';
+}
+
 /** Designs thobes and sends them for approval: the studio section and taking orders. */
 export function canDesign(role: Role): boolean {
   return canOpen(role, 'studio') && can(role, 'takeOrders');

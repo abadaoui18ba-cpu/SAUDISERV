@@ -188,7 +188,7 @@ export function planPriceOf(typed: string): { ok: true; value: number | null } |
  * (ISO 13616, mod 97). Typed with spaces, dashes, lowercase or Arabic digits; null when it isn't one.
  */
 export function normalizeIban(typed: string): string | null {
-  const text = toLatinDigits(typed).replace(/[\s\u200e\u200f-]/g, '').toUpperCase();
+  const text = toLatinDigits(typed).replace(/[\s-]/g, '').toUpperCase();
   if (!/^SA\d{22}$/.test(text)) return null;
   const moved = `${text.slice(4)}${text.slice(0, 4)}`.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
   let rest = 0;
@@ -199,12 +199,6 @@ export function normalizeIban(typed: string): string | null {
 /** An IBAN as read: in groups of four. */
 export function ibanGroups(iban: string): string {
   return iban.replace(/(.{4})(?=.)/g, '$1 ');
-}
-
-/** The WhatsApp address of a Saudi mobile number. */
-export function whatsappUrl(mobile: string): string | null {
-  const e164 = normalizeSaudiMobile(mobile);
-  return e164 ? `https://wa.me/${e164.slice(1)}` : null;
 }
 
 export const SETTINGS_FIELDS = ['bankName', 'accountName', 'iban', 'contactEmail', 'whatsapp'] as const;

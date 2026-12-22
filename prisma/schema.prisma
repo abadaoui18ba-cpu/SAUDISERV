@@ -812,6 +812,8 @@ enum OrderEventKind {
   assigned
   /// A problem reported at a stage (stage; note)
   problem
+  /// Measured again after the order was taken, and the shop answered (data: takenAt: when; use: whether the order is made from the new measurements)
+  measurements_changed
 
   @@map("order_event_kind")
 }

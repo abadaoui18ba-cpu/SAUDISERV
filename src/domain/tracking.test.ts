@@ -7,6 +7,7 @@ import {
   clockTime,
   deviceOf,
   isAutomated,
+  isRobot,
   mayRecord,
   NO_VISITS_VALUE,
   PAGE_NAMES,
@@ -118,6 +119,34 @@ describe('who is followed', () => {
       expect(isAutomated(ua), String(ua)).toBe(true);
     }
     for (const ua of [IPHONE, ANDROID_PHONE, MAC, WINDOWS]) expect(isAutomated(ua), ua).toBe(false);
+  });
+
+  it('a link’s preview in a chat isn’t the customer opening it, nor is a search engine', () => {
+    for (const ua of [
+      'WhatsApp/2.24.20.89 A',
+      'WhatsApp/2.2450.6 W',
+      'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0',
+      'TelegramBot (like TwitterBot)',
+      'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+      null,
+      '',
+    ]) {
+      expect(isRobot(ua), String(ua)).toBe(true);
+    }
+    // A person's browser, the ones inside WhatsApp's neighbours, a phone made by Cubot, and the browser tests'.
+    for (const ua of [
+      IPHONE,
+      ANDROID_PHONE,
+      MAC,
+      WINDOWS,
+      `${IPHONE} Instagram 361.0.0.35.82 (iPhone15,2; iOS 18_1; ar_SA)`,
+      'Mozilla/5.0 (Linux; Android 13; CUBOT NOTE 40) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36',
+      `${WINDOWS} Playwright`,
+    ]) {
+      expect(isRobot(ua), ua).toBe(false);
+    }
   });
 
   it('respects a browser asking not to be followed', () => {

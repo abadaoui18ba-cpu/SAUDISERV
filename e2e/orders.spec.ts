@@ -124,6 +124,11 @@ test.describe('in the demo shop', () => {
     await expect(page.getByRole('link', { name: `A-${number}` })).toHaveCount(0);
     await page.goto(`/orders?f=all&q=${mobile.local}`);
     await expect(page.getByRole('link', { name: `A-${number}` }).first()).toBeVisible();
+    // A search from the box looks in every tab, so it is found from the open ones too.
+    await page.goto('/orders');
+    await search.fill(`A-${number}`);
+    await search.press('Enter');
+    await expect(page.getByRole('link', { name: `A-${number}` }).first()).toBeVisible();
 
     // His page lists it. With nothing open and nothing owed he can be deleted: the shop keeps the
     // order and its invoices, without his details.

@@ -82,6 +82,8 @@ export interface MarketingTemplateView {
   bodyEn: string;
   /** The last time it went out, and to how many */
   lastSent: { at: Date; count: number } | null;
+  /** Customers it is still on its way to: deleting it stops those */
+  waiting: number;
 }
 
 const TEMPLATE_SELECT = { id: true, key: true, purpose: true, nameAr: true, nameEn: true, bodyAr: true, bodyEn: true, enabled: true } as const satisfies Prisma.MessageTemplateSelect;
@@ -112,6 +114,9 @@ export interface MessageSetup {
   exampleBranch: { nameAr: string; nameEn: string | null } | null;
 }
 
+/** An offer stopped before it went reached nobody: it isn't "last sent", and doesn't use up the day's one offer. */
+const WENT: Prisma.OutboundMessageWhereInput = { status: { not: 'cancelled' } };
+
 /** Marketing goes to customers who agreed to it and can get messages (rule 12). */
 const AUDIENCE: Prisma.CustomerWhereInput = { marketingConsent: true, deletedAt: null, mobile: { not: null }, channel: { not: 'receipt' } };
 
@@ -125,9 +130,10 @@ export async function getMessageSetup(viewer: Viewer): Promise<MessageSetup> {
     const exampleBranch = await tx.branch.findFirst({ where: { kind: 'showroom', active: true }, orderBy: { createdAt: 'asc' }, select: { nameAr: true, nameEn: true } });
     const marketing: MarketingTemplateView[] = [];
     for (const r of rows.filter((row) => row.purpose === 'marketing')) {
-      const last = await tx.outboundMessage.findFirst({ where: { templateId: r.id }, orderBy: { createdAt: 'desc' }, select: { batchId: true, createdAt: true } });
-      const count = last?.batchId ? await tx.outboundMessage.count({ where: { batchId: last.batchId } }) : 0;
-      marketing.push({ id: r.id, nameAr: r.nameAr, nameEn: r.nameEn, bodyAr: r.bodyAr, bodyEn: r.bodyEn, lastSent: last ? { at: last.createdAt, count } : null });
+      const last = await tx.outboundMessage.findFirst({ where: { templateId: r.id, ...WENT }, orderBy: { createdAt: 'desc' }, select: { batchId: true, createdAt: true } });
+      const count = last?.batchId ? await tx.outboundMessage.count({ where: { batchId: last.batchId, ...WENT } }) : 0;
+      const waiting = await tx.outboundMessage.count({ where: { templateId: r.id, status: 'queued' } });
+      marketing.push({ id: r.id, nameAr: r.nameAr, nameEn: r.nameEn, bodyAr: r.bodyAr, bodyEn: r.bodyEn, lastSent: last ? { at: last.createdAt, count } : null, waiting });
     }
     return {
       byHand: await shopSendsByHand(tx),
@@ -247,16 +253,24 @@ export async function saveMarketingTemplate(
   });
 }
 
-/** Deletes a marketing message. Those already sent stay in the outbox, with their text. */
-export async function deleteMarketingTemplate(viewer: Viewer, id: string): Promise<{ ok: boolean }> {
+/** One offer sent, or deleted, at a time per shop: two sent at once can't both pass the day's limit, and none goes out once it is deleted. */
+const lockOffers = (tx: TenantDb, tenantId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`marketing:${tenantId}`}))`;
+
+/**
+ * Deletes a marketing message, and stops it for the customers it hasn't gone to yet (sent in the
+ * evening, it waits for the morning; decision 356). Those already sent stay in the outbox, with their text.
+ */
+export async function deleteMarketingTemplate(viewer: Viewer, id: string): Promise<{ ok: true; stopped: number } | { ok: false }> {
   assertCanManageShop(viewer);
   if (!isUuid(id)) return { ok: false };
-  return withTenant(viewer.tenantId, async (tx) => {
+  return withTenant(viewer.tenantId, async (tx): Promise<{ ok: true; stopped: number } | { ok: false }> => {
+    await lockOffers(tx, viewer.tenantId);
     const row = await tx.messageTemplate.findFirst({ where: { id, purpose: 'marketing' }, select: { id: true, nameAr: true } });
     if (!row) return { ok: false };
+    const stopped = await tx.outboundMessage.updateMany({ where: { templateId: id, status: 'queued' }, data: { status: 'cancelled', note: 'stopped' satisfies StopNote } });
     await tx.messageTemplate.delete({ where: { id } });
     await audit(tx, { actorId: viewer.staffId, action: 'message_template.deleted', entity: 'message_template', entityId: id, before: { nameAr: row.nameAr } });
-    return { ok: true };
+    return { ok: true, stopped: stopped.count };
   });
 }
 
@@ -565,11 +579,10 @@ export async function sendMarketing(viewer: Viewer, templateId: string): Promise
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx): Promise<SendMarketingResult> => {
     if (await shopSendsByHand(tx)) return { ok: false, reason: 'noService' };
-    // One send at a time per shop, so two offers sent at once can't both pass the day's limit.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`marketing:${viewer.tenantId}`}))`;
+    await lockOffers(tx, viewer.tenantId);
     const template = await tx.messageTemplate.findFirst({ where: { id: templateId, purpose: 'marketing' }, select: TEMPLATE_SELECT });
     if (!template) return { ok: false, reason: 'notFound' };
-    const last = await tx.outboundMessage.findFirst({ where: { kind: 'marketing' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    const last = await tx.outboundMessage.findFirst({ where: { kind: 'marketing', ...WENT }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
     const waitMs = last ? last.createdAt.getTime() + MARKETING_RESEND_HOURS * 3_600_000 - now.getTime() : 0;
     if (waitMs > 0) return { ok: false, reason: 'tooSoon', hours: Math.ceil(waitMs / 3_600_000) };
     const customers = await tx.customer.findMany({ where: AUDIENCE, select: CUSTOMER, take: MARKETING_MAX + 1 });

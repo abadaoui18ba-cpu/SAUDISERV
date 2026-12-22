@@ -330,6 +330,16 @@
     opacity: 0.6;
   }
 
+  /* a form being sent: after a moment its button moves, so a slow network doesn't look like a dead button */
+  button[aria-busy='true'] {
+    cursor: progress;
+    background-image: linear-gradient(45deg, var(--k-busy) 25%, transparent 25% 50%, var(--k-busy) 50% 75%, transparent 75%);
+    background-size: 20px 20px;
+    animation:
+      k-busy-in 0.2s 0.35s both,
+      k-busy 0.7s linear infinite;
+  }
+
   /* the phone home's "New order", the brand's big tap target (prototype .mb-cta) */
   .k-cta {
     position: relative;
@@ -462,6 +472,22 @@
   }
   form:has(input[name='isCompany']:checked) .k-company {
     display: contents;
+  }
+}
+
+@property --k-busy {
+  syntax: '<color>';
+  inherits: false;
+  initial-value: transparent;
+}
+@keyframes k-busy-in {
+  to {
+    --k-busy: color-mix(in srgb, currentColor 28%, transparent);
+  }
+}
+@keyframes k-busy {
+  to {
+    background-position: 20px 0;
   }
 }
 

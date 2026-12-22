@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { describe, expect, it } from 'vitest';
 import { readZatcaQr } from '@/domain/invoice';
 import { normalizeSaudiMobile } from '@/domain/phone';
+import { nameKey } from '@/domain/search';
 import { PrismaClient } from '@/generated/prisma/client';
 import { withTenant } from '@/server/tenant';
 import {
@@ -78,7 +79,7 @@ describe('demo shop seed', () => {
     // The prototype's customers, with their measurement history in millimetres.
     expect(shop.customers).toHaveLength(demoCustomers.length);
     const khalid = shop.customers.find((c) => c.mobile === demoCustomerMobile('4821'));
-    expect(khalid).toMatchObject({ name: 'خالد الحربي', nameKey: 'خالد الحربي', vip: true, marketingConsent: true, channel: 'whatsapp' });
+    expect(khalid).toMatchObject({ name: 'خالد الحربي', nameKey: nameKey('خالد الحربي'), vip: true, marketingConsent: true, channel: 'whatsapp' });
     expect(khalid?.marketingConsentAt).toBeInstanceOf(Date);
     expect(khalid?.profiles.map((p) => [p.name, p.relation, p.measurementSets.length])).toEqual([
       ['خالد', 'self', 2],

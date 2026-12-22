@@ -27,6 +27,7 @@ import {
 import { correctPayment, handOver, recordPayment } from '@/server/payments';
 import { retryMessage, sendOrderLink, stopMessage } from '@/server/messages';
 import { stopReceipt } from '@/server/receipts';
+import { answerMeasurements } from '@/server/remeasured';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
 /**
@@ -264,6 +265,25 @@ export async function closeFittingAction(orderId: string, outcome: 'done' | 'can
   }
   ordersChanged();
   return { status: 'success', message: t(outcome === 'done' ? 'page.changes.fitting.markedDone' : 'page.changes.fitting.cancelled') };
+}
+
+/**
+ * The person was measured again after the order was taken: made from the new measurements, or not
+ * (decision 354). Asked on the order's page and on the customer's; the answer is said there.
+ */
+export async function answerMeasurementsAction(from: 'order' | 'customer', orderId: string, setId: string, use: boolean, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('orders');
+  const result = await answerMeasurements(viewer, orderId, setId, use === true, form.send());
+  ordersChanged();
+  if (!result.ok && result.reason !== 'savedBefore') {
+    return { status: 'error', message: result.reason === 'changed' ? t('remeasured.changed') : t(`page.changes.${result.reason}`) };
+  }
+  const { number, customerId, profileId } = result.ok ? result : result.saved;
+  const done = result.ok ? (use === true ? 'remeasured' : 'measuresKept') : 'before';
+  redirect(from === 'customer' ? `/customers/${customerId}?p=${profileId}&done=${done}&order=${number}` : `/orders/${number}?done=${done}`);
 }
 
 /** Pickup from the showroom, or delivery by the shop's driver with an address. */

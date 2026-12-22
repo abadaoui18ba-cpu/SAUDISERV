@@ -5,8 +5,10 @@ import { getMessages, getTranslations } from 'next-intl/server';
 import { ApprovalLink } from '@/components/link/ApprovalLink';
 import { LinkFrame } from '@/components/link/LinkFrame';
 import { APPROVAL_LINK_DAYS } from '@/domain/design';
+import { isRobot } from '@/domain/tracking';
 import { isolate } from '@/i18n/text';
 import { openLink } from '@/server/links';
+import { userAgent } from '@/server/request';
 import { approveLinkAction, requestChangeAction } from './actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -22,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function ApprovalLinkPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const page = await openLink(token);
+  const page = await openLink(token, !isRobot(await userAgent()));
   if (!page) notFound();
   const t = await getTranslations('customerLink.approval');
   const { design } = page;

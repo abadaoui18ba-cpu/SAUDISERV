@@ -89,6 +89,11 @@ export async function savePersonAction(id: string | null, _: FormState, formData
     revalidatePath('/', 'layout');
     redirect(`/settings/team/${result.id}?added=1`);
   }
+  if (result.released) {
+    revalidatePath('/', 'layout');
+    const [t, locale] = await Promise.all([getTranslations('team.form'), getLocale()]);
+    return { status: 'success', message: t('released', { count: result.released, name: isolate(localName(locale, nameAr, nameEn)) }) };
+  }
   return saved();
 }
 

@@ -29,7 +29,7 @@ import {
   workerQueue,
   type ProductionActor,
 } from '@/server/production';
-import { listTeam } from '@/server/team';
+import { listTeam, saveStaff } from '@/server/team';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
 import {
@@ -326,6 +326,11 @@ describe('quality check and rework (rules 5 and 8)', () => {
     expect(await sendBackForRework(qc, p.itemId, 'ready', 'الياقة مائلة')).toEqual({ ok: false, reason: 'invalid' });
     expect(await sendBackForRework(qc, p.itemId, 'sew', ' الياقة مائلة ')).toMatchObject({ ok: true, stage: 'sew' });
     expect(await item(p)).toMatchObject({ stage: 'sew', order: { stage: 'sew' } });
+    // Whoever has it next reads why: the worker, the board and the order's page, until it is ready.
+    const why = { stage: 'sew', note: 'الياقة مائلة', at: expect.any(Date) };
+    expect((await workerQueue(tailorA, tailorA.staffId))?.mine.find((c) => c.itemId === p.itemId)).toMatchObject({ reworks: 1, sentBack: why });
+    expect((await productionBoard(owner)).columns.find((c) => c.stage === 'sew')?.cards.find((c) => c.itemId === p.itemId)?.sentBack).toEqual(why);
+    expect((await orderProduction(owner, p.orderId))?.pieces[0]?.sentBack).toEqual(why);
     expect((await eventsOf(p)).filter((e) => e.kind === 'rework')).toEqual([
       { kind: 'rework', stage: 'sew', workerId: tailorA.staffId, staffId: qc.staffId, note: 'الياقة مائلة', data: { from: 'qc' } },
     ]);
@@ -334,6 +339,7 @@ describe('quality check and rework (rules 5 and 8)', () => {
 
     // The same workers redo it; redone stages don't count as finished pieces again.
     await moveTo(p, 'qc', { sew: tailorA, emb: embroiderer, fin: finisher });
+    expect((await workerQueue(qc, qc.staffId))?.mine.find((c) => c.itemId === p.itemId)?.sentBack).toEqual(why);
     expect(await advancePiece(qc, p.itemId, 'qc')).toMatchObject({ ok: true, stage: 'ready' });
     const kinds = (await eventsOf(p)).filter((e) => e.kind.startsWith('stage_')).map((e) => [e.kind, e.stage]);
     expect(kinds.slice(-4)).toEqual([
@@ -345,7 +351,7 @@ describe('quality check and rework (rules 5 and 8)', () => {
     expect(await finishedToday(tailorA)).toBe(tailorBefore);
     expect(await finishedToday(embroiderer)).toBe(embroidererBefore);
 
-    expect((await orderProduction(owner, p.orderId))?.pieces[0]).toMatchObject({ stage: 'ready', reworks: 1, next: null, canAdvance: false });
+    expect((await orderProduction(owner, p.orderId))?.pieces[0]).toMatchObject({ stage: 'ready', reworks: 1, sentBack: null, next: null, canAdvance: false });
     // Handing it over is the counter's, with payments (M6).
     expect(await advancePiece(owner, p.itemId, 'ready')).toEqual({ ok: false, reason: 'notAllowed' });
     const card = (await productionBoard(owner)).columns.find((c) => c.stage === 'ready')?.cards.find((c) => c.itemId === p.itemId);
@@ -403,6 +409,40 @@ describe('moving back and assigning', () => {
       ['qc', qc.staffId],
       ['fin', null],
     ]);
+  });
+
+  it('someone who leaves, or changes jobs, gives their pieces back to everyone of the stage (decision 355)', async () => {
+    const leaver = await viewerAs(shop, 'tailor', 3);
+    const [here, ahead, past] = [await abayaOrder(2), await abayaOrder(), await abayaOrder()];
+    for (const p of [here, ahead, past]) await assignStages(owner, p.itemId, { cut: cutter.staffId, sew: leaver.staffId });
+    await moveTo(here, 'sew', { cut: cutter });
+    await moveTo(past, 'fin', { cut: cutter, sew: leaver });
+    expect((await workerQueue(tailorA, tailorA.staffId))?.waiting.some((c) => c.itemId === here.itemId)).toBe(false);
+
+    // A team changes only while an owner who signs in stays on it.
+    const account = await db().user.create({ data: { email: `p-${randomUUID()}@example.com` }, select: { id: true } });
+    await withTenant(shop.tenantId, (tx) => tx.staff.update({ where: { id: owner.staffId }, data: { userId: account.id } }));
+    const person = { nameAr: 'موظف tailor', nameEn: null, mobile: null, branchId: shop.branchId, dailyCapacity: 3, active: true };
+    // A new name changes nothing for their pieces.
+    expect(await saveStaff(owner, leaver.staffId, { ...person, nameAr: 'خيّاط', role: 'tailor' })).toEqual({ ok: true, id: leaver.staffId });
+    expect((await item(here)).tailorId).toBe(leaver.staffId);
+
+    // Off the team: the two pieces at sewing now, and the one still being ordered, are anyone's.
+    expect(await saveStaff(owner, leaver.staffId, { ...person, role: 'tailor', active: false })).toEqual({ ok: true, id: leaver.staffId, released: 2 });
+    expect([(await item(here)).tailorId, (await item(ahead)).tailorId]).toEqual([null, null]);
+    // What they finished stays theirs, and so does what others have.
+    expect(await item(past)).toMatchObject({ tailorId: leaver.staffId, cutterId: cutter.staffId });
+    expect((await item(ahead)).cutterId).toBe(cutter.staffId);
+    expect((await eventsOf(here)).at(-1)).toMatchObject({ kind: 'assigned', stage: 'sew', workerId: null, staffId: owner.staffId });
+    expect((await workerQueue(tailorA, tailorA.staffId))?.waiting.some((c) => c.itemId === here.itemId)).toBe(true);
+    expect((await productionBoard(owner)).load.some((l) => l.id === leaver.staffId)).toBe(false);
+
+    // Another job in the workshop: the same.
+    const mover = await viewerAs(shop, 'tailor', 3);
+    await assignStages(owner, here.itemId, { sew: mover.staffId });
+    expect(await saveStaff(owner, mover.staffId, { ...person, role: 'finisher' })).toEqual({ ok: true, id: mover.staffId, released: 2 });
+    expect((await item(here)).tailorId).toBeNull();
+    await db().user.delete({ where: { id: account.id } });
   });
 
   it('a problem shows on the piece until it moves on', async () => {

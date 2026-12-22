@@ -682,6 +682,26 @@ test('the owner adds a branch and fills in the shop details and logo', async ({ 
   await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(37);
   await expectNoSidewaysScroll(page);
 
+  // A phone's photo, far over the 1 MB a logo may weigh: the browser makes it smaller first.
+  const photo = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [3000, 2000];
+    const ctx = canvas.getContext('2d')!;
+    const pixels = ctx.createImageData(canvas.width, canvas.height);
+    for (let i = 0; i < pixels.data.length; i += 65_536) crypto.getRandomValues(pixels.data.subarray(i, Math.min(i + 65_536, pixels.data.length)));
+    for (let i = 3; i < pixels.data.length; i += 4) pixels.data[i] = 255;
+    ctx.putImageData(pixels, 0, 0);
+    return canvas.toDataURL('image/jpeg', 0.9).split(',')[1]!;
+  });
+  const file = Buffer.from(photo, 'base64');
+  expect(file.length).toBeGreaterThan(3 * 1024 * 1024);
+  await logoInput.setInputFiles({ name: 'IMG_2041.jpg', mimeType: 'image/jpeg', buffer: file });
+  await expect.poll(() => logoInput.evaluate((input: HTMLInputElement) => input.files?.[0]?.size ?? Infinity)).toBeLessThanOrEqual(1024 * 1024);
+  await expect(page.getByText('IMG_2041.jpg')).toBeVisible();
+  await page.getByRole('button', { name: 'ارفع الشعار' }).click();
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(200);
+  await expectNoSidewaysScroll(page);
+
   await page.getByRole('button', { name: 'احذف الشعار' }).click();
   await expect(page.getByText('حُذف الشعار.')).toBeVisible();
   await expect(page.getByText('لم تُضف شعاراً بعد.')).toBeVisible();

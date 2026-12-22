@@ -10,9 +10,11 @@ import { Icon } from '@/components/ui/Icon';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { Note } from '@/components/ui/Note';
 import { designNumber } from '@/domain/design';
-import { fromMm, MEASURES, type Unit } from '@/domain/measurements';
+import { fromMm, MEASURES, type Measure, type Unit } from '@/domain/measurements';
 import { orderNumber, type Stage } from '@/domain/order';
+import { measureChanges } from '@/domain/order-item';
 import { PROBLEM_NOTE_MAX } from '@/domain/production';
+import { formatDate } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import type { QueueCard, WorkerQueue } from '@/server/production';
 import { PieceButton, PieceForm, PieceText, ProductionForms } from './forms';
@@ -129,6 +131,8 @@ function PieceCard({
   const addOns = c.addOns.map((a) => localName(locale, a.nameAr, a.nameEn));
   const who = [c.personName, c.customerName].filter((n): n is string => !!n);
   const m = c.measurements;
+  // What the shop changed on the order since it was taken (decision 354): the sheet in the worker's hand may be older.
+  const changed = m && c.was ? new Map(measureChanges(c.was.mm, m).map((x) => [x.measure, x.from])) : new Map<Measure, number>();
 
   return (
     <article aria-labelledby={id} className={`flex flex-wrap gap-4 rounded-card border border-s-[6px] border-line bg-surface p-3.5 ${EDGE[c.state] ?? 'border-s-info'}`}>
@@ -194,16 +198,27 @@ function PieceCard({
             <span className="text-muted">{to('page.addOns')}:</span> <b className="font-semibold">{addOns.join(' · ')}</b>
           </p>
         ) : null}
+        {c.sentBack ? (
+          <Note tone="bad">{t('sentBack', { stage: c.sentBack.stage ? stage(c.sentBack.stage) : '–', note: isolate(c.sentBack.note) })}</Note>
+        ) : null}
+        {c.measuredAgainAt ? <Note tone="bad">{t('station.measuredAgain', { date: formatDate(c.measuredAgainAt, locale) })}</Note> : null}
         {m ? (
           <div className="flex flex-col gap-1">
             <p className="m-0 text-xs font-semibold text-muted">{to('print.measurements', { unit: tcu(`units.${unit}`) })}</p>
+            {c.was && changed.size ? <p className="m-0 font-semibold text-late">{t('station.changed', { date: formatDate(c.was.at, locale) })}</p> : null}
             <dl className="m-0 flex flex-wrap gap-1.5">
-              {MEASURES.map((k) => (
-                <div key={k} className="min-w-[62px] rounded-md border border-line bg-surface-2 px-2 py-1">
-                  <dt className="text-[11.5px] text-muted">{tcu(`measures.${k}`)}</dt>
-                  <dd className="m-0 font-semibold [font-variant-numeric:tabular-nums]">{fromMm(m[k], unit)}</dd>
-                </div>
-              ))}
+              {MEASURES.map((k) => {
+                const from = changed.get(k);
+                return (
+                  <div key={k} className={`min-w-[62px] rounded-md border px-2 py-1 ${from === undefined ? 'border-line bg-surface-2' : 'border-tape bg-late-bg'}`}>
+                    <dt className="text-[11.5px] text-muted">{tcu(`measures.${k}`)}</dt>
+                    <dd className="m-0 font-semibold [font-variant-numeric:tabular-nums]">
+                      {fromMm(m[k], unit)}
+                      {from === undefined ? null : <small className="ms-1 font-normal text-late">{t('station.was', { value: fromMm(from, unit) })}</small>}
+                    </dd>
+                  </div>
+                );
+              })}
             </dl>
           </div>
         ) : null}

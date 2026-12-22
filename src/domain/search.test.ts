@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseCustomerQuery, searchKey } from './search';
+import { nameKey, parseCustomerQuery, searchKey } from './search';
 
 describe('Arabic names match however they were typed (rule 13)', () => {
   it.each([
@@ -13,7 +13,7 @@ describe('Arabic names match however they were typed (rule 13)', () => {
     ['علی', 'علي'],
     ['کمال', 'كمال'],
     ['  خالد   الحربي ', 'خالد الحربي'],
-    ['Khalid AL-Harbi', 'khalid al-harbi'],
+    ['Khalid AL-Harbi', 'khalid al harbi'],
     ['رقم ٤٨٢١', 'رقم 4821'],
   ])('%s reads as %s', (typed, key) => {
     expect(searchKey(typed)).toBe(key);
@@ -24,6 +24,22 @@ describe('Arabic names match however they were typed (rule 13)', () => {
     expect(new Set(spellings.map(searchKey)).size).toBe(1);
     expect(searchKey('نورة القحطاني')).toBe(searchKey('نوره القحطانى'));
     expect(searchKey('أسامة')).toBe(searchKey('اسامه'));
+  });
+
+  it('finds a name whose words were written joined, or apart, or with a hyphen', () => {
+    const found = (typed: string, name: string) => {
+      const query = parseCustomerQuery(typed);
+      return query.kind === 'name' && query.words.every((w) => nameKey(name).includes(w));
+    };
+    for (const typed of ['عبدالله', 'عبد الله', 'عبدالله القحطاني', 'القحطاني عبد الله']) {
+      expect(found(typed, 'عبد الله القحطاني'), typed).toBe(true);
+      expect(found(typed, 'عبدالله القحطاني'), typed).toBe(true);
+    }
+    for (const typed of ['Alharbi', 'al harbi', 'Al-Harbi', 'khalid alharbi']) expect(found(typed, 'Khalid Al-Harbi'), typed).toBe(true);
+    expect(found('أبوصالح', 'أبو صالح')).toBe(true);
+    expect(found('عبدالرحمن', 'عبد الله القحطاني')).toBe(false);
+    expect(nameKey('خالد')).toBe('خالد');
+    expect(nameKey('')).toBe('');
   });
 });
 

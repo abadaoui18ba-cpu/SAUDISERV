@@ -4,12 +4,14 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { productionAction } from '@/app/actions/production';
+import { ContactLinks } from '@/components/customers/ContactLinks';
 import { ButtonForm, CancelForm, DeliveryForm, FittingForm, PromisedForm } from '@/components/orders/OrderChanges';
 import { MessageItem, placeholderLabels } from '@/components/messages/MessageItem';
 import { ToSendCard } from '@/components/messages/ToSend';
 import { OrderStatus } from '@/components/link/OrderStatus';
 import { CustomerLinkCard, InvoiceCard } from '@/components/orders/OrderDocuments';
 import { CorrectionForm, HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
+import { changesLine, Remeasured } from '@/components/orders/Remeasured';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
 import { PieceButton, PieceForm, PieceSelect, ProductionForms } from '@/components/production/forms';
@@ -22,6 +24,7 @@ import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card, CardTable, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
+import { LinkedText } from '@/components/ui/LinkedText';
 import { Note } from '@/components/ui/Note';
 import { SegLinks } from '@/components/ui/SegLinks';
 import { riyadhDay, riyadhTime } from '@/domain/calendar';
@@ -29,6 +32,7 @@ import { designNumber } from '@/domain/design';
 import { invoiceNumber, type InvoiceType } from '@/domain/invoice';
 import { fromMm, MEASURES, type Unit } from '@/domain/measurements';
 import { orderNumber, parseOrderNumber, vatIncluded, type Stage } from '@/domain/order';
+import { measureChanges } from '@/domain/order-item';
 import { isWorkStage } from '@/domain/production';
 import { canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatTime } from '@/i18n/format';
@@ -39,6 +43,7 @@ import { measurementUnit } from '@/server/preferences';
 import { orderProduction } from '@/server/production';
 import { requireSection, type Viewer } from '@/server/viewer';
 import {
+  answerMeasurementsAction,
   bookFittingAction,
   cancelOrderAction,
   changeDeliveryAction,
@@ -123,6 +128,11 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           <span role="status">{t('page.payments.fix.done')}</span>
         </Note>
       ) : null}
+      {query.done === 'remeasured' || query.done === 'measuresKept' ? (
+        <Note tone="good" icon="check">
+          <span role="status">{t(query.done === 'remeasured' ? 'remeasured.used' : 'remeasured.kept', { number: isolate(orderNumber(order.number)) })}</span>
+        </Note>
+      ) : null}
       {query.done === 'before' ? (
         <Note tone="late">
           <span role="status">{(await getTranslations('forms'))('savedBefore')}</span>
@@ -140,6 +150,24 @@ export default async function OrderPage({ params, searchParams }: { params: Para
         <Note tone="bad" icon="x">
           {t('page.cancelled', { date: formatDate(order.cancelledAt, locale), reason: order.cancelReason ?? '' })}
         </Note>
+      ) : null}
+      {order.newer ? (
+        <Remeasured
+          number={order.number}
+          newer={order.newer}
+          name={order.profile.name}
+          what={t('remeasured.here')}
+          stage={order.stage}
+          unit={await measurementUnit()}
+          actions={
+            order.canEdit
+              ? {
+                  use: answerMeasurementsAction.bind(null, 'order', order.id, order.newer.setId, true),
+                  keep: answerMeasurementsAction.bind(null, 'order', order.id, order.newer.setId, false),
+                }
+              : null
+          }
+        />
       ) : null}
       {/* On the customer's tab they are in the list of messages. */}
       {order.canHandOver && tab !== 'customer' ? order.messages.map((m) => <ToSendCard key={m.id} message={m} />) : null}
@@ -240,6 +268,7 @@ async function Overview({ order, seesCustomers, seesStudio, locale, t }: { order
           <bdi>{profile.name}</bdi>
         </>
       ) : null}
+      {customer.call ? <ContactLinks mobile={customer.call} className="mt-1.5" /> : null}
     </>
   );
   const rows: { term: ReactNode; value: ReactNode; key: string }[] = [
@@ -262,7 +291,14 @@ async function Overview({ order, seesCustomers, seesStudio, locale, t }: { order
     { key: 'branch', term: t('page.branch'), value: localName(locale, order.branch.nameAr, order.branch.nameEn) },
     { key: 'handover', term: t('page.handover'), value: `${order.delivery ? t('page.deliveryDriver') : t('page.pickup')} · ${t('page.code', { code: order.pickupCode })}` },
   );
-  if (order.delivery && order.deliveryNote) rows.push({ key: 'deliveryNote', term: t('page.deliveryNote'), value: <bdi>{order.deliveryNote}</bdi> });
+  if (order.delivery && order.deliveryNote) {
+    const address = (
+      <bdi>
+        <LinkedText text={order.deliveryNote} />
+      </bdi>
+    );
+    rows.push({ key: 'deliveryNote', term: t('page.deliveryNote'), value: address });
+  }
   rows.push({ key: 'fitting', term: t('page.fitting'), value: fitting });
   for (const i of order.items) {
     if (i.note) rows.push({ key: `note-${i.id}`, term: t('page.note'), value: <bdi className="whitespace-pre-line">{i.note}</bdi> });
@@ -363,6 +399,9 @@ async function Production({ order, viewer, locale, t }: { order: OrderView; view
                   {t('page.production.stopped')}
                 </Note>
               ) : null}
+              {piece.sentBack ? (
+                <Note tone="bad">{tp('sentBack', { stage: piece.sentBack.stage ? stage(piece.sentBack.stage) : '–', note: isolate(piece.sentBack.note) })}</Note>
+              ) : null}
               {piece.problem ? <Note tone="late">{t('page.production.problem', { note: piece.problem })}</Note> : null}
               <ol className="m-0 flex list-none flex-col p-0">
                 {piece.stages.map((s, i) => {
@@ -458,7 +497,7 @@ async function Production({ order, viewer, locale, t }: { order: OrderView; view
 
 /* ---------- measurements ---------- */
 
-/** The measurements the pieces are made from, frozen when the order was taken. */
+/** The measurements the pieces are made from: frozen when the order was taken, unless the shop changed them on it since. */
 async function MeasurementsTab({ order, locale, t }: { order: OrderView; locale: string; t: T }) {
   const [tc, unit] = await Promise.all([getTranslations('customers'), measurementUnit()]);
   const edit = `/customers/${order.customer.id}?p=${order.profile.id}#passport`;
@@ -472,7 +511,7 @@ async function MeasurementsTab({ order, locale, t }: { order: OrderView; locale:
   );
 }
 
-function PieceMeasurements({
+async function PieceMeasurements({
   item,
   many,
   unit,
@@ -491,8 +530,14 @@ function PieceMeasurements({
 }) {
   const m = item.measurements;
   const name = t('item', { quantity: item.quantity, name: localName(locale, item.garment.nameAr, item.garment.nameEn) });
+  const changes = m?.was ? measureChanges(m.was.values, m.values) : [];
   return (
     <section aria-label={name} className="flex flex-col gap-3">
+      {m?.was && changes.length ? (
+        <Note tone="info" icon="edit">
+          {t('remeasured.onOrder', { date: formatDate(m.was.at, locale), changes: await changesLine(changes, unit) })}
+        </Note>
+      ) : null}
       {many ? <h2 className="m-0 text-[13px] font-bold text-muted">{t('page.production.piece', { position: item.position, item: name })}</h2> : null}
       {m ? (
         <>
@@ -760,6 +805,7 @@ const DOT: Record<OrderEventDetail['kind'], string> = {
   rework: 'bg-bad',
   problem: 'bg-late',
   assigned: 'bg-info',
+  measurements_changed: 'bg-info',
 };
 
 /** Every change on the order, newest first (the prototype's `.tl`). */
@@ -831,6 +877,8 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
         const worker = person(d.worker);
         return ofPiece(d, worker ? t('page.timeline.assigned', { stage: stage(d.stage), worker }) : t('page.timeline.unassigned', { stage: stage(d.stage) }));
       }
+      case 'measurements_changed':
+        return t(d.use ? 'page.timeline.measurements_used' : 'page.timeline.measurements_kept', { date: d.takenAt ? formatDate(new Date(d.takenAt), locale) : '–' });
     }
   };
   return (
@@ -874,6 +922,8 @@ function hasChanges(order: OrderView, open: boolean): boolean {
 function Changes({ order, open, locale, t }: { order: OrderView; open: boolean; locale: string; t: T }) {
   const booked = order.fitting?.status === 'booked' ? order.fitting : null;
   const delivered = order.items.filter((i) => i.stage === 'done');
+  // Ready: its date is past changing, and no fitting is left to book; one still booked can be closed.
+  const inWork = order.stage !== 'ready';
   return (
     <aside aria-label={t('page.changes.title')} className="flex min-w-0 flex-col gap-4">
       {handsOver(order) ? (
@@ -883,50 +933,56 @@ function Changes({ order, open, locale, t }: { order: OrderView; open: boolean; 
       ) : null}
       {open && order.canEdit ? (
         <>
-          <Card title={t('page.changes.promised.title')} titleId="change-promised">
-            <PromisedForm action={changePromisedAction.bind(null, order.id)} promisedOn={order.promisedOn} today={order.today} />
-          </Card>
-          <Card title={booked ? t('page.changes.fitting.move') : t('page.changes.fitting.book')} titleId="change-fitting">
-            {booked ? (
-              <p className="m-0">
-                <span className="text-muted">{t('page.fitting')}:</span> <b>{fittingText(order, locale, t)}</b>
-              </p>
-            ) : null}
-            {order.promisedOn < order.today ? (
-              <p className="m-0 text-[12.5px] text-muted">{t('page.changes.fitting.promisedPassed')}</p>
-            ) : (
-              <FittingForm
-                action={bookFittingAction.bind(null, order.id)}
-                booked={booked ? { day: riyadhDay(booked.at), time: riyadhTime(booked.at) } : null}
-                suggestedDay={order.fittingDay}
-                today={order.today}
-                promisedOn={order.promisedOn}
-              />
-            )}
-            {booked ? (
-              <div className="flex flex-wrap gap-2 border-t border-line pt-3">
-                <ButtonForm action={closeFittingAction.bind(null, order.id, 'done')} label={t('page.changes.fitting.markDone')} icon="check" />
-                <ButtonForm action={closeFittingAction.bind(null, order.id, 'cancelled')} label={t('page.changes.fitting.cancel')} icon="x" />
-              </div>
-            ) : null}
-          </Card>
+          {inWork ? (
+            <Card title={t('page.changes.promised.title')} titleId="change-promised">
+              <PromisedForm action={changePromisedAction.bind(null, order.id)} promisedOn={order.promisedOn} today={order.today} />
+            </Card>
+          ) : null}
+          {inWork || booked ? (
+            <Card title={!inWork ? t('page.fitting') : booked ? t('page.changes.fitting.move') : t('page.changes.fitting.book')} titleId="change-fitting">
+              {booked ? (
+                <p className="m-0">
+                  <span className="text-muted">{t('page.fitting')}:</span> <b>{fittingText(order, locale, t)}</b>
+                </p>
+              ) : null}
+              {!inWork ? null : order.promisedOn < order.today ? (
+                <p className="m-0 text-[12.5px] text-muted">{t('page.changes.fitting.promisedPassed')}</p>
+              ) : (
+                <FittingForm
+                  action={bookFittingAction.bind(null, order.id)}
+                  booked={booked ? { day: riyadhDay(booked.at), time: riyadhTime(booked.at) } : null}
+                  suggestedDay={order.fittingDay}
+                  today={order.today}
+                  promisedOn={order.promisedOn}
+                />
+              )}
+              {booked ? (
+                <div className={`flex flex-wrap gap-2 ${inWork ? 'border-t border-line pt-3' : ''}`}>
+                  <ButtonForm action={closeFittingAction.bind(null, order.id, 'done')} label={t('page.changes.fitting.markDone')} icon="check" />
+                  <ButtonForm action={closeFittingAction.bind(null, order.id, 'cancelled')} label={t('page.changes.fitting.cancel')} icon="x" />
+                </div>
+              ) : null}
+            </Card>
+          ) : null}
           <Card title={t('page.changes.delivery.title')} titleId="change-delivery">
             <DeliveryForm action={changeDeliveryAction.bind(null, order.id)} delivery={order.delivery} note={order.deliveryNote} />
           </Card>
-          <Card title={t('page.changes.cancel.title')} titleId="change-cancel">
-            {order.cancellable ? (
-              <>
-                <p className="m-0 text-[12.5px] text-muted">{t('page.changes.cancel.lead')}</p>
-                <CancelForm
-                  action={cancelOrderAction.bind(null, order.id)}
-                  refund={Math.max(0, order.paid)}
-                  invoice={order.invoices.find((i) => i.type === 'invoice' && !i.creditedBy)?.number ?? null}
-                />
-              </>
-            ) : (
-              <p className="m-0 text-[12.5px] text-muted">{t('page.changes.cancel.started')}</p>
-            )}
-          </Card>
+          {inWork ? (
+            <Card title={t('page.changes.cancel.title')} titleId="change-cancel">
+              {order.cancellable ? (
+                <>
+                  <p className="m-0 text-[12.5px] text-muted">{t('page.changes.cancel.lead')}</p>
+                  <CancelForm
+                    action={cancelOrderAction.bind(null, order.id)}
+                    refund={Math.max(0, order.paid)}
+                    invoice={order.invoices.find((i) => i.type === 'invoice' && !i.creditedBy)?.number ?? null}
+                  />
+                </>
+              ) : (
+                <p className="m-0 text-[12.5px] text-muted">{t('page.changes.cancel.started')}</p>
+              )}
+            </Card>
+          ) : null}
         </>
       ) : null}
       {order.canEdit && order.reworkable && delivered.length ? (

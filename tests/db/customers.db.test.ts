@@ -184,8 +184,18 @@ describe('search', () => {
     expect(await ids('خالد السبيعي')).toEqual([]);
   });
 
+  it('finds a name whose words were written joined, apart or with a hyphen', async () => {
+    const abdullah = await create({ name: 'عبد الله القحطاني', mobile: null });
+    const abdullahToo = await create({ name: 'عبدالله القحطاني', mobile: null });
+    const harbi = await create({ name: 'Khalid Al-Harbi', mobile: null });
+    const ids = async (typed: string) => (await searchCustomers(reception, typed)).items.map((c) => c.id);
+    for (const typed of ['عبدالله القحطاني', 'عبد الله القحطاني', 'عبدالله']) expect(await ids(typed), typed).toEqual(expect.arrayContaining([abdullah, abdullahToo]));
+    for (const typed of ['alharbi', 'al harbi', 'Al-Harbi']) expect(await ids(typed), typed).toContain(harbi);
+  });
+
   it('opens the customer for a whole number written any way, and matches part of one', async () => {
-    for (const typed of ['0551234567', '+966 55 123 4567', '٠٥٥١٢٣٤٥٦٧', '00966551234567']) {
+    // The third is as WhatsApp copies it: between marks nobody sees.
+    for (const typed of ['0551234567', '+966 55 123 4567', '\u202A+966 55 123 4567\u202C', '٠٥٥١٢٣٤٥٦٧', '00966551234567']) {
       expect((await searchCustomers(reception, typed)).exactId).toBe(khalid);
     }
     expect((await searchCustomers(reception, '0551239999')).exactId).toBeNull();

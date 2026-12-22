@@ -80,7 +80,7 @@ export default async function ShopPage() {
           <FileField
             name="logo"
             label={t('shop.logoFile')}
-            hint={t('shop.logoHint', { mb })}
+            hint={t('shop.logoHint')}
             accept={Object.values(IMAGE_MIME).join(',')}
             maxBytes={LOGO.maxBytes}
             tooBig={t('shop.errors.logoTooBig', { mb })}

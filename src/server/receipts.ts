@@ -108,8 +108,8 @@ export interface ReceiptPage {
   expiresAt: Date;
 }
 
-/** What the customer's link shows: the order's status, then its receipt. Opening it is noted, so the shop sees that the customer looked. */
-export async function openReceipt(token: string): Promise<ReceiptPage | null> {
+/** What the customer's link shows: the order's status, then its receipt. Opening it is noted, so the shop sees that the customer looked, but not when a messaging app draws its preview (`byPerson` false). */
+export async function openReceipt(token: string, byPerson = true): Promise<ReceiptPage | null> {
   const link = await findLink(token);
   if (!link) return null;
   const now = new Date();
@@ -136,7 +136,7 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
     const state = receiptLinkState(link, now);
     const shop = { nameAr: o.tenant.nameAr, nameEn: o.tenant.nameEn, hasLogo: !!o.tenant.logoKey, isDemo: o.tenant.isDemo };
     if (state !== 'open') return { state, shop, order: null, expiresAt: link.expiresAt };
-    await tx.orderLink.update({ where: { id: link.id }, data: { openedAt: now } });
+    if (byPerson) await tx.orderLink.update({ where: { id: link.id }, data: { openedAt: now } });
     const paid = paidOf(o.payments);
     const promisedOn = o.promisedOn.toISOString().slice(0, 10);
     const open = !o.deliveredAt && !o.cancelledAt;

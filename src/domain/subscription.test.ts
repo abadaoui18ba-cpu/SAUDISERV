@@ -21,7 +21,6 @@ import {
   trialLength,
   trialProgress,
   TRIAL_DAYS,
-  whatsappUrl,
   type ShopPlan,
 } from './subscription';
 
@@ -209,11 +208,5 @@ describe('the console’s settings', () => {
     expect(
       checkSettings({ ...empty, bankName: 'x'.repeat(121), iban: 'SA04 8000 0000 6080 1016 7519', contactEmail: 'no-at-sign', whatsapp: '011 234 5678' }),
     ).toEqual({ ok: false, problems: { bankName: 'tooLong', iban: 'iban', contactEmail: 'email', whatsapp: 'whatsapp' } });
-  });
-
-  it('opens WhatsApp on a Saudi mobile number', () => {
-    expect(whatsappUrl('+966551234567')).toBe('https://wa.me/966551234567');
-    expect(whatsappUrl('055 123 4567')).toBe('https://wa.me/966551234567');
-    expect(whatsappUrl('011 234 5678')).toBeNull();
   });
 });

@@ -389,6 +389,13 @@ describe('the approval link (rule 11)', () => {
     expect((await designOf(id)).link?.openedAt).toBeInstanceOf(Date);
   });
 
+  it('a messaging app that fetches the link for its preview hasn’t opened it', async () => {
+    const { id } = await newDesign();
+    const token = await send(id);
+    expect(await openLink(token, false)).toMatchObject({ state: 'open' });
+    expect((await designOf(id)).link?.openedAt).toBeNull();
+  });
+
   it("gives the shop's phone, the customer's branch first", async () => {
     const { id } = await newDesign();
     const token = await send(id);

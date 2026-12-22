@@ -23,7 +23,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Fixes from the owner's testing | Done; on the live site after the server's next update |
 | The free trial and the subscription (the owner's request) | Done; on the live site after the server's next update |
 | Plans and flexible subscriptions (the owner's request) | Done; on the live site after the server's next update |
-| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | In progress: signing up, the landing page, customer messages and money are done |
+| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | In progress: signing up, the landing page, customer messages, money, the workshop and customers are done; the server and Khayt's console next |
 
 ## Ready for the first campaign
 
@@ -41,10 +41,17 @@ The owner's request (December 2026): try everything as a new shop would, from th
 - **A payment recorded wrongly can be put right**, by the owner any time and by whoever recorded it the same day; the wrong entry stays, marked, with why.
 - **VAT**: a shop that isn't registered says so once, and nothing then speaks of VAT or tax invoices. Orders that owe a tax invoice and have none are said on the dashboard and listed in Finance with what is missing, and issued together with one press.
 - **Sales** on the dashboard are the orders taken, so every shop sees them; the drawer can be closed after midnight for the evening before.
+- **Measured again after the order**: when someone with an open order is measured again and a value differs, the order and the customer's page say what changed and ask: use the new measurements, or keep the earlier ones. Once the piece is in the workshop the question says at which stage it is, and the worker's screen says to ask the front desk before going on. The order's sheet and screen follow the answer.
+- **A piece sent back says why**: the inspector's reason shows on the worker's screen, the board and the order, until the piece passes that stage again.
+- **A worker who leaves, or changes role**, leaves no piece behind: the pieces waiting for them are put back for anyone in that stage, and the owner is told how many.
+- **An offer deleted before it went out** takes back the messages still waiting, and says how many.
+- **The driver** sees on their list each delivery's address and where it is on the map, and can call or write to the customer from the order. Whoever takes orders can too.
+- **"Opened" means a person opened it**: the preview that WhatsApp makes of a link no longer counts as the customer opening it.
+- **Smaller things**: a number pasted with hidden marks is taken; "عبدالله" finds "عبد الله"; searching orders looks in every tab; a customer's page says what they owe; fittings that passed are listed until they are dealt with; the number typed in a search goes with you to the new customer's form; a large photo is made smaller before it is sent as the shop's logo; a pressed button shows that it is working when the connection is slow.
 
 **Checked**
-- Lint and typecheck clean; unit tests: 46 files, 650 tests; database tests: 27 files, 379 tests; browser tests: 152, on a computer and a phone, against a production build, with a second copy of the app where shops send their messages themselves.
-- The landing page, sign-up, confirmation, welcome and first-steps pages, and the pages with messages to send, looked at in Arabic and English on a phone and a computer.
+- Lint and typecheck clean; unit tests: 47 files, 662 tests; database tests: 28 files, 393 tests; browser tests: 156, on a computer and a phone, against a production build, with a second copy of the app where shops send their messages themselves.
+- The landing page, sign-up, confirmation, welcome and first-steps pages, the pages with messages to send, and the order, customer, fittings, board, workshop and driver's pages, looked at in Arabic and English on a phone and a computer.
 - Opening the real WhatsApp was not tried here: the tests stand in for its page.
 
 ## Plans and flexible subscriptions

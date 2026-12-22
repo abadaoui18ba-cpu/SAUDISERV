@@ -3,8 +3,8 @@ import type { Prisma } from '@/generated/prisma/client';
 import { riyadhDay, riyadhMoment, type Day } from '@/domain/calendar';
 import type { DesignSpec } from '@/domain/catalog';
 import type { Measurements } from '@/domain/measurements';
-import { furthestBehind, orderState, stagesFor, type OrderState, type Stage } from '@/domain/order';
-import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment } from '@/domain/order-item';
+import { furthestBehind, orderState, STAGES, stagesFor, type OrderState, type Stage } from '@/domain/order';
+import { newerMeasurements, parseItemSnapshot, type FrozenAddOn, type FrozenGarment } from '@/domain/order-item';
 import {
   assignableStages,
   BOARD_STAGES,
@@ -37,6 +37,7 @@ import {
 import { canOpen, type Role } from '@/domain/roles';
 import { isUuid } from './ids';
 import { orderMessage, stopOrderMessages } from './messages';
+import { latestSets } from './remeasured';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError } from './permissions';
 
@@ -99,6 +100,26 @@ async function syncOrderStage(tx: TenantDb, actor: ProductionActor, orderId: str
   await tx.order.update({ where: { id: orderId }, data: { stage } });
   if (stage === 'ready' && !before.cancelledAt) await orderMessage(tx, actor.tenantId, 'ready', orderId, { actorId: actor.staffId, now: new Date() });
   else if (before.stage === 'ready') await stopOrderMessages(tx, orderId, ['ready']);
+}
+
+/** Why the quality check sent a piece back, the last time: said on it until it is ready. */
+export interface SentBack {
+  /** The stage to redo */
+  stage: Stage | null;
+  note: string;
+  at: Date;
+}
+
+const REWORK_EVENTS = {
+  where: { kind: 'rework' },
+  orderBy: [{ at: 'desc' }, { id: 'desc' }],
+  take: 1,
+  select: { stage: true, note: true, at: true },
+} as const satisfies Prisma.OrderItem$eventsArgs;
+
+function sentBackOf(stage: Stage, last: { stage: Stage | null; note: string | null; at: Date } | undefined): SentBack | null {
+  if (!last?.note || stage === 'ready' || stage === 'done') return null;
+  return { stage: last.stage, note: last.note, at: last.at };
 }
 
 /* ---------- workers ---------- */
@@ -178,8 +199,9 @@ export interface BoardCard {
   garment: FrozenGarment;
   /** Who works the current stage */
   assignee: StaffName | null;
-  /** Times the quality check sent it back */
+  /** Times the quality check sent it back, and why the last time */
   reworks: number;
+  sentBack: SentBack | null;
   problem: string | null;
   canAdvance: boolean;
   canMoveBack: boolean;
@@ -240,6 +262,7 @@ const BOARD_ITEM_SELECT = {
       _count: { select: { items: true } },
     },
   },
+  events: REWORK_EVENTS,
   _count: { select: { events: { where: { kind: 'rework' } } } },
 } as const satisfies Prisma.OrderItemSelect;
 
@@ -278,6 +301,7 @@ export async function productionBoard(actor: ProductionActor): Promise<Board> {
         garment: garmentOf(r.snapshot, r.garmentType),
         assignee: assigneeId ? (names.get(assigneeId) ?? null) : null,
         reworks: r._count.events,
+        sentBack: sentBackOf(r.stage, r.events[0]),
         problem: r.problem,
         canAdvance: canAdvance(actor, piece),
         canMoveBack: canMoveBack(actor, piece),
@@ -329,6 +353,7 @@ export interface PieceProduction {
   stage: Stage;
   stages: StageView[];
   reworks: number;
+  sentBack: SentBack | null;
   problem: string | null;
   next: Stage | null;
   previous: Stage | null;
@@ -363,7 +388,7 @@ export async function orderProduction(actor: ProductionActor, orderId: string): 
         events: {
           where: { kind: { in: ['stage_done', 'stage_redone', 'rework'] } },
           orderBy: [{ at: 'asc' }, { id: 'asc' }],
-          select: { kind: true, at: true, itemId: true, stage: true, staffId: true, workerId: true },
+          select: { kind: true, at: true, itemId: true, stage: true, staffId: true, workerId: true, note: true },
         },
       },
     });
@@ -401,6 +426,10 @@ export async function orderProduction(actor: ProductionActor, orderId: string): 
         stage: item.stage,
         stages,
         reworks: events.filter((e) => e.kind === 'rework').length,
+        sentBack: sentBackOf(
+          item.stage,
+          events.findLast((e) => e.kind === 'rework'),
+        ),
         problem: item.problem,
         next: nextStage(piece),
         previous: previousStage(piece),
@@ -441,9 +470,14 @@ export interface QueueCard {
   note: string | null;
   /** The customer's preferences */
   preferences: string | null;
-  /** Millimetres, as frozen when ordered */
+  /** Millimetres, as frozen when ordered or changed on the order since */
   measurements: Measurements | null;
+  /** What they were before the shop changed them on the order, and when (decision 354) */
+  was: { mm: Measurements; at: Date } | null;
+  /** When the person was measured again with other values, while the shop hasn't said whether the order uses them */
+  measuredAgainAt: Date | null;
   reworks: number;
+  sentBack: SentBack | null;
   problem: string | null;
   /** The stage it goes to when finished */
   next: Stage | null;
@@ -500,10 +534,11 @@ const QUEUE_ITEM_SELECT = {
       rush: true,
       promisedOn: true,
       customer: { select: { name: true, notes: true } },
-      profile: { select: { name: true, relation: true } },
+      profile: { select: { id: true, name: true, relation: true } },
       items: { select: { stage: true, needsEmbroidery: true } },
     },
   },
+  events: REWORK_EVENTS,
   _count: { select: { events: { where: { kind: 'rework' } } } },
 } as const satisfies Prisma.OrderItemSelect;
 
@@ -526,8 +561,13 @@ export async function workerQueue(actor: ProductionActor, workerId: string): Pro
       where: { stage, order: { cancelledAt: null }, OR: [{ [COLUMN[stage]]: workerId }, { [COLUMN[stage]]: null }] },
       select: QUEUE_ITEM_SELECT,
     });
+    const latest = await latestSets(
+      tx,
+      rows.map((r) => r.order.profile.id),
+    );
     const cards = rows.map((r): QueueCard => {
       const snap = parseItemSnapshot(r.snapshot);
+      const was = snap?.measurements?.was;
       const promisedOn = dayOf(r.order.promisedOn);
       const assignees = assigneesOf(r);
       const piece: ProductionPiece = { stage: r.stage, needsEmbroidery: r.needsEmbroidery, assignees, cancelled: false };
@@ -552,7 +592,10 @@ export async function workerQueue(actor: ProductionActor, workerId: string): Pro
         note: r.note,
         preferences: r.order.customer.notes,
         measurements: snap?.measurements?.mm ?? null,
+        was: was ? { mm: was.mm, at: new Date(was.at) } : null,
+        measuredAgainAt: newerMeasurements(snap?.measurements ?? null, latest.get(r.order.profile.id) ?? null, r.stage)?.takenAt ?? null,
         reworks: r._count.events,
+        sentBack: sentBackOf(r.stage, r.events[0]),
         problem: r.problem,
         next: nextStage(piece),
         mine: assignees[stage] === workerId,
@@ -707,9 +750,32 @@ async function setAssignee(tx: TenantDb, row: Locked, actor: ProductionActor, st
   return true;
 }
 
-/** The person who can be given the stage: active, of its role. */
+/**
+ * Someone left the team, or does another job now (decision 355): the stages waiting for them, where
+ * their pieces are now or still have to come, go back to whoever has that role. A stage they
+ * finished keeps their name. Returns the pieces at their stage now, for the page to say. The person's
+ * row is already changed in this transaction, so nobody gives them a piece meanwhile.
+ */
+export async function releaseStages(tx: TenantDb, person: { id: string; role: Role; active: boolean }, actorId: string): Promise<number> {
+  let now = 0;
+  for (const stage of WORK_STAGES) {
+    if (person.active && worksStage(person.role, stage)) continue;
+    const items = await tx.orderItem.findMany({
+      where: { [COLUMN[stage]]: person.id, stage: { in: STAGES.slice(0, STAGES.indexOf(stage) + 1) }, order: { cancelledAt: null } },
+      select: { id: true, orderId: true, stage: true, quantity: true },
+    });
+    if (!items.length) continue;
+    await tx.orderItem.updateMany({ where: { id: { in: items.map((i) => i.id) } }, data: { [COLUMN[stage]]: null } });
+    await tx.orderEvent.createMany({ data: items.map((i) => ({ orderId: i.orderId, itemId: i.id, kind: 'assigned' as const, stage, staffId: actorId })) });
+    now += items.filter((i) => i.stage === stage).reduce((sum, i) => sum + i.quantity, 0);
+  }
+  return now;
+}
+
+/** The person who can be given the stage: active, of its role. Their row is held, so they don't leave the team meanwhile. */
 async function workerFor(tx: TenantDb, workerId: string, stage: WorkStage): Promise<StaffName | null> {
   if (!isUuid(workerId)) return null;
+  await tx.$queryRaw`SELECT id FROM staff WHERE id = ${workerId}::uuid FOR SHARE`;
   const worker = await tx.staff.findUnique({ where: { id: workerId }, select: { id: true, nameAr: true, nameEn: true, role: true, active: true } });
   return worker && worker.active && worksStage(worker.role, stage) ? { id: worker.id, nameAr: worker.nameAr, nameEn: worker.nameEn } : null;
 }

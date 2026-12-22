@@ -237,6 +237,12 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
     }
     await tx.orderItem.updateMany({ where: { orderId: o.id }, data: { stage: 'done', problem: null } });
     await tx.order.update({ where: { id: o.id }, data: { stage: 'done', deliveredAt: now } });
+    // A fitting still to come won't take place: the customer has the garment.
+    const fitting = await tx.fitting.findFirst({ where: { orderId: o.id, status: 'booked', at: { gt: now } }, select: { id: true, at: true } });
+    if (fitting) {
+      await tx.fitting.update({ where: { id: fitting.id }, data: { status: 'cancelled' } });
+      await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'fitting_cancelled', staffId: viewer.staffId, data: { at: fitting.at.toISOString() } } });
+    }
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'handed_over', staffId: viewer.staffId, data: { owed: settled.owed, delivery: o.delivery } } });
     await audit(tx, {
       actorId: viewer.staffId,

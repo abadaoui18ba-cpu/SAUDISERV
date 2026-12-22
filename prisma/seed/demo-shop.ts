@@ -19,7 +19,7 @@ import { parseItemSnapshot, type FrozenMeasurements, type ItemSnapshot } from '.
 import { drawerTotals, expectedCash } from '../../src/domain/payment';
 import { isWorkStage, stageOfRole, type WorkStage } from '../../src/domain/production';
 import { DEFAULT_SETTINGS } from '../../src/domain/settings';
-import { searchKey } from '../../src/domain/search';
+import { nameKey } from '../../src/domain/search';
 import { formatDay, formatMoney, formatTime, riyadhYear } from '../../src/i18n/format';
 import { localName } from '../../src/i18n/text';
 import { pinHash } from '../../src/server/auth/pin-hash';
@@ -755,7 +755,7 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
           data: {
             tenantId: DEMO_TENANT_ID,
             name: c.name,
-            nameKey: searchKey(c.name),
+            nameKey: nameKey(c.name),
             mobile: c.tail ? demoCustomerMobile(c.tail) : null,
             homeBranchId: branchIds.get(c.branch) ?? '',
             vip: c.vip,

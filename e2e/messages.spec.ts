@@ -55,7 +55,7 @@ test('the owner words the messages; the customer gets them; the order page and t
   const arabic = confirmed.getByLabel('بالعربية', { exact: true });
   await arabic.fill(CONFIRMED.trim());
   await confirmed.getByRole('button', { name: 'حفظ', exact: true }).click();
-  await expect(confirmed.getByText('أبقِ {link}: هذه الرسالة تحتاجها.')).toBeVisible();
+  await expect(confirmed.getByText(/^أبقِ \{link\} \(.+\): هذه الرسالة تحتاجها\.$/)).toBeVisible();
   await arabic.fill(CONFIRMED);
   await confirmed.getByRole('button', { name: /\{link\}/ }).click();
   await expect(arabic).toHaveValue(`${CONFIRMED}{link}`);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatSaudiMobile, formatSaudiPhone, normalizeSaudiMobile, normalizeSaudiPhone, toLatinDigits } from './phone';
+import { formatSaudiMobile, formatSaudiPhone, normalizeSaudiMobile, normalizeSaudiPhone, toLatinDigits, whatsappUrl } from './phone';
 
 describe('Saudi mobile numbers (rule 1)', () => {
   it.each([
@@ -14,6 +14,11 @@ describe('Saudi mobile numbers (rule 1)', () => {
     ['٠٥٥١٢٣٤٨٢١', '+966551234821'],
     ['۰۵۵۱۲۳۴۸۲۱', '+966551234821'],
     ['  0501234567 ', '+966501234567'],
+    // Copied from WhatsApp or a contact card, with marks nobody sees around it or inside it
+    ['\u202A+966 55 123 4821\u202C', '+966551234821'],
+    ['\u2066+966 55 123 4821\u2069', '+966551234821'],
+    ['\u200E055\u200B1234821\uFEFF', '+966551234821'],
+    ['\u061C٠٥٥\u00A0١٢٣ ٤٨٢١', '+966551234821'],
   ])('accepts %s', (input, e164) => {
     expect(normalizeSaudiMobile(input)).toBe(e164);
   });
@@ -35,8 +40,15 @@ describe('Saudi mobile numbers (rule 1)', () => {
     expect(formatSaudiMobile('+12025550123')).toBe('+12025550123');
   });
 
-  it('turns Arabic digits into Latin digits', () => {
+  it('turns Arabic digits into Latin digits, and leaves out what nobody sees', () => {
     expect(toLatinDigits('رقم ١٢٣ و۴۵۶')).toBe('رقم 123 و456');
+    expect(toLatinDigits('\u2067١٢٫٥\u2069')).toBe('12٫5');
+  });
+
+  it('opens WhatsApp on a Saudi mobile number', () => {
+    expect(whatsappUrl('+966551234567')).toBe('https://wa.me/966551234567');
+    expect(whatsappUrl('055 123 4567')).toBe('https://wa.me/966551234567');
+    expect(whatsappUrl('011 234 5678')).toBeNull();
   });
 });
 

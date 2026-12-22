@@ -6,7 +6,7 @@ import { Avatar } from '@/components/ui/Avatar';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
-import { maskedMobile } from '@/domain/customer';
+import { maskedMobile, newCustomerHref } from '@/domain/customer';
 import { searchCustomers } from '@/server/customers';
 import { DESIGN_LIST_LIMIT, studioLists, type DesignListItem } from '@/server/designs';
 import { requireSection } from '@/server/viewer';
@@ -75,7 +75,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
         ) : (
           <p className="m-0 text-muted">{query ? tc('list.none') : tc('list.empty')}</p>
         )}
-        <ButtonLink href="/customers/new" size="sm" className="self-start">
+        <ButtonLink href={newCustomerHref(query)} size="sm" className="self-start">
           <Icon name="plus" size={16} />
           {t('start.addCustomer')}
         </ButtonLink>

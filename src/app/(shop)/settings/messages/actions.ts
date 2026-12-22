@@ -50,7 +50,7 @@ function problemText(t: T, problem: TemplateFieldProblem): string {
     case 'brace':
       return t('problems.brace', { example: '{no}' });
     case 'missing':
-      return t('problems.missing', { name: `{${problem.name}}` });
+      return t('problems.missing', { name: `{${problem.name}}`, label: t(`placeholders.${problem.name}`) });
     case 'name':
       return problem.problem === 'empty' ? t('problems.nameEmpty') : t('problems.tooLong', { max: TEMPLATE_NAME_MAX });
   }
@@ -133,7 +133,7 @@ export async function deleteOfferAction(id: string, _: FormState, __: FormData):
   const result = await deleteMarketingTemplate(viewer, id);
   if (!result.ok) return { status: 'error', message: (await getTranslations('customerMessages'))('offers.errors.notFound') };
   revalidatePath('/settings/messages');
-  redirect('/settings/messages?deleted=offer#offers');
+  redirect(`/settings/messages?deleted=offer${result.stopped ? `&stopped=${result.stopped}` : ''}#offers`);
 }
 
 /** Sends an offer to every customer who agreed to receive offers (rule 12). */

@@ -3,6 +3,9 @@
  * the mobile number is unique in that shop, and a customer may have none.
  */
 
+import { formatSaudiMobile, normalizeSaudiMobile, toLatinDigits } from './phone';
+import { NAME_MAX } from './shop';
+
 /** How the shop reaches the customer: WhatsApp, SMS, or not at all (printed receipt). */
 export const CHANNELS = ['whatsapp', 'sms', 'receipt'] as const;
 export type Channel = (typeof CHANNELS)[number];
@@ -42,6 +45,16 @@ export function contactRules(input: { mobile: string | null; channel: Channel; m
 } {
   if (!input.mobile) return { channel: 'receipt', marketingConsent: false };
   return { channel: input.channel, marketingConsent: input.marketingConsent };
+}
+
+/** The form of a new customer, with the number or the name just searched for and not found. */
+export function newCustomerHref(typed: string): string {
+  const text = typed.trim();
+  const mobile = normalizeSaudiMobile(text);
+  if (mobile) return `/customers/new?mobile=${encodeURIComponent(formatSaudiMobile(mobile))}`;
+  // Part of a number, or an order's, names nobody.
+  if (!text || /\d/.test(toLatinDigits(text))) return '/customers/new';
+  return `/customers/new?name=${encodeURIComponent(text.slice(0, NAME_MAX))}`;
 }
 
 /** The last four digits: screens show a customer's number masked (the prototype's +966 5• ••• 4821). */

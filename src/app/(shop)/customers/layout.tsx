@@ -1,8 +1,7 @@
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { ButtonLink } from '@/components/ui/Button';
-import { Icon } from '@/components/ui/Icon';
+import { NewCustomerLink } from '@/components/customers/NewCustomerLink';
 import { PageHeader } from '@/components/ui/PageHeader';
 
 /**
@@ -18,10 +17,7 @@ export default async function CustomersLayout({ children }: { children: ReactNod
         title={t('title')}
         subtitle={t('lead')}
         actions={
-          <ButtonLink href="/customers/new" variant="primary">
-            <Icon name="plus" />
-            {t('new')}
-          </ButtonLink>
+          <NewCustomerLink label={t('new')} />
         }
       />
       {children}

@@ -41,6 +41,12 @@ test.describe('in the demo shop', () => {
     expect(await lastText(mobile.e164)).toContain(url);
     const link = new URL(url).pathname;
 
+    // WhatsApp opens the link by itself to draw its preview: the customer hasn't seen it yet.
+    const preview = await page.request.get(link, { headers: { 'User-Agent': 'WhatsApp/2.24.20.89 A' } });
+    expect(preview.status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'رابط الاعتماد' })).toContainText('لم يُفتح بعد.');
+
     // The customer, on his own phone: no sign-in, Arabic first, kept out of search engines.
     const customer = await browser.newPage();
     csp.watch(customer.context());
@@ -64,6 +70,7 @@ test.describe('in the demo shop', () => {
     // The shop sees it beside the design.
     await page.reload();
     await expect(page.getByText('طلب العميل تعديلاً. عدّل واحفظ، ثم أعد الإرسال.')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'رابط الاعتماد' })).toContainText(/ فُتح .+\.$/);
     await expect(page.getByText('أريد الأكمام أطول بسنتيمتر.')).toBeVisible();
 
     // He may still approve this version: a signature is needed.

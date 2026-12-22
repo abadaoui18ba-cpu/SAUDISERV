@@ -33,7 +33,7 @@ interface ListState {
   branch: string;
 }
 
-/** This list with a filter, sort, search and branch; the defaults stay out of the address. */
+/** This list with a filter, sort, search and branch; the defaults stay out of the address. A tab chosen after a search looks in that tab only. */
 function listHref(s: ListState): string {
   const params = new URLSearchParams();
   if (s.filter !== 'open') params.set('f', s.filter);
@@ -48,15 +48,17 @@ function listHref(s: ListState): string {
  * The prototype's orders view: filters with counts, a sort, a search by number, name or
  * mobile, and a branch when the shop has more than one showroom.
  */
-export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ f?: Param; sort?: Param; q?: Param; branch?: Param }> }) {
+export default async function OrdersPage({ searchParams }: { searchParams: Promise<{ f?: Param; sort?: Param; q?: Param; branch?: Param; find?: Param }> }) {
   const viewer = await requireSection('orders');
   const search = await searchParams;
   const f = one(search.f);
   const s = one(search.sort);
+  const q = one(search.q).trim().slice(0, 100);
   const state: ListState = {
-    filter: isOrderFilter(f) ? f : 'open',
+    // A search finds the order wherever it is: delivered last month, or under another tab.
+    filter: q && search.find !== undefined ? 'all' : isOrderFilter(f) ? f : 'open',
     sort: isOrderSort(s) ? s : 'promised',
-    q: one(search.q).trim().slice(0, 100),
+    q,
     branch: one(search.branch),
   };
   const [list, t, locale] = await Promise.all([
@@ -121,7 +123,8 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
           />
         ) : null}
         <AutoSelect name="sort" label={t('sort.label')} value={state.sort} options={ORDER_SORTS.map((o) => ({ value: o, label: t(`sort.${o}`) }))} />
-        <button type="submit" className={buttonClass('secondary')}>
+        {/* Pressed, or Enter in the box: a new search. Another sort or showroom sends the form without it, and keeps the tab. */}
+        <button type="submit" name="find" value="1" className={buttonClass('secondary')}>
           {t('search.submit')}
         </button>
       </form>
@@ -149,7 +152,7 @@ export default async function OrdersPage({ searchParams }: { searchParams: Promi
   );
 }
 
-/** The customer's name, and under it the person it is for or the masked number. */
+/** The customer's name, under it the person it is for or the masked number, and where a delivery that is ready goes. */
 function Who({ order }: { order: OrderListItem }) {
   const under = order.profileName ? <bdi>{order.profileName}</bdi> : order.mobileTail ? <bdi dir="ltr">{maskedMobile(order.mobileTail)}</bdi> : null;
   return (
@@ -158,6 +161,11 @@ function Who({ order }: { order: OrderListItem }) {
         <bdi>{order.customerName}</bdi>
       </b>
       {under ? <small className="truncate text-[12.5px] text-muted">{under}</small> : null}
+      {order.deliveryNote ? (
+        <small className="line-clamp-2 text-[12.5px] break-words text-ink">
+          <bdi>{order.deliveryNote}</bdi>
+        </small>
+      ) : null}
     </span>
   );
 }
@@ -207,6 +215,11 @@ function OrderTable({ items, today, locale, t }: { items: OrderListItem[]; today
                     <Chip tone="dark">{t('rush')}</Chip>
                   </span>
                 ) : null}
+                {o.delivery ? (
+                  <span className="ms-1.5">
+                    <Chip tone="tape">{t('deliver')}</Chip>
+                  </span>
+                ) : null}
               </th>
               <td className="max-w-[240px]">
                 <Who order={o} />
@@ -243,6 +256,7 @@ function OrderCard({ order: o, today, locale, t }: { order: OrderListItem; today
       <span className="flex flex-wrap items-center gap-1.5">
         <b className="[font-variant-numeric:tabular-nums]">{orderNumber(o.number)}</b>
         {o.rush ? <Chip tone="dark">{t('rush')}</Chip> : null}
+        {o.delivery ? <Chip tone="tape">{t('deliver')}</Chip> : null}
         <Chip tone={STATE_TONE[o.state]}>{t(`states.${o.state}`)}</Chip>
         <span className="flex-1" />
         <span className={`text-[12.5px] whitespace-nowrap ${o.state === 'late' ? 'font-semibold text-bad' : 'text-muted'}`}>{relDay(t, o.promisedOn, today, locale)}</span>

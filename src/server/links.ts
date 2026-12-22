@@ -68,10 +68,10 @@ export interface LinkPageView {
 }
 
 /**
- * What the link shows. Opening it is noted, so the shop sees that the customer looked
- * (a messaging app that previews the link counts as a look too).
+ * What the link shows. Opening it is noted, so the shop sees that the customer looked, but not when
+ * a messaging app fetches it to draw its preview (`byPerson` false; decision 357).
  */
-export async function openLink(token: string): Promise<LinkPageView | null> {
+export async function openLink(token: string, byPerson = true): Promise<LinkPageView | null> {
   const link = await findLink(token);
   if (!link) return null;
   const now = new Date();
@@ -91,7 +91,7 @@ export async function openLink(token: string): Promise<LinkPageView | null> {
     });
     const spec = d ? parseSpec(d.spec) : null;
     if (!d || !spec) return null;
-    await tx.designLink.update({ where: { id: link.id }, data: { openedAt: now } });
+    if (byPerson) await tx.designLink.update({ where: { id: link.id }, data: { openedAt: now } });
 
     const state = approvalLinkState(link, d, now);
     const requests = await tx.designEvent.findMany({

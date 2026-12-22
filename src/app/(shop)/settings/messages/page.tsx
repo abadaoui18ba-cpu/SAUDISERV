@@ -26,7 +26,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('setup.tabs'))('messages') };
 }
 
-type Search = { edit?: string; offer?: string; send?: string; delete?: string; saved?: string; deleted?: string; sent?: string; from?: string };
+type Search = { edit?: string; offer?: string; send?: string; delete?: string; saved?: string; deleted?: string; stopped?: string; sent?: string; from?: string };
 type T = Awaited<ReturnType<typeof getTranslations<'customerMessages'>>>;
 type Labels = Record<Locale, Record<Placeholder, string>>;
 
@@ -91,7 +91,7 @@ function Offers({ ctx }: { ctx: Ctx }) {
       </div>
       {search.deleted === 'offer' ? (
         <Note tone="good" icon="check">
-          {t('offers.deleted')}
+          {Number(search.stopped) > 0 ? t('offers.deletedWaiting', { count: Number(search.stopped) }) : t('offers.deleted')}
         </Note>
       ) : null}
       {editingOffer ? (
@@ -295,6 +295,7 @@ function OfferCard({ offer, ctx }: { offer: MarketingTemplateView; ctx: Ctx }) {
       {confirmDelete ? (
         <ActionForm action={deleteOfferAction.bind(null, offer.id)} className="flex flex-col gap-3 rounded-[10px] bg-surface-2 p-3">
           <p className="m-0 font-semibold">{t('offers.confirmDelete', { name })}</p>
+          {offer.waiting ? <p className="m-0">{t('offers.confirmDeleteWaiting', { count: offer.waiting })}</p> : null}
           <FormMessage />
           <div className="flex flex-wrap gap-2">
             <SubmitButton variant="danger">{t('offers.deleteNow')}</SubmitButton>

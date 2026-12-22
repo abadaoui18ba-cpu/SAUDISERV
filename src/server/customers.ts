@@ -20,7 +20,7 @@ import {
 } from '@/domain/measurements';
 import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
 import { can, canOpen } from '@/domain/roles';
-import { parseCustomerQuery, searchKey, type CustomerQuery } from '@/domain/search';
+import { nameKey, parseCustomerQuery, type CustomerQuery } from '@/domain/search';
 import { riyadhYear } from '@/i18n/format';
 import { logAccess, type AccessAction } from './access-log';
 import { audit } from './audit';
@@ -332,7 +332,7 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
 
     const data = {
       name: input.name,
-      nameKey: searchKey(input.name),
+      nameKey: nameKey(input.name),
       mobile: input.mobile,
       homeBranchId: input.homeBranchId,
       vip: input.vip,

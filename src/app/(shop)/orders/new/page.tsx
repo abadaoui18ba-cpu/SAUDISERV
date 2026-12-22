@@ -17,7 +17,7 @@ import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegLinks } from '@/components/ui/SegLinks';
-import { maskedMobile, mobileTail } from '@/domain/customer';
+import { maskedMobile, mobileTail, newCustomerHref } from '@/domain/customer';
 import { designNumber } from '@/domain/design';
 import { needsNote, orderNumber, QUANTITY_MAX } from '@/domain/order';
 import { can, canOpen } from '@/domain/roles';
@@ -152,7 +152,7 @@ async function ChooseCustomer({ query, t }: { query: string; t: T }) {
         ) : (
           <p className="m-0 text-muted">{query ? tc('list.none') : tc('list.empty')}</p>
         )}
-        <ButtonLink href="/customers/new" size="sm" className="self-start">
+        <ButtonLink href={newCustomerHref(query)} size="sm" className="self-start">
           <Icon name="plus" size={16} />
           {t('take.customer.add')}
         </ButtonLink>
