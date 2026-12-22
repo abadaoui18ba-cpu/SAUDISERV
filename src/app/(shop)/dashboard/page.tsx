@@ -6,6 +6,7 @@ import { Pipeline } from '@/components/dashboard/Pipeline';
 import { Rows, type Row } from '@/components/dashboard/Rows';
 import { SalesChart } from '@/components/dashboard/SalesChart';
 import { Suggestions } from '@/components/dashboard/Suggestions';
+import { ToSendSection } from '@/components/messages/ToSend';
 import { itemsLine, relDay } from '@/components/orders/text';
 import { LoadCard } from '@/components/production/LoadCard';
 import { TAKE_PATH } from '@/components/shell/nav';
@@ -283,9 +284,12 @@ export default async function DashboardPage() {
         ) : null}
       </KpiList>
 
+      {data.toSend ? <ToSendSection messages={data.toSend} /> : null}
+
+      {/* An offer needs a provider to send it (decision 342). */}
       <Suggestions
         locale={locale}
-        may={{ assign: canAssign(viewer.role), offers: canManageShop(viewer.role) }}
+        may={{ assign: canAssign(viewer.role), offers: canManageShop(viewer.role) && !data.toSend }}
         data={{
           overloads: board ? overloads(board.load, assignedPieces(board)) : [],
           uncollected: { orders: uncollected.length, toCollect: uncollected.reduce((sum, o) => sum + Math.max(0, o.balance), 0) },

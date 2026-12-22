@@ -410,7 +410,7 @@ export async function handOverAction(orderId: string, _: FormState, formData: Fo
     }
   }
   ordersChanged();
-  redirect(`/orders/${result.number}?done=handed${result.receipt === 'none' ? '' : `&receipt=${result.receipt}`}`);
+  redirect(`/orders/${result.number}?done=handed${result.receipt === 'queued' ? '&receipt=queued' : ''}`);
 }
 
 /* ---------- invoice and receipt ---------- */
@@ -438,7 +438,7 @@ export async function sendReceiptAction(orderId: string, _: FormState): Promise<
     if (result.reason === 'tooSoon') return { status: 'error', message: t('page.receipt.errors.tooSoon', { seconds: result.seconds }) };
     return { status: 'error', message: t(`page.receipt.errors.${result.reason}`) };
   }
-  return { status: 'success', message: t('page.receipt.sentNow') };
+  return { status: 'success', message: t(result.byHand ? 'page.receipt.madeNow' : 'page.receipt.sentNow') };
 }
 
 /** Tries one of the order's failed messages again, from its page. */
@@ -449,6 +449,7 @@ export async function retryOrderMessageAction(orderId: string, messageId: string
   const result = await retryMessage(viewer, messageId, orderId);
   ordersChanged();
   if (!result.ok) return { status: 'error', message: t('changed') };
+  if (result.byHand) return { status: 'success', message: (await getTranslations('customerMessages'))('byHand.retried') };
   const later = result.sendAt.getTime() > Date.now() + 60_000;
   return { status: 'success', message: later ? t('retriedAt', { time: formatTime(riyadhTime(result.sendAt), await getLocale()) }) : t('retried') };
 }

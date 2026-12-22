@@ -20,6 +20,7 @@ import { isLocale } from '@/i18n/config';
 import { formatDay, formatMoney, formatTime } from '@/i18n/format';
 import { googleHere } from '@/server/auth/google';
 import { emailsOn } from '@/server/email';
+import { sendsByHand } from '@/server/provider';
 import { contactOf, subscriptionSettings } from '@/server/subscription';
 import { ApprovalDemo } from './ApprovalDemo';
 import { SAMPLE_ORDER, STAGE_OWNER, TAG_COLOURS, TAG_GROUPS, TAG_OPTIONS } from './content';
@@ -62,6 +63,8 @@ export async function Landing() {
   const google = (await googleHere()) === 'ready';
   // The confirmation step only when Khayt sends emails: with them off, nobody is asked to confirm.
   const confirms = emailsOn();
+  // With no provider connected the shop sends each message itself, and the page says so (decision 342).
+  const byHand = sendsByHand({ isDemo: false });
   const ask = contactLink(contactOf(await subscriptionSettings()), tr('contact.start.subject'));
 
   const brand = t('nav.label');
@@ -190,7 +193,7 @@ export async function Landing() {
                       <i aria-hidden="true" />
                       <b>
                         <span className="sr-only">{t('why.with')}: </span>
-                        {t(`why.rows.${key}.after`)}
+                        {key === 'calls' && byHand ? t('byHand.calls') : t(`why.rows.${key}.after`)}
                       </b>
                     </li>
                   ))}
@@ -212,9 +215,13 @@ export async function Landing() {
                       <li key={stage}>
                         <i className={s.knot} data-knot="" />
                         <div className={s.st}>
-                          <span className={s.role}>{owner === 'message' ? t('thread.auto') : tr(`roles.${owner}`)}</span>
+                          <span className={s.role}>{owner === 'message' ? t(byHand ? 'byHand.auto' : 'thread.auto') : tr(`roles.${owner}`)}</span>
                           <h3>{tr(`orders.stages.${stage}`)}</h3>
-                          <p>{t(`thread.stages.${stage}`, { days: AT_RISK.days, stages: AT_RISK.stagesLeft })}</p>
+                          <p>
+                            {byHand && (stage === 'ready' || stage === 'done')
+                              ? t(`byHand.${stage}`)
+                              : t(`thread.stages.${stage}`, { days: AT_RISK.days, stages: AT_RISK.stagesLeft })}
+                          </p>
                         </div>
                       </li>
                     );
@@ -280,9 +287,9 @@ export async function Landing() {
             <section id="messages" className={`${s.section} ${s.msgs}`} aria-labelledby="messages-title">
               <div className={`${s.wrap} ${s.msgsGrid}`}>
                 <div className={`${s.secHead} ${s.flush}`}>
-                  <span className={s.label}>{t('messages.label')}</span>
+                  <span className={s.label}>{t(byHand ? 'byHand.label' : 'messages.label')}</span>
                   <h2 id="messages-title">{t('messages.title')}</h2>
-                  <p className={s.lede}>{t('messages.lede')}</p>
+                  <p className={s.lede}>{t(byHand ? 'byHand.lede' : 'messages.lede')}</p>
                 </div>
                 <figure className={s.chat} aria-labelledby="messages-chat">
                   <figcaption className={s.chatTop}>

@@ -342,6 +342,26 @@ export async function resetLinkFor(email: string, now: Date = new Date()): Promi
   return user ? resetUrl(user, 'team', now) : null;
 }
 
+export type GivenEmail = { ok: true; url: string; endsAt: Date } | { ok: false; reason: 'none' | 'hasEmail' | 'emailTaken' };
+
+/**
+ * An email address for an account made with a mobile number, given by Khayt's team (decision 345),
+ * and a link to choose its password: it can't sign in with a texted code while no provider sends texts.
+ */
+export async function giveEmail(mobile: string, email: string, now: Date = new Date()): Promise<GivenEmail> {
+  const user = await db().user.findUnique({ where: { mobile }, select: { id: true, passwordHash: true, email: true } });
+  if (!user) return { ok: false, reason: 'none' };
+  if (user.email) return { ok: false, reason: 'hasEmail' };
+  try {
+    const given = await db().user.updateMany({ where: { id: user.id, email: null }, data: { email } });
+    if (given.count !== 1) return { ok: false, reason: 'hasEmail' };
+  } catch (err) {
+    if (isUniqueViolation(err)) return { ok: false, reason: 'emailTaken' };
+    throw err;
+  }
+  return { ok: true, ...resetUrl({ ...user, email }, 'team', now) };
+}
+
 function readResetToken(token: string): { userId: string; endsAt: number; kind: ResetKind; mac: Buffer } | null {
   if (!/^[A-Za-z0-9_-]{60,80}$/.test(token)) return null;
   const bytes = Buffer.from(token, 'base64url');

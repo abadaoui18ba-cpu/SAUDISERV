@@ -3,10 +3,16 @@ import { riyadhMoment } from './calendar';
 import { orderLinkExpiry } from './invoice';
 import {
   afterReport,
+  byHandOrder,
   checkTemplate,
   checkTemplateName,
   DEFAULT_TEMPLATES,
   fillTemplate,
+  HAND_PRESSING,
+  HAND_REST,
+  HAND_WAIT_DAYS,
+  handUrl,
+  handWait,
   isDelay,
   isReminderTime,
   messageChannel,
@@ -15,6 +21,7 @@ import {
   placeholdersIn,
   REMINDER_TIMES,
   reminderAt,
+  replacedBy,
   retryDelay,
   SEND_ATTEMPTS,
   sendTime,
@@ -24,6 +31,7 @@ import {
   TEMPLATE_MAX,
   TEMPLATE_VALUES,
   tidyTemplate,
+  type MessageKind,
   type Recipient,
 } from './messages';
 
@@ -180,6 +188,56 @@ describe('sending', () => {
     expect(afterReport('delivered', 'failed')).toBeNull();
     expect(afterReport('queued', 'delivered')).toBeNull();
     expect(afterReport('cancelled', 'delivered')).toBeNull();
+  });
+});
+
+describe('sending by hand', () => {
+  const made = at('2026-09-14', '17:30');
+  const after = (hours: number) => new Date(made.getTime() + hours * 3_600_000);
+
+  it('a message waits for its time, then for three days: after that it is no longer news', () => {
+    expect(handWait('fitting_reminder', made, after(-1))).toBe('later');
+    expect(handWait('fitting_reminder', made, made)).toBe('now');
+    expect(handWait('confirmed', made, after(HAND_WAIT_DAYS * 24 - 1))).toBe('now');
+    expect(handWait('confirmed', made, after(HAND_WAIT_DAYS * 24))).toBe('over');
+  });
+
+  it('“ready” waits for as long as it is true: the customer has to come', () => {
+    expect(handWait('ready', made, after(40 * 24))).toBe('now');
+    expect(handWait('ready', made, after(-1))).toBe('later');
+  });
+
+  it('what can’t wait comes first, then the one waiting longest', () => {
+    const rows: { kind: MessageKind; sendAt: Date }[] = [
+      { kind: 'delivered', sendAt: after(0) },
+      { kind: 'confirmed', sendAt: after(1) },
+      { kind: 'ready', sendAt: after(9) },
+      { kind: 'approval', sendAt: after(2) },
+      { kind: 'ready', sendAt: after(3) },
+      { kind: 'delayed', sendAt: after(4) },
+      { kind: 'fitting_reminder', sendAt: after(10) },
+    ];
+    expect(rows.sort(byHandOrder).map((r) => r.kind)).toEqual(['fitting_reminder', 'ready', 'ready', 'delayed', 'approval', 'confirmed', 'delivered']);
+    expect(rows.filter((r) => r.kind === 'ready').map((r) => r.sendAt)).toEqual([after(3), after(9)]);
+    // Every message of an order or a design has its place; offers have none.
+    expect([...HAND_PRESSING, ...HAND_REST].sort()).toEqual([...SERVICE_KEYS, 'approval'].sort());
+  });
+
+  it('a newer message replaces those that now say less: once ready, only that is worth sending', () => {
+    expect(replacedBy('ready')).toEqual(['confirmed', 'fitting_reminder', 'delayed', 'ready']);
+    expect(replacedBy('delayed')).toEqual(['delayed']);
+    expect(replacedBy('approval')).toEqual(['approval']);
+  });
+
+  it('opens WhatsApp, or the phone’s text messages, with the message written to the customer’s number', () => {
+    const text = 'خياط النور: طلبك A-1007 جاهز. المتبقي: 120 ر.س.\nhttps://usekhayt.com/r/abc?x=1&y=2';
+    const chat = new URL(handUrl('whatsapp', '+966551234567', text));
+    expect(`${chat.origin}${chat.pathname}`).toBe('https://wa.me/966551234567');
+    expect(chat.searchParams.get('text')).toBe(text);
+    expect([...chat.searchParams.keys()]).toEqual(['text']);
+    const sms = handUrl('sms', '+966551234567', text);
+    expect(sms.startsWith('sms:+966551234567?&body=')).toBe(true);
+    expect(decodeURIComponent(sms.split('body=')[1] ?? '')).toBe(text);
   });
 });
 

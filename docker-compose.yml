@@ -26,7 +26,7 @@ x-app-env: &app-env
   APP_URL: ${APP_URL:-http://localhost:3000}
   AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
   TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
-  SMS_DRIVER: ${SMS_DRIVER:-dev}
+  SMS_DRIVER: ${SMS_DRIVER:-hand}
   DEV_OUTBOX_KEY: ${DEV_OUTBOX_KEY:-}
   # Signing in with Google, the address people write to, and emails: all optional (.env.example).
   GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

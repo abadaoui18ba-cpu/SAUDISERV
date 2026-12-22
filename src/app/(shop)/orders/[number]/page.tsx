@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { productionAction } from '@/app/actions/production';
 import { ButtonForm, CancelForm, DeliveryForm, FittingForm, PromisedForm } from '@/components/orders/OrderChanges';
 import { MessageItem, placeholderLabels } from '@/components/messages/MessageItem';
+import { ToSendCard } from '@/components/messages/ToSend';
 import { OrderStatus } from '@/components/link/OrderStatus';
 import { CustomerLinkCard, InvoiceCard } from '@/components/orders/OrderDocuments';
 import { HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
@@ -79,7 +80,8 @@ type Tab = (typeof TABS)[number];
  * counter can make while it is open. Its production tab moves the pieces between stages (M5);
  * its payments tab takes payments, and once every piece is ready the order is handed over with
  * its pickup code (M6); its customer view shows the order as the customer's link shows it, the link
- * itself, and the messages the shop sent about it (M7).
+ * itself, and the messages the shop sent about it (M7). A message the shop sends itself waits at
+ * the top until someone sends it (decision 342).
  */
 export default async function OrderPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const viewer = await requireSection('orders');
@@ -128,6 +130,8 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           {t('page.cancelled', { date: formatDate(order.cancelledAt, locale), reason: order.cancelReason ?? '' })}
         </Note>
       ) : null}
+      {/* On the customer's tab they are in the list of messages. */}
+      {order.canHandOver && tab !== 'customer' ? order.messages.map((m) => <ToSendCard key={m.id} message={m} />) : null}
       <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
         <div className="flex min-w-0 flex-col gap-3">
           <SegLinks label={t('page.tabs.label')} items={tabs.map((x) => ({ key: x, href: href(x), current: x === tab, label: t(`page.tabs.${x}`) }))} />
@@ -653,8 +657,9 @@ async function CustomerView({ order, viewer, t }: { order: OrderView; viewer: Vi
                 message={m}
                 labels={labels}
                 title={tm(`kinds.${m.kind}`)}
+                hand={order.canHandOver}
                 actions={
-                  order.canHandOver && (m.status === 'failed' || m.status === 'queued') ? (
+                  order.canHandOver && (m.status === 'failed' || (m.status === 'queued' && !m.task)) ? (
                     <ButtonForm
                       action={(m.status === 'failed' ? retryOrderMessageAction : stopOrderMessageAction).bind(null, order.id, m.id)}
                       label={m.status === 'failed' ? tm('outbox.tryAgain') : tm('outbox.dontSend')}
@@ -750,7 +755,7 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
       case 'credited':
         return t('page.timeline.credited', { number: docNumber('credit_note', d.number), invoice: docNumber('invoice', d.invoice) });
       case 'receipt_sent':
-        if (d.message) return t('page.timeline.link_sent');
+        if (d.message) return t(d.byHand ? 'page.timeline.link_made' : 'page.timeline.link_sent');
         return t(d.delivered ? 'page.timeline.receipt_sent' : 'page.timeline.receipt_failed');
       case 'receipt_stopped':
         return t('page.timeline.receipt_stopped');

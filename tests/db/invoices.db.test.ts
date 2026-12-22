@@ -402,7 +402,7 @@ describe('the customer’s link (rule 11)', () => {
     await withTenant(shop.tenantId, (tx) => tx.orderLink.updateMany({ where: { orderId: o.id }, data: { createdAt: new Date(Date.now() - 2 * 60_000) } }));
     await expect(sendOrderLink(tailor, o.id)).rejects.toBeInstanceOf(PermissionError);
     expect(await sendOrderLink(foreign, o.id)).toEqual({ ok: false, reason: 'notFound' });
-    expect(await sendOrderLink(driver, o.id)).toEqual({ ok: true, kind: 'delivered' });
+    expect(await sendOrderLink(driver, o.id)).toEqual({ ok: true, kind: 'delivered', byHand: false });
     expect(await sendQueued(shop.tenantId)).toEqual(['sent']);
     const fresh = await tokenSentTo(person.mobile);
     expect(fresh).not.toBe(token);

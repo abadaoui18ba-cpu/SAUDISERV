@@ -270,6 +270,7 @@ export const PAGE_NAMES = {
   '/sign-in/forgot': 'forgot',
   '/password/[id]': 'newPassword',
   '/dashboard': 'dashboard',
+  '/dashboard/messages': 'messagesToSend',
   '/orders': 'orders',
   '/orders/new': 'newOrder',
   '/orders/[id]': 'order',

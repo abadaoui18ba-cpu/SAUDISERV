@@ -61,6 +61,8 @@ export interface EditorDesign {
   revision: number;
   /** As saved */
   spec: DesignSpec;
+  /** Its approval link waits for the shop to send it from its own WhatsApp (decision 342) */
+  toSend?: boolean;
 }
 
 export interface EditorPerson {
@@ -471,7 +473,7 @@ export function StudioEditor(props: Props) {
             {design ? <Chip tone={STATUS_TONE[design.status]}>{tc(`statuses.${design.status}`)}</Chip> : null}
           </div>
           {panelTop}
-          {design && design.status !== 'draft' ? <p className="m-0 text-[12.5px] text-muted">{t(`lock.${design.status}`)}</p> : null}
+          {design && design.status !== 'draft' ? <p className="m-0 text-[12.5px] text-muted">{t(design.toSend ? 'lock.toSend' : `lock.${design.status}`)}</p> : null}
           <div role="group" aria-label={t('panel.label')} className={`${SEG} self-start`}>
             {(['spec', 'sheet'] as const).map((p) => (
               <button key={p} type="button" aria-pressed={panel === p} onClick={() => setPanel(p)} className={SEG_BUTTON}>

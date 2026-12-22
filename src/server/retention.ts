@@ -4,6 +4,7 @@ import { FINISHED_MESSAGE_STATUSES, RETENTION, retentionCutoffs } from '@/domain
 import { deleteCustomerTx } from './customers';
 import { db } from './db';
 import { deleteFiles } from './designs';
+import { closeByHand } from './sending';
 import { withTenant, type TenantDb } from './tenant';
 
 /** Customers looked at in one go, each then deleted in its own transaction. */
@@ -23,8 +24,8 @@ export type ShopRetention = {
 export type RetentionRun = ShopRetention & { shops: number; failedShops: number };
 
 /**
- * Applies the retention rule (src/domain/retention.ts) to every shop, one after another. Run every
- * night by the worker. A shop that fails is logged and tried again the next night; the others go on.
+ * Applies the retention rule (src/domain/retention.ts) to every shop, one after another, once the
+ * messages nobody sent by hand are closed (so that they too go in time). Run every night by the worker. A shop that fails is logged and tried again the next night; the others go on.
  */
 export async function applyRetention(now: Date = new Date()): Promise<RetentionRun> {
   const run: RetentionRun = { shops: 0, failedShops: 0, messages: 0, accessLogs: 0, customers: 0, kept: 0 };
@@ -62,6 +63,7 @@ async function stillQuiet(tx: TenantDb, id: string, cutoff: Date): Promise<boole
 export async function applyShopRetention(tenantId: string, now: Date = new Date()): Promise<ShopRetention> {
   const cut = retentionCutoffs(now);
   const { messages, accessLogs } = await withTenant(tenantId, async (tx) => {
+    await closeByHand(tx, now);
     const gone = await tx.outboundMessage.deleteMany({ where: { status: { in: [...FINISHED_MESSAGE_STATUSES] }, createdAt: { lt: cut.messages } } });
     const logs = await tx.$queryRaw<{ n: number }[]>`SELECT app_forget_old_access_logs() AS n`;
     return { messages: gone.count, accessLogs: logs[0]?.n ?? 0 };

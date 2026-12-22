@@ -6,9 +6,9 @@ import { env, type Env } from './env';
 import { messageProvider } from './provider';
 
 /**
- * Text messages that aren't a shop's customer messages: sign-in codes and team invitations. They
- * go at once, through the provider adapter (src/server/provider.ts), and never appear in a shop's
- * outbox. Customer messages go through the queue (src/server/messages.ts).
+ * Text messages that aren't a shop's customer messages: sign-in codes. They go at once, through
+ * the provider adapter (src/server/provider.ts), and never appear in a shop's outbox. Customer
+ * messages go through the queue (src/server/messages.ts).
  */
 export interface SmsMessage {
   /** E.164 */
@@ -25,6 +25,7 @@ export function smsProvider(): SmsProvider {
   const provider = messageProvider();
   return {
     async send({ to, body }) {
+      if (!provider) throw new Error('SMS not sent: no provider is connected (SMS_DRIVER=hand)');
       const sent = await provider.send({ to, channel: 'sms', body });
       if (!sent.ok) throw new Error(`SMS not sent (${provider.name}): ${sent.error}`);
     },

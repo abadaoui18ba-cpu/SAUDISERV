@@ -20,7 +20,7 @@ import { audit } from './audit';
 import { isUuid } from './ids';
 import { lockOrder } from './locks';
 import { showrooms, type BranchOption } from './orders';
-import { orderMessage, stopOrderMessages } from './messages';
+import { orderMessage, refreshOrderMessages, stopOrderMessages } from './messages';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
 
@@ -94,6 +94,8 @@ export async function recordPayment(viewer: Viewer, orderId: string, amount: num
     const check = checkPayment(amount, balance);
     if (check !== 'ok' || amount === null) return { ok: false, reason: check === 'ok' ? 'amount' : check };
     await receive(tx, viewer, o, { method, amount, at: now });
+    // A "ready" still waiting would ask for the balance before this payment.
+    await refreshOrderMessages(tx, viewer.tenantId, o.id, { actorId: viewer.staffId, now });
     return { ok: true, number: o.number, balance: balance - amount };
   });
 }
@@ -111,8 +113,8 @@ export interface HandOverInput {
 }
 
 export type HandOverResult =
-  /** receipt: queued when the thank-you with the receipt link is on its way; none when the customer gets no messages */
-  | { ok: true; number: number; owed: number; receipt: 'queued' | 'none' }
+  /** receipt: queued when the thank-you with the receipt link is on its way, byHand when the shop sends it itself; none when the customer gets no messages */
+  | { ok: true; number: number; owed: number; receipt: 'queued' | 'byHand' | 'none' }
   | { ok: false; reason: 'notFound' | 'cancelled' | 'delivered' | 'notReady' | 'code' | 'amount' | 'tooMuch' | 'owe' | 'method' };
 
 /**
@@ -168,7 +170,7 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
     // the receipt link (the prototype's "Delivered" message).
     await stopOrderMessages(tx, o.id, null);
     const message = await orderMessage(tx, viewer.tenantId, 'delivered', o.id, { actorId: viewer.staffId, now });
-    return { ok: true as const, number: o.number, owed: settled.owed, receipt: message.ok ? ('queued' as const) : ('none' as const) };
+    return { ok: true as const, number: o.number, owed: settled.owed, receipt: message.ok ? (message.byHand ? ('byHand' as const) : ('queued' as const)) : ('none' as const) };
   });
   return done;
 }

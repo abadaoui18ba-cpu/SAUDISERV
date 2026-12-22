@@ -14,7 +14,8 @@ export function Bubble({
 }: {
   body: string;
   lang: 'ar' | 'en';
-  labels: Record<Placeholder, string>;
+  /** The values' names; none for a message with its values in */
+  labels?: Record<Placeholder, string>;
   shop?: string;
   footer?: { text: string; link: string };
 }) {
@@ -30,7 +31,7 @@ export function Bubble({
         <>
           {'\n'}
           <span className="text-muted">
-            <Parts text={footer.text} labels={{ ...labels, link: footer.link }} />
+            <Parts text={footer.text} labels={labels ? { ...labels, link: footer.link } : undefined} />
           </span>
         </>
       ) : null}
@@ -38,7 +39,8 @@ export function Bubble({
   );
 }
 
-function Parts({ text, labels }: { text: string; labels: Record<Placeholder, string> }) {
+function Parts({ text, labels }: { text: string; labels: Record<Placeholder, string> | undefined }) {
+  if (!labels) return text;
   return templateParts(text).map((part, i) =>
     'placeholder' in part ? (
       <mark key={i} className="rounded-[4px] bg-tape px-1 text-xs font-bold whitespace-nowrap text-tape-ink">

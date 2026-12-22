@@ -17,6 +17,7 @@ import { currentSession, endOtherSessions, endSession, rememberSentCode, sentCod
 import { emailsOn } from '@/server/email';
 import { FormReader } from '@/server/form';
 import { syncPreferencesAtSignIn } from '@/server/preferences';
+import { textsOn } from '@/server/provider';
 import { clientAddress, userAgent } from '@/server/request';
 import { createShop, webAddressIn } from '@/server/shops';
 import { invitationByToken, joinWithInvitation } from '@/server/team';
@@ -243,8 +244,9 @@ async function refusedCode(result: Exclude<RequestCodeResult, { ok: true }>): Pr
   }
 }
 
-/** Step 1: the mobile number. Sends a code and moves on to the code page. */
+/** Step 1: the mobile number. Sends a code and moves on to the code page. Like the steps after it, closed while no provider sends texts. */
 export async function requestCodeAction(_: FormState, formData: FormData): Promise<FormState> {
+  if (!textsOn()) redirect('/sign-in');
   const t = await getTranslations('auth.errors');
   const typed = String(formData.get('mobile') ?? '');
   const mobile = normalizeSaudiMobile(typed);
@@ -264,6 +266,7 @@ export async function requestCodeAction(_: FormState, formData: FormData): Promi
 
 /** Step 2: the code. Signs in, then opens the only shop or the choice of shops. */
 export async function verifyCodeAction(_: FormState, formData: FormData): Promise<FormState> {
+  if (!textsOn()) redirect('/sign-in');
   const t = await getTranslations('auth.errors');
   const codeId = await sentCodeId();
   if (!codeId) return { status: 'error', message: t('missing') };
@@ -287,6 +290,7 @@ export async function verifyCodeAction(_: FormState, formData: FormData): Promis
 
 /** "Send a new code", from the code page. */
 export async function resendCodeAction(_: FormState): Promise<FormState> {
+  if (!textsOn()) redirect('/sign-in');
   const t = await getTranslations('auth');
   const codeId = await sentCodeId();
   const mobile = codeId ? await pendingCodeMobile(codeId) : null;

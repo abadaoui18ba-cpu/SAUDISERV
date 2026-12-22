@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { HandButtons, ToSendCard } from '@/components/messages/ToSend';
 import { relDay, STATE_TONE } from '@/components/orders/text';
 import { CounterApproveButton, DesignButtonForm, OrderFromDesign, SendForm } from '@/components/studio/DesignForms';
 import { CustomerDesigns, editorPerson } from '@/components/studio/DesignPage';
@@ -52,7 +53,15 @@ export default async function DesignPage({ params, searchParams }: { params: Pro
       <CustomerDesigns designs={design.designs} currentId={design.id} />
       <StudioEditor
         key={design.id}
-        design={{ id: design.id, number: designNumber(design.number), status: design.status, version: design.version, revision: design.revision, spec: design.spec }}
+        design={{
+          id: design.id,
+          number: designNumber(design.number),
+          status: design.status,
+          version: design.version,
+          revision: design.revision,
+          spec: design.spec,
+          toSend: design.status === 'sent' && design.message?.task === 'waiting',
+        }}
         initialSpec={design.spec}
         person={editorPerson(design.person)}
         catalog={design.catalog}
@@ -115,6 +124,8 @@ function PanelTop({ design, locale, t }: { design: DesignView; locale: string; t
 /** Ordering, sending, the link's state, a copy, the orders and the history (under the price). */
 function Actions({ design, takesOrders, opensOrders, locale, t }: { design: DesignView; takesOrders: boolean; opensOrders: boolean; locale: string; t: T }) {
   const link = design.link;
+  // The approval message the shop sends itself (decision 342): right under the button while it is to send, then beside its link.
+  const message = design.status === 'approved' ? null : design.message;
   return (
     <>
       {design.status === 'approved' && takesOrders ? (
@@ -132,6 +143,7 @@ function Actions({ design, takesOrders, opensOrders, locale, t }: { design: Desi
           linkOpen={link?.state === 'open'}
         />
       )}
+      {message?.task ? <ToSendCard message={message} /> : null}
       {design.status === 'approved' ? null : <CounterApproveButton />}
       {link && design.status !== 'approved' ? (
         <section aria-labelledby="link-title" className="flex flex-col gap-1.5 rounded-lg border border-line p-2.5">
@@ -139,7 +151,7 @@ function Actions({ design, takesOrders, opensOrders, locale, t }: { design: Desi
             {t('link.title')}
           </h3>
           <p className="m-0 text-[12.5px] text-muted">
-            {t('link.sentAt', { date: formatDateTime(link.createdAt, locale) })}{' '}
+            {t(message ? 'link.madeAt' : 'link.sentAt', { date: formatDateTime(link.createdAt, locale) })}{' '}
             {link.state === 'expired'
               ? t('link.expired', { date: formatDate(link.expiresAt, locale) })
               : link.state === 'stopped'
@@ -149,6 +161,7 @@ function Actions({ design, takesOrders, opensOrders, locale, t }: { design: Desi
                   : null}{' '}
             {link.openedAt ? t('link.opened', { date: formatDateTime(link.openedAt, locale) }) : t('link.notOpened')}
           </p>
+          {message && !message.task ? <HandButtons message={message} small /> : null}
           {link.state === 'open' ? (
             <>
               <DesignButtonForm action={stopLinkAction.bind(null, design.id)} label={t('link.stop')} icon="x" variant="danger" />
@@ -220,7 +233,9 @@ function Timeline({ design, locale, t }: { design: DesignView; locale: string; t
               ? t('timeline.copied', { number: isolate(e.note ?? '') })
               : e.kind === 'new_version' || e.kind === 'approved_counter' || e.kind === 'approved_link'
                 ? t(`timeline.${e.kind}`, { version: e.version })
-                : t(`timeline.${e.kind}`);
+                : e.kind === 'sent'
+                  ? t(`timeline.sentBy.${e.channel === 'whatsapp' || e.channel === 'sms' ? e.channel : 'hand'}`)
+                  : t(`timeline.${e.kind}`);
           return (
             <li key={i} className="flex items-start gap-2.5 py-2">
               <span aria-hidden="true" className={`relative mt-[5px] size-2.5 flex-none rounded-full shadow-[0_0_0_3px_var(--surface)] ${DOT[e.kind]}`} />

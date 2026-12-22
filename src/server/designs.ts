@@ -25,7 +25,7 @@ import { loadCatalog } from './catalog';
 import { nextNumber } from './counters';
 import { isUuid, uuidv7 } from './ids';
 import { linkHashFor, linkToken, linkUrl } from './link-tokens';
-import { approvalMessage } from './messages';
+import { approvalByHand, approvalMessage, type MessageRowView } from './messages';
 import { inkPixels, readDrawn, writePng } from './png';
 import { deleteFile, newShopFileKey, putFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
@@ -164,7 +164,9 @@ export async function designsWaiting(tx: TenantDb, limit: number): Promise<Desig
 
 /** Designs sent for approval with no answer since a link went before `sentBefore`, and the one waiting longest. */
 export async function unanswered(tx: TenantDb, sentBefore: Date): Promise<{ count: number; oldest: { id: string; personName: string } | null }> {
-  const where = { status: 'sent' as const, links: { some: {}, none: { createdAt: { gt: sentBefore } } } };
+  // A link the shop hasn't sent itself (decision 342) has no answer to wait for.
+  const unsent = { kind: 'approval' as const, byHand: true, status: { not: 'sent' as const }, designLink: { revokedAt: null } };
+  const where = { status: 'sent' as const, links: { some: {}, none: { createdAt: { gt: sentBefore } } }, messages: { none: unsent } };
   const count = await tx.design.count({ where });
   const oldest = count ? await tx.design.findFirst({ where, orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }], select: { id: true, profile: { select: { name: true } } } }) : null;
   return { count, oldest: oldest ? { id: oldest.id, personName: oldest.profile.name } : null };
@@ -359,6 +361,8 @@ export interface DesignView {
   approval: DesignApprovalView | null;
   /** The latest approval link of the current version */
   link: DesignLinkView | null;
+  /** The message with that link, when the shop sends it itself (decision 342) */
+  message: MessageRowView | null;
   /** Newest first */
   events: DesignEventView[];
   /** The customer's designs, this one included */
@@ -451,6 +455,7 @@ export async function getDesign(viewer: Viewer, id: string): Promise<DesignView 
           }
         : null,
       link: link ? { ...link, state: approvalLinkState(link, d, now) } : null,
+      message: link ? await approvalByHand(tx, d.id, now) : null,
       events: d.events.map((e) => ({
         at: e.at,
         version: e.version,
@@ -562,8 +567,8 @@ function priceNow(spec: DesignSpec, catalog: ShopCatalog, child: boolean): { ok:
 }
 
 export type SendDesignResult =
-  /** The link, which can also be copied; its message is on its way */
-  | { ok: true; url: string; mobile: string }
+  /** The link, which can also be copied; its message is on its way, or (byHand) written out for the shop to send */
+  | { ok: true; url: string; mobile: string; byHand: boolean }
   | { ok: false; reason: 'notFound' | 'stale' | 'approved' | 'noMobile' | 'noMessages' | 'dailyLimit' | PriceProblem }
   | { ok: false; reason: 'tooSoon'; seconds: number };
 
@@ -613,12 +618,14 @@ export async function sendDesign(viewer: Viewer, id: string, revision: number): 
       data: { id: linkId, tokenHash: linkHashFor('design', linkId), designId: id, version: d.version, createdById: viewer.staffId, createdAt: now, expiresAt: linkExpiry(now) },
     });
     await tx.design.update({ where: { id }, data: { status: 'sent', revision: d.revision + 1, changeNote: null } });
-    await tx.designEvent.create({ data: { designId: id, version: d.version, kind: 'sent', staffId: viewer.staffId, channel: d.customer.channel, at: now } });
-    await approvalMessage(tx, viewer.tenantId, { designId: id, designLinkId: linkId, designNumber: designNumber(d.number), actorId: viewer.staffId, now });
-    return { ok: true as const, mobile: d.customer.mobile };
+    const message = await approvalMessage(tx, viewer.tenantId, { designId: id, designLinkId: linkId, designNumber: designNumber(d.number), actorId: viewer.staffId, now });
+    const byHand = message.ok && message.byHand;
+    // The channel says how the link went: one the shop sends itself hasn't gone yet.
+    await tx.designEvent.create({ data: { designId: id, version: d.version, kind: 'sent', staffId: viewer.staffId, channel: byHand ? null : d.customer.channel, at: now } });
+    return { ok: true as const, mobile: d.customer.mobile, byHand };
   });
   if (!result.ok) return result;
-  return { ok: true, url: linkUrl('design', linkToken('design', linkId)), mobile: result.mobile };
+  return { ok: true, url: linkUrl('design', linkToken('design', linkId)), mobile: result.mobile, byHand: result.byHand };
 }
 
 export type StopLinkResult = { ok: true } | { ok: false; reason: 'notFound' | 'noLink' };

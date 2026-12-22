@@ -8,6 +8,7 @@ import 'dotenv/config';
 import { createServer } from 'node:http';
 import { PgBoss } from 'pg-boss';
 import { deleteExpiredAuthData } from '@/server/auth/cleanup';
+import { settleForHand } from '@/server/by-hand';
 import { env } from '@/server/env';
 import { MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS, QUEUE_SCHEMA, type MessageJob } from '@/server/queue';
 import { applyRetention } from '@/server/retention';
@@ -42,6 +43,9 @@ async function main() {
     const visits = await forgetOldVisits();
     console.log('[worker] retention of visits', visits);
   });
+
+  const settled = await settleForHand();
+  if (settled.unsent || settled.waiting) console.log('[worker] messages the shops send themselves', settled);
 
   await boss.createQueue(MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS);
   // A new message wakes the worker at once (the queue's notify). Each slot takes one message at a

@@ -115,6 +115,8 @@ export async function sendDesignAction(id: string, _: SendState, formData: FormD
   }
   revalidatePath('/studio', 'layout');
   revalidatePath('/customers', 'layout');
+  // The shop sends it itself (decision 342): the message shows under the button, its link in it.
+  if (result.byHand) return { status: 'success', message: t('send.ready') };
   const tail = mobileTail(result.mobile);
   const sentTo = tail ? t('send.sentTo', { mobile: maskedMobile(tail) }) : '';
   return { status: 'success', message: `${t('send.sent')} ${sentTo}`.trim(), url: result.url };

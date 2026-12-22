@@ -23,8 +23,13 @@ const schema = z.object({
   APP_URL: z.url().default('http://localhost:3000'),
   /** Key for the hashes of sign-in codes and network addresses. */
   AUTH_SECRET: z.string().min(32, 'AUTH_SECRET must be at least 32 characters. See .env.example.'),
-  /** SMS provider. Only the development adapter exists until the owner chooses a provider. */
-  SMS_DRIVER: z.enum(['dev']).default('dev'),
+  /**
+   * Who sends the shops' messages (decision 342). hand: no sending service is connected yet, and
+   * the shop sends each message itself, from its WhatsApp, with one press (src/server/sending.ts);
+   * nobody signs in with a texted code. dev: the development adapter keeps them on /dev/outbox. A
+   * provider's adapter, once the owner chooses one, adds its name here.
+   */
+  SMS_DRIVER: z.enum(['hand', 'dev']).default('hand'),
   /** Opens /dev/outbox on a production build (for a test deployment). Unset: development only. */
   DEV_OUTBOX_KEY: optional(z.string().min(16, 'DEV_OUTBOX_KEY must be at least 16 characters.')),
   /** The Chromium that prints documents (src/server/pdf.ts). Unset: the browser Playwright installed. */

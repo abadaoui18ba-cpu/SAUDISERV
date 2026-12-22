@@ -35,8 +35,8 @@ export function SendForm({
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
-  // The answer to a send, with its link, only while that link works; any other answer stays.
-  const shown = linkOpen || !state.url;
+  // The answer to a send, with its link, only while that link works; a refusal stays.
+  const shown = linkOpen || state.status === 'error';
 
   const copy = async () => {
     if (!state.url) return;

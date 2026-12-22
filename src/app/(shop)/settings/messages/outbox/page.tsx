@@ -23,7 +23,8 @@ const filterHref = (f: OutboxFilter) => (f === 'all' ? '/settings/messages/outbo
 
 /**
  * The outbox: every message to a customer, newest first, where it stands and why one didn't go.
- * A failed message can be tried again; one still waiting can be stopped.
+ * A failed message can be tried again; one still waiting can be stopped, or sent from here when
+ * the shop sends its messages itself (decision 342).
  */
 export default async function OutboxPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
   const viewer = await requireSection('settings');
@@ -36,15 +37,20 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
 
   return (
     <>
-      <MessagesNav current="outbox" failed={view.counts.failed} />
+      <MessagesNav current="outbox" failed={view.counts.failed} byHand={view.byHand} />
       <Card title={t('outbox.title')} titleId="outbox-title">
         <p className="m-0 text-muted">{t('outbox.lead')}</p>
         <SegLinks
           label={t('outbox.filterLabel')}
-          items={OUTBOX_FILTERS.map((f) => ({ key: f, href: filterHref(f), label: t(`outbox.filters.${f}`, { count: view.counts[f] }), current: f === filter }))}
+          items={OUTBOX_FILTERS.map((f) => ({
+            key: f,
+            href: filterHref(f),
+            label: t(f === 'waiting' && view.byHand ? 'byHand.waiting' : `outbox.filters.${f}`, { count: view.counts[f] }),
+            current: f === filter,
+          }))}
         />
         {view.rows.length === 0 ? (
-          <p className="m-0 text-muted">{t(`outbox.empty.${filter}`)}</p>
+          <p className="m-0 text-muted">{t(filter === 'waiting' && view.byHand ? 'byHand.none' : `outbox.empty.${filter}`)}</p>
         ) : (
           <ol aria-labelledby="outbox-title" className="m-0 flex list-none flex-col p-0">
             {view.rows.map((row) => (
@@ -53,6 +59,7 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
                 message={row}
                 labels={labels}
                 title={title(row)}
+                hand
                 about={
                   <>
                     {row.customer.deleted ? (
@@ -74,7 +81,7 @@ export default async function OutboxPage({ searchParams }: { searchParams: Promi
                   </>
                 }
                 actions={
-                  row.status === 'failed' || row.status === 'queued' ? (
+                  row.status === 'failed' || (row.status === 'queued' && !row.task) ? (
                     <ActionForm
                       action={(row.status === 'failed' ? retryMessageAction : stopMessageAction).bind(null, row.id)}
                       className="flex flex-wrap items-center gap-2"

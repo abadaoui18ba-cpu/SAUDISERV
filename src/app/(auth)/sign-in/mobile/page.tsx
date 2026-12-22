@@ -8,6 +8,7 @@ import { SubmitButton, TextField } from '@/components/forms/fields';
 import { Panel } from '@/components/ui/Panel';
 import { confirmFirst } from '@/server/auth/confirm-first';
 import { currentSession } from '@/server/auth/session';
+import { textsOn } from '@/server/provider';
 import { requestCodeAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,10 +17,12 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Signing in with a mobile number and a texted code, for the accounts made that way (decision
- * 256). Linked from the sign-in page in development only, where the outbox is the phone.
+ * 256). Linked from the sign-in page in development only, where the outbox is the phone; closed
+ * while no provider sends texts (decision 345).
  */
 export default async function MobileSignInPage() {
   if (await currentSession()) redirect('/');
+  if (!textsOn()) redirect('/sign-in');
   await confirmFirst();
   const t = await getTranslations('auth.mobile');
   return (

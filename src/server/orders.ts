@@ -50,7 +50,7 @@ import { CUSTOMER_SELECT, personOf, PROFILE_SELECT, type ApprovalSnapshot, type 
 import { isUuid } from './ids';
 import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type InvoiceSummary, type IssueResult } from './invoices';
 import { lockOrder } from './locks';
-import { fittingReminder, orderMessage, orderMessagesOf, stopOrderMessages, type MessageRowView } from './messages';
+import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { loadSettings } from './settings';
 import { getFile } from './storage';
@@ -1009,7 +1009,7 @@ export type OrderEventDetail =
   | { kind: 'invoiced'; number: number | null; invoiceKind: InvoiceKind | null }
   | { kind: 'credited'; number: number | null; invoice: number | null }
   /** message: the customer's link sent again from the order page (M7); before it, delivered: whether the text went */
-  | { kind: 'receipt_sent'; delivered: boolean; message: 'confirmed' | 'delivered' | null }
+  | { kind: 'receipt_sent'; delivered: boolean; message: 'confirmed' | 'delivered' | null; byHand: boolean }
   | { kind: 'receipt_stopped' }
   | { kind: 'stage_done' | 'stage_redone'; stage: Stage | null; worker: NamedPerson | null; piece: number | null }
   | { kind: 'stage_back'; stage: Stage | null; piece: number | null }
@@ -1063,7 +1063,7 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
     case 'credited':
       return { kind, number: num(d.number), invoice: num(d.invoice) };
     case 'receipt_sent':
-      return { kind, delivered: d.delivered !== false, message: d.message === 'confirmed' || d.message === 'delivered' ? d.message : null };
+      return { kind, delivered: d.delivered !== false, message: d.message === 'confirmed' || d.message === 'delivered' ? d.message : null, byHand: d.byHand === true };
     case 'receipt_stopped':
       return { kind };
     case 'stage_done':
@@ -1179,6 +1179,8 @@ export interface OrderView {
   receiptLink: ReceiptLinkInfo | null;
   /** The order's messages to the customer, newest first */
   messages: MessageRowView[];
+  /** The shop sends its messages itself (decision 342) */
+  byHand: boolean;
 }
 
 const ORDER_SELECT = {
@@ -1346,7 +1348,8 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       invoices,
       invoiceGaps,
       receiptLink: await receiptLinkOf(tx, o.id, now),
-      messages: await orderMessagesOf(tx, o.id),
+      messages: await orderMessagesOf(tx, o.id, now),
+      byHand: await shopSendsByHand(tx),
     };
   });
 }
@@ -1405,6 +1408,8 @@ export async function changePromisedDate(viewer: Viewer, orderId: string, day: s
     // delay message still waiting no longer says the right date. The order's link lasts past the new date.
     await stopOrderMessages(tx, o.id, ['delayed']);
     if (isDelay(from, day)) await orderMessage(tx, viewer.tenantId, 'delayed', o.id, { actorId: viewer.staffId, now });
+    // So does a confirmation nobody sent yet.
+    await refreshOrderMessages(tx, viewer.tenantId, o.id, { actorId: viewer.staffId, now });
     const until = orderLinkExpiry(now, day);
     await tx.orderLink.updateMany({ where: { orderId: o.id, revokedAt: null, expiresAt: { gt: now, lt: until } }, data: { expiresAt: until } });
     return { ok: true };

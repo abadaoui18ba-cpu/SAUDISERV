@@ -36,25 +36,25 @@ const SAMPLE_TOKEN = 'x'.repeat(43);
 /**
  * Setup, customer messages (the prototype's "Customer messages" tab): each service message as the
  * customer reads it, its switch and its words in both languages; the fitting reminder's time; and
- * the shop's offers, which go only to customers who agreed to them.
+ * the shop's offers, which go only to customers who agreed to them. With no provider connected the
+ * shop sends each message itself (decision 342): the texts say so, and there are no offers.
  */
 export default async function MessagesPage({ searchParams }: { searchParams: Promise<Search> }) {
   const viewer = await requireSection('settings');
   const [t, locale, setup, search] = await Promise.all([getTranslations('customerMessages'), getLocale(), getMessageSetup(viewer), searchParams]);
   const labels = await placeholderLabels();
   const ctx: Ctx = { t, locale: locale as Locale, setup, viewer, labels, search };
-  const editingOffer = search.offer === 'new';
 
   return (
     <>
-      <MessagesNav current="templates" failed={setup.failed} />
+      <MessagesNav current="templates" failed={setup.failed} byHand={setup.byHand} />
 
       <section aria-labelledby="service-title" className="flex flex-col gap-3">
         <div>
           <h2 id="service-title" className="m-0 text-lg font-semibold">
             {t('service.title')}
           </h2>
-          <p className="m-0 mt-0.5 text-muted">{t('service.lead')}</p>
+          <p className="m-0 mt-0.5 text-muted">{t(setup.byHand ? 'byHand.service.lead' : 'service.lead')}</p>
         </div>
         <div className="grid items-start gap-4 wide:grid-cols-2">
           {setup.service.map((tpl) => (
@@ -63,51 +63,61 @@ export default async function MessagesPage({ searchParams }: { searchParams: Pro
         </div>
       </section>
 
-      <section id="offers" aria-labelledby="offers-title" className="flex scroll-mt-4 flex-col gap-3">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <h2 id="offers-title" className="m-0 text-lg font-semibold">
-              {t('offers.title')}
-            </h2>
-            <p className="m-0 mt-0.5 text-muted">
-              {t('offers.lead', { count: setup.audience, from: formatTime(MARKETING_HOURS.from, locale), until: formatTime(MARKETING_HOURS.until, locale) })}
-            </p>
-          </div>
-          {editingOffer ? null : (
-            <ButtonLink href="/settings/messages?offer=new#new-offer" variant="primary" size="sm">
-              {t('offers.new')}
-            </ButtonLink>
-          )}
-        </div>
-        {search.deleted === 'offer' ? (
-          <Note tone="good" icon="check">
-            {t('offers.deleted')}
-          </Note>
-        ) : null}
-        {editingOffer ? (
-          <Card id="new-offer" title={t('offers.new')} titleId="new-offer-title" className="scroll-mt-4">
-            <TemplateEditor
-              action={saveOfferAction.bind(null, null)}
-              names={{ nameAr: '', nameEn: null }}
-              bodies={{ ar: '', en: '' }}
-              placeholders={[]}
-              examples={examples(ctx, 'marketing')}
-              cancelHref="/settings/messages#offers"
-              canReset={false}
-            />
-          </Card>
-        ) : null}
-        {setup.marketing.length ? (
-          <div className="grid items-start gap-4 wide:grid-cols-2">
-            {setup.marketing.map((offer) => (
-              <OfferCard key={offer.id} offer={offer} ctx={ctx} />
-            ))}
-          </div>
-        ) : editingOffer ? null : (
-          <p className="m-0 rounded-card border border-line bg-surface p-4 text-muted">{t('offers.none')}</p>
-        )}
-      </section>
+      {setup.byHand ? null : <Offers ctx={ctx} />}
     </>
+  );
+}
+
+/** The shop's offers: written here, and sent to the customers who agreed to them. */
+function Offers({ ctx }: { ctx: Ctx }) {
+  const { t, locale, setup, search } = ctx;
+  const editingOffer = search.offer === 'new';
+  return (
+    <section id="offers" aria-labelledby="offers-title" className="flex scroll-mt-4 flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 id="offers-title" className="m-0 text-lg font-semibold">
+            {t('offers.title')}
+          </h2>
+          <p className="m-0 mt-0.5 text-muted">
+            {t('offers.lead', { count: setup.audience, from: formatTime(MARKETING_HOURS.from, locale), until: formatTime(MARKETING_HOURS.until, locale) })}
+          </p>
+        </div>
+        {editingOffer ? null : (
+          <ButtonLink href="/settings/messages?offer=new#new-offer" variant="primary" size="sm">
+            {t('offers.new')}
+          </ButtonLink>
+        )}
+      </div>
+      {search.deleted === 'offer' ? (
+        <Note tone="good" icon="check">
+          {t('offers.deleted')}
+        </Note>
+      ) : null}
+      {editingOffer ? (
+        <Card id="new-offer" title={t('offers.new')} titleId="new-offer-title" className="scroll-mt-4">
+          <TemplateEditor
+            action={saveOfferAction.bind(null, null)}
+            names={{ nameAr: '', nameEn: null }}
+            bodies={{ ar: '', en: '' }}
+            placeholders={[]}
+            examples={examples(ctx, 'marketing')}
+            cancelHref="/settings/messages#offers"
+            canReset={false}
+            countParts
+          />
+        </Card>
+      ) : null}
+      {setup.marketing.length ? (
+        <div className="grid items-start gap-4 wide:grid-cols-2">
+          {setup.marketing.map((offer) => (
+            <OfferCard key={offer.id} offer={offer} ctx={ctx} />
+          ))}
+        </div>
+      ) : editingOffer ? null : (
+        <p className="m-0 rounded-card border border-line bg-surface p-4 text-muted">{t('offers.none')}</p>
+      )}
+    </section>
   );
 }
 
@@ -172,7 +182,9 @@ function ServiceCard({ tpl, ctx }: { tpl: ServiceTemplateView; ctx: Ctx }) {
   const values = TEMPLATE_VALUES[tpl.key];
   return (
     <Card id={`tpl-${tpl.key}`} title={name} titleId={`tpl-${tpl.key}-title`} className="scroll-mt-4">
-      <p className="m-0 text-muted">{t(`when.${tpl.key}`, { from: formatTime(SERVICE_HOURS.from, locale), until: formatTime(SERVICE_HOURS.until, locale) })}</p>
+      <p className="m-0 text-muted">
+        {setup.byHand ? t(`byHand.when.${tpl.key}`) : t(`when.${tpl.key}`, { from: formatTime(SERVICE_HOURS.from, locale), until: formatTime(SERVICE_HOURS.until, locale) })}
+      </p>
       {search.saved === tpl.key ? (
         <Note tone="good" icon="check">
           {t('saved')}
@@ -186,6 +198,7 @@ function ServiceCard({ tpl, ctx }: { tpl: ServiceTemplateView; ctx: Ctx }) {
           examples={examples(ctx, tpl.key)}
           cancelHref={`/settings/messages#tpl-${tpl.key}`}
           canReset
+          countParts={!setup.byHand}
         />
       ) : (
         <Bubbles ctx={ctx} bodies={{ ar: tpl.bodyAr, en: tpl.bodyEn }} />
@@ -217,7 +230,7 @@ function ServiceCard({ tpl, ctx }: { tpl: ServiceTemplateView; ctx: Ctx }) {
           <TemplateSwitch
             action={toggleTemplateAction.bind(null, tpl.key, !tpl.enabled)}
             on={tpl.enabled}
-            label={t('switchLabel', { name })}
+            label={t(setup.byHand ? 'byHand.switchLabel' : 'switchLabel', { name })}
             stateText={tpl.enabled ? t('on') : t('off')}
           />
         </div>
@@ -261,6 +274,7 @@ function OfferCard({ offer, ctx }: { offer: MarketingTemplateView; ctx: Ctx }) {
           examples={examples(ctx, 'marketing')}
           cancelHref={`/settings/messages#${anchor}`}
           canReset={false}
+          countParts
         />
       ) : (
         <Bubbles ctx={ctx} bodies={{ ar: offer.bodyAr, en: offer.bodyEn }} offer />

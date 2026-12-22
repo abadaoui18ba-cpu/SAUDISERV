@@ -8,6 +8,7 @@ import { formatDateTime } from '@/i18n/format';
 import { smsTexts } from '@/server/i18n';
 import type { MessageRowView } from '@/server/messages';
 import { Bubble } from './Bubble';
+import { HandButtons } from './ToSend';
 
 const TONE: Record<MessageStatus, ChipTone> = {
   queued: 'idle',
@@ -19,7 +20,23 @@ const TONE: Record<MessageStatus, ChipTone> = {
 };
 
 /** Notes the shop can read as they are; anything else is the provider's own error. */
-const KNOWN_NOTES = ['noMobile', 'printedReceipt', 'noConsent', 'off', 'linkClosed', 'outdated', 'optedOut', 'stopped', 'interrupted', 'shopPaused', 'shopLocked', 'notDelivered'] as const;
+const KNOWN_NOTES = [
+  'noMobile',
+  'printedReceipt',
+  'noConsent',
+  'off',
+  'linkClosed',
+  'outdated',
+  'optedOut',
+  'stopped',
+  'interrupted',
+  'shopPaused',
+  'shopLocked',
+  'notDelivered',
+  'noService',
+  'notSent',
+  'answered',
+] as const;
 type KnownNote = (typeof KNOWN_NOTES)[number];
 const isKnownNote = (note: string): note is KnownNote => (KNOWN_NOTES as readonly string[]).includes(note);
 
@@ -40,13 +57,15 @@ export async function placeholderLabels(): Promise<Record<Locale, Record<Placeho
 /**
  * One message to a customer, as the outbox and the order page list it: where it stands, when,
  * to which number (its last four digits), why it didn't go, and its text in the customer's
- * language. `title` names what it is about; `actions` can try it again or stop it.
+ * language. `title` names what it is about; `actions` can try it again or stop it. One the shop
+ * sends itself (decision 342) has its own buttons, for whoever sends them (`hand`).
  */
 export async function MessageItem({
   message: m,
   title,
   about,
   actions,
+  hand = false,
   labels,
 }: {
   message: MessageRowView;
@@ -54,12 +73,18 @@ export async function MessageItem({
   /** The customer and the order or design, in the outbox */
   about?: ReactNode;
   actions?: ReactNode;
+  hand?: boolean;
   labels: Record<Locale, Record<Placeholder, string>>;
 }) {
   const [t, locale] = await Promise.all([getTranslations('customerMessages'), getLocale()]);
   const at = (date: Date) => formatDateTime(date, locale);
-  const when =
-    m.status === 'queued'
+  const when = m.byHand
+    ? m.status === 'queued'
+      ? t(m.task ? 'byHand.item.waiting' : 'byHand.item.later', { at: at(m.sendAt) })
+      : m.status === 'sent' && m.sentAt
+        ? t('byHand.item.sent', { at: at(m.sentAt) })
+        : t('item.stoppedAt', { at: at(m.updatedAt) })
+    : m.status === 'queued'
       ? stillToCome(m.sendAt)
         ? t('item.goesAt', { at: at(m.sendAt) })
         : t('item.goesNow')
@@ -78,7 +103,7 @@ export async function MessageItem({
   return (
     <li className="flex flex-col gap-2 border-b border-line py-3 first:pt-0 last:border-b-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <Chip tone={TONE[m.status]}>{t(`status.${m.status}`)}</Chip>
+        <Chip tone={m.task === 'waiting' ? 'late' : TONE[m.status]}>{m.byHand && m.status === 'queued' ? t('byHand.status') : t(`status.${m.status}`)}</Chip>
         <span className="font-semibold">{title}</span>
       </div>
       {about ? <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[13.5px]">{about}</div> : null}
@@ -100,6 +125,7 @@ export async function MessageItem({
           />
         </div>
       </details>
+      {m.byHand && hand ? <HandButtons message={m} small /> : null}
       {actions}
     </li>
   );

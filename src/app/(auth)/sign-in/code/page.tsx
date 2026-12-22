@@ -10,6 +10,7 @@ import { SIGN_IN_CODE } from '@/domain/signin';
 import { ltr } from '@/i18n/text';
 import { pendingCodeMobile } from '@/server/auth/codes';
 import { sentCodeId } from '@/server/auth/session';
+import { textsOn } from '@/server/provider';
 import { resendCodeAction, verifyCodeAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -17,6 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function CodePage() {
+  if (!textsOn()) redirect('/sign-in');
   const codeId = await sentCodeId();
   const mobile = codeId ? await pendingCodeMobile(codeId) : null;
   if (!mobile) redirect('/sign-in/mobile');

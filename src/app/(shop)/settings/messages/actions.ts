@@ -85,8 +85,10 @@ export async function toggleTemplateAction(key: string, enabled: boolean, _: For
   const result = await setTemplateEnabled(viewer, key, enabled);
   if (!result.ok) return { status: 'error', message: t('notFound') };
   revalidatePath('/settings/messages');
-  if (enabled) return { status: 'success', message: t('switched.on') };
-  return { status: 'success', message: result.stopped ? t('switched.offStopped', { count: result.stopped }) : t('switched.off') };
+  const words = (word: 'on' | 'off') => t(result.byHand ? `byHand.switched.${word}` : `switched.${word}`);
+  if (enabled) return { status: 'success', message: words('on') };
+  if (!result.stopped) return { status: 'success', message: words('off') };
+  return { status: 'success', message: t(result.byHand ? 'byHand.switched.offStopped' : 'switched.offStopped', { count: result.stopped }) };
 }
 
 /** When the fitting reminder goes, the day before. */
@@ -99,7 +101,7 @@ export async function saveReminderTimeAction(_: FormState, formData: FormData): 
   const result = await saveReminderTime(viewer, time);
   if (!result.ok) return form.refused();
   revalidatePath('/settings/messages');
-  return { status: 'success', message: (await getTranslations('customerMessages'))('reminder.saved') };
+  return { status: 'success', message: (await getTranslations('customerMessages'))(result.byHand ? 'byHand.reminder.saved' : 'reminder.saved') };
 }
 
 /** Adds an offer (id null) or changes one. */
@@ -140,6 +142,8 @@ export async function sendOfferAction(id: string, _: FormState, __: FormData): P
         return { status: 'error', message: t('offers.errors.tooMany', { max: MARKETING_MAX }) };
       case 'tooSoon':
         return { status: 'error', message: t('offers.errors.tooSoon', { hours: result.hours }) };
+      case 'noService':
+        return { status: 'error', message: t('offers.errors.noService') };
     }
   }
   revalidatePath('/settings/messages');
@@ -163,6 +167,7 @@ export async function retryMessageAction(id: string, _: FormState, formData: For
   const result = await retryMessage(viewer, id);
   revalidatePath(outboxPath(formData));
   if (!result.ok) return { status: 'error', message: t('changed') };
+  if (result.byHand) return { status: 'success', message: (await getTranslations('customerMessages'))('byHand.retried') };
   const later = result.sendAt.getTime() > Date.now() + 60_000;
   return { status: 'success', message: later ? t('retriedAt', { time: formatTime(riyadhTime(result.sendAt), await getLocale()) }) : t('retried') };
 }

@@ -139,7 +139,7 @@ test('the owner words the messages; the customer gets them; the order page and t
   await row.getByRole('button', { name: 'لا ترسلها' }).click();
   await expect(row.getByRole('button')).toHaveCount(0);
   await expect(row).toContainText('لم تُرسل');
-  await expect(row).toContainText('أُوقفت من صندوق الصادر.');
+  await expect(row).toContainText('أوقفها المحل.');
   await page.getByRole('link', { name: /^بانتظار الإرسال/ }).click();
   await expect(page.getByText('لا شيء بانتظار الإرسال.')).toBeVisible();
 });

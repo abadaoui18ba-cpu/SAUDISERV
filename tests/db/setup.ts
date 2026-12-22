@@ -8,6 +8,9 @@ for (const name of ['DATABASE_URL', 'DATABASE_OWNER_URL']) {
   }
 }
 
+// Messages go through the queue to the development outbox; a test of a shop that sends them itself sets "hand".
+process.env.SMS_DRIVER = 'dev';
+
 // Services that queue a message start the app's queue client: stop it, so the test file can end.
 afterAll(async () => {
   await stopJobQueue();

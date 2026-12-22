@@ -15,6 +15,7 @@ import {
   choosePassword,
   createPasswordAccount,
   FRESH_MINUTES,
+  giveEmail,
   resetAccount,
   resetLinkFor,
   resetPassword,
@@ -440,6 +441,20 @@ describe('accounts with an email address', () => {
     expect(await resetAccount(token)).toEqual({ userId, email, hasPassword: false, emailed: false });
     expect(await resetPassword(token, 'a new long password')).toEqual({ userId });
     expect(await signInWithPassword({ email, password: 'a new long password', address })).toEqual({ ok: true, userId });
+  });
+
+  it('gives an account made with a mobile number an address and a link: it opens again without texted codes', async () => {
+    const { userId, mobile } = await signIn(newMobile());
+    const email = newEmail();
+    expect(await giveEmail(newMobile(), email)).toEqual({ ok: false, reason: 'none' });
+    expect(await giveEmail(mobile, (await signUp()).email)).toEqual({ ok: false, reason: 'emailTaken' });
+
+    const given = await giveEmail(mobile, email);
+    if (!given.ok) throw new Error(given.reason);
+    expect(await giveEmail(mobile, newEmail())).toEqual({ ok: false, reason: 'hasEmail' });
+    expect(await resetPassword(given.url.split('/').pop() ?? '', 'a new long password')).toEqual({ userId });
+    expect(await signInWithPassword({ email, password: 'a new long password', address: newAddress() })).toEqual({ ok: true, userId });
+    expect((await db().user.findUniqueOrThrow({ where: { id: userId } })).mobile).toBe(mobile);
   });
 });
 

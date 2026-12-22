@@ -18,6 +18,7 @@ import {
 } from '@/domain/dashboard';
 import { canDesign, canManageShop, canOpen } from '@/domain/roles';
 import { designsToMeasure, designsWaiting, unanswered, type DesignListItem } from './designs';
+import { messagesToSend, shopSendsByHand, type HandMessage } from './messages';
 import { fittingsOn, openOrders, showrooms, type BranchOption, type FittingCard, type OrderListItem } from './orders';
 import { upcomingRamadan } from './seasons';
 import { withTenant, type TenantDb } from './tenant';
@@ -27,7 +28,8 @@ import { PermissionError, type Viewer } from './permissions';
  * The dashboard (M9): the day's figures, what needs attention and the suggestions, from the shop's
  * own data. Each part is for the roles that open what it leads to: the orders' figures for those
  * who see orders, designs for those who design, sales for those who open finance, failed messages
- * for the owner, who has the outbox. The workshop's load comes from the board (productionBoard).
+ * for the owner, who has the outbox. Whoever opens the dashboard also hands orders over, and so
+ * sends the messages the shop sends itself. The workshop's load comes from the board (productionBoard).
  */
 
 /** An open order with its pieces counted. */
@@ -58,6 +60,8 @@ export interface Dashboard {
   sales: { start: Day; amount: number }[] | null;
   /** Messages that failed in the last days, for the owner */
   failedMessages: number | null;
+  /** The messages waiting for the shop to send them itself, the most pressing first; null while a provider sends them (decision 342) */
+  toSend: HandMessage[] | null;
   ramadan: Ramadan | null;
 }
 
@@ -95,7 +99,8 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
     const failedMessages = canManageShop(viewer.role)
       ? await tx.outboundMessage.count({ where: { status: 'failed', updatedAt: { gte: new Date(now.getTime() - FAILED_MESSAGE_DAYS * 86_400_000) } } })
       : null;
-    return { orders, fittings, branches, designs, sales, failedMessages };
+    const toSend = (await shopSendsByHand(tx)) ? await messagesToSend(tx, now) : null;
+    return { orders, fittings, branches, designs, sales, failedMessages, toSend };
   });
   return {
     today,
@@ -108,6 +113,7 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
     designs: data.designs,
     sales: data.sales,
     failedMessages: data.failedMessages,
+    toSend: data.toSend,
     ramadan: await upcomingRamadan(today),
   };
 }

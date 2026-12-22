@@ -292,16 +292,16 @@ describe('the shop’s templates (Setup)', () => {
     expect(off).toMatchObject({ ok: true, changed: true });
     expect(off.ok && off.stopped).toBeGreaterThanOrEqual(1);
     expect(await messageIn(shop, confirmation.id)).toMatchObject({ status: 'cancelled', note: 'off' });
-    expect(await setTemplateEnabled(owner, 'confirmed', false)).toEqual({ ok: true, changed: false, stopped: 0 });
+    expect(await setTemplateEnabled(owner, 'confirmed', false)).toEqual({ ok: true, changed: false, stopped: 0, byHand: false });
     expect((await getMessageSetup(owner)).service.find((s) => s.key === 'confirmed')?.enabled).toBe(false);
 
     const quiet = await takeOrder(await newCustomer(shop));
     expect(await messagesOf(quiet.orderId)).toEqual([]);
     // Asked for at the counter, it goes all the same.
-    expect(await sendOrderLink(reception, quiet.orderId)).toEqual({ ok: true, kind: 'confirmed' });
+    expect(await sendOrderLink(reception, quiet.orderId)).toEqual({ ok: true, kind: 'confirmed', byHand: false });
     expect(await theMessage(quiet.orderId, 'confirmed')).toMatchObject({ createdById: reception.staffId, orderLinkId: expect.any(String) });
 
-    expect(await setTemplateEnabled(owner, 'confirmed', true)).toEqual({ ok: true, changed: true, stopped: 0 });
+    expect(await setTemplateEnabled(owner, 'confirmed', true)).toEqual({ ok: true, changed: true, stopped: 0, byHand: false });
     const audits = await withTenant(shop.tenantId, (tx) => tx.auditLog.findMany({ where: { action: { in: ['message_template.off', 'message_template.on'] } }, orderBy: { at: 'asc' } }));
     expect(audits.map((a) => a.action)).toEqual(['message_template.off', 'message_template.on']);
   });
@@ -373,9 +373,9 @@ describe('an order’s messages', () => {
   });
 
   it('the fitting reminder: the day before at the shop’s time; moved, and stopped, with the fitting', async () => {
-    expect(await saveReminderTime(owner, '18:15')).toEqual({ ok: false, changed: false });
-    expect(await saveReminderTime(owner, '18:30')).toEqual({ ok: true, changed: true });
-    expect(await saveReminderTime(owner, '18:30')).toEqual({ ok: true, changed: false });
+    expect(await saveReminderTime(owner, '18:15')).toEqual({ ok: false });
+    expect(await saveReminderTime(owner, '18:30')).toEqual({ ok: true, changed: true, byHand: false });
+    expect(await saveReminderTime(owner, '18:30')).toEqual({ ok: true, changed: false, byHand: false });
     await expect(saveReminderTime(reception, '19:00')).rejects.toThrow(PermissionError);
     expect((await getMessageSetup(owner)).reminderTime).toBe('18:30');
 
@@ -406,7 +406,7 @@ describe('an order’s messages', () => {
     expect(await dispatchMessage(shop.tenantId, reminder.id)).toBe('cancelled');
     expect(await messageIn(shop, reminder.id)).toMatchObject({ status: 'cancelled', note: 'outdated', attempts: 0 });
 
-    expect(await saveReminderTime(owner, DEFAULT_REMINDER_TIME)).toEqual({ ok: true, changed: true });
+    expect(await saveReminderTime(owner, DEFAULT_REMINDER_TIME)).toEqual({ ok: true, changed: true, byHand: false });
   });
 
   it('ready: with the pickup code and the balance, once the piece passes the check (rule 9); the thank-you carries the receipt', async () => {
@@ -651,7 +651,7 @@ describe('sending', () => {
 
     // Try again: now, its tries starting over.
     const again = await retryMessage(owner, m.id);
-    expect(again).toEqual({ ok: true, sendAt: expect.any(Date) });
+    expect(again).toEqual({ ok: true, sendAt: expect.any(Date), byHand: false });
     expect(await messageIn(shop, m.id)).toMatchObject({ status: 'queued', attempts: 0, note: null });
     expect(await jobsOf(m.id)).toHaveLength(5);
     expect(await retryMessage(owner, m.id)).toEqual({ ok: false });
@@ -751,7 +751,7 @@ describe('the outbox', () => {
     expect(await retryMessage(reception, failedOne.id, elsewhere.orderId)).toEqual({ ok: false });
     expect(await retryMessage(reception, failedOne.id, 'nope')).toEqual({ ok: false });
     expect(await retryMessage(foreign, failedOne.id)).toEqual({ ok: false });
-    expect(await retryMessage(driver, failedOne.id, mine.orderId)).toEqual({ ok: true, sendAt: expect.any(Date) });
+    expect(await retryMessage(driver, failedOne.id, mine.orderId)).toEqual({ ok: true, sendAt: expect.any(Date), byHand: false });
 
     await expect(stopMessage(reception, failedOne.id)).rejects.toThrow(PermissionError);
     expect(await stopMessage(reception, failedOne.id, elsewhere.orderId)).toEqual({ ok: false });

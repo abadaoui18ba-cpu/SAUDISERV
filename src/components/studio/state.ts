@@ -1,6 +1,6 @@
 import type { FormState } from '@/components/forms/state';
 
-/** What sending for approval answers: the link, shown once, to copy when the message can't go. */
+/** What sending for approval answers: the link, shown once, to copy when the message can't go; none when the shop sends the message itself. */
 export interface SendState extends FormState {
   url?: string;
 }

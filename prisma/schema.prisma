@@ -1201,6 +1201,8 @@ model OutboundMessage {
   status       MessageStatus  @default(queued)
   /// Not before then
   sendAt       DateTime       @map("send_at") @db.Timestamptz(3)
+  /// The shop sends it itself, from its own WhatsApp: no provider was connected when it was made (decision 342)
+  byHand       Boolean        @default(false) @map("by_hand")
   attempts     Int            @default(0)
   /// Why it failed or wasn't sent: a reason code, or the provider's words
   note         String?
@@ -1227,6 +1229,7 @@ model OutboundMessage {
   @@unique([provider, providerRef])
   @@index([tenantId, createdAt])
   @@index([tenantId, status, sendAt])
+  @@index([tenantId, byHand, updatedAt])
   @@index([tenantId, orderId])
   @@index([tenantId, customerId])
   @@index([tenantId, batchId])

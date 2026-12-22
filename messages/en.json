@@ -1034,6 +1034,7 @@
     "lock": {
       "approved": "Approved and locked. Any edit starts a new version that needs approval again.",
       "sent": "The link is with the customer. Any edit starts a new version.",
+      "toSend": "The link is ready: send it to the customer. Any edit starts a new version.",
       "changes": "The customer asked for a change. Edit and save, then send again.",
       "note": "Customer’s note"
     },
@@ -1080,7 +1081,8 @@
       "noPrice": "No thobe price yet. The owner sets it in Settings.",
       "notOffered": "A choice in this design is no longer offered. Change it and save first.",
       "tooSoon": "Sent a moment ago. You can send again in {seconds} seconds.",
-      "approved": "Already approved. Any edit starts a new version."
+      "approved": "Already approved. Any edit starts a new version.",
+      "ready": "The approval link is ready. Send it to the customer from here."
     },
     "link": {
       "title": "Approval link",
@@ -1093,7 +1095,8 @@
       "stop": "Stop link",
       "stopHint": "For a link sent to the wrong number.",
       "stoppedDone": "Link stopped.",
-      "noLink": "There is no open link to stop."
+      "noLink": "There is no open link to stop.",
+      "madeAt": "Made {date}."
     },
     "approval": {
       "counter": "Approved at the counter, {date}, with {name}.",
@@ -1141,12 +1144,16 @@
       "created": "Design started",
       "copied": "Copied from {number}",
       "new_version": "Version {version} started",
-      "sent": "Approval link sent by text message",
       "approved_counter": "Version {version} approved at the counter",
       "approved_link": "Version {version} approved by the customer on the link",
       "change_requested": "The customer asked for a change",
       "link_stopped": "Approval link stopped",
-      "byCustomer": "The customer"
+      "byCustomer": "The customer",
+      "sentBy": {
+        "whatsapp": "Approval link sent on WhatsApp",
+        "sms": "Approval link sent by text message",
+        "hand": "Approval link made"
+      }
     },
     "customer": {
       "title": "Designs",
@@ -1589,7 +1596,8 @@
         "receipt_sent": "Receipt link sent to the customer",
         "receipt_failed": "Receipt link made; the message could not be sent",
         "receipt_stopped": "Customer link stopped",
-        "link_sent": "Sent the customer’s link again"
+        "link_sent": "Sent the customer’s link again",
+        "link_made": "Made the customer’s link again"
       },
       "changes": {
         "title": "Changes",
@@ -1695,7 +1703,11 @@
           "cancelled": "The order is cancelled."
         },
         "shows": "The link shows the customer where the order stands, the pickup code once it’s ready, and the balance.",
-        "showsReceipt": "The link shows the customer the receipt: the pieces, the payments and the tax invoice."
+        "showsReceipt": "The link shows the customer the receipt: the pieces, the payments and the tax invoice.",
+        "made": "Made on {date}. It opens until {until}.",
+        "make": "Make the link",
+        "makeAgain": "Make a new link",
+        "madeNow": "The new link is ready: send it from the messages below. The one before no longer opens."
       },
       "deletedCustomer": "Deleted customer",
       "messages": {
@@ -2227,6 +2239,7 @@
       "noValues": "An offer carries no values. Your shop’s name comes first and the link to stop offers last, on their own.",
       "required": "needed",
       "count": "{length, plural, one {# character} other {# characters}} with its values: {parts, plural, =0 {nothing to send} one {one text message} other {# text messages}}.",
+      "length": "{length, plural, one {# character} other {# characters}} with its values.",
       "save": "Save",
       "reset": "Original wording",
       "cancel": "Cancel"
@@ -2260,7 +2273,8 @@
         "notFound": "This offer no longer exists.",
         "nobody": "No customer has agreed to receive offers yet.",
         "tooMany": "An offer can go to at most {max} customers at once.",
-        "tooSoon": "An offer went out less than a day ago, and one a day is the most. The next can go in {hours, plural, one {one hour} other {# hours}}."
+        "tooSoon": "An offer went out less than a day ago, and one a day is the most. The next can go in {hours, plural, one {one hour} other {# hours}}.",
+        "noService": "Offers need a sending service, and none is connected yet."
       }
     },
     "kinds": {
@@ -2284,12 +2298,15 @@
       "linkClosed": "The customer’s link was stopped or replaced before it went.",
       "outdated": "The order changed, so it no longer said what’s true.",
       "optedOut": "The customer stopped offers.",
-      "stopped": "Stopped from the outbox.",
+      "stopped": "Stopped by the shop.",
       "interrupted": "Sending stopped halfway: it may or may not have arrived.",
       "shopPaused": "Khayt’s team paused the shop before it went.",
       "notDelivered": "The provider reports it didn’t arrive.",
       "provider": "The provider didn’t take it: {error}",
-      "shopLocked": "The shop was locked: its free days or its subscription had ended."
+      "shopLocked": "The shop was locked: its free days or its subscription had ended.",
+      "noService": "It reached nobody: no sending service was connected.",
+      "notSent": "Nobody sent it in time.",
+      "answered": "The customer had approved the design before it went."
     },
     "item": {
       "goesAt": "Goes on {at}",
@@ -2323,6 +2340,69 @@
       "changed": "It changed meanwhile: look again.",
       "more": "Showing the latest {count}.",
       "retriedAt": "It goes again at {time}, when offers may go."
+    },
+    "byHand": {
+      "title": "Messages to send",
+      "lead": "Khayt writes each message, with your shop’s name and the customer’s link. Press the button and WhatsApp opens with it written: press send there.",
+      "short": "One press opens WhatsApp with the message written: press send there.",
+      "none": "Nothing to send now. Messages appear here as orders move.",
+      "all": "All messages to send",
+      "more": "{count, plural, one {One more message to send} other {# more messages to send}}",
+      "first": "Showing the first {count}. The others appear as you send these.",
+      "tell": {
+        "confirmed": "Send the customer the order’s confirmation",
+        "fitting_reminder": "Remind the customer of the fitting",
+        "delayed": "Tell the customer the new date",
+        "ready": "Tell the customer the order is ready",
+        "delivered": "Send the customer the receipt",
+        "approval": "Send the customer the design to approve",
+        "marketing": "Send the customer the offer"
+      },
+      "send": {
+        "whatsapp": "Send on WhatsApp",
+        "sms": "Send as a text message"
+      },
+      "hint": {
+        "whatsapp": "WhatsApp opens with the message written: press send there.",
+        "sms": "Your phone’s messages open with it written: press send there. On a computer, copy it and send it from your phone."
+      },
+      "again": "Open it again",
+      "copy": "Copy the message",
+      "copied": "Copied. Paste it to the customer, then press:",
+      "mark": "I sent it",
+      "sent": "Marked as sent.",
+      "undo": "It wasn’t sent",
+      "drop": "Don’t send",
+      "dropped": "It won’t be sent.",
+      "back": "Put it back",
+      "status": "To send",
+      "item": {
+        "waiting": "To send since {at}",
+        "later": "To send on {at}",
+        "sent": "Sent by the shop on {at}"
+      },
+      "service": {
+        "lead": "Khayt writes each message in the customer’s language, starting with your shop’s name, and you send it from your shop’s WhatsApp with one press. A message switched off is no longer written."
+      },
+      "when": {
+        "confirmed": "Ready to send once the order is taken, with the customer’s link to follow it.",
+        "fitting_reminder": "Ready to send the day before a booked fitting, from the time below.",
+        "delayed": "Ready to send when the promised date moves later.",
+        "ready": "Ready to send once every piece has passed the final check, with the pickup code and the balance.",
+        "delivered": "Ready to send at the handover, with the customer’s link to the receipt."
+      },
+      "switchLabel": "Write “{name}”",
+      "switched": {
+        "on": "On: it is written again.",
+        "off": "Off: it is no longer written.",
+        "offStopped": "Off. {count, plural, one {One message of this kind, not sent yet, was} other {# messages of this kind, not sent yet, were}} put aside."
+      },
+      "reminder": {
+        "saved": "Saved. Reminders for fittings booked from now are ready to send at this time."
+      },
+      "nav": "Messages",
+      "waiting": "To send ({count})",
+      "retried": "It is among the messages to send."
     }
   },
   "optOutLink": {
@@ -3133,7 +3213,15 @@
     "footer": {
       "tagline": "Khayt · the system for men’s tailoring shops"
     },
-    "cta": "Try it free for 3 days"
+    "cta": "Try it free for 3 days",
+    "byHand": {
+      "calls": "He follows his order from a link, and when it is ready you tell him on WhatsApp with one press.",
+      "auto": "Message ready to send",
+      "ready": "The message with the pickup code and the balance due is written for you. One press sends it on WhatsApp.",
+      "done": "Handover needs the pickup code. The balance is paid or recorded as owed, and the receipt is ready to send to the customer’s phone.",
+      "label": "Messages written for you",
+      "lede": "Confirmed, fitting reminder, delayed, ready, delivered. Khayt writes each one in your wording, in Arabic or English, and you send it from your shop’s WhatsApp with one press."
+    }
   },
   "contact": {
     "us": "Contact us",
@@ -3235,6 +3323,7 @@
       "forgot": "Forgot the password",
       "newPassword": "Choose a new password",
       "dashboard": "Dashboard",
+      "messagesToSend": "Messages to send",
       "orders": "Orders",
       "newOrder": "New order",
       "order": "Order",
