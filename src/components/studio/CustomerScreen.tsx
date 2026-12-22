@@ -1,10 +1,11 @@
 'use client';
 
 import { NextIntlClientProvider, useLocale, useTranslations, type AbstractIntlMessages } from 'next-intl';
-import { startTransition, useActionState, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { COVER, FOCUS } from '@/components/forms/cover';
 import { IDLE } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
 import { Icon } from '@/components/ui/Icon';
@@ -82,7 +83,7 @@ export function CustomerScreen(props: CustomerScreenProps) {
   const pageLocale = useLocale() as Locale;
   const [lang, setLang] = useState<Locale>(pageLocale);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [state, approve, pending] = useActionState(props.approve, IDLE as CounterState);
+  const [state, approve, pending] = useServerAction(props.approve, IDLE as CounterState);
   const approved = state.status === 'success' ? (state.design ?? null) : null;
   const { onClose } = props;
 

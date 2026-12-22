@@ -1,5 +1,5 @@
 import { expect, test } from './support/test';
-import { codeIn, emailsTo, lastEmail, lastText, passwordLinkIn, resetLink, savedPreferences, testEmail, testMobile, textsTo, unconfirm } from './support/db';
+import { codeIn, confirmLinkIn, emailsTo, lastEmail, lastText, passwordLinkIn, resetLink, savedPreferences, testEmail, testMobile, textsTo, unconfirm } from './support/db';
 import { arabicDigits, expectNoSidewaysScroll, openNewShop, signInOnAnotherDevice, signInWithPassword, signOut, signUpNewShop, signUpWithEmailAccount } from './support/flows';
 
 // Each test below starts its own shop with a new number or email address, through the real screens.
@@ -38,13 +38,21 @@ test('a new shop signs up with a name, the shop’s name, an email address and a
   await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
   await expect(page.getByText('اكتب بريداً إلكترونياً صحيحاً، مثل name@example.com.')).toBeVisible();
   await expect(page.getByText('كلمة المرور هذه من الأكثر استخداماً، فيسهل تخمينها. اختر غيرها.')).toBeVisible();
-  // What was typed comes back, but never the password.
+  // What was typed comes back, but not a password that is itself refused.
   await expect(page.getByLabel('الاسم الكامل')).toHaveValue(account.name);
   await expect(page.getByLabel('البريد الإلكتروني')).toHaveValue('salem@');
   await expect(password).toHaveValue('');
 
-  // The password shows while typed, when asked.
+  // A big mail service's name mistyped: the page asks, and keeps the password, which was fine (decisions 326 and 329).
   await password.fill(account.password);
+  await page.getByLabel('البريد الإلكتروني').fill('salem@gmial.com');
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page.getByText(/^راجع البريد: هل تقصد/)).toContainText('salem@gmail.com');
+  await expect(password).toHaveValue(account.password);
+  // The server never had it to send back: it is not in the page's own code either.
+  expect(await password.getAttribute('value')).toBeNull();
+
+  // The password shows while typed, when asked.
   await expect(password).toHaveAttribute('type', 'password');
   await page.getByRole('button', { name: 'أظهر كلمة المرور' }).click();
   await expect(password).toHaveAttribute('type', 'text');
@@ -238,13 +246,13 @@ test('an account made before Khayt sent emails confirms its address at its next 
   await expect(page.getByText(/^الرمز غير صحيح/)).toBeVisible();
   await page.getByLabel('الرمز', { exact: true }).fill(codeIn((await lastEmail(right)).body));
   await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/welcome$/);
 
   await page.goto('/account');
   await expect(page.getByRole('region', { name: 'الحساب' })).toContainText(right);
 });
 
-test('the button in a confirmation email confirms the address on another device, signs nobody in there, and the waiting page moves on', async ({
+test('the button in a confirmation email asks for the password on another device, then confirms the address, and the waiting page moves on', async ({
   page,
   browser,
   csp,
@@ -256,36 +264,98 @@ test('the button in a confirmation email confirms the address on another device,
   await expect(page).toHaveURL(/\/confirm$/);
   await page.getByRole('button', { name: 'أرسل الرمز' }).click();
   await expect(page.getByText(/^أرسلنا رمزاً من 6 أرقام إلى/)).toContainText(account.email);
-  const link = /\/confirm\/link\/[0-9a-f]{32}[\w-]{43}/.exec((await lastEmail(account.email)).body)?.[0] ?? '';
-  expect(link).not.toBe('');
+  const link = confirmLinkIn((await lastEmail(account.email)).body);
 
   // A changed letter: the link doesn't work, and the page says how to get a new one.
   const other = await browser.newPage();
   csp.watch(other.context());
   await other.goto(`${link.slice(0, -1)}${link.endsWith('A') ? 'B' : 'A'}`);
-  await expect(other).toHaveURL(/\/confirm\/done\?link=closed$/);
   await expect(other.getByRole('heading', { level: 1 })).toHaveText('هذا الرابط لم يعد يعمل');
   await expectNoSidewaysScroll(other);
 
-  // Opened on another device (decision 301): the address is confirmed, once, and nobody is signed in there.
+  // Opened on another device (decision 325): holding the email confirms nothing, nor signs in.
   await other.goto(link);
-  await expect(other).toHaveURL(/\/confirm\/done$/);
-  await expect(other.getByRole('heading', { level: 1 })).toHaveText('تم تأكيد بريدك الإلكتروني');
-  await expect(other.getByText('ارجع إلى الصفحة التي سجّلت منها، وستنتقل وحدها. أو ادخل من هنا.')).toBeVisible();
+  await expect(other.getByRole('heading', { level: 1 })).toHaveText('أكّد بريدك الإلكتروني');
+  await expect(other.getByText(/^للبريد/)).toContainText(account.email);
   await expectNoSidewaysScroll(other);
-  await other.goto(link);
-  await expect(other.getByRole('heading', { level: 1 })).toHaveText('تم تأكيد بريدك الإلكتروني');
-  await other.getByRole('link', { name: 'ادخل', exact: true }).click();
-  await expect(other).toHaveURL(/\/sign-in$/);
+  await other.getByRole('button', { name: 'أكّد وتابع' }).click();
+  await expect(other.getByText('هذه الخانة مطلوبة.')).toBeVisible();
+  await other.getByLabel('كلمة المرور', { exact: true }).fill('not the password');
+  await other.getByRole('button', { name: 'أكّد وتابع' }).click();
+  await expect(other.locator('[data-form-message]')).toHaveText('كلمة المرور غير صحيحة. نسيت كلمة المرور؟');
   await other.goto('/dashboard');
   await expect(other).toHaveURL(/\/sign-in$/);
+  await page.reload();
+  await expect(page).toHaveURL(/\/confirm$/);
+
+  // The account's password confirms it, and opens the shop there on its welcome page.
+  await other.goto(link);
+  await other.getByLabel('كلمة المرور', { exact: true }).fill(account.password);
+  await other.getByRole('button', { name: 'أكّد وتابع' }).click();
+  await expect(other).toHaveURL(/\/welcome$/);
   await other.close();
 
-  // The page that waited for the code moves on by itself, to the shop.
-  await expect(page).toHaveURL(/\/dashboard$/, { timeout: 15_000 });
-  // Confirmed: the confirmation page has nothing left to ask.
+  // The page that waited for the code moves on by itself.
+  await expect(page).toHaveURL(/\/welcome$/, { timeout: 15_000 });
+  // Confirmed: the confirmation page has nothing left to ask, and the link says so to anyone.
   await page.goto('/confirm');
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/welcome$/);
+  await signOut(page);
+  await page.goto(link);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('تم تأكيد بريدك الإلكتروني');
+  await page.getByRole('link', { name: 'ادخل', exact: true }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+});
+
+test('a new owner who leaves before confirming finds the welcome page another day, with the email’s button or the code', async ({ page, browser, csp }, info) => {
+  const account = { name: 'هدى', email: testEmail(info.workerIndex), password: `حبر-${info.workerIndex}-kh2026` };
+  await page.goto('/sign-up');
+  await page.getByLabel('الاسم الكامل').fill(account.name);
+  await page.getByLabel('اسم المحل').fill('خياط العودة');
+  await page.getByLabel('البريد الإلكتروني').fill(account.email);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page).toHaveURL(/\/confirm\?next=%2Fwelcome$/);
+  const email = await lastEmail(account.email);
+
+  // Signed in again elsewhere, the code still confirms, and the welcome page comes next.
+  const other = await browser.newPage();
+  csp.watch(other.context());
+  await signInWithPassword(other, account);
+  await expect(other).toHaveURL(/\/confirm$/);
+  await other.getByLabel('الرمز', { exact: true }).fill(codeIn(email.body));
+  await other.getByRole('button', { name: 'تأكيد', exact: true }).click();
+  await expect(other).toHaveURL(/\/welcome$/);
+  await other.close();
+
+  // In the browser that signed up, the email's button needs no password.
+  await unconfirm(account.email);
+  await page.goto('/confirm?next=%2Fwelcome');
+  await page.getByRole('button', { name: 'أرسل الرمز' }).click();
+  await expect(page.getByText(/أرسلنا إلى/)).toContainText(account.email);
+  await page.goto(confirmLinkIn((await lastEmail(account.email)).body));
+  await expect(page).toHaveURL(/\/welcome$/);
+});
+
+test('a form keeps what was typed when the connection drops, and goes through once it is back', async ({ page, context }, info) => {
+  const account = { name: 'عادل', email: testEmail(info.workerIndex), password: `خيط-${info.workerIndex}-kh2026` };
+  await page.goto('/sign-up');
+  const password = page.getByLabel('كلمة المرور', { exact: true });
+  await page.getByLabel('الاسم الكامل').fill(account.name);
+  await page.getByLabel('اسم المحل').fill('خياط الانقطاع');
+  await page.getByLabel('البريد الإلكتروني').fill(account.email);
+  await password.fill(account.password);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page.locator('[data-form-message]')).toHaveText('انقطع الاتصال قبل وصول الرد. ما كتبته ما زال هنا: تأكد من الإنترنت ثم اضغط الزر مرة أخرى.');
+  await expect(page.getByLabel('الاسم الكامل')).toHaveValue(account.name);
+  await expect(page.getByLabel('اسم المحل')).toHaveValue('خياط الانقطاع');
+  await expect(page.getByLabel('البريد الإلكتروني')).toHaveValue(account.email);
+  await expect(password).toHaveValue(account.password);
+  await expectNoSidewaysScroll(page);
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page).toHaveURL(/\/confirm\?next=%2Fwelcome$/);
 });
 
 test('a link from Khayt’s team sets a new password once, and signs every other device out', async ({ page, browser, csp }, info) => {
@@ -370,7 +440,7 @@ test('a person signs in with a code sent by text message, then creates a shop', 
   await expect(page).toHaveURL(/\/confirm$/);
   await page.getByLabel('الرمز', { exact: true }).fill(codeIn((await lastEmail(email)).body));
   await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/welcome$/);
   await page.goto('/account');
   await expect(page.getByRole('region', { name: 'الحساب' })).toContainText(email);
   await page.getByRole('button', { name: 'تسجيل الخروج' }).click();

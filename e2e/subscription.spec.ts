@@ -170,7 +170,7 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   await expect(plan.getByText('تجربة مجانية', { exact: true })).toBeVisible();
   await owner.page.goto('/dashboard');
   await expect(owner.page).toHaveURL(/\/dashboard$/);
-  await expect(owner.page.getByRole('complementary', { name: 'اشتراكك' })).toContainText('المتبقي من تجربتك المجانية: 4 أيام');
+  await expect(owner.page.getByRole('complementary', { name: 'اشتراكك' })).toContainText('المتبقي من تجربتك المجانية: 5 أيام');
   await colleague.goto('/dashboard');
   await expect(colleague).toHaveURL(/\/dashboard$/);
 

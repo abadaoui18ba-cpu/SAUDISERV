@@ -5,6 +5,7 @@ import type { Pack as PackRow } from '@/generated/prisma/client';
 import { db } from './db';
 import { env } from './env';
 import { isUuid } from './ids';
+import type { TenantDb } from './tenant';
 
 /*
  * Khayt's subscription settings and plans (decisions 295, 296 and 312 to 314): the bank account
@@ -68,6 +69,13 @@ export async function packById(id: string | null): Promise<Pack | null> {
   if (!id || !isUuid(id)) return null;
   const row = await db().pack.findUnique({ where: { id } });
   return row ? packOf(row) : null;
+}
+
+/** A plan's names, read on a connection already held (a shop's transaction, which may not ask for a second one). */
+export async function packNamesIn(tx: Pick<TenantDb, '$queryRaw'>, id: string | null): Promise<{ nameAr: string; nameEn: string | null } | null> {
+  if (!id) return null;
+  const [row] = await tx.$queryRaw<{ nameAr: string; nameEn: string | null }[]>`SELECT name_ar AS "nameAr", name_en AS "nameEn" FROM packs WHERE id = ${id}::uuid`;
+  return row ?? null;
 }
 
 /** When a plan was made and last changed, for the console. */

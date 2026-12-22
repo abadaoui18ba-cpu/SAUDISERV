@@ -26,6 +26,32 @@ export function normalizeEmail(typed: unknown): string | null {
   return email;
 }
 
+/** The mail services most people use, and the ways their names are most often mistyped. */
+const MISSPELLED: Record<string, readonly string[]> = {
+  'gmail.com': [
+    'gmial.com', 'gmai.com', 'gmal.com', 'gmil.com', 'gamil.com', 'gmaill.com', 'gmaul.com', 'gmali.com', 'gnail.com', 'gemail.com', 'gimail.com', 'gmsil.com', 'gmqil.com', 'gmaik.com',
+    'gmail.co', 'gmail.cm', 'gmail.om', 'gmail.cim', 'gmail.vom', 'gmail.coom', 'gmail.net',
+  ],
+  'hotmail.com': ['hotmial.com', 'hotmal.com', 'hotmai.com', 'hotmil.com', 'hotamil.com', 'hotmaill.com', 'homail.com', 'hotmali.com', 'hotnail.com', 'hormail.com', 'hotmail.co', 'hotmail.cm', 'hotmail.om', 'hotmail.net'],
+  'outlook.com': ['outlok.com', 'outllok.com', 'outloo.com', 'outook.com', 'oulook.com', 'outlock.com', 'otlook.com', 'outlook.co', 'outlook.cm', 'outlook.om'],
+  'yahoo.com': ['yaho.com', 'yahooo.com', 'yhaoo.com', 'yhoo.com', 'yahho.com', 'yaoo.com', 'yahoo.co', 'yahoo.cm', 'yahoo.om'],
+  'icloud.com': ['iclod.com', 'icoud.com', 'iclould.com', 'iclud.com', 'icluod.com', 'icloude.com', 'icloud.co', 'icloud.cm', 'icloud.om'],
+};
+const RIGHT_DOMAIN = new Map(Object.entries(MISSPELLED).flatMap(([right, wrong]) => wrong.map((w) => [w, right] as const)));
+
+/**
+ * The address a person most likely meant, when its domain is a known misspelling of a big mail
+ * service (`gmial.com`) or ends in one of ".com" (`.con`), where no one has a mailbox; or null. A
+ * new account's code would never arrive there (decision 329).
+ */
+export function meantEmail(email: string): string | null {
+  const at = email.lastIndexOf('@');
+  const domain = email.slice(at + 1);
+  const ending = domain.replace(/\.(con|cmo|ocm|comm|xom|vom|cpm)$/, '.com');
+  const right = RIGHT_DOMAIN.get(ending) ?? (ending === domain ? null : ending);
+  return right ? `${email.slice(0, at)}@${right}` : null;
+}
+
 export const PASSWORD = {
   /** Characters, after normalisation (NIST SP 800-63B: at least 8, and allow at least 64). */
   min: 8,
@@ -75,12 +101,15 @@ export const ACCOUNT_LIMITS = {
   passwordPerEmailMinutes: 15,
   /** Wrong passwords for one address in a day. */
   passwordPerEmailDay: 20,
-  /** Wrong passwords from one network address in an hour (shared shop Wi-Fi counts once). */
-  passwordPerAddressHour: 30,
+  /**
+   * Wrong passwords from one network address in an hour. One address can be a shop's Wi-Fi, or
+   * hundreds of phones: mobile networks share theirs (decision 328).
+   */
+  passwordPerAddressHour: 60,
   /** New accounts from one network address in an hour. */
-  signUpPerAddressHour: 10,
-  /** New accounts across Khayt in an hour: bounds what a flood of made-up sign-ups can do. */
-  signUpPerHour: 100,
+  signUpPerAddressHour: 30,
+  /** New accounts across Khayt in an hour: bounds what a flood of made-up sign-ups can do, with room for an advertising campaign. */
+  signUpPerHour: 300,
 } as const;
 
 const MINUTE_MS = 60_000;

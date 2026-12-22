@@ -1293,6 +1293,8 @@ model User {
   /// When the email address was proven the person's: by Google, by a code emailed to it, or by a
   /// password chosen through a link emailed to it (decisions 267 and 268)
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  /// Khayt couldn't email the code that proves it: the account isn't asked for it until then (decision 327)
+  emailConfirmAfter DateTime? @map("email_confirm_after") @db.Timestamptz(3)
   /// Interface language: ar or en
   locale          String?
   /// light or dark; none follows the device

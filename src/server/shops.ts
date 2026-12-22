@@ -3,12 +3,10 @@ import { checkLogo, IMAGE_EXTENSION, IMAGE_MIME, type LogoCheck } from '@/domain
 import { FIRST_BRANCH, hasWebAddress, MAX_SHOPS_PER_PERSON } from '@/domain/shop';
 import { trialEndsFrom } from '@/domain/subscription';
 import { audit } from './audit';
-import { listMemberships } from './auth/memberships';
-import { db } from './db';
 import { uuidv7 } from './ids';
 import { LOCK } from './locks';
 import { deleteFile, getFile, newShopFileKey, putFile, type StoredFile } from './storage';
-import { withTenant } from './tenant';
+import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
 export interface NewShopInput {
@@ -30,28 +28,30 @@ export function webAddressIn(nameAr: string, nameEn: string | null): NameWithLin
 export type CreateShopResult = { ok: true; tenantId: string } | { ok: false; reason: 'tooManyShops' } | NameWithLink;
 
 /**
+ * How many open places as an owner the person has, in any shop. The transaction may see their own
+ * places for this one query (staff_own_seat, as listMemberships does), then only its shop's again.
+ */
+async function shopsOwned(tx: TenantDb, userId: string): Promise<number> {
+  await tx.$executeRaw`SELECT set_config('app.user_id', ${userId}, true)`;
+  const [row] = await tx.$queryRaw<{ n: number }[]>`SELECT count(*)::int AS n FROM staff WHERE user_id = ${userId}::uuid AND active AND role = 'owner'`;
+  await tx.$executeRaw`SELECT set_config('app.user_id', '', true)`;
+  return row?.n ?? 0;
+}
+
+/**
  * Sign-up: a new shop with its first branch (a showroom) and the person as its owner.
  * `account` is the verified account from the session. One at a time per person: the lock is
- * held until the new shop is in, so a second sign-up at the same moment counts it.
+ * held until the new shop is in, so a second sign-up at the same moment counts it. All on one
+ * database connection: one that held a connection while asking for another could, with many at
+ * once, leave none for anybody.
  */
 export async function createShop(account: { userId: string; mobile: string | null }, input: NewShopInput): Promise<CreateShopResult> {
   const link = webAddressIn(input.shopNameAr, input.shopNameEn);
   if (link) return link;
-  return db().$transaction(
-    async (lock): Promise<CreateShopResult> => {
-      await lock.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.signUp}::int, hashtext(${account.userId}))`;
-      const memberships = await listMemberships(account);
-      const owned = memberships.filter((m) => m.role === 'owner').length;
-      if (owned >= MAX_SHOPS_PER_PERSON) return { ok: false, reason: 'tooManyShops' };
-      return { ok: true, tenantId: await addShop(account, input) };
-    },
-    { timeout: 20_000 },
-  );
-}
-
-async function addShop(account: { userId: string; mobile: string | null }, input: NewShopInput): Promise<string> {
   const tenantId = uuidv7();
-  await withTenant(tenantId, async (tx) => {
+  return withTenant(tenantId, async (tx): Promise<CreateShopResult> => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.signUp}::int, hashtext(${account.userId}))`;
+    if ((await shopsOwned(tx, account.userId)) >= MAX_SHOPS_PER_PERSON) return { ok: false, reason: 'tooManyShops' };
     // Its free days start as it is made, on one clock (decision 293).
     const now = new Date();
     await tx.tenant.create({ data: { nameAr: input.shopNameAr, nameEn: input.shopNameEn, createdAt: now, trialStartsAt: now, trialEndsAt: trialEndsFrom(now) } });
@@ -66,8 +66,8 @@ async function addShop(account: { userId: string; mobile: string | null }, input
       entityId: tenantId,
       after: { nameAr: input.shopNameAr, nameEn: input.shopNameEn },
     });
+    return { ok: true, tenantId };
   });
-  return tenantId;
 }
 
 export interface ShopProfile {

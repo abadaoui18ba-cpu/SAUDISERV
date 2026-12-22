@@ -26,10 +26,10 @@ export const EMAIL_CODE = {
    * million possible codes.
    */
   wrongPerDay: 15,
-  /** Codes asked for from one network address in an hour (shared shop Wi-Fi counts once). */
-  perNetworkPerHour: 20,
-  /** Codes an hour across Khayt: bounds what a flood of made-up accounts costs in emails. */
-  perHourAcrossKhayt: 200,
+  /** Codes asked for from one network address in an hour: a mobile network's address is many people's (decision 328). */
+  perNetworkPerHour: 60,
+  /** Codes an hour across Khayt: bounds what a flood of made-up accounts costs in emails, with room for an advertising campaign. */
+  perHourAcrossKhayt: 600,
 } as const;
 
 export const EMAIL_CODE_TRIES: CodeTries = { maxAttempts: EMAIL_CODE.maxAttempts, wrongPerDay: EMAIL_CODE.wrongPerDay };
@@ -39,18 +39,22 @@ export const RESET_EMAIL = {
   perHour: 3,
   perDay: 10,
   /** Requests from one network address in an hour. */
-  perNetworkPerHour: 10,
+  perNetworkPerHour: 30,
   /** Requests an hour across Khayt, counted apart from the codes. */
-  perHourAcrossKhayt: 200,
+  perHourAcrossKhayt: 300,
 } as const;
+
+/** When Khayt itself couldn't email the code, the account isn't asked for it for this long (decision 327). */
+export const CONFIRM_LATER_HOURS = 24;
 
 /**
  * Whether an account must confirm its email address before it uses Khayt (decision 267): only
  * while Khayt sends emails, and only an account with an address nobody has confirmed (by a
- * code, an emailed link, or Google).
+ * code, an emailed link, or Google). `emailConfirmAfter`: Khayt couldn't send the code, so the
+ * account goes on without it until then.
  */
-export function mustConfirmEmail(account: { email: string | null; emailVerifiedAt: Date | null }, emailsOn: boolean): boolean {
-  return emailsOn && account.email !== null && account.emailVerifiedAt === null;
+export function mustConfirmEmail(account: { email: string | null; emailVerifiedAt: Date | null; emailConfirmAfter: Date | null }, emailsOn: boolean, now: Date): boolean {
+  return emailsOn && account.email !== null && account.emailVerifiedAt === null && !(account.emailConfirmAfter && account.emailConfirmAfter > now);
 }
 
 /** The confirmation page, keeping the invitation page the person was on its way to. */

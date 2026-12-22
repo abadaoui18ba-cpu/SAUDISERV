@@ -6,7 +6,7 @@ import { audit } from '../audit';
 import { db } from '../db';
 import { isUuid } from '../ids';
 import { lockPlan, shopCounts } from '../limits';
-import { packById } from '../subscription';
+import { packById, packNamesIn } from '../subscription';
 import { withTenant, type TenantDb } from '../tenant';
 import { recordAdmin } from './record';
 
@@ -144,7 +144,7 @@ export async function changePlan(admin: Admin, shopId: string, choice: PlanChoic
       select: { packId: true, packPointsOfSale: true, packWorkshops: true, packTeam: true, packTablets: true },
     });
     await tx.tenant.update({ where: { id: shopId }, data: packColumns(pack, limits) });
-    const was = await packById(before.packId);
+    const was = await packNamesIn(tx, before.packId);
     await audit(tx, {
       actorId: null,
       action: 'shop.plan_changed',

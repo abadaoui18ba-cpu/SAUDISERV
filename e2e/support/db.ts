@@ -129,6 +129,13 @@ export function passwordLinkIn(text: string): string {
   return new URL(url).pathname;
 }
 
+/** The address of a confirmation email's button. */
+export function confirmLinkIn(text: string): string {
+  const url = /https?:\/\/\S+\/confirm\/link\/[0-9a-f]{32}[\w-]{43}/.exec(text)?.[0];
+  if (!url) throw new Error(`No confirmation link in: ${text}`);
+  return new URL(url).pathname;
+}
+
 /** How many texts the development provider kept for a number. */
 export async function textsTo(e164: string): Promise<number> {
   const { rows } = await asOwner((c) => c.query<{ n: number }>('SELECT count(*)::int AS n FROM dev_outbox WHERE to_number = $1', [e164]));
@@ -216,9 +223,12 @@ export async function newEmailAccountSession(account: { name: string; email: str
   return sessionFor(account.email);
 }
 
-/** Forgets that the account confirmed its address, as for an account made before Khayt sent emails. */
+/** Forgets that the account confirmed its address and every code it was sent, as for an account made before Khayt sent emails. */
 export async function unconfirm(email: string): Promise<void> {
-  await asOwner((c) => c.query('UPDATE users SET email_verified_at = NULL WHERE email = $1', [email]));
+  await asOwner(async (c) => {
+    await c.query('UPDATE users SET email_verified_at = NULL WHERE email = $1', [email]);
+    await c.query('DELETE FROM email_codes WHERE user_id = (SELECT id FROM users WHERE email = $1)', [email]);
+  });
 }
 
 /**

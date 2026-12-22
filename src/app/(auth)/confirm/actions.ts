@@ -4,14 +4,14 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
-import { safeNext } from '@/domain/accounts';
+import { safeNext, WELCOME_PATH } from '@/domain/accounts';
 import { EMAIL_CODE } from '@/domain/email';
 import { toLatinDigits } from '@/domain/phone';
 import { cleanCode } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
 import { ltr } from '@/i18n/text';
 import { changeAddressToConfirm } from '@/server/auth/accounts';
-import { confirmEmailCode, confirmState, sendConfirmationCode, type SendCodeResult } from '@/server/auth/emails';
+import { confirmEmailCode, confirmLater, confirmState, isKhaytsTrouble, sendConfirmationCode, type SendCodeResult } from '@/server/auth/emails';
 import { sessionToConfirm } from '@/server/auth/session';
 import { FormReader } from '@/server/form';
 import { clientAddress } from '@/server/request';
@@ -21,9 +21,12 @@ import { clientAddress } from '@/server/request';
  * confirm its address. Any other (confirmed meanwhile, or signed out) goes where it was going.
  */
 
+/** Where the person goes once the address is confirmed: the invitation they came from, or the welcome page, which sends on whoever it isn't for. */
+const onward = (formData: FormData) => safeNext(formData.get('next')) ?? WELCOME_PATH;
+
 async function pending(formData: FormData) {
   const session = await sessionToConfirm();
-  if (!session) redirect(safeNext(formData.get('next')) ?? '/');
+  if (!session) redirect(onward(formData));
   return session;
 }
 
@@ -44,6 +47,8 @@ async function codeRefusal(result: Exclude<SendCodeResult, { ok: true }>): Promi
       return t('emailTooManyToday', { hours: result.hours });
     case 'busy':
       return t('emailBusy');
+    case 'badAddress':
+      return t('emailBadAddress');
     case 'failed':
     case 'confirmed':
       return t('emailFailed');
@@ -63,7 +68,7 @@ export async function confirmEmailAction(_: FormState, formData: FormData): Prom
     const error = result.reason === 'wrong' ? t('wrong', { tries: result.triesLeft }) : result.reason === 'missing' ? t('codeFirst') : t(result.reason);
     return { status: 'error', errors: { code: error } };
   }
-  redirect(safeNext(formData.get('next')) ?? '/');
+  redirect(onward(formData));
 }
 
 /** "Send the code", or "Send a new code". The first code changes the page, whose lead says where it went; a new one is said here. */
@@ -75,7 +80,12 @@ export async function sendEmailCodeAction(_: FormState, formData: FormData): Pro
     revalidatePath('/confirm');
     return { status: 'success', message: before?.codeEndsAt ? (await getTranslations('auth.confirm'))('sent') : undefined };
   }
-  if (result.reason === 'confirmed') redirect(safeNext(formData.get('next')) ?? '/');
+  if (result.reason === 'confirmed') redirect(onward(formData));
+  // Khayt couldn't send it: the person goes on, and confirms another day (decision 327).
+  if (isKhaytsTrouble(result)) {
+    await confirmLater(session.userId);
+    redirect(onward(formData));
+  }
   return { status: 'error', message: await codeRefusal(result) };
 }
 
@@ -84,7 +94,7 @@ export async function changeEmailAction(_: FormState, formData: FormData): Promi
   const session = await pending(formData);
   const t = await getTranslations();
   const form = await FormReader.from(formData);
-  const email = form.email('email', { required: true });
+  const email = form.email('email', { required: true, isNew: true });
   const password = form.password('password');
   if (!form.ok || !email || !password) return form.refused();
 
@@ -97,6 +107,8 @@ export async function changeEmailAction(_: FormState, formData: FormData): Promi
         return form.refused();
       case 'tooMany':
         return form.refused(t('auth.errors.tooManyPasswords', { minutes: changed.minutes }));
+      case 'tooManyAddresses':
+        return form.refused(t('auth.errors.emailTooMany', { minutes: changed.minutes }));
       case 'same':
         form.fail('email', t('auth.errors.sameEmail'));
         return form.refused();
@@ -105,11 +117,15 @@ export async function changeEmailAction(_: FormState, formData: FormData): Promi
         return form.refused();
       case 'confirmed':
       case 'noPassword':
-        redirect(safeNext(formData.get('next')) ?? '/');
+        redirect(onward(formData));
     }
   }
   revalidatePath('/confirm');
   const sent = await sendConfirmationCode({ userId: session.userId, address, locale: await locale() });
+  if (isKhaytsTrouble(sent)) {
+    await confirmLater(session.userId);
+    redirect(onward(formData));
+  }
   if (!sent.ok) return { status: 'error', message: await codeRefusal(sent) };
   return { status: 'success', message: t('auth.confirm.changed', { email: ltr(email) }) };
 }

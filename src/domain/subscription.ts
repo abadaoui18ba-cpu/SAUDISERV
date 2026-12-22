@@ -86,11 +86,14 @@ export function planNotice(access: Access, now: Date): PlanNotice | null {
   return { kind: access.state === 'trial' ? 'trial' : 'renew', endsAt: access.endsAt, remaining: timeLeft(ms), urgent: ms <= DAY_MS };
 }
 
-/** Time left, in the units the owner reads: whole days, then hours, then minutes; never below a minute while some is left. */
+/**
+ * Time left, in the units the owner reads: days, to the nearest one (a shop made a minute ago has its
+ * 3 free days, not 2), the last two in hours, then minutes; never below a minute while some is left.
+ */
 export type TimeLeft = { unit: 'days' | 'hours' | 'minutes'; count: number };
 
 export function timeLeft(ms: number): TimeLeft {
-  if (ms >= DAY_MS) return { unit: 'days', count: Math.floor(ms / DAY_MS) };
+  if (ms >= 2 * DAY_MS) return { unit: 'days', count: Math.round(ms / DAY_MS) };
   if (ms >= HOUR_MS) return { unit: 'hours', count: Math.floor(ms / HOUR_MS) };
   return { unit: 'minutes', count: Math.max(ms > 0 ? 1 : 0, Math.floor(ms / 60_000)) };
 }

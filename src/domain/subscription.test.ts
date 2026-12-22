@@ -93,7 +93,9 @@ describe('what the owner is told', () => {
   });
 
   it('reads time left in days, hours, then minutes, never 0 while some is left', () => {
-    expect(timeLeft(2 * DAY + 23 * HOUR)).toEqual({ unit: 'days', count: 2 });
+    expect(timeLeft(3 * DAY - 60_000)).toEqual({ unit: 'days', count: 3 });
+    expect(timeLeft(2 * DAY + 11 * HOUR)).toEqual({ unit: 'days', count: 2 });
+    expect(timeLeft(2 * DAY - 1)).toEqual({ unit: 'hours', count: 47 });
     expect(timeLeft(DAY - 1)).toEqual({ unit: 'hours', count: 23 });
     expect(timeLeft(59 * 60_000)).toEqual({ unit: 'minutes', count: 59 });
     expect(timeLeft(5_000)).toEqual({ unit: 'minutes', count: 1 });

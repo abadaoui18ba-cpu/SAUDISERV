@@ -50,6 +50,10 @@ describe('the Resend driver', () => {
     expect(refused).toEqual({ ok: false, error: '403 validation_error: The domain is not verified.', retry: false });
     const quota = await resendDriver(SETTINGS, api(429, { name: 'daily_quota_exceeded', message: 'You have reached your daily email sending quota.' }).fetcher).send(EMAIL, 'k');
     expect(quota).toMatchObject({ ok: false, retry: true });
+    const address = await resendDriver(SETTINGS, api(422, { name: 'validation_error', message: 'Invalid `to` field. The email address needs to follow the format.' }).fetcher).send(EMAIL, 'k');
+    expect(address).toMatchObject({ ok: false, retry: false, badAddress: true });
+    const from = await resendDriver(SETTINGS, api(422, { name: 'validation_error', message: 'Invalid `from` field.' }).fetcher).send(EMAIL, 'k');
+    expect(from).not.toHaveProperty('badAddress');
     const down = await resendDriver(SETTINGS, api(500, { name: 'internal_server_error' }).fetcher).send(EMAIL, 'k');
     expect(down).toEqual({ ok: false, error: '500 internal_server_error', retry: true });
   });

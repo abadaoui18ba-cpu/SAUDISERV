@@ -27,15 +27,16 @@ type Props = { searchParams: Promise<{ next?: string | string[] }> };
  * confirmed it reaches once signed in. The code goes when the person signs in or presses "Send
  * the code", never just because the page opened. `next`: the invitation page the person was on,
  * or, right after sign-up, the welcome page: the page then says the account is made, and where
- * the person is in signing up (decision 300). Confirmed elsewhere, with the email's button, it
- * moves on by itself.
+ * the person is in signing up (decision 300). Confirmed, a new shop's owner always sees the welcome
+ * page, also when they come back to confirm another day: it sends anyone else to the shop. Confirmed
+ * elsewhere, with the email's button, this page moves on by itself.
  */
 export default async function ConfirmPage({ searchParams }: Props) {
   const next = safeNext((await searchParams).next);
   const session = await sessionToConfirm();
-  if (!session) redirect((await currentSession()) ? (next ?? '/') : '/sign-in');
+  if (!session) redirect((await currentSession()) ? (next ?? WELCOME_PATH) : '/sign-in');
   const state = await confirmState(session.userId);
-  if (!state) redirect(next ?? '/');
+  if (!state) redirect(next ?? WELCOME_PATH);
 
   const [t, shell] = await Promise.all([getTranslations('auth.confirm'), getTranslations('shell')]);
   const email = ltr(state.email);

@@ -6,7 +6,7 @@ import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { isLocale } from '@/i18n/config';
 import { addEmailAndPassword, changePassword, choosePassword, FRESH_MINUTES, type PasswordChange } from '@/server/auth/accounts';
-import { accountMustConfirm, sendConfirmationCode } from '@/server/auth/emails';
+import { accountMustConfirm, confirmLater, isKhaytsTrouble, sendConfirmationCode } from '@/server/auth/emails';
 import { currentSession } from '@/server/auth/session';
 import { FormReader } from '@/server/form';
 import { clientAddress } from '@/server/request';
@@ -71,14 +71,16 @@ export async function choosePasswordAction(_: FormState, formData: FormData): Pr
 export async function addEmailAction(_: FormState, formData: FormData): Promise<FormState> {
   const session = await signedIn();
   const form = await FormReader.from(formData);
-  const email = form.email('email', { required: true });
+  const email = form.email('email', { required: true, isNew: true });
   const password = form.newPassword('newPassword', email);
   if (!form.ok || !email || !password) return form.refused();
   const result = await addEmailAndPassword(session, { email, password });
   if (result.ok && (await accountMustConfirm(session.userId))) {
     const locale = await getLocale();
-    await sendConfirmationCode({ userId: session.userId, address: await clientAddress(), locale: isLocale(locale) ? locale : 'ar' });
-    redirect('/confirm');
+    const sent = await sendConfirmationCode({ userId: session.userId, address: await clientAddress(), locale: isLocale(locale) ? locale : 'ar' });
+    if (!isKhaytsTrouble(sent)) redirect('/confirm');
+    // Khayt couldn't send it: the person goes on, and confirms another day (decision 327).
+    await confirmLater(session.userId);
   }
   return answer(form, result, 'added');
 }

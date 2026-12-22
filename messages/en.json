@@ -89,7 +89,7 @@
       "lead": "To confirm your email address on Khayt, type this code on the page that asked for it:",
       "valid": "The code and the button work once, within {minutes, plural, one {# minute} other {# minutes}}.",
       "ignore": "If you didn’t ask for it, ignore this email: nothing changes.",
-      "orButton": "Or confirm it in one tap:",
+      "orButton": "Or press this button:",
       "button": "Confirm my email address",
       "copy": "If the button doesn’t open, copy this address into your browser:"
     },
@@ -269,6 +269,7 @@
       "emailTooManyToday": "Too many codes or wrong codes for this account today. Try again in {hours, plural, one {# hour} other {# hours}}.",
       "emailBusy": "Khayt can’t send more emails right now. Try again in a few minutes.",
       "emailFailed": "The email couldn’t be sent. Try again in a few minutes.",
+      "emailBadAddress": "This address can’t receive our email. Check it, and correct it below.",
       "sameEmail": "This is already your account’s address.",
       "codeFirst": "Ask for a code first."
     },
@@ -279,15 +280,28 @@
       "ask": "To ask why, or to have it turned back on, contact Khayt’s team.",
       "back": "Back to sign in"
     },
-    "confirmed": {
-      "title": "Your email address is confirmed",
-      "lead": "Go back to the page where you signed up: it moves on by itself. Or sign in here.",
+    "confirmLink": {
+      "title": "Confirm your email address",
+      "lead": "For {email}. Type the password you chose when you signed up: it confirms the address and opens Khayt here.",
+      "password": "Your password",
+      "submit": "Confirm and continue",
+      "wrong": "This password isn’t right.",
+      "elsewhere": "Or go back to the page where you signed up, and type the code from the email there.",
+      "notYou": "Didn’t sign up with Khayt? Close this page: nothing happens without the password.",
+      "doneTitle": "Your email address is confirmed",
+      "doneLead": "Go back to the page where you signed up: it moves on by itself. Or sign in here.",
       "signIn": "Sign in",
       "closedTitle": "This link no longer works",
       "closedLead": "A confirmation link works once, within {minutes, plural, one {# minute} other {# minutes}}, and only the newest one sent. Sign in, then ask for a new code: the email brings a new button too."
     }
   },
   "forms": {
+    "unanswered": {
+      "dropped": "The connection dropped before the answer came. What you typed is still here: check the internet, then press the button again.",
+      "failed": "This couldn’t be done just now. What you typed is still here: try again in a moment.",
+      "updated": "Khayt was updated while this page was open. Reload the page, then type it again.",
+      "reload": "Reload the page"
+    },
     "optional": "optional",
     "required": "This field is required.",
     "tooLong": "{max, plural, one {# character} other {# characters}} at most.",
@@ -299,6 +313,8 @@
     "mobileInvalid": "A Saudi mobile number: 10 digits starting with 05.",
     "phoneInvalid": "A Saudi number: mobile, landline with area code, or unified number.",
     "emailInvalid": "Type an email address, like name@example.com.",
+    "emailMeant": "Check the address: did you mean {email}?",
+    "nameWebAddress": "A person’s name can’t contain a web address.",
     "crInvalid": "The commercial registration number has 10 digits.",
     "vatInvalid": "The VAT number has 15 digits and starts and ends with 3.",
     "wholeNumber": "A whole number from {min} to {max}.",

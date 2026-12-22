@@ -4,14 +4,14 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { INVITE_DAYS, PASSWORD, RESET_LINK_MINUTES, safeNext, WELCOME_PATH } from '@/domain/accounts';
-import { confirmPath } from '@/domain/email';
+import { confirmPath, EMAIL_CODE } from '@/domain/email';
 import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
 import { MAX_SHOPS_PER_PERSON, NAME_MAX } from '@/domain/shop';
 import { cleanCode, SIGN_IN_CODE } from '@/domain/signin';
 import { isLocale } from '@/i18n/config';
 import { accountIsOff, createPasswordAccount, resetAccount, resetPassword, signInWithPassword, type NewAccountResult } from '@/server/auth/accounts';
 import { pendingCodeMobile, requestSignInCode, verifySignInCode, type RequestCodeResult } from '@/server/auth/codes';
-import { accountMustConfirm, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
+import { accountMustConfirm, confirmEmailLink, confirmLater, confirmLinkState, isKhaytsTrouble, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
 import { listMemberships } from '@/server/auth/memberships';
 import { currentSession, endOtherSessions, endSession, rememberSentCode, sentCodeId, sessionToConfirm, setActiveShop, startSession } from '@/server/auth/session';
 import { emailsOn } from '@/server/email';
@@ -31,9 +31,10 @@ async function locale() {
  * shop it just made or joined, its only shop (unless paused), or the choice of shops. An account
  * whose address must be confirmed first (decision 267) gets its code, unless one still works, and
  * the confirmation page, which then goes on to the same place. An account Khayt's team turned off
- * gets no session, only the page that says so (decision 282).
+ * gets no session, only the page that says so (decision 282). `welcome`: open on the new shop's
+ * welcome page, which sends anyone it isn't for to the same places.
  */
-async function enter(userId: string, to: { next?: string | null; tenantId?: string | null } = {}): Promise<never> {
+async function enter(userId: string, to: { next?: string | null; tenantId?: string | null; welcome?: boolean } = {}): Promise<never> {
   if (await accountIsOff(userId)) redirect('/sign-in/off');
   let tenantId = to.tenantId ?? null;
   if (!tenantId && !to.next) {
@@ -43,11 +44,13 @@ async function enter(userId: string, to: { next?: string | null; tenantId?: stri
   await startSession({ userId, userAgent: await userAgent(), activeTenantId: tenantId });
   await syncPreferencesAtSignIn(userId);
   if (await accountMustConfirm(userId)) {
-    // What happened is shown on the page: the code it says went, or a button to send one.
-    await sendConfirmationCode({ userId, address: await clientAddress(), locale: await locale(), unlessLive: true });
-    redirect(confirmPath(to.next));
+    const sent = await sendConfirmationCode({ userId, address: await clientAddress(), locale: await locale(), unlessLive: true });
+    // What happened is shown on the page: the code it says went, or a button to send one. A code
+    // Khayt itself couldn't send keeps nobody waiting: they go on, and confirm another day.
+    if (!isKhaytsTrouble(sent)) redirect(confirmPath(to.next));
+    await confirmLater(userId);
   }
-  redirect(to.next ?? (tenantId ? '/' : '/sign-in/shop'));
+  redirect(to.next ?? (tenantId ? (to.welcome ? WELCOME_PATH : '/') : '/sign-in/shop'));
 }
 
 /** Any session on this browser, whether or not its account has an address to confirm. */
@@ -79,9 +82,9 @@ async function refusedAccount(form: FormReader, result: Exclude<NewAccountResult
 export async function signUpAction(_: FormState, formData: FormData): Promise<FormState> {
   if (await signedInAtAll()) redirect('/sign-up');
   const form = await FormReader.from(formData);
-  const name = form.text('name', { required: true, max: NAME_MAX });
+  const name = form.text('name', { required: true, max: NAME_MAX, noLink: true });
   const shopName = form.text('shopName', { required: true });
-  const email = form.email('email', { required: true });
+  const email = form.email('email', { required: true, isNew: true });
   const password = form.newPassword('password', email);
   // Checked before the account is made, so a refused name doesn't leave an account without a shop.
   if (shopName && webAddressIn(shopName, null)) form.fail('shopName', (await getTranslations('forms'))('webAddress'));
@@ -108,6 +111,28 @@ export async function signInAction(_: FormState, formData: FormData): Promise<Fo
   const result = await signInWithPassword({ email, password, address: await clientAddress() });
   if (!result.ok) return form.refused(result.reason === 'tooMany' ? t('tooManyPasswords', { minutes: result.minutes }) : t('wrongPassword'));
   return enter(result.userId, { next });
+}
+
+/**
+ * The confirmation email's button in a browser that isn't signed in to the account (decision 325):
+ * the account's password, counted as any sign-in, signs in here and confirms the address.
+ */
+export async function confirmWithPasswordAction(_: FormState, formData: FormData): Promise<FormState> {
+  const t = await getTranslations('auth');
+  const form = await FormReader.from(formData);
+  const closed = () => form.refused(t('confirmLink.closedLead', { minutes: EMAIL_CODE.ttlMinutes }));
+  const token = form.raw('token');
+  const link = await confirmLinkState(token);
+  if (link.state === 'closed') return closed();
+  const password = form.password('password');
+  if (!form.ok || !password) return form.refused();
+
+  const wrong = () => ({ ...form.refused(t('confirmLink.wrong')), link: { href: '/sign-in/forgot', label: t('signIn.forgot') } });
+  if (password.length > PASSWORD.max * 4) return wrong();
+  const result = await signInWithPassword({ email: link.email, password, address: await clientAddress() });
+  if (!result.ok) return result.reason === 'tooMany' ? form.refused(t('errors.tooManyPasswords', { minutes: result.minutes })) : wrong();
+  if (!(await confirmEmailLink(token, result.userId))) return closed();
+  return enter(result.userId, { welcome: true });
 }
 
 /** The invitation page a form names, when its token has the right form. */
@@ -142,8 +167,8 @@ export async function joinSignUpAction(_: FormState, formData: FormData): Promis
   const link = joinPage(formData);
   if (!link) return form.refused(t('closed', { days: INVITE_DAYS }));
   if (await signedInAtAll()) redirect(link.page);
-  const name = form.text('name', { required: true, max: NAME_MAX });
-  const email = form.email('email', { required: true });
+  const name = form.text('name', { required: true, max: NAME_MAX, noLink: true });
+  const email = form.email('email', { required: true, isNew: true });
   const password = form.newPassword('password', email);
   if (!form.ok || !name || !email || !password) return form.refused();
   // A link that closed while the form was open doesn't leave an account behind.
@@ -301,7 +326,7 @@ export async function createShopAction(_: FormState, formData: FormData): Promis
   const session = await signedIn();
   const form = await FormReader.from(formData);
   const shopName = form.text('shopName', { required: true });
-  const name = form.text('name', { required: true, max: NAME_MAX });
+  const name = form.text('name', { required: true, max: NAME_MAX, noLink: true });
   if (!form.ok || !shopName || !name) return form.refused();
 
   const created = await createShop({ userId: session.userId, mobile: session.mobile }, { shopNameAr: shopName, shopNameEn: null, ownerNameAr: name });

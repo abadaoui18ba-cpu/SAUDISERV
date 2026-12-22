@@ -2,10 +2,11 @@
 
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { useActionState, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton } from '@/components/forms/fields';
 import { IDLE, type FormAction } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import { buttonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { useStudioEditor } from './context';
@@ -30,7 +31,7 @@ export function SendForm({
 }) {
   const t = useTranslations('studio');
   const { dirty } = useStudioEditor();
-  const [state, formAction, pending] = useActionState(action, IDLE as SendState);
+  const [state, formAction, pending] = useServerAction(action, IDLE as SendState);
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const id = useId();

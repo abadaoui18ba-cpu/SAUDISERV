@@ -20,13 +20,20 @@ export function normalizeVatNumber(input: string): string | null {
 /** Longest shop, branch or person name we accept. */
 export const NAME_MAX = 80;
 
+/** A title and its dot, typed without a space before the name (Dr.Khalid): no address. */
+const TITLES = /(^|\s)(dr|mr|mrs|ms|eng|prof|st)\./giu;
+/** http://, www, or a word, a dot and two Latin letters or more, like example.com. */
+const LATIN_ADDRESS = /:\/\/|www\.|[\p{L}\p{N}-]\.[a-z]{2,}/iu;
+/** The endings of web addresses written in Arabic letters. After any other word a dot is a title's: د.محمد, م.خالد. */
+const ARABIC_ADDRESS = /[\p{L}\p{N}-]\.(?:السعودية|السعوديه|امارات|الاردن|عمان|قطر|مصر|البحرين|الكويت|اليمن|فلسطين|تونس|سورية|المغرب|الجزائر|عراق|موريتانيا|شبكة|موقع|بازار|كوم|عرب|ابوظبي)(?!\p{L})/u;
+
 /**
- * Whether a name holds a web address (http://, www, or a word, a dot and two letters or more,
- * like example.com, in any script). A shop's name goes into text messages, invitations to any
- * number among them, so it may not carry a link.
+ * Whether a name holds a web address, in Latin or Arabic letters. A shop's name goes into text
+ * messages, invitations to any number among them, and a person's into Khayt's emails, so neither
+ * may carry a link.
  */
 export function hasWebAddress(name: string): boolean {
-  return /:\/\/|www\.|[\p{L}\p{N}-]\.\p{L}{2,}/iu.test(name);
+  return LATIN_ADDRESS.test(name.replace(TITLES, '$1$2 ')) || ARABIC_ADDRESS.test(name);
 }
 
 /** Shops one person may create: enough for a group of shops, and a brake on abuse. */

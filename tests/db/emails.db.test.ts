@@ -7,12 +7,22 @@
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { RESET_LINK_MINUTES } from '@/domain/accounts';
-import { EMAIL_CODE, RESET_EMAIL } from '@/domain/email';
+import { ACCOUNT_LIMITS, RESET_LINK_MINUTES } from '@/domain/accounts';
+import { CONFIRM_LATER_HOURS, EMAIL_CODE, RESET_EMAIL } from '@/domain/email';
 import { changeAddressToConfirm, resetAccount, resetLinkFor, resetPassword, signInWithGoogle, signInWithPassword } from '@/server/auth/accounts';
 import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { keyedHash } from '@/server/auth/crypto';
-import { accountMustConfirm, confirmAddressByHand, confirmEmailCode, confirmEmailLink, confirmState, requestPasswordEmail, sendConfirmationCode } from '@/server/auth/emails';
+import {
+  accountMustConfirm,
+  confirmAddressByHand,
+  confirmEmailCode,
+  confirmEmailLink,
+  confirmLater,
+  confirmLinkState,
+  confirmState,
+  requestPasswordEmail,
+  sendConfirmationCode,
+} from '@/server/auth/emails';
 import { db } from '@/server/db';
 import { asOwner } from './helpers';
 import { codeIn, testPeople, type EmailAccount } from './people';
@@ -149,6 +159,17 @@ describe('codes that confirm an address', () => {
     expect(await confirmEmailCode(account.userId, await lastCode(account.email))).toEqual({ ok: true });
   });
 
+  it(`lets the person go on for ${CONFIRM_LATER_HOURS} hours when Khayt couldn’t send the code, then asks again`, async () => {
+    const account = await signUp();
+    expect(await accountMustConfirm(account.userId)).toBe(true);
+    await confirmLater(account.userId);
+    expect(await accountMustConfirm(account.userId)).toBe(false);
+    await asOwner((c) => c.query(`UPDATE users SET email_confirm_after = now() - interval '1 second' WHERE id = $1`, [account.userId]));
+    expect(await accountMustConfirm(account.userId)).toBe(true);
+    // Nothing is confirmed by waiting.
+    expect((await userOf(account.userId)).emailVerifiedAt).toBeNull();
+  });
+
   it('answers nothing to type before a code was sent, and nothing for an unknown account', async () => {
     const account = await signUp();
     expect(await confirmEmailCode(account.userId, '123456')).toEqual({ ok: false, reason: 'missing' });
@@ -195,7 +216,7 @@ describe('codes that confirm an address', () => {
         email: other.email,
         codeHash: 'x',
         addressHash: keyedHash('address', address),
-        createdAt: new Date(Date.now() - (2 + i) * 60_000),
+        createdAt: new Date(Date.now() - (120 + i * 30) * 1000),
         expiresAt: new Date(Date.now() - 60_000),
       })),
     });
@@ -238,19 +259,34 @@ describe('codes that confirm an address', () => {
   });
 });
 
-describe('the button in a confirmation email (decision 301)', () => {
+describe('the button in a confirmation email (decisions 301 and 325)', () => {
   it('confirms the address the code went to, once, and answers the same when opened again', async () => {
     const account = await signUp();
     expect(await send(account)).toEqual({ ok: true, sent: true });
     const token = await linkIn(account.email);
     expect(token).toHaveLength(75);
-    expect(await confirmEmailLink(token)).toEqual({ ok: true, userId: account.userId });
+    expect(await confirmLinkState(token)).toEqual({ state: 'open', userId: account.userId, email: account.email });
+    expect(await confirmEmailLink(token, account.userId)).toBe(true);
     expect((await userOf(account.userId)).emailVerifiedAt).not.toBeNull();
     expect(await accountMustConfirm(account.userId)).toBe(false);
     // Its code is used up with it.
     expect((await db().emailCode.findFirstOrThrow({ where: { userId: account.userId } })).consumedAt).not.toBeNull();
-    // Opened again (a mail scanner may open it first): still confirmed, nothing else changes.
-    expect(await confirmEmailLink(token)).toEqual({ ok: true, userId: account.userId });
+    // Opened again: still confirmed, nothing else changes.
+    expect(await confirmEmailLink(token, account.userId)).toBe(true);
+    expect(await confirmLinkState(token)).toEqual({ state: 'confirmed', userId: account.userId, email: account.email });
+  });
+
+  it('confirms nothing for whoever only holds the email, nor for another account', async () => {
+    const account = await signUp();
+    expect(await send(account)).toEqual({ ok: true, sent: true });
+    const token = await linkIn(account.email);
+    // Opening it, as anyone or a mail scanner may, only says whose link it is.
+    expect(await confirmLinkState(token)).toMatchObject({ state: 'open' });
+    const other = await signUp();
+    expect(await confirmEmailLink(token, other.userId)).toBe(false);
+    expect((await userOf(account.userId)).emailVerifiedAt).toBeNull();
+    expect((await userOf(other.userId)).emailVerifiedAt).toBeNull();
+    expect(await confirmEmailLink(token, account.userId)).toBe(true);
   });
 
   it('stops working once its time is over, a new code replaces it, or the address changes', async () => {
@@ -258,7 +294,8 @@ describe('the button in a confirmation email (decision 301)', () => {
     expect(await send(late)).toEqual({ ok: true, sent: true });
     const expired = await linkIn(late.email);
     await age(late.userId, (EMAIL_CODE.ttlMinutes + 1) * 60);
-    expect(await confirmEmailLink(expired)).toEqual({ ok: false });
+    expect(await confirmLinkState(expired)).toEqual({ state: 'closed' });
+    expect(await confirmEmailLink(expired, late.userId)).toBe(false);
     expect((await userOf(late.userId)).emailVerifiedAt).toBeNull();
 
     const again = await signUp();
@@ -268,14 +305,15 @@ describe('the button in a confirmation email (decision 301)', () => {
     expect(await send(again)).toEqual({ ok: true, sent: true });
     const second = await linkIn(again.email);
     expect(second).not.toBe(first);
-    expect(await confirmEmailLink(first)).toEqual({ ok: false });
-    expect(await confirmEmailLink(second)).toEqual({ ok: true, userId: again.userId });
+    expect(await confirmEmailLink(first, again.userId)).toBe(false);
+    expect(await confirmEmailLink(second, again.userId)).toBe(true);
 
     const moved = await signUp();
     expect(await send(moved)).toEqual({ ok: true, sent: true });
     const before = await linkIn(moved.email);
     expect(await changeAddressToConfirm(moved.userId, { email: newEmail(), password: moved.password, address: newAddress() })).toEqual({ ok: true });
-    expect(await confirmEmailLink(before)).toEqual({ ok: false });
+    expect(await confirmLinkState(before)).toEqual({ state: 'closed' });
+    expect(await confirmEmailLink(before, moved.userId)).toBe(false);
     expect((await userOf(moved.userId)).emailVerifiedAt).toBeNull();
   });
 
@@ -284,12 +322,13 @@ describe('the button in a confirmation email (decision 301)', () => {
     expect(await send(account)).toEqual({ ok: true, sent: true });
     const token = await linkIn(account.email);
     const changed = token.slice(0, -1) + (token.endsWith('A') ? 'B' : 'A');
-    expect(await confirmEmailLink(changed)).toEqual({ ok: false });
-    expect(await confirmEmailLink(token.slice(0, -1))).toEqual({ ok: false });
-    expect(await confirmEmailLink('not-a-token')).toEqual({ ok: false });
+    for (const bad of [changed, token.slice(0, -1), 'not-a-token']) {
+      expect(await confirmLinkState(bad)).toEqual({ state: 'closed' });
+      expect(await confirmEmailLink(bad, account.userId)).toBe(false);
+    }
     const code = await lastCode(account.email);
     for (let i = 0; i < EMAIL_CODE.maxAttempts; i++) await confirmEmailCode(account.userId, otherThan(code));
-    expect(await confirmEmailLink(token)).toEqual({ ok: false });
+    expect(await confirmEmailLink(token, account.userId)).toBe(false);
     expect((await userOf(account.userId)).emailVerifiedAt).toBeNull();
   });
 });
@@ -323,6 +362,19 @@ describe('a mistyped address', () => {
     expect(await signInWithPassword({ email: account.email, password: account.password, address: newAddress() })).toEqual({ ok: false, reason: 'wrong' });
     // Confirmed: it can't move any more from here.
     expect(await changeAddressToConfirm(account.userId, { ...typo, email: newEmail() })).toEqual({ ok: false, reason: 'confirmed' });
+  });
+
+  it('counts each address tried like a new account, so it can’t be used to ask who has one', async () => {
+    const account = await signUp();
+    const address = newAddress();
+    const taken = await signUp();
+    await db().authAttempt.createMany({
+      data: Array.from({ length: ACCOUNT_LIMITS.signUpPerAddressHour - 1 }, () => ({ kind: 'sign_up', addressHash: keyedHash('address', address) })),
+    });
+    const change = (email: string) => changeAddressToConfirm(account.userId, { email, password: account.password, address });
+    expect(await change(taken.email)).toEqual({ ok: false, reason: 'emailTaken' });
+    expect(await change(newEmail())).toMatchObject({ ok: false, reason: 'tooManyAddresses' });
+    expect((await userOf(account.userId)).email).toBe(account.email);
   });
 
   it('can’t be corrected without a password', async () => {

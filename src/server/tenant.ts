@@ -1,7 +1,7 @@
 import 'server-only';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Prisma, PrismaClient } from '@/generated/prisma/client';
-import { db } from './db';
+import { db, MAX_WAIT_MS } from './db';
 
 /**
  * The scoped data layer. Every read and write of a shop's data runs inside
@@ -165,7 +165,7 @@ export async function runScoped<T>(
         await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
         return fn(tx);
       },
-      { maxWait: 5_000, timeout: options.timeout ?? 10_000 },
+      { maxWait: MAX_WAIT_MS, timeout: options.timeout ?? 10_000 },
     ),
   );
 }

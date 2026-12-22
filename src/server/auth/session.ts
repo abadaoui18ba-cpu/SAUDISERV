@@ -79,7 +79,7 @@ const loadSession = cache(async (): Promise<LoadedSession | null> => {
       createdAt: true,
       lastSeenAt: true,
       expiresAt: true,
-      user: { select: { mobile: true, email: true, emailVerifiedAt: true, locale: true, theme: true, disabledAt: true } },
+      user: { select: { mobile: true, email: true, emailVerifiedAt: true, emailConfirmAfter: true, locale: true, theme: true, disabledAt: true } },
     },
   });
   const now = Date.now();
@@ -104,7 +104,7 @@ const loadSession = cache(async (): Promise<LoadedSession | null> => {
       locale: isLocale(row.user.locale) ? row.user.locale : null,
       theme: isTheme(row.user.theme) ? row.user.theme : null,
     },
-    mustConfirm: mustConfirmEmail(row.user, emailsOn()),
+    mustConfirm: mustConfirmEmail(row.user, emailsOn(), new Date(now)),
   };
 });
 

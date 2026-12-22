@@ -23,6 +23,20 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Fixes from the owner's testing | Done; on the live site after the server's next update |
 | The free trial and the subscription (the owner's request) | Done; on the live site after the server's next update |
 | Plans and flexible subscriptions (the owner's request) | Done; on the live site after the server's next update |
+| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | In progress: signing up is done |
+
+## Ready for the first campaign
+
+The owner's request (December 2026): try everything as a new shop would, from the first visit to a full working day, because posts and ads on social media are about to start, and make sure it goes smoothly. Decisions from 325.
+
+**Works**
+- **Signing up**: a form keeps everything that was typed when it is refused, when the connection drops or when Khayt is being updated, and says what to do. A mistyped address (gmial.com) is asked about. On a phone the form is on the first screen.
+- **Confirming the address**: the email's button confirms it in the browser that signed up, and anywhere else once the account's password is typed. The welcome page always follows. When Khayt itself can't send the code, the shop opens and the code is asked for a day later.
+- **Room for many people at once**: the limits fit phones behind one mobile network, and shops can be made side by side (40 at the same moment in the tests).
+
+**Checked**
+- Lint and typecheck clean; unit tests: 45 files, 623 tests; database tests: 24 files, 337 tests; browser tests: 138, on a computer and a phone, against a production build.
+- The sign-up and confirmation pages looked at in Arabic and English on a phone.
 
 ## Plans and flexible subscriptions
 

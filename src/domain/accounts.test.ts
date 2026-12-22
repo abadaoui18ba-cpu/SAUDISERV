@@ -5,6 +5,7 @@ import {
   INVITE_DAYS,
   inviteEnds,
   inviteOpen,
+  meantEmail,
   normalizeEmail,
   normalizePassword,
   passwordProblem,
@@ -68,6 +69,27 @@ describe('a new password', () => {
   });
 });
 
+describe('a mistyped mail service', () => {
+  it('gives the address the person most likely meant', () => {
+    for (const [typed, meant] of [
+      ['salem@gmial.com', 'salem@gmail.com'],
+      ['salem@gmail.con', 'salem@gmail.com'],
+      ['salem@gmail.co', 'salem@gmail.com'],
+      ['a.b+shop@hotmial.com', 'a.b+shop@hotmail.com'],
+      ['salem@outlok.con', 'salem@outlook.com'],
+      ['salem@yahooo.com', 'salem@yahoo.com'],
+      ['salem@iclod.com', 'salem@icloud.com'],
+      ['info@noor-tailoring.cmo', 'info@noor-tailoring.com'],
+    ] as const)
+      expect(meantEmail(typed), typed).toBe(meant);
+  });
+
+  it('leaves every other address alone, also one that looks like a big service’s', () => {
+    for (const typed of ['salem@gmail.com', 'salem@mail.com', 'salem@ymail.com', 'salem@hotmail.co.uk', 'salem@yahoo.com.sa', 'salem@outlook.sa', 'salem@noor.co', 'salem@example.cm'])
+      expect(meantEmail(typed), typed).toBeNull();
+  });
+});
+
 describe('trying passwords', () => {
   const decide = (emailTries: Date[], addressTries: Date[] = []) => passwordTryDecision({ now, emailTries, addressTries });
 
@@ -83,26 +105,26 @@ describe('trying passwords', () => {
     expect(decide(day.slice(1))).toEqual({ ok: true });
   });
 
-  it('allows thirty wrong passwords from one network address in an hour, whatever the addresses tried', () => {
-    expect(decide([], times(ACCOUNT_LIMITS.passwordPerAddressHour - 1, 2))).toEqual({ ok: true });
-    expect(decide([], times(ACCOUNT_LIMITS.passwordPerAddressHour, 1))).toEqual({ ok: false, minutes: 31 });
+  it('allows sixty wrong passwords from one network address in an hour, whatever the addresses tried', () => {
+    expect(decide([], times(ACCOUNT_LIMITS.passwordPerAddressHour - 1, 0.5))).toEqual({ ok: true });
+    expect(decide([], times(ACCOUNT_LIMITS.passwordPerAddressHour, 0.5))).toEqual({ ok: false, minutes: 31 });
   });
 
   it('gives the longest of the waits', () => {
-    expect(decide(times(5, 1), times(30, 1, 50))).toEqual({ ok: false, minutes: 11 });
+    expect(decide(times(5, 1), times(ACCOUNT_LIMITS.passwordPerAddressHour, 0.1, 50))).toEqual({ ok: false, minutes: 11 });
   });
 });
 
 describe('new accounts', () => {
   const decide = (addressSignUps: Date[], signUpsInHour = 0) => signUpDecision({ now, addressSignUps, signUpsInHour });
 
-  it('allows ten an hour from one network address', () => {
-    expect(decide(times(9, 5))).toEqual({ ok: true });
-    expect(decide(times(10, 5))).toEqual({ ok: false, reason: 'tooMany', minutes: 15 });
-    expect(decide(times(10, 5, 60))).toEqual({ ok: true });
+  it('allows thirty an hour from one network address, which a mobile network shares among many phones', () => {
+    expect(decide(times(ACCOUNT_LIMITS.signUpPerAddressHour - 1, 1))).toEqual({ ok: true });
+    expect(decide(times(ACCOUNT_LIMITS.signUpPerAddressHour, 1))).toEqual({ ok: false, reason: 'tooMany', minutes: 31 });
+    expect(decide(times(ACCOUNT_LIMITS.signUpPerAddressHour, 1, 60))).toEqual({ ok: true });
   });
 
-  it('stops new accounts for a while when Khayt gets a hundred in an hour', () => {
+  it('stops new accounts for a while when Khayt gets three hundred in an hour', () => {
     expect(decide([], ACCOUNT_LIMITS.signUpPerHour - 1)).toEqual({ ok: true });
     expect(decide([], ACCOUNT_LIMITS.signUpPerHour)).toEqual({ ok: false, reason: 'busy' });
   });

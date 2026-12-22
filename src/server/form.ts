@@ -1,9 +1,10 @@
 import 'server-only';
 import { getTranslations } from 'next-intl/server';
 import type { FormState } from '@/components/forms/state';
-import { normalizeEmail, PASSWORD, passwordProblem } from '@/domain/accounts';
+import { meantEmail, normalizeEmail, PASSWORD, passwordProblem } from '@/domain/accounts';
 import { normalizeSaudiMobile, normalizeSaudiPhone } from '@/domain/phone';
-import { NAME_MAX } from '@/domain/shop';
+import { hasWebAddress, NAME_MAX } from '@/domain/shop';
+import { ltr } from '@/i18n/text';
 
 type FormsT = Awaited<ReturnType<typeof getTranslations<'forms'>>>;
 
@@ -34,9 +35,10 @@ export class FormReader {
 
   /**
    * Trimmed text with inner runs of spaces collapsed; null when empty and optional.
-   * Multiline text keeps single line breaks and at most one empty line.
+   * Multiline text keeps single line breaks and at most one empty line. `noLink`: a person's name,
+   * which Khayt's emails greet them by, so it can't carry a web address.
    */
-  text(name: string, opts: { required?: boolean; max?: number; multiline?: boolean } = {}): string | null {
+  text(name: string, opts: { required?: boolean; max?: number; multiline?: boolean; noLink?: boolean } = {}): string | null {
     const raw = this.raw(name);
     const value = opts.multiline
       ? raw
@@ -52,6 +54,7 @@ export class FormReader {
       return null;
     }
     if (value.length > max) this.errors[name] = this.t('tooLong', { max });
+    else if (opts.noLink && hasWebAddress(value)) this.errors[name] = this.t('nameWebAddress');
     return value;
   }
 
@@ -67,8 +70,11 @@ export class FormReader {
     return mobile;
   }
 
-  /** An email address, in the form kept (lowercase); null when empty and optional. */
-  email(name: string, opts: { required?: boolean } = {}): string | null {
+  /**
+   * An email address, in the form kept (lowercase); null when empty and optional. `isNew`: one an
+   * account doesn't have yet, so a big mail service's name mistyped (gmial.com) is asked about.
+   */
+  email(name: string, opts: { required?: boolean; isNew?: boolean } = {}): string | null {
     const value = this.raw(name).trim();
     if (!value) {
       if (opts.required) this.errors[name] = this.t('required');
@@ -76,6 +82,8 @@ export class FormReader {
     }
     const email = normalizeEmail(value);
     if (!email) this.errors[name] = this.t('emailInvalid');
+    const meant = email && opts.isNew ? meantEmail(email) : null;
+    if (meant) this.errors[name] = this.t('emailMeant', { email: ltr(meant) });
     return email;
   }
 

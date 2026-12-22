@@ -1,5 +1,5 @@
 import 'server-only';
-import { EMAIL_CODE, EMAIL_CODE_TRIES, emailCodeDecision, mustConfirmEmail, resetEmailDecision, type EmailCodeDecision, type ResetEmailDecision } from '@/domain/email';
+import { CONFIRM_LATER_HOURS, EMAIL_CODE, EMAIL_CODE_TRIES, emailCodeDecision, mustConfirmEmail, resetEmailDecision, type EmailCodeDecision, type ResetEmailDecision } from '@/domain/email';
 import { checkCode, wrongToday } from '@/domain/signin';
 import type { Prisma } from '@/generated/prisma/client';
 import type { Locale } from '@/i18n/config';
@@ -27,7 +27,8 @@ const codeHash = (userId: string, email: string, code: string) => keyedHash('ema
 /*
  * The link beside the code (decision 301): the code's row id and a keyed hash of the row, the account
  * and the address. It lives and dies with its code: used once, within the code's time, voided by a
- * new code or a changed address. It confirms the address only; it never signs anyone in.
+ * new code or a changed address. It never signs anyone in, and confirms the address only for the
+ * account's own person (decision 325): in a browser signed in to the account, or with its password.
  */
 const LINK_TOKEN = /^([0-9a-f]{32})([A-Za-z0-9_-]{43})$/;
 const linkMac = (id: string, userId: string, email: string) => keyedHash('email-link', `${id}:${userId}:${email}`);
@@ -47,8 +48,21 @@ const site = () => new URL(env().APP_URL).host;
 /** Whether the account must confirm its address before it uses Khayt (decision 267). */
 export async function accountMustConfirm(userId: string): Promise<boolean> {
   if (!emailsOn() || !isUuid(userId)) return false;
-  const user = await db().user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
-  return user ? mustConfirmEmail(user, true) : false;
+  const user = await db().user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true, emailConfirmAfter: true } });
+  return user ? mustConfirmEmail(user, true, new Date()) : false;
+}
+
+/**
+ * Whether a code didn't go for a reason that is Khayt's own (its email provider refused or didn't
+ * answer, or too many emails this hour), and not the person's (their limits, their address).
+ */
+export function isKhaytsTrouble(result: SendCodeResult): boolean {
+  return !result.ok && (result.reason === 'failed' || result.reason === 'busy');
+}
+
+/** Lets an account go on without the code Khayt couldn't send: it is asked for it again a day later (decision 327). */
+export async function confirmLater(userId: string, now: Date = new Date()): Promise<void> {
+  await db().user.updateMany({ where: { id: userId, emailVerifiedAt: null }, data: { emailConfirmAfter: new Date(now.getTime() + CONFIRM_LATER_HOURS * HOUR_MS) } });
 }
 
 /** The account's codes of the last 24 hours, with the wrong codes typed for each. */
@@ -77,7 +91,7 @@ export async function confirmState(userId: string, now: Date = new Date()): Prom
   return { email: user.email, codeEndsAt: live?.expiresAt ?? null, hasPassword: user.passwordHash !== null };
 }
 
-export type SendCodeResult = { ok: true; sent: boolean } | Exclude<EmailCodeDecision, { ok: true }> | { ok: false; reason: 'failed' | 'confirmed' };
+export type SendCodeResult = { ok: true; sent: boolean } | Exclude<EmailCodeDecision, { ok: true }> | { ok: false; reason: 'failed' | 'badAddress' | 'confirmed' };
 
 /**
  * Emails a code to the account's address, within the limits. `unlessLive`: send nothing when a
@@ -134,7 +148,7 @@ export async function sendConfirmationCode(input: { userId: string; address: str
   const now = new Date();
   if (!sent.ok) {
     await db().emailCode.update({ where: { id: made.id }, data: { expiresAt: now } });
-    return { ok: false, reason: 'failed' };
+    return { ok: false, reason: sent.badAddress ? 'badAddress' : 'failed' };
   }
   // The code that went replaces the ones before it.
   await db().emailCode.updateMany({ where: { userId, id: { not: made.id }, consumedAt: null, expiresAt: { gt: now } }, data: { expiresAt: now } });
@@ -185,32 +199,52 @@ export async function confirmEmailCode(userId: string, typed: string): Promise<C
   });
 }
 
-export type ConfirmLinkResult = { ok: true; userId: string } | { ok: false };
-
-/**
- * The link in a confirmation email (decision 301): confirms the address the code went to, if the
- * code still works and the account still has that address. Once the address is confirmed, the link
- * answers the same again, so a mail scanner that opened it first changes nothing for the person.
- */
-export async function confirmEmailLink(token: string, now: Date = new Date()): Promise<ConfirmLinkResult> {
+/** The code row a link names, when its keyed hash is right: whose code it is, and the address it went to. */
+async function linkRow(token: string): Promise<{ id: string; userId: string; email: string } | null> {
   const match = LINK_TOKEN.exec(token);
-  if (!match) return { ok: false };
+  if (!match) return null;
   const hex = match[1]!;
   const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   const row = await db().emailCode.findUnique({ where: { id }, select: { userId: true, email: true } });
-  if (!row || !sameHash(match[2]!, linkMac(id, row.userId, row.email))) return { ok: false };
-  const { userId } = row;
-  return db().$transaction(async (tx): Promise<ConfirmLinkResult> => {
+  return row && sameHash(match[2]!, linkMac(id, row.userId, row.email)) ? { id, ...row } : null;
+}
+
+export type ConfirmLinkState = { state: 'open' | 'confirmed'; userId: string; email: string } | { state: 'closed' };
+
+/** What a confirmation link finds, before anything is confirmed: the account it is for, still to confirm or done already; or nothing. */
+export async function confirmLinkState(token: string, now: Date = new Date()): Promise<ConfirmLinkState> {
+  const row = await linkRow(token);
+  if (!row) return { state: 'closed' };
+  const [user, code] = await Promise.all([
+    db().user.findUnique({ where: { id: row.userId }, select: { email: true, emailVerifiedAt: true } }),
+    db().emailCode.findUnique({ where: { id: row.id }, select: { consumedAt: true, expiresAt: true, attempts: true } }),
+  ]);
+  if (user?.email !== row.email) return { state: 'closed' };
+  if (user.emailVerifiedAt) return { state: 'confirmed', userId: row.userId, email: row.email };
+  const works = code && !code.consumedAt && code.expiresAt > now && code.attempts < EMAIL_CODE.maxAttempts;
+  return works ? { state: 'open', userId: row.userId, email: row.email } : { state: 'closed' };
+}
+
+/**
+ * The link in a confirmation email (decisions 301 and 325): confirms the address the code went to,
+ * if the code still works and the account still has that address. `userId`: the account the person
+ * showed they are, signed in or with its password; the link confirms no other. Whoever only holds
+ * the email confirms nothing: it may have gone to an address typed by mistake, or by someone else.
+ */
+export async function confirmEmailLink(token: string, userId: string, now: Date = new Date()): Promise<boolean> {
+  const row = await linkRow(token);
+  if (!row || row.userId !== userId) return false;
+  return db().$transaction(async (tx): Promise<boolean> => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.emailCodeAccount}::int, hashtext(${userId}))`;
     const user = await tx.user.findUnique({ where: { id: userId }, select: { email: true, emailVerifiedAt: true } });
-    if (!user || user.email !== row.email) return { ok: false };
+    if (!user || user.email !== row.email) return false;
     // Already confirmed (by this link, its code or another): the same answer again.
-    if (user.emailVerifiedAt) return { ok: true, userId };
-    const code = await tx.emailCode.findUniqueOrThrow({ where: { id }, select: { consumedAt: true, expiresAt: true, attempts: true } });
-    if (code.consumedAt || code.expiresAt <= now || code.attempts >= EMAIL_CODE.maxAttempts) return { ok: false };
-    await tx.emailCode.update({ where: { id }, data: { consumedAt: now } });
+    if (user.emailVerifiedAt) return true;
+    const code = await tx.emailCode.findUniqueOrThrow({ where: { id: row.id }, select: { consumedAt: true, expiresAt: true, attempts: true } });
+    if (code.consumedAt || code.expiresAt <= now || code.attempts >= EMAIL_CODE.maxAttempts) return false;
+    await tx.emailCode.update({ where: { id: row.id }, data: { consumedAt: now } });
     await tx.user.update({ where: { id: userId }, data: { emailVerifiedAt: now } });
-    return { ok: true, userId };
+    return true;
   });
 }
 

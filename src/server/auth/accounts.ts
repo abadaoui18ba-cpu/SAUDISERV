@@ -1,6 +1,6 @@
 import 'server-only';
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { passwordTryDecision, RESET_LINK_MINUTES, signUpDecision, type GoogleIdentity } from '@/domain/accounts';
+import { passwordTryDecision, RESET_LINK_MINUTES, signUpDecision, type GoogleIdentity, type SignUpDecision } from '@/domain/accounts';
 import { Prisma } from '@/generated/prisma/client';
 import { db } from '../db';
 import { env } from '../env';
@@ -63,29 +63,42 @@ export type NewAccountResult =
   | { ok: false; reason: 'emailTaken' | 'busy' }
   | { ok: false; reason: 'tooMany'; minutes: number };
 
+/** Whether a new account may be made from this network address now, by the counted ones. */
+async function signUpAllowance(tx: Pick<Prisma.TransactionClient, 'authAttempt'>, addressHash: string | null, now: Date): Promise<SignUpDecision> {
+  const since = new Date(now.getTime() - HOUR_MS);
+  const addressSignUps = addressHash
+    ? await tx.authAttempt.findMany({ where: { kind: 'sign_up', addressHash, createdAt: { gt: since } }, select: { createdAt: true } })
+    : [];
+  const signUpsInHour = await tx.authAttempt.count({ where: { kind: 'sign_up', createdAt: { gt: since } } });
+  const decision = signUpDecision({ now, addressSignUps: addressSignUps.map((r) => r.createdAt), signUpsInHour });
+  if (!decision.ok && decision.reason === 'busy') console.warn(`[sign-up] ${signUpsInHour} new accounts in the last hour: no more until it slows down`);
+  return decision;
+}
+
 /**
- * A new account with an email address and a password. One at a time across Khayt, so the limits
- * (10 an hour from a network address, 100 across Khayt) count every one.
+ * Counts a new account, or a new address for one, within the limits (src/domain/accounts.ts). One
+ * at a time across Khayt, so every one counts; also when the address turns out to be taken: asking
+ * which addresses have an account is limited like signing up.
  */
+async function countSignUp(tx: Prisma.TransactionClient, addressHash: string | null): Promise<SignUpDecision> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.newAccount}::int, 0)`;
+  const decision = await signUpAllowance(tx, addressHash, new Date());
+  if (decision.ok) await tx.authAttempt.create({ data: { kind: 'sign_up', addressHash } });
+  return decision;
+}
+
+/** A new account with an email address and a password, within the limits on new accounts. */
 export async function createPasswordAccount(input: { name: string; email: string; password: string; address: string | null }): Promise<NewAccountResult> {
-  const passwordHash = await hashPassword(input.password);
   const addressHash = addressHashOf(input.address);
+  // Refused before the slow work on the password, then counted under a lock once that is done.
+  const early = await signUpAllowance(db(), addressHash, new Date());
+  if (!early.ok) return early;
+  const passwordHash = await hashPassword(input.password);
   try {
     return await db().$transaction(async (tx): Promise<NewAccountResult> => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK.newAccount}::int, 0)`;
+      const decision = await countSignUp(tx, addressHash);
+      if (!decision.ok) return decision;
       const now = new Date();
-      const since = new Date(now.getTime() - HOUR_MS);
-      const addressSignUps = addressHash
-        ? await tx.authAttempt.findMany({ where: { kind: 'sign_up', addressHash, createdAt: { gt: since } }, select: { createdAt: true } })
-        : [];
-      const signUpsInHour = await tx.authAttempt.count({ where: { kind: 'sign_up', createdAt: { gt: since } } });
-      const decision = signUpDecision({ now, addressSignUps: addressSignUps.map((r) => r.createdAt), signUpsInHour });
-      if (!decision.ok) {
-        if (decision.reason === 'busy') console.warn(`[sign-up] ${signUpsInHour} new accounts in the last hour: no more until it slows down`);
-        return decision;
-      }
-      // Counted even when the address is taken: asking which addresses have an account is limited like signing up.
-      await tx.authAttempt.create({ data: { kind: 'sign_up', addressHash } });
       if (await tx.user.findUnique({ where: { email: input.email }, select: { id: true } })) return { ok: false, reason: 'emailTaken' };
       const user = await tx.user.create({ data: { email: input.email, name: input.name, passwordHash, lastSignInAt: now }, select: { id: true } });
       return { ok: true, userId: user.id };
@@ -212,7 +225,8 @@ export async function addEmailAndPassword(session: SignedIn, input: { email: str
 export type AddressChange =
   | { ok: true }
   | { ok: false; reason: 'wrong' | 'same' | 'emailTaken' | 'confirmed' | 'noPassword' }
-  | { ok: false; reason: 'tooMany'; minutes: number };
+  /** Wrong passwords, or addresses tried, from this network address or for this account */
+  | { ok: false; reason: 'tooMany' | 'tooManyAddresses'; minutes: number };
 
 /**
  * Corrects the address of an account that hasn't confirmed it yet (decision 267), given the
@@ -231,6 +245,9 @@ export async function changeAddressToConfirm(userId: string, input: { email: str
   await clearTries(emailHash);
   try {
     return await db().$transaction(async (tx): Promise<AddressChange> => {
+      const counted = await countSignUp(tx, addressHashOf(input.address));
+      if (!counted.ok) return { ok: false, reason: 'tooManyAddresses', minutes: counted.reason === 'tooMany' ? counted.minutes : 60 };
+      if (await tx.user.findUnique({ where: { email: input.email }, select: { id: true } })) return { ok: false, reason: 'emailTaken' };
       const changed = await tx.user.updateMany({ where: { id: userId, email: user.email, emailVerifiedAt: null }, data: { email: input.email } });
       if (changed.count !== 1) return { ok: false, reason: 'confirmed' };
       await tx.emailCode.updateMany({ where: { userId, consumedAt: null, expiresAt: { gt: new Date() } }, data: { expiresAt: new Date() } });

@@ -27,13 +27,17 @@ describe('VAT registration number', () => {
   });
 });
 
-describe('a web address in a shop name', () => {
-  it('is found as a link, www, or a dotted domain in any script', () => {
-    for (const name of ['https://x.co', 'Visit www.noor', 'noor.com', 'خياط النور example.sa', 'محل.السعودية', 'NOOR.COM', 'shop.example.co'])
+describe('a web address in a name', () => {
+  it('is found as a link, www, or a dotted domain in Latin or Arabic letters', () => {
+    for (const name of ['https://x.co', 'Visit www.noor', 'noor.com', 'خياط النور example.sa', 'محل.السعودية', 'NOOR.COM', 'shop.example.co', 'Dr.Khalid win.example.com'])
       expect(hasWebAddress(name), name).toBe(true);
   });
 
   it('leaves ordinary names alone, with an abbreviation or initials', () => {
     for (const name of ['خياط النور', 'Al Noor Tailoring Co.', 'A.B Tailors', 'Noor & Sons', 'خياط 2000', 'St. Thobe']) expect(hasWebAddress(name), name).toBe(false);
+  });
+
+  it('leaves titles alone, typed without a space after their dot', () => {
+    for (const name of ['د.محمد العتيبي', 'م.خالد', 'أ.سعود', 'Dr.Khalid', 'Eng.Omar Ali', 'خياط د.سالم']) expect(hasWebAddress(name), name).toBe(false);
   });
 });

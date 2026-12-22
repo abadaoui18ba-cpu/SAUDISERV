@@ -3,8 +3,9 @@
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useActionState, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { IDLE, type FormAction } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import type { FigureLabel } from '@/components/thobe/compose';
 import { lookOf } from '@/components/thobe/spec';
 import { CLOSE_UPS, ThobeFigure } from '@/components/thobe/ThobeFigure';
@@ -121,7 +122,7 @@ export function StudioEditor(props: Props) {
   const ids = useId();
   const formId = `${ids}-design`;
 
-  const [state, formAction, pending] = useActionState(save, IDLE);
+  const [state, formAction, pending] = useServerAction(save, IDLE);
   const [spec, setSpec] = useState(initialSpec);
   const [hexText, setHexText] = useState(isCustomColour(initialSpec.colour) ? initialSpec.colour : '');
   const [cardColour, setCardColour] = useState(isCustomColour(initialSpec.colour) ? null : initialSpec.colour);

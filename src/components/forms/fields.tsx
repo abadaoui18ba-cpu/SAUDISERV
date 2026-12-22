@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { buttonClass, type ButtonSize, type ButtonVariant } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { useActionForm } from './ActionForm';
@@ -85,7 +85,9 @@ export function TextField({ name, label, hint, optional, defaultValue, className
 
 /**
  * A password, with a button that shows what was typed (easy to mistype on a phone). The server
- * never sends a password back, so a refused form shows this field empty.
+ * never sends a password back: when the form is refused for something else, or gets no answer, the
+ * page puts back what was typed from its own memory (decision 326). A password that is itself
+ * refused, or an account's own when what the server refused may be it, is typed again.
  */
 export function PasswordField({
   name,
@@ -100,15 +102,28 @@ export function PasswordField({
 >) {
   const t = useTranslations('forms');
   const f = useField(name);
+  const { state, passwords } = useActionForm();
+  const field = useRef<HTMLInputElement>(null);
   const [shown, setShown] = useState(false);
+
+  // After React has emptied the form for its answer, before the page is painted.
+  useLayoutEffect(() => {
+    const typed = passwords?.current.get(name);
+    if (state.status !== 'error' || !typed || !field.current) return;
+    const others = Object.keys(state.errors ?? {}).some((e) => e !== name);
+    if (state.unanswered || (!state.errors?.[name] && (autoComplete === 'new-password' || others))) field.current.value = typed;
+  }, [state, passwords, name, autoComplete]);
+
   return (
     <div className={`flex flex-col gap-1 ${className ?? ''}`}>
       <Label htmlFor={f.id} label={label} />
       {/* Typed left to right, like the email address above it; the button sits at the field's end. */}
       <div className="relative" dir="ltr">
         <input
+          ref={field}
           id={f.id}
           name={name}
+          data-password=""
           type={shown ? 'text' : 'password'}
           autoComplete={autoComplete}
           autoCapitalize="none"

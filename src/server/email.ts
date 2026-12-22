@@ -20,8 +20,11 @@ export interface OutgoingEmail {
 export type EmailOutcome =
   /** ref: the provider's id for the email */
   | { ok: true; ref: string }
-  /** retry: a passing problem (the network, a rate limit, the provider's own) that may not happen again */
-  | { ok: false; error: string; retry: boolean };
+  /**
+   * retry: a passing problem (the network, a rate limit, the provider's own) that may not happen
+   * again. badAddress: the provider refuses this address, whatever Khayt does.
+   */
+  | { ok: false; error: string; retry: boolean; badAddress?: true };
 
 export interface EmailDriver {
   readonly name: string;
@@ -83,7 +86,10 @@ export function resendDriver(settings: { apiKey: string; from: string; replyTo?:
       const name = typeof body?.name === 'string' ? body.name : 'error';
       const message = typeof body?.message === 'string' ? `: ${body.message.slice(0, 200)}` : '';
       // 429: a rate limit or a quota; 5xx: Resend's own trouble. Anything else needs a change of settings.
-      return { ok: false, error: `${response.status} ${name}${message}`, retry: response.status === 429 || response.status >= 500 };
+      const error = `${response.status} ${name}${message}`;
+      // 422 with nothing wrong in what Khayt's own settings fill in: the address people typed.
+      if (response.status === 422 && /`?\bto\b`? field|recipient/i.test(message)) return { ok: false, error, retry: false, badAddress: true };
+      return { ok: false, error, retry: response.status === 429 || response.status >= 500 };
     },
   };
 }

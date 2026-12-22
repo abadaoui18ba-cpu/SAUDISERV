@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { checkCode } from './signin';
-import { confirmPath, EMAIL_CODE, EMAIL_CODE_TRIES, emailCodeDecision, mustConfirmEmail, RESET_EMAIL, resetEmailDecision } from './email';
+import { CONFIRM_LATER_HOURS, confirmPath, EMAIL_CODE, EMAIL_CODE_TRIES, emailCodeDecision, mustConfirmEmail, RESET_EMAIL, resetEmailDecision } from './email';
 
 const now = new Date('2026-12-21T12:00:00Z');
 const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000);
@@ -13,18 +13,25 @@ const TOKEN = 'a'.repeat(43);
 
 describe('who must confirm an email address', () => {
   const confirmed = new Date('2026-12-20T10:00:00Z');
+  const unconfirmed = { email: 'owner@example.com', emailVerifiedAt: null, emailConfirmAfter: null };
 
   it('is an account with an address nobody confirmed, while Khayt sends emails', () => {
-    expect(mustConfirmEmail({ email: 'owner@example.com', emailVerifiedAt: null }, true)).toBe(true);
+    expect(mustConfirmEmail(unconfirmed, true, now)).toBe(true);
   });
 
   it('is nobody while Khayt sends no emails: there would be no way to confirm', () => {
-    expect(mustConfirmEmail({ email: 'owner@example.com', emailVerifiedAt: null }, false)).toBe(false);
+    expect(mustConfirmEmail(unconfirmed, false, now)).toBe(false);
   });
 
   it('is not an account whose address was confirmed, or one with a mobile number only', () => {
-    expect(mustConfirmEmail({ email: 'owner@example.com', emailVerifiedAt: confirmed }, true)).toBe(false);
-    expect(mustConfirmEmail({ email: null, emailVerifiedAt: null }, true)).toBe(false);
+    expect(mustConfirmEmail({ ...unconfirmed, emailVerifiedAt: confirmed }, true, now)).toBe(false);
+    expect(mustConfirmEmail({ ...unconfirmed, email: null }, true, now)).toBe(false);
+  });
+
+  it('waits a day when Khayt couldn’t email the code', () => {
+    const later = new Date(now.getTime() + CONFIRM_LATER_HOURS * HOUR * 1000);
+    expect(mustConfirmEmail({ ...unconfirmed, emailConfirmAfter: later }, true, now)).toBe(false);
+    expect(mustConfirmEmail({ ...unconfirmed, emailConfirmAfter: later }, true, later)).toBe(true);
   });
 });
 

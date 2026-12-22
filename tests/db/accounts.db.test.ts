@@ -478,6 +478,13 @@ describe('sign-up', () => {
     expect(both.filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'tooManyShops' }]);
   });
 
+  it('makes shops for many people at the same moment, each on one database connection', async () => {
+    const owners = await Promise.all(Array.from({ length: 40 }, () => signIn(newMobile())));
+    const made = await Promise.all(owners.map((owner, n) => createShop(owner, { shopNameAr: `محل الزحام ${n}`, shopNameEn: null, ownerNameAr: 'المالك' })));
+    await dropShops(made.flatMap((r) => (r.ok ? [r.tenantId] : [])));
+    expect(made.filter((r) => r.ok)).toHaveLength(owners.length);
+  });
+
   it('refuses a web address in a shop’s name, which goes into text messages', async () => {
     const owner = await signIn(newMobile());
     const named = (shopNameAr: string, shopNameEn: string | null) => createShop(owner, { shopNameAr, shopNameEn, ownerNameAr: 'المالك' });

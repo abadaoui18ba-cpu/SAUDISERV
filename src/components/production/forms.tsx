@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, Fragment, use, useActionState, useEffect, useId, useRef, type ReactNode } from 'react';
+import { createContext, Fragment, use, useEffect, useId, useRef, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import { IDLE, type FormAction, type FormState } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import { buttonClass, iconButtonClass, type ButtonSize, type ButtonVariant } from '@/components/ui/Button';
 import { Icon, type IconName } from '@/components/ui/Icon';
 
@@ -24,7 +25,7 @@ const SharedContext = createContext<Shared | null>(null);
 const FormKey = createContext('');
 
 export function ProductionForms({ action, children }: { action: FormAction; children: ReactNode }) {
-  const [state, dispatch] = useActionState(action, IDLE);
+  const [state, dispatch] = useServerAction(action, IDLE);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
