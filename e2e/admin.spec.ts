@@ -3,10 +3,11 @@
  * it; an admin finds a new shop by its owner's address, keeps a note on it, pauses it (its team
  * can't open it, and the page for choosing a shop says why) and resumes it, and downloads the list;
  * signs an account out everywhere, turns it off (signing in says so) and on again; and finds all of
- * it in Khayt's own record. In Arabic and English, on a computer and a 390 px phone.
+ * it in Khayt's own record; and is told on the first page when a part of the server has stopped. In
+ * Arabic and English, on a computer and a 390 px phone.
  */
 import type { BrowserContext, TestInfo } from '@playwright/test';
-import { testEmail } from './support/db';
+import { asOwner, testEmail } from './support/db';
 import { expectNoSidewaysScroll, signInAsAdmin, signInWithPassword, signUpWithEmailAccount } from './support/flows';
 import { expect, test } from './support/test';
 
@@ -214,4 +215,42 @@ test('an admin signs an account out everywhere, turns it off and on again, and f
   await expect(page.getByRole('button', { name: 'Sign out everywhere' })).toBeVisible();
   await expectNoSidewaysScroll(page);
   await theirs.close();
+});
+
+test('the console says when a part of the server has stopped, first on the page, with what to do', async ({ page, baseURL }, info) => {
+  // One computer's worth: both sizes read the same signs of life.
+  test.skip(info.project.name !== 'desktop');
+  const lastBackup = async (ago: string | null) => {
+    await asOwner((c) => c.query("DELETE FROM system_beats WHERE name = 'backup'"));
+    if (ago) await asOwner((c) => c.query("INSERT INTO system_beats (name, at) VALUES ('backup', now() - $1::interval)", [ago]));
+  };
+  const was = (await asOwner((c) => c.query<{ at: Date }>("SELECT at FROM system_beats WHERE name = 'backup'"))).rows[0];
+  await signInAsAdmin(page.context(), baseURL, info);
+  const server = page.getByRole('region', { name: 'الخادم' });
+  const backup = server.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'النسخة الاحتياطية' }) });
+  const regions = page.getByRole('main').getByRole('region');
+  try {
+    await lastBackup('3 days');
+    await page.goto('/admin');
+    await expect(regions.first()).toHaveAccessibleName('الخادم');
+    await expect(server.getByText('توقف شيء لا يراه أحد.')).toBeVisible();
+    await expect(backup.getByText('متأخرة', { exact: true })).toBeVisible();
+    await expect(backup.locator('code')).toContainText('tools pnpm -s backup');
+    await expect(backup.getByRole('button', { name: 'نسخ' })).toBeVisible();
+    // The worker and the storage run beside this copy.
+    await expect(server.getByRole('listitem').filter({ hasText: 'مخزن الملفات يستجيب.' })).toBeVisible();
+    await expect(server.getByRole('listitem').filter({ hasText: 'آخر إشارة منه' })).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expectNoSidewaysScroll(page);
+
+    await lastBackup('2 hours');
+    await page.reload();
+    await expect(regions.first()).not.toHaveAccessibleName('الخادم');
+    await expect(backup.getByText('آخر نسخة:')).toBeVisible();
+    await expect(backup.locator('code')).toHaveCount(0);
+  } finally {
+    await lastBackup(null);
+    if (was) await asOwner((c) => c.query("INSERT INTO system_beats (name, at) VALUES ('backup', $1)", [was.at]));
+  }
 });

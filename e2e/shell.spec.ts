@@ -14,6 +14,16 @@ test.describe('signed out', () => {
     expect(res.headers()['cache-control']).toBe('no-store');
     expect(await res.json()).toEqual({ ok: true });
   });
+
+  test('tells a monitoring service which parts of the server work', async ({ request }) => {
+    const res = await request.get('/api/health/all');
+    expect(res.headers()['cache-control']).toBe('no-store');
+    const { ok, down } = (await res.json()) as { ok: boolean; down: string[] };
+    expect(res.status()).toBe(ok ? 200 : 503);
+    expect(ok).toBe(down.length === 0);
+    // The storage, the worker and the database run beside this copy; nobody backs it up, and its disk is the tests' machine's.
+    expect(down.filter((part) => !['backup', 'disk'].includes(part))).toEqual([]);
+  });
 });
 
 test.describe('signed in as the demo owner', () => {

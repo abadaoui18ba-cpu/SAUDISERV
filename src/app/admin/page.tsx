@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { NeedsCard } from '@/components/admin/NeedsCard';
+import { ServerCard } from '@/components/admin/ServerCard';
 import { ShopTable } from '@/components/admin/ShopTable';
 import { contactOf } from '@/components/admin/text';
 import { countText, percentOf } from '@/components/leads/text';
@@ -9,12 +10,15 @@ import { Card } from '@/components/ui/Card';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { lastUsed } from '@/domain/admin';
+import { partsDown } from '@/domain/health';
 import { formatDate } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import { missingNeeds } from '@/server/admin/needs';
 import { adminOverview } from '@/server/admin/overview';
 import type { AdminShop } from '@/server/admin/shops';
 import { requireAdmin } from '@/server/admins';
+import { env } from '@/server/env';
+import { signsOfLife } from '@/server/health';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('admin.overview'))('title') };
@@ -64,12 +68,15 @@ async function CallList({ title, hint, shops, when, all }: { title: string; hint
 /**
  * The console's first page (decision 280): what Khayt still needs before shops can pay (decision
  * 366), its shops, their subscriptions and accounts in figures, how far the shops made in the last
- * 30 days got, the shops to call, and the newest shops. Khayt's demo shop is left out of the figures.
+ * 30 days got, the shops to call, the newest shops, and the server's own parts (371): those come
+ * first when one has stopped. Khayt's demo shop is left out of the figures.
  */
 export default async function AdminOverviewPage() {
   await requireAdmin();
   const now = new Date();
-  const [t, o, needs] = await Promise.all([getTranslations('admin'), adminOverview(now), missingNeeds()]);
+  const [t, o, signs] = await Promise.all([getTranslations('admin'), adminOverview(now), signsOfLife()]);
+  const needs = await missingNeeds(signs.beats, now);
+  const down = partsDown(signs, now);
   const funnel = (['made', 'customer', 'order', 'invoice'] as const).map((step) => {
     const count = { made: o.activation.shops, customer: o.activation.customers, order: o.activation.orders, invoice: o.activation.invoices }[step];
     return { step, count, percent: percentOf(count, o.activation.shops) };
@@ -78,7 +85,8 @@ export default async function AdminOverviewPage() {
   return (
     <>
       <PageHeader title={t('overview.title')} subtitle={t('overview.lead')} />
-      <NeedsCard needs={needs} />
+      {down.length ? <ServerCard signs={signs} down={down} /> : null}
+      <NeedsCard needs={needs} healthUrl={`${env().APP_URL}/api/health/all`} />
 
       <KpiList label={t('overview.kpis.label')}>
         <Kpi label={t('overview.kpis.shops')} value={countText(o.shops)} sub={t('overview.kpis.shopsSub', { count: countText(o.newShops) })} href="/admin/shops" />
@@ -171,6 +179,7 @@ export default async function AdminOverviewPage() {
       }>
         {o.newest.length === 0 ? <p className="m-0 text-muted">{t('overview.newest.empty')}</p> : <ShopTable rows={o.newest} label={t('overview.newest.title')} now={now} />}
       </Card>
+      {down.length ? null : <ServerCard signs={signs} down={down} />}
     </>
   );
 }

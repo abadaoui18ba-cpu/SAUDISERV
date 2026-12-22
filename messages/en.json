@@ -3633,7 +3633,7 @@
       "lead": "Khayt’s shops and accounts today. Figures only: what a shop holds stays the shop’s.",
       "needs": {
         "title": "Still to set up",
-        "lead": "Until these are done, a shop whose free days end can’t pay you, or someone who is stuck can’t reach you.",
+        "lead": "Khayt works without these, but a shop can’t pay you, someone who is stuck can’t reach you, or nobody tells you when something stops.",
         "contact": {
           "title": "How to reach you",
           "why": "There is no email address or WhatsApp number, so a locked or paused shop, or someone who can’t sign in, has nowhere to write.",
@@ -3652,6 +3652,41 @@
         "emails": {
           "title": "Khayt’s emails",
           "why": "Khayt sends no emails: nobody confirms their address, and whoever forgets their password must ask you for a link. With your Resend key ready, run this on the server:"
+        },
+        "watch": {
+          "title": "Being told when Khayt stops",
+          "why": "If the server goes off, the disk fills or a backup fails, nobody tells you. A service that watches websites does, by email: make an account at one, and give it this address to check every few minutes:"
+        }
+      },
+      "server": {
+        "title": "The server",
+        "stopped": "Something nobody sees has stopped. Do what is written beside it, in the server’s terminal, as soon as you can.",
+        "state": {
+          "down": "Stopped",
+          "low": "Nearly full",
+          "late": "Late"
+        },
+        "storage": {
+          "title": "Files",
+          "up": "The file storage answers.",
+          "down": "The file storage doesn’t answer: logos, signatures and design pictures don’t open, and no new one is saved. Start it again:"
+        },
+        "worker": {
+          "title": "Messages and night work",
+          "up": "Its last sign of life: {time}.",
+          "down": "No sign of life since {time}: what it sends waits, and old data isn’t deleted at night. Start it again:"
+        },
+        "disk": {
+          "title": "Disk",
+          "up": "{free} GB free of {total} GB.",
+          "unknown": "Its free space can’t be read.",
+          "down": "Only {free} GB is free of {total} GB, and Khayt stops when it is full. Remove what earlier updates left:"
+        },
+        "backup": {
+          "title": "Backup",
+          "up": "The last one: {time}, on this server. Keep a copy elsewhere too.",
+          "none": "None recorded yet. One is made every night.",
+          "down": "None since {time}. Make one now, and read why the nightly one failed:"
         }
       },
       "kpis": {

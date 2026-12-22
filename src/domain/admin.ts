@@ -50,9 +50,9 @@ export function isAdminAction(value: unknown): value is AdminAction {
 /**
  * What Khayt needs before a shop can subscribe by itself and someone who is stuck can go on
  * (decision 366), in the order to do it: a contact, the bank account, a plan with a price on the
- * subscription page, and Khayt's emails.
+ * subscription page, Khayt's emails, and someone outside who sees when it stops (decision 371).
  */
-export const KHAYT_NEEDS = ['contact', 'bank', 'plan', 'emails'] as const;
+export const KHAYT_NEEDS = ['contact', 'bank', 'plan', 'emails', 'watch'] as const;
 export type KhaytNeed = (typeof KHAYT_NEEDS)[number];
 
 /** Which of them are still missing, in that order; none once Khayt is ready. */
@@ -62,12 +62,15 @@ export function khaytNeeds(has: {
   /** The plans shops see */
   shownPrices: readonly { month: number | null; year: number | null }[];
   emails: boolean;
+  /** A service outside the server asks whether Khayt works (src/domain/health.ts) */
+  watched: boolean;
 }): KhaytNeed[] {
   const done: Record<KhaytNeed, boolean> = {
     contact: has.contact.email !== null || has.contact.whatsapp !== null,
     bank: has.iban !== null,
     plan: has.shownPrices.some((p) => p.month !== null || p.year !== null),
     emails: has.emails,
+    watch: has.watched,
   };
   return KHAYT_NEEDS.filter((need) => !done[need]);
 }

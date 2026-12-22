@@ -625,10 +625,10 @@ describe('Khayt’s subscription settings', () => {
     const admin = await newAdmin();
     await saveSubscriptionSettings(admin, NO_SETTINGS);
     // A plan with a price is there (anyPlan), whatever else this database has.
-    expect(await missingNeeds()).toEqual(expect.arrayContaining(['bank']));
-    expect(await missingNeeds()).not.toContain('plan');
+    expect(await missingNeeds({})).toEqual(expect.arrayContaining(['bank']));
+    expect(await missingNeeds({})).not.toContain('plan');
     await saveSubscriptionSettings(admin, { ...NO_SETTINGS, iban: 'SA0380000000608010167519', whatsapp: '+966509000002' });
-    const left = await missingNeeds();
+    const left = await missingNeeds({});
     expect(left).not.toContain('bank');
     expect(left).not.toContain('contact');
   });

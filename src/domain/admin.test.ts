@@ -275,14 +275,15 @@ describe('a note or a reason', () => {
 });
 
 describe('what Khayt still needs before shops can pay', () => {
-  const nothing = { contact: { email: null, whatsapp: null }, iban: null, shownPrices: [], emails: false };
-  const ready = { contact: { email: 'help@example.com', whatsapp: null }, iban: 'SA0380000000608010167519', shownPrices: [{ month: 19_900, year: null }], emails: true };
+  const nothing = { contact: { email: null, whatsapp: null }, iban: null, shownPrices: [], emails: false, watched: false };
+  const ready = { contact: { email: 'help@example.com', whatsapp: null }, iban: 'SA0380000000608010167519', shownPrices: [{ month: 19_900, year: null }], emails: true, watched: true };
 
   it('lists what is missing, in the order to do it, and nothing once it is all there', () => {
-    expect(khaytNeeds(nothing)).toEqual(['contact', 'bank', 'plan', 'emails']);
+    expect(khaytNeeds(nothing)).toEqual(['contact', 'bank', 'plan', 'emails', 'watch']);
     expect(khaytNeeds(ready)).toEqual([]);
     expect(khaytNeeds({ ...ready, iban: null })).toEqual(['bank']);
     expect(khaytNeeds({ ...ready, emails: false })).toEqual(['emails']);
+    expect(khaytNeeds({ ...ready, watched: false })).toEqual(['watch']);
   });
 
   it('takes a WhatsApp number as a contact, and only a shown plan with a price as a price', () => {

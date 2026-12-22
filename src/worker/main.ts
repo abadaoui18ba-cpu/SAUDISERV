@@ -2,7 +2,7 @@
  * The worker: runs queued jobs outside web requests. It sends customer messages
  * (src/server/sending.ts) and, every night, deletes expired sign-in data and applies the
  * retention rule (src/server/retention.ts), to the shops and to the visits (src/server/tracking.ts).
- * Start it with `pnpm worker`.
+ * Every minute it shows that it works (src/server/health.ts). Start it with `pnpm worker`.
  */
 import 'dotenv/config';
 import { createServer } from 'node:http';
@@ -10,6 +10,7 @@ import { PgBoss } from 'pg-boss';
 import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { settleForHand } from '@/server/by-hand';
 import { env } from '@/server/env';
+import { beat } from '@/server/health';
 import { MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS, QUEUE_SCHEMA, type MessageJob } from '@/server/queue';
 import { applyRetention } from '@/server/retention';
 import { dispatchMessage, MessageBusyError } from '@/server/sending';
@@ -19,6 +20,9 @@ import { forgetOldVisits } from '@/server/tracking';
 const AUTH_CLEANUP = { queue: 'auth-cleanup', cron: '17 3 * * *', tz: 'Asia/Riyadh' } as const;
 /** Every night at 03:47 Riyadh time, when the shops are closed. */
 const RETENTION = { queue: 'retention', cron: '47 3 * * *', tz: 'Asia/Riyadh' } as const;
+
+/** Every minute, a sign of life. A job like the others: it shows that the queue and its schedule work, not only the program. */
+const ALIVE = { queue: 'alive', cron: '* * * * *', options: { retryLimit: 0, expireInSeconds: 60, retentionSeconds: 120, deleteAfterSeconds: 3600 } } as const;
 
 /** Messages sent at once by this worker. */
 const MESSAGE_CONCURRENCY = 4;
@@ -43,6 +47,10 @@ async function main() {
     const visits = await forgetOldVisits();
     console.log('[worker] retention of visits', visits);
   });
+
+  await boss.createQueue(ALIVE.queue, ALIVE.options);
+  await boss.schedule(ALIVE.queue, ALIVE.cron);
+  await boss.work(ALIVE.queue, async () => beat('worker'));
 
   const settled = await settleForHand();
   if (settled.unsent || settled.waiting) console.log('[worker] messages the shops send themselves', settled);
@@ -72,6 +80,7 @@ async function main() {
         res.writeHead(ok ? 200 : 404, { 'content-type': 'text/plain' }).end(ok ? 'ok' : 'not found');
       }).listen(port)
     : null;
+  await beat('worker');
   console.log('[worker] ready');
 
   const stop = async (signal: string) => {

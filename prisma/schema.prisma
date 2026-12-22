@@ -1513,6 +1513,15 @@ model SubscriptionSettings {
   @@map("subscription_settings")
 }
 
+/// When the parts of Khayt that nobody sees last showed that they work (decision 371; src/domain/health.ts).
+model SystemBeat {
+  /// "worker" (each minute), "backup" (once made), "watched" (someone outside asked), "counting" (when the table was made)
+  name String   @id
+  at   DateTime @db.Timestamptz(3)
+
+  @@map("system_beats")
+}
+
 /// A plan Khayt sells (decisions 312 to 314; src/domain/packs.ts). Khayt's own: read only by
 /// src/server/subscription.ts, written only by src/server/admin/subscription.ts, never deleted.
 model Pack {
