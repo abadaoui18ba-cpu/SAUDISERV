@@ -100,8 +100,9 @@ export function testPeople() {
     };
   }
 
-  async function newShop(account: Account, name = 'محل الاختبار'): Promise<string> {
-    const created = await createShop(account, { shopNameAr: name, shopNameEn: 'Test shop', ownerNameAr: 'المالك' });
+  /** `ownerMobile`: the number typed on the form, the account's own unless a test says otherwise. */
+  async function newShop(account: Account, name = 'محل الاختبار', ownerMobile = account.mobile ?? newMobile()): Promise<string> {
+    const created = await createShop(account, { shopNameAr: name, shopNameEn: 'Test shop', ownerNameAr: 'المالك', ownerMobile });
     if (!created.ok) throw new Error(created.reason);
     tenants.push(created.tenantId);
     return created.tenantId;

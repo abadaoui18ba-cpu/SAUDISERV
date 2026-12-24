@@ -14,6 +14,11 @@ export interface NewShopInput {
   shopNameAr: string;
   shopNameEn: string | null;
   ownerNameAr: string;
+  /**
+   * How Khayt's team reaches the owner (decision 376), in E.164. Nobody checked it, so it is never
+   * their account's: only their contact number in the shop. Null from a page older than the field.
+   */
+  ownerMobile: string | null;
 }
 
 /** A shop name that carries a web address (src/domain/shop.ts), and which of the two. */
@@ -41,12 +46,12 @@ async function shopsOwned(tx: TenantDb, userId: string): Promise<number> {
 
 /**
  * Sign-up: a new shop with its first branch (a showroom) and the person as its owner.
- * `account` is the verified account from the session. One at a time per person: the lock is
+ * `account` is the one just made, or the session's. One at a time per person: the lock is
  * held until the new shop is in, so a second sign-up at the same moment counts it. All on one
  * database connection: one that held a connection while asking for another could, with many at
  * once, leave none for anybody.
  */
-export async function createShop(account: { userId: string; mobile: string | null }, input: NewShopInput): Promise<CreateShopResult> {
+export async function createShop(account: { userId: string }, input: NewShopInput): Promise<CreateShopResult> {
   const link = webAddressIn(input.shopNameAr, input.shopNameEn);
   if (link) return link;
   const tenantId = uuidv7();
@@ -58,7 +63,7 @@ export async function createShop(account: { userId: string; mobile: string | nul
     await tx.tenant.create({ data: { nameAr: input.shopNameAr, nameEn: input.shopNameEn, createdAt: now, trialStartsAt: now, trialEndsAt: trialEndsFrom(now) } });
     const branch = await tx.branch.create({ data: { ...FIRST_BRANCH } });
     const owner = await tx.staff.create({
-      data: { branchId: branch.id, nameAr: input.ownerNameAr, mobile: account.mobile, role: 'owner', userId: account.userId },
+      data: { branchId: branch.id, nameAr: input.ownerNameAr, mobile: input.ownerMobile, role: 'owner', userId: account.userId },
     });
     await audit(tx, {
       actorId: owner.id,

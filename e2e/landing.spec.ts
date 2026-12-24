@@ -177,7 +177,7 @@ test('creating a shop starts on the page, with the account and the shop’s name
   await start.getByLabel('البريد الإلكتروني').fill('salem@');
   await start.getByRole('button', { name: 'أنشئ الحساب' }).click();
   await expect(start.getByText('اكتب بريداً إلكترونياً صحيحاً، مثل name@example.com.')).toBeVisible();
-  await expect(start.getByText('هذه الخانة مطلوبة.')).toHaveCount(3);
+  await expect(start.getByText('هذه الخانة مطلوبة.')).toHaveCount(4);
   await expect(start.getByLabel('البريد الإلكتروني')).toHaveValue('salem@');
   await expect(page).toHaveURL(/\/#start$/);
   // Or Google's account, when Google sign-in is set up (as for these tests).

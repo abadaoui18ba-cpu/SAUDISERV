@@ -1,5 +1,5 @@
 import { expect, test } from './support/test';
-import { codeIn, confirmLinkIn, emailsTo, lastEmail, lastText, passwordLinkIn, resetLink, savedPreferences, testEmail, testMobile, textsTo, unconfirm } from './support/db';
+import { asOwner, codeIn, confirmLinkIn, emailsTo, lastEmail, lastText, passwordLinkIn, resetLink, savedPreferences, testEmail, testMobile, textsTo, unconfirm } from './support/db';
 import { arabicDigits, expectNoSidewaysScroll, openNewShop, signInOnAnotherDevice, signInWithPassword, signOut, signUpNewShop, signUpWithEmailAccount } from './support/flows';
 
 // Each test below starts its own shop with a new number or email address, through the real screens.
@@ -17,8 +17,9 @@ test.describe('signed out', () => {
   });
 });
 
-test('a new shop signs up with a name, the shop’s name, an email address and a password, then signs in with them', async ({ page }, info) => {
+test('a new shop signs up with a name, the shop’s name, a mobile number, an email address and a password, then signs in with them', async ({ page }, info) => {
   const account = { name: 'سالم', email: testEmail(info.workerIndex), password: `حرير-${info.workerIndex}-kh2026` };
+  const mobile = testMobile(info.workerIndex);
 
   await page.goto('/sign-in');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('الدخول');
@@ -27,22 +28,27 @@ test('a new shop signs up with a name, the shop’s name, an email address and a
   await expect(page).toHaveURL(/\/sign-up$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('أنشئ حساب محلك');
   await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
-  await expect(page.getByText('هذه الخانة مطلوبة.')).toHaveCount(4);
+  await expect(page.getByText('هذه الخانة مطلوبة.')).toHaveCount(5);
   await expectNoSidewaysScroll(page);
 
   const password = page.getByLabel('كلمة المرور', { exact: true });
   await page.getByLabel('الاسم الكامل').fill(account.name);
   await page.getByLabel('اسم المحل').fill('خياط التجربة');
+  await page.getByLabel('رقم الجوال').fill('0551234');
   await page.getByLabel('البريد الإلكتروني').fill('salem@');
   await password.fill('12345678');
   await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page.getByText('رقم جوال سعودي من 10 أرقام يبدأ بـ 05.')).toBeVisible();
   await expect(page.getByText('اكتب بريداً إلكترونياً صحيحاً، مثل name@example.com.')).toBeVisible();
   await expect(page.getByText('كلمة المرور هذه من الأكثر استخداماً، فيسهل تخمينها. اختر غيرها.')).toBeVisible();
   // What was typed comes back, but not a password that is itself refused.
   await expect(page.getByLabel('الاسم الكامل')).toHaveValue(account.name);
+  await expect(page.getByLabel('رقم الجوال')).toHaveValue('0551234');
   await expect(page.getByLabel('البريد الإلكتروني')).toHaveValue('salem@');
   await expect(password).toHaveValue('');
 
+  // The number typed on an Arabic keyboard.
+  await page.getByLabel('رقم الجوال').fill(arabicDigits(mobile.local));
   // A big mail service's name mistyped: the page asks, and keeps the password, which was fine (decisions 326 and 329).
   await password.fill(account.password);
   await page.getByLabel('البريد الإلكتروني').fill('salem@gmial.com');
@@ -116,6 +122,12 @@ test('a new shop signs up with a name, the shop’s name, an email address and a
   await page.goto('/settings/branches');
   await expect(page.getByRole('heading', { level: 2, name: 'الفرع الرئيسي' })).toBeVisible();
 
+  // The number is kept as the owner's contact, theirs to change under Team, and nothing was sent to it (decision 376).
+  await page.goto('/settings/team');
+  await page.getByRole('main').getByRole('link', { name: account.name }).click();
+  await expect(page.getByLabel('رقم الجوال')).toHaveValue(mobile.local.replace(/^(\d{3})(\d{3})/, '$1 $2 '));
+  expect(await textsTo(mobile.e164)).toBe(0);
+
   await page.goto('/account');
   const details = page.getByRole('region', { name: 'الحساب' });
   await expect(details).toContainText(account.email);
@@ -130,6 +142,7 @@ test('a new shop signs up with a name, the shop’s name, an email address and a
   await page.goto('/sign-up');
   await page.getByLabel('الاسم الكامل').fill('آخر');
   await page.getByLabel('اسم المحل').fill('محل آخر');
+  await page.getByLabel('رقم الجوال').fill(mobile.local);
   await page.getByLabel('البريد الإلكتروني').fill(account.email);
   await page.getByLabel('كلمة المرور', { exact: true }).fill('another long password');
   await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
@@ -311,11 +324,27 @@ test('the button in a confirmation email asks for the password on another device
   await expect(page).toHaveURL(/\/sign-in$/);
 });
 
+test('a sign-up page opened before the update that asks for the number still makes the shop, without one', async ({ page }, info) => {
+  const account = { name: 'ماجد', email: testEmail(info.workerIndex), password: `قماش-${info.workerIndex}-kh2026` };
+  await page.goto('/sign-up');
+  // The page as it was before that update (decisions 370 and 376).
+  await page.locator('input[name="mobile"]').evaluate((field) => field.remove());
+  await page.getByLabel('الاسم الكامل').fill(account.name);
+  await page.getByLabel('اسم المحل').fill('خياط الصفحة القديمة');
+  await page.getByLabel('البريد الإلكتروني').fill(account.email);
+  await page.getByLabel('كلمة المرور', { exact: true }).fill(account.password);
+  await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(page).toHaveURL(/\/confirm\?next=%2Fwelcome$/);
+  const { rows } = await asOwner((c) => c.query<{ mobile: string | null }>('SELECT s.mobile FROM staff s JOIN users u ON u.id = s.user_id WHERE u.email = $1', [account.email]));
+  expect(rows).toEqual([{ mobile: null }]);
+});
+
 test('a new owner who leaves before confirming finds the welcome page another day, with the email’s button or the code', async ({ page, browser, csp }, info) => {
   const account = { name: 'هدى', email: testEmail(info.workerIndex), password: `حبر-${info.workerIndex}-kh2026` };
   await page.goto('/sign-up');
   await page.getByLabel('الاسم الكامل').fill(account.name);
   await page.getByLabel('اسم المحل').fill('خياط العودة');
+  await page.getByLabel('رقم الجوال').fill(testMobile(info.workerIndex).local);
   await page.getByLabel('البريد الإلكتروني').fill(account.email);
   await page.getByLabel('كلمة المرور', { exact: true }).fill(account.password);
   await page.getByRole('button', { name: 'أنشئ الحساب' }).click();
@@ -345,8 +374,10 @@ test('a form keeps what was typed when the connection drops, and goes through on
   const account = { name: 'عادل', email: testEmail(info.workerIndex), password: `خيط-${info.workerIndex}-kh2026` };
   await page.goto('/sign-up');
   const password = page.getByLabel('كلمة المرور', { exact: true });
+  const mobile = testMobile(info.workerIndex);
   await page.getByLabel('الاسم الكامل').fill(account.name);
   await page.getByLabel('اسم المحل').fill('خياط الانقطاع');
+  await page.getByLabel('رقم الجوال').fill(mobile.local);
   await page.getByLabel('البريد الإلكتروني').fill(account.email);
   await password.fill(account.password);
   await context.setOffline(true);
@@ -354,6 +385,7 @@ test('a form keeps what was typed when the connection drops, and goes through on
   await expect(page.locator('[data-form-message]')).toHaveText('انقطع الاتصال قبل وصول الرد. ما كتبته ما زال هنا: تأكد من الإنترنت ثم اضغط الزر مرة أخرى.');
   await expect(page.getByLabel('الاسم الكامل')).toHaveValue(account.name);
   await expect(page.getByLabel('اسم المحل')).toHaveValue('خياط الانقطاع');
+  await expect(page.getByLabel('رقم الجوال')).toHaveValue(mobile.local);
   await expect(page.getByLabel('البريد الإلكتروني')).toHaveValue(account.email);
   await expect(password).toHaveValue(account.password);
   await expectNoSidewaysScroll(page);
@@ -428,6 +460,8 @@ test('a person signs in with a code sent by text message, then creates a shop', 
   await expectNoSidewaysScroll(page);
   await page.getByLabel('اسم المحل').fill('خياط الرقم');
   await page.getByLabel('الاسم الكامل').fill('سالم');
+  // Its own number is filled in.
+  await expect(page.getByLabel('رقم الجوال')).toHaveValue(mobile.local.replace(/^(\d{3})(\d{3})/, '$1 $2 '));
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
   await openNewShop(page);
 

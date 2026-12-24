@@ -76,15 +76,26 @@ async function refusedAccount(form: FormReader, result: Exclude<NewAccountResult
 }
 
 /**
+ * The mobile number typed on a form that makes a shop (decision 376). A page opened before the
+ * update that added it has no such field, and its form goes through all the same (decision 370):
+ * that shop has no number until its owner adds one, as those made before.
+ */
+function ownerMobile(form: FormReader, formData: FormData): string | null {
+  return form.mobile('mobile', { required: formData.has('mobile') });
+}
+
+/**
  * Sign-up (decision 254): the owner's full name, the shop's name, an email address and a
  * password make the account, the shop with its first branch and its 3 free days (decision 293),
- * and the owner's place in it.
+ * and the owner's place in it. The mobile number is only kept there, for Khayt's team to reach
+ * them (decision 376): nothing is sent to it.
  */
 export async function signUpAction(_: FormState, formData: FormData): Promise<FormState> {
   if (await signedInAtAll()) redirect('/sign-up');
   const form = await FormReader.from(formData);
   const name = form.text('name', { required: true, max: NAME_MAX, noLink: true });
   const shopName = form.text('shopName', { required: true });
+  const mobile = ownerMobile(form, formData);
   const email = form.email('email', { required: true, isNew: true });
   const password = form.newPassword('password', email);
   // Checked before the account is made, so a refused name doesn't leave an account without a shop.
@@ -93,7 +104,7 @@ export async function signUpAction(_: FormState, formData: FormData): Promise<Fo
 
   const created = await createPasswordAccount({ name, email, password, address: await clientAddress() });
   if (!created.ok) return refusedAccount(form, created, '/sign-in');
-  const shop = await createShop({ userId: created.userId, mobile: null }, { shopNameAr: shopName, shopNameEn: null, ownerNameAr: name });
+  const shop = await createShop({ userId: created.userId }, { shopNameAr: shopName, shopNameEn: null, ownerNameAr: name, ownerMobile: mobile });
   // The new shop opens on its welcome page (decision 300), once the address is confirmed when emails are on.
   return enter(created.userId, shop.ok ? { tenantId: shop.tenantId, next: WELCOME_PATH } : {});
 }
@@ -323,17 +334,18 @@ export async function chooseShopAction(formData: FormData): Promise<void> {
 
 /**
  * A shop for an account that is signed in (one made with Google, or a person adding a shop): its
- * name, its first branch, its 3 free days, and the person as its owner. It opens on its welcome
- * page (decision 300). The English name waits in Setup.
+ * name, its first branch, its 3 free days, and the person as its owner, with their mobile number
+ * (decision 376). It opens on its welcome page (decision 300). The English name waits in Setup.
  */
 export async function createShopAction(_: FormState, formData: FormData): Promise<FormState> {
   const session = await signedIn();
   const form = await FormReader.from(formData);
   const shopName = form.text('shopName', { required: true });
   const name = form.text('name', { required: true, max: NAME_MAX, noLink: true });
+  const mobile = ownerMobile(form, formData);
   if (!form.ok || !shopName || !name) return form.refused();
 
-  const created = await createShop({ userId: session.userId, mobile: session.mobile }, { shopNameAr: shopName, shopNameEn: null, ownerNameAr: name });
+  const created = await createShop({ userId: session.userId }, { shopNameAr: shopName, shopNameEn: null, ownerNameAr: name, ownerMobile: mobile });
   if (!created.ok) {
     if (created.reason === 'webAddress') {
       form.fail('shopName', (await getTranslations('forms'))('webAddress'));

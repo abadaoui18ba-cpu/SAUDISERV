@@ -8,6 +8,8 @@ export interface Membership {
   tenantId: string;
   staffId: string;
   role: Role;
+  /** The person's contact number in that shop (its Team page), checked by nobody */
+  mobile: string | null;
   shopNameAr: string;
   shopNameEn: string | null;
   isDemo: boolean;
@@ -31,6 +33,7 @@ export async function listMemberships(account: { userId: string }, now: Date = n
         id: true,
         tenantId: true,
         role: true,
+        mobile: true,
         tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true, trialStartsAt: true, trialEndsAt: true, paidUntil: true } },
       },
       orderBy: { createdAt: 'asc' },
@@ -40,6 +43,7 @@ export async function listMemberships(account: { userId: string }, now: Date = n
     tenantId: r.tenantId,
     staffId: r.id,
     role: r.role,
+    mobile: r.mobile,
     shopNameAr: r.tenant.nameAr,
     shopNameEn: r.tenant.nameEn,
     isDemo: r.tenant.isDemo,

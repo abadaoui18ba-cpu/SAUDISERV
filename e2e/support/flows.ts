@@ -93,6 +93,8 @@ export async function signUpNewShop(page: Page, mobile: TestMobile, shop: NewSho
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('أنشئ محلك');
   await page.getByLabel('اسم المحل').fill(shop.nameAr);
   await page.getByLabel('الاسم الكامل').fill(shop.owner);
+  // The number it signs in with is there already.
+  await expect(page.getByLabel('رقم الجوال')).toHaveValue(mobile.local.replace(/^(\d{3})(\d{3})/, '$1 $2 '));
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
   await openNewShop(page);
   await page.goto('/settings/shop');
@@ -106,6 +108,8 @@ export interface EmailAccount {
   name: string;
   email: string;
   password: string;
+  /** The number typed for the shop, when a test looks for it */
+  mobile?: string;
 }
 
 /**
@@ -119,6 +123,9 @@ export async function signUpWithEmailAccount(page: Page, account: EmailAccount, 
   await page.reload();
   await expect(page.getByLabel('الاسم الكامل')).toHaveValue(account.name);
   await page.getByLabel('اسم المحل').fill(shopName);
+  // An account with an address has no number, as one made with Google: the owner types it.
+  await expect(page.getByLabel('رقم الجوال')).toHaveValue('');
+  await page.getByLabel('رقم الجوال').fill(account.mobile ?? '0509 000 000');
   await page.getByRole('button', { name: 'أنشئ المحل' }).click();
   await openNewShop(page);
 }

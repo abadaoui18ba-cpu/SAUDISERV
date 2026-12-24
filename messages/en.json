@@ -189,9 +189,11 @@
     },
     "signUp": {
       "title": "Create your shop’s account",
-      "lead": "Your name, your shop’s and your email address. You add the commercial registration, VAT number, branches and team in Setup.",
+      "lead": "Your name, your shop’s, your mobile number and your email address. You add the commercial registration, VAT number, branches and team in Setup.",
       "name": "Full name",
       "shopName": "Shop name",
+      "mobile": "Mobile number",
+      "mobileHint": "So Khayt’s team can reach you about your shop.",
       "email": "Email address",
       "password": "Password",
       "passwordHint": "At least {min, plural, one {# character} other {# characters}}.",

@@ -465,7 +465,17 @@ describe('sign-up', () => {
 
     const memberships = await listMemberships(owner);
     expect(memberships).toEqual([
-      { tenantId, staffId: expect.any(String), role: 'owner', shopNameAr: 'خياط النخبة', shopNameEn: 'Test shop', isDemo: false, paused: false, locked: false },
+      {
+        tenantId,
+        staffId: expect.any(String),
+        role: 'owner',
+        mobile: owner.mobile,
+        shopNameAr: 'خياط النخبة',
+        shopNameEn: 'Test shop',
+        isDemo: false,
+        paused: false,
+        locked: false,
+      },
     ]);
     const viewer = await viewerOf(owner, tenantId);
     const branches = await listBranches(viewer);
@@ -474,20 +484,32 @@ describe('sign-up', () => {
     expect(audit.map((a) => a.action)).toEqual(['shop.created']);
   });
 
-  it('makes a shop for an account with an email address: its owner has no number until one is added', async () => {
+  it('keeps the number typed at sign-up as the owner’s contact in the shop, never as their account’s, and sends nothing to it (decision 376)', async () => {
     const owner = await signUp('سالم');
-    const tenantId = await newShop(owner, 'خياط سالم');
+    const typed = newMobile();
+    const tenantId = await newShop(owner, 'خياط سالم', typed);
     const viewer = await viewerOf(owner, tenantId);
-    expect(await listMemberships(owner)).toMatchObject([{ tenantId, role: 'owner' }]);
+    expect(await listMemberships(owner)).toMatchObject([{ tenantId, role: 'owner', mobile: typed }]);
     expect(await listTeam(viewer)).toMatchObject([
-      { id: viewer.staffId, nameAr: 'المالك', mobile: null, role: 'owner', access: 'joined', account: { email: owner.email, mobile: null } },
+      { id: viewer.staffId, nameAr: 'المالك', mobile: typed, role: 'owner', access: 'joined', account: { email: owner.email, mobile: null } },
     ]);
+    expect(await db().devOutboxMessage.count({ where: { to: typed } })).toBe(0);
+
+    // Nobody checked it, so it opens nothing: whoever holds that phone and signs in with it has an account of their own, without this shop.
+    const holder = await signIn(typed);
+    expect(holder.userId).not.toBe(owner.userId);
+    expect(await listMemberships(holder)).toEqual([]);
+    // Nor is it refused because another shop's owner typed it: that would say whose it is.
+    const other = await signUp('فهد');
+    expect(await listMemberships(other)).toEqual([]);
+    const second = await newShop(other, 'خياط فهد', typed);
+    expect(await listMemberships(other)).toMatchObject([{ tenantId: second, mobile: typed }]);
   });
 
   it('creates one shop at a time per person: two at once can’t pass the limit', async () => {
     const owner = await signIn(newMobile());
     for (let i = 0; i < MAX_SHOPS_PER_PERSON - 1; i++) await newShop(owner, `محل ${i}`);
-    const both = await Promise.all([1, 2].map((n) => createShop(owner, { shopNameAr: `محل أخير ${n}`, shopNameEn: null, ownerNameAr: 'المالك' })));
+    const both = await Promise.all([1, 2].map((n) => createShop(owner, { shopNameAr: `محل أخير ${n}`, shopNameEn: null, ownerNameAr: 'المالك', ownerMobile: owner.mobile })));
     await dropShops(both.flatMap((r) => (r.ok ? [r.tenantId] : [])));
     expect(both.filter((r) => r.ok)).toHaveLength(1);
     expect(both.filter((r) => !r.ok)).toEqual([{ ok: false, reason: 'tooManyShops' }]);
@@ -495,14 +517,16 @@ describe('sign-up', () => {
 
   it('makes shops for many people at the same moment, each on one database connection', async () => {
     const owners = await Promise.all(Array.from({ length: 40 }, () => signIn(newMobile())));
-    const made = await Promise.all(owners.map((owner, n) => createShop(owner, { shopNameAr: `محل الزحام ${n}`, shopNameEn: null, ownerNameAr: 'المالك' })));
+    const made = await Promise.all(
+      owners.map((owner, n) => createShop(owner, { shopNameAr: `محل الزحام ${n}`, shopNameEn: null, ownerNameAr: 'المالك', ownerMobile: owner.mobile })),
+    );
     await dropShops(made.flatMap((r) => (r.ok ? [r.tenantId] : [])));
     expect(made.filter((r) => r.ok)).toHaveLength(owners.length);
   });
 
   it('refuses a web address in a shop’s name, which goes into text messages', async () => {
     const owner = await signIn(newMobile());
-    const named = (shopNameAr: string, shopNameEn: string | null) => createShop(owner, { shopNameAr, shopNameEn, ownerNameAr: 'المالك' });
+    const named = (shopNameAr: string, shopNameEn: string | null) => createShop(owner, { shopNameAr, shopNameEn, ownerNameAr: 'المالك', ownerMobile: owner.mobile });
     expect(await named('خياط النور www.example.com', null)).toEqual({ ok: false, reason: 'webAddress', field: 'nameAr' });
     expect(await named('خياط النور', 'Noor tailors.example')).toEqual({ ok: false, reason: 'webAddress', field: 'nameEn' });
     const viewer = await viewerOf(owner, await newShop(owner, 'خياط النور'));
@@ -515,7 +539,7 @@ describe('sign-up', () => {
   it(`stops at ${MAX_SHOPS_PER_PERSON} shops per person`, async () => {
     const owner = await signIn(newMobile());
     for (let i = 0; i < MAX_SHOPS_PER_PERSON; i++) await newShop(owner, `محل ${i}`);
-    expect(await createShop(owner, { shopNameAr: 'محل زائد', shopNameEn: null, ownerNameAr: 'المالك' })).toEqual({
+    expect(await createShop(owner, { shopNameAr: 'محل زائد', shopNameEn: null, ownerNameAr: 'المالك', ownerMobile: owner.mobile })).toEqual({
       ok: false,
       reason: 'tooManyShops',
     });

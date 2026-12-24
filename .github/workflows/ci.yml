@@ -329,6 +329,11 @@ jobs:
           sudo rows | tee "$RUNNER_TEMP/rows"
           sudo running | tee "$RUNNER_TEMP/live"
           test -s "$RUNNER_TEMP/live"
+          # Someone else has the sign-up page open, filled in, through everything below.
+          node .github/server/owner.mjs waiting "https://$DOMAIN" "$RUNNER_TEMP/send" > "$RUNNER_TEMP/waiting" 2>&1 &
+          echo $! > "$RUNNER_TEMP/waiting.pid"
+          for _ in $(seq 60); do grep -q 'page is open' "$RUNNER_TEMP/waiting" && break; sleep 1; done
+          grep 'page is open' "$RUNNER_TEMP/waiting"
       - name: Its next update, as its owner runs it, while people use the site
         run: |
           sudo git -C /srv/source checkout -q -B ci "$GITHUB_SHA"
@@ -370,6 +375,12 @@ jobs:
           healthy "$DOMAIN"
           node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
           sudo rows | diff "$RUNNER_TEMP/rows" -
+      - name: The sign-up page opened before it still makes a shop
+        run: |
+          touch "$RUNNER_TEMP/send"
+          timeout 90 tail --pid="$(cat "$RUNNER_TEMP/waiting.pid")" -f /dev/null || true
+          cat "$RUNNER_TEMP/waiting"
+          grep -q 'made its shop' "$RUNNER_TEMP/waiting"
       - name: What the server says when something failed
         if: failure()
         run: cd /srv/khayt && sudo docker compose ps --all && sudo docker compose logs --tail 60
