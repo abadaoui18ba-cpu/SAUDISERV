@@ -11,6 +11,8 @@ test('the knowledge center is read in Arabic and in English, each at its own add
   await expect(page).toHaveURL(/\/knowledge\/how-to-take-thobe-measurements$/);
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', /\/knowledge\/how-to-take-thobe-measurements$/);
   await expect(page.locator('link[rel="alternate"][hreflang="en"]')).toHaveAttribute('href', /\/en\/knowledge\/how-to-take-thobe-measurements$/);
+  await expect(page.getByRole('heading', { name: 'الجواب المختصر' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'أسئلة شائعة' })).toBeVisible();
   await expectNoSidewaysScroll(page);
 
   // The other language is at the other address.
@@ -39,4 +41,9 @@ test('an address says its language to a first visitor, and search engines find e
   const sitemap = await (await request.get('/sitemap.xml')).text();
   for (const path of ['/en<', '/knowledge<', '/en/knowledge/thobe-styles-across-the-gulf<']) expect(sitemap).toContain(path);
   expect((await request.get('/knowledge/no-such-article')).status()).toBe(404);
+  expect(await (await request.get('/llms.txt')).text()).toContain('/en/knowledge/tailoring-shop-software-guide');
+  // A wide table scrolls in its own box, never the page.
+  await page.goto('/knowledge/tailor-shop-whatsapp-message-templates');
+  await expect(page.getByRole('table')).toBeVisible();
+  await expectNoSidewaysScroll(page);
 });

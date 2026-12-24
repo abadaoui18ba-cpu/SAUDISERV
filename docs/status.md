@@ -36,7 +36,7 @@ The live server was updated by its owner by 24 December 2026 (version c76c006). 
 The owner's request (24 December 2026). Decisions 381 to 383.
 
 **Works**
-- **Six guides** at `/knowledge` in Arabic and `/en/knowledge` in English: taking thobe measurements, thobes across the Gulf, the Ramadan and Eid 2027 season, running a workshop, VAT and invoices, e-invoicing. The home page's footer links to them, and each ends with the way to sign up.
+- **Thirteen guides**, each with a short answer on top, a contents list, common questions and, where useful, a table; `/llms.txt` and `/llms-full.txt` for AI tools. At `/knowledge` in Arabic and `/en/knowledge` in English: choosing shop software, opening a shop, pricing, measurements, fabric amount and kinds, design choices, Gulf styles, message templates, the Eid season, the workshop, VAT and e-invoicing. The home page's footer links to them, and each ends with the way to sign up.
 - **The home page in English** has its own address, `/en`.
 - **Search engines** get every page in both languages in `/sitemap.xml`, each naming its other language, with structured data.
 

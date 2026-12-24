@@ -48,7 +48,7 @@ export const config = {
   matcher: [
     {
       // Not the files: the framework's, the public folder's, the icons and the API.
-      source: '/((?!api/|_next/static|_next/image|favicon\\.ico|robots\\.txt|sitemap\\.xml|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest|brand/|icons/|landing/|thobe/).*)',
+      source: '/((?!api/|_next/static|_next/image|favicon\\.ico|robots\\.txt|sitemap\\.xml|llms\\.txt|llms-full\\.txt|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest|brand/|icons/|landing/|thobe/).*)',
       // Nor prefetches, which carry no page.
       missing: [
         { type: 'header', key: 'next-router-prefetch' },

@@ -8,6 +8,7 @@ export const measurements: Article = {
   ar: {
     title: 'طريقة أخذ مقاسات الثوب الرجالي: المقاسات التسعة خطوة بخطوة',
     description: 'دليل عملي لمحلات الخياطة: كيف تأخذ مقاسات الثوب التسعة، وأين يقع الخطأ عادة، ومتى يلزم أخذ المقاس من جديد.',
+    summary: 'يقوم الثوب على تسعة مقاسات: الطول، والكتف، والكم، والصدر، والخصر، والورك، والرقبة، والكبك، والوسع من الأسفل. يقف العميل معتدلاً بملابس غير فضفاضة، ويُكتب كل رقم فور أخذه مع تاريخه واسم من أخذه.',
     blocks: [
       { p: 'أغلب تعديلات الثوب تبدأ من مقاس أُخذ على عجل، أو كُتب ناقصاً، أو قديم تغيّر جسم صاحبه بعده. هذا الدليل يرتّب المقاسات التسعة التي يقوم عليها الثوب، بالترتيب الذي تؤخذ به في كثير من المحلات.' },
       { h: 'قبل أن تبدأ' },
@@ -31,10 +32,16 @@ export const measurements: Article = {
       { h: 'احفظ التاريخ لا الرقم فقط' },
       { p: 'المقاس المفيد معه تاريخه واسم من أخذه، ولا يُمسح القديم عند التعديل: يُحفظ الجديد بجانبه، فتعرف ماذا تغيّر ومتى. وتذكّر أن مقاسات الجسم بيانات شخصية، فاحصر الاطلاع عليها في من يحتاجها.' },
     ],
+    faq: [
+      { q: 'كم عدد مقاسات الثوب الرجالي؟', a: 'المقاسات الأساسية تسعة: الطول، الكتف، الكم، الصدر، الخصر، الورك، الرقبة، الكبك، والوسع من الأسفل. وقد يضيف بعض الخياطين مقاسات بحسب التصميم.' },
+      { q: 'كيف أقيس طول الثوب؟', a: 'من أعلى الكتف عند أسفل الرقبة إلى حيث يريد العميل أن ينتهي الثوب، وهو واقف معتدلاً وينظر أمامه.' },
+      { q: 'متى يلزم تحديث مقاسات العميل؟', a: 'عند تغيّر الوزن، أو مرور وقت طويل، أو إذا كان المقاس تقديرياً. الأطفال يحتاجون مراجعة أسرع من الكبار.' },
+    ],
   },
   en: {
     title: 'How to measure for a men’s thobe: the nine measurements, step by step',
     description: 'A working guide for tailoring shops: how to take the nine thobe measurements, where mistakes usually happen, and when to measure again.',
+    summary: 'A thobe is built on nine measurements: length, shoulder, sleeve, chest, waist, hip, neck, cuff and hem width. The customer stands straight in close-fitting clothes, and each number is written as it is taken, with the date and who took it.',
     blocks: [
       { p: 'Many thobe alterations start with a measurement that was taken in a hurry, written down incompletely, or taken long before the customer’s body changed. This guide sets out the nine measurements a thobe is built on, in the order many shops take them.' },
       { h: 'Before you start' },
@@ -57,6 +64,11 @@ export const measurements: Article = {
       { p: 'Measure again if the customer’s weight has changed, if a long time has passed, or if the measurement was an estimate. In Khayt an adult’s measurements are out of date after 365 days and a child’s after 180, and an order from a design waits for a quick re-check.' },
       { h: 'Keep the history, not only the number' },
       { p: 'A useful measurement carries its date and the name of who took it, and an older one is not erased: the new one is saved beside it, so you can see what changed and when. Body measurements are personal data, so let only those who need them see them.' },
+    ],
+    faq: [
+      { q: 'How many measurements does a men’s thobe need?', a: 'Nine basic ones: length, shoulder, sleeve, chest, waist, hip, neck, cuff and hem width. Some tailors add more for particular designs.' },
+      { q: 'How do you measure thobe length?', a: 'From the top of the shoulder at the base of the neck to where the customer wants it to end, while he stands straight and looks ahead.' },
+      { q: 'When should measurements be updated?', a: 'When weight has changed, a long time has passed, or the figure was an estimate. Children need checking sooner than adults.' },
     ],
   },
 };

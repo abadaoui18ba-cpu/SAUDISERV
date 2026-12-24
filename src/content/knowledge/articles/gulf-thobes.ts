@@ -8,6 +8,7 @@ export const gulfThobes: Article = {
   ar: {
     title: 'الثوب في السعودية والخليج: الأسماء وأبرز الفروق',
     description: 'الثوب السعودي والكندورة الإماراتية والدشداشة الكويتية والعمانية: فروق عامة يحتاج الخياط أن يسأل عنها قبل القص.',
+    summary: 'الثوب في السعودية، والكندورة في الإمارات، والدشداشة في الكويت وعُمان: ملابس متقاربة الأصل تختلف غالباً في الياقة والشرّابة والتطريز. الفروق عامة، والمرجع ما يطلبه العميل.',
     blocks: [
       { p: 'الثوب الرجالي في دول الخليج متقارب في أصله، لكن لكل بلد ذوقه، ولكل منطقة وجيل تفضيلاتها. الفروق التالية عامة وليست قاعدة، والمرجع دائماً ما يطلبه العميل.' },
       { h: 'السعودية: الثوب' },
@@ -23,10 +24,15 @@ export const gulfThobes: Article = {
       { h: 'ماذا يعني هذا للخياط؟' },
       { ul: ['لا تعتمد على اسم البلد وحده: اعرض الخيارات واحداً واحداً.', 'سجّل نوع الياقة والجبزور والأكمام والجيوب والتطريز مع كل طلب.', 'أرِ العميل تصميمه واحصل على موافقته قبل القص، فالتعديل بعد القص مكلف.'] },
     ],
+    faq: [
+      { q: 'ما الفرق بين الثوب والكندورة؟', a: 'الثوب السعودي يشتهر بالياقة القائمة أو القلابي، والكندورة الإماراتية تكون عادة بلا ياقة مع طربوشة متدلية من فتحة الرقبة.' },
+      { q: 'هل الدشداشة هي الثوب نفسه؟', a: 'هي اسم للثوب الرجالي في الكويت وعُمان وغيرهما، وتختلف تفاصيل القصّة والياقة من بلد لآخر.' },
+    ],
   },
   en: {
     title: 'The thobe in Saudi Arabia and the Gulf: names and main differences',
     description: 'The Saudi thobe, Emirati kandura, Kuwaiti and Omani dishdasha: general differences a tailor should ask about before cutting.',
+    summary: 'The thobe in Saudi Arabia, the kandura in the Emirates and the dishdasha in Kuwait and Oman share their roots and mostly differ in collar, tassel and embroidery. These are general differences: what the customer asks for comes first.',
     blocks: [
       { p: 'The men’s robe of the Gulf countries shares its roots, but each country has its taste, and regions and generations have their own preferences. The differences below are general, not rules: what the customer asks for always comes first.' },
       { h: 'Saudi Arabia: the thobe' },
@@ -41,6 +47,10 @@ export const gulfThobes: Article = {
       { p: 'Called a thobe or dishdasha, with cuts close to those of their neighbours and local preferences.' },
       { h: 'What this means for a tailor' },
       { ul: ['Don’t rely on the country’s name: go through the options one by one.', 'Record the collar, placket, cuffs, pockets and embroidery with every order.', 'Show the customer his design and get his approval before cutting, because changes after cutting are costly.'] },
+    ],
+    faq: [
+      { q: 'What is the difference between a thobe and a kandura?', a: 'The Saudi thobe is known for a standing or fold-over collar; the Emirati kandura usually has no collar and a long tassel hanging from the neckline.' },
+      { q: 'Is a dishdasha the same as a thobe?', a: 'It is the name for the men’s robe in Kuwait, Oman and elsewhere; the cut and collar details differ from country to country.' },
     ],
   },
 };

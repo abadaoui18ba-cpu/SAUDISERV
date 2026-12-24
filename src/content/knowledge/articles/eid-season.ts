@@ -8,6 +8,7 @@ export const eidSeason: Article = {
   ar: {
     title: 'استعداد محل الخياطة لموسم رمضان وعيد الفطر 2027',
     description: 'رمضان متوقع أن يبدأ قرابة 8 فبراير 2027. خطة عملية للطاقة اليومية وآخر موعد للاستلام ومتابعة المتأخر قبل العيد.',
+    summary: 'رمضان 2027 متوقع قرابة 8 فبراير، وعيد الفطر قرابة 9 أو 10 مارس. احسب ما تنهيه الورشة فعلاً في اليوم، واضربه في أيام العمل المتبقية، واطرح الطلبات القائمة، ثم أعلن آخر موعد للاستلام.',
     blocks: [
       { p: 'تشير التقديرات الفلكية إلى أن رمضان 1448 يبدأ قرابة 8 فبراير 2027، وعيد الفطر قرابة 9 أو 10 مارس 2027. التاريخ الرسمي يثبت برؤية الهلال، فخطّط على الأبكر منهما.' },
       { h: 'احسب طاقتك قبل أن تقبل' },
@@ -20,10 +21,15 @@ export const eidSeason: Article = {
       { h: 'المقاسات القديمة' },
       { p: 'كثير من عملاء العيد يعودون بعد سنة أو أكثر. خذ دقيقتين لمراجعة المقاس، خاصة للأبناء.' },
     ],
+    faq: [
+      { q: 'متى رمضان 2027؟', a: 'التقديرات الفلكية تشير إلى قرابة 8 فبراير 2027، والتاريخ الرسمي يثبت برؤية الهلال.' },
+      { q: 'متى يوقف محل الخياطة استقبال طلبات العيد؟', a: 'حين تمتلئ الطاقة المحسوبة: إنتاج اليوم الفعلي × أيام العمل المتبقية، ناقص الطلبات القائمة وهامش للتعديلات.' },
+    ],
   },
   en: {
     title: 'Getting a tailoring shop ready for Ramadan and Eid al-Fitr 2027',
     description: 'Ramadan is expected to start around 8 February 2027. A practical plan for daily capacity, a last order date and chasing late pieces before Eid.',
+    summary: 'Ramadan 2027 is expected around 8 February and Eid al-Fitr around 9 or 10 March. Multiply what your workshop really finishes in a day by the working days left, subtract open orders, then announce a last order date.',
     blocks: [
       { p: 'Astronomical estimates put the start of Ramadan 1448 around 8 February 2027 and Eid al-Fitr around 9 or 10 March 2027. The official dates follow the sighting of the moon, so plan on the earlier one.' },
       { h: 'Work out your capacity before accepting' },
@@ -35,6 +41,10 @@ export const eidSeason: Article = {
       { p: 'Each morning: what is due within two days and still being cut or sewn? Those come first. If an order will be late, tell the customer the new date before he asks.' },
       { h: 'Old measurements' },
       { p: 'Many Eid customers come back after a year or more. Take two minutes to check their measurements, especially for sons.' },
+    ],
+    faq: [
+      { q: 'When is Ramadan 2027?', a: 'Astronomical estimates put it around 8 February 2027; the official date follows the sighting of the moon.' },
+      { q: 'When should a tailor shop stop taking Eid orders?', a: 'When capacity is full: actual daily output × working days left, minus open orders and a margin for alterations.' },
     ],
   },
 };

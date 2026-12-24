@@ -4312,7 +4312,8 @@
     "topics": {
       "tailoring": "Measurements and thobes",
       "shop": "Running the shop and workshop",
-      "tax": "Tax and invoices"
+      "tax": "Tax and invoices",
+      "start": "Getting started and choosing software"
     },
     "updated": "Last updated: {date}",
     "sources": "Check at the source",
@@ -4323,6 +4324,9 @@
       "title": "Your shop on Khayt",
       "body": "Measurements, orders, the workshop and invoices in one system.",
       "button": "Try it free for 7 days"
-    }
+    },
+    "short": "The short answer",
+    "contents": "In this article",
+    "faq": "Common questions"
   }
 }
