@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { buttonClass } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
+import { WhatsAppMark } from '@/components/ui/WhatsAppMark';
 import { EXTRA_ITEMS, itemsOver, shopPrice, startingPack, type Pack, type PackCounts } from '@/domain/packs';
 import { whatsappUrl } from '@/domain/phone';
 import { ibanGroups, PERIODS, type SubscriptionSettings } from '@/domain/subscription';
@@ -224,13 +225,13 @@ export async function HowToSubscribe({
             <div className="flex flex-wrap gap-2">
               {contact.email ? (
                 <a href={mailTo(contact.email, t('subject', { shop }), message)} className={buttonClass('secondary')}>
-                  <Icon name="send" size={16} />
+                  <Icon name="mail" size={16} />
                   {t('email')}
                 </a>
               ) : null}
               {whatsapp ? (
                 <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
-                  <Icon name="mobile" size={16} />
+                  <WhatsAppMark size={18} />
                   {t('whatsapp')}
                 </a>
               ) : null}
@@ -269,13 +270,13 @@ async function AskPrice({ shop, plan, contact }: { shop: string; plan: string; c
         <div className="flex flex-wrap gap-2">
           {contact.email ? (
             <a href={mailTo(contact.email, t('askSubject', { shop, plan }), words)} className={buttonClass('secondary')}>
-              <Icon name="send" size={16} />
+              <Icon name="mail" size={16} />
               {t('askPrice')}
             </a>
           ) : null}
           {whatsapp ? (
             <a href={whatsapp} target="_blank" rel="noopener noreferrer" className={buttonClass('secondary')}>
-              <Icon name="mobile" size={16} />
+              <WhatsAppMark size={18} />
               {t('whatsapp')}
             </a>
           ) : null}

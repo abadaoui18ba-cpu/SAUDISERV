@@ -25,8 +25,27 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Plans and flexible subscriptions (the owner's request) | Done; live |
 | Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | Done; live |
 | The mobile number at sign-up (the owner's request) | Done; on the live site at its next update |
+| Reaching Khayt from the dashboard, on WhatsApp and by email (the owner's request) | Done; on the live site at its next update, once the number and the address are typed there |
 
 The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
+
+## Reaching Khayt from the dashboard
+
+The owner's request (24 December 2026): their WhatsApp number, with WhatsApp's icon, and an email address, on the dashboard of whoever has just made an account. Decisions 378 and 379.
+
+**Works**
+- **On the dashboard**, under the greeting, a strip with WhatsApp's mark and the number, and the email address, for the shop's owner. Each opens its app with the shop's name already in the message.
+- **"Help" with the same mark in the bar above every page**, and both on the page that follows signing up. The same mark stands on the landing page, the sign-in pages and the subscription page.
+- **The number and the address are the console's** (Subscription, Contact), or typed on the server with `pnpm contact 05XXXXXXXX you@example.com`. They are nowhere in the code. Until one is typed, nothing shows.
+
+**Checked**
+- Lint and typecheck clean; unit tests: 49 files, 702 tests; database tests: 29 files, 416 tests; browser tests: 156, on a computer and a phone, against a production build, with a number and an address typed.
+- A new shop's owner on a phone: the strip, the welcome page and the bar, with the shop's name in the message, in Arabic and English; the reception doesn't see them.
+- The dashboard, the welcome page, the orders, the landing page, the forgotten password, the subscription page and the console's form, looked at in Arabic and English on a phone (320, 360 and 390 px) and a computer, and in the dark theme.
+- `pnpm contact` with a number typed four ways, one of the two alone, and what can't be right, which it refuses. CI runs it on a server of its own, then looks for both on the landing page.
+
+**Not checked yet**
+- On the live server: its owner updates it and types the number and the address there. Whether the address has a mailbox can't be seen from here.
 
 ## The mobile number at sign-up
 

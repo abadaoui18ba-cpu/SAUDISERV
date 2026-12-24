@@ -4,8 +4,9 @@
  * to subscribe, the rest of the team that only the owner can); Khayt's team adds free days, then
  * confirms the payment the transfer brought, on a plan, in the console, and the shop opens again;
  * and a flexible plan, the bank account and the contact typed in the console are what a locked
- * shop sees, whose owner chooses the plan, which then holds the shop to what it covers. In Arabic
- * and English, on a computer and a 390 px phone.
+ * shop sees, whose owner chooses the plan, which then holds the shop to what it covers; a new
+ * shop's owner finds the contact on the dashboard (decision 378). In Arabic and English, on a
+ * computer and a 390 px phone.
  */
 import type { BrowserContext, TestInfo } from '@playwright/test';
 import { asOwner, testEmail } from './support/db';
@@ -13,6 +14,7 @@ import { expectNoSidewaysScroll, signInAsAdmin, signInAsColleague, signUpWithEma
 import { expect, test } from './support/test';
 
 const LOCKED = 'انتهت أيامك المجانية. عملاؤك ومقاساتهم وطلباتك محفوظة. اشترك لتفتح المحل من جديد.';
+const ASK_KHAYT = 'تحتاج مساعدة أو معلومات أكثر؟ راسلنا مباشرة.';
 const ONLY_THE_OWNER = 'الاشتراك لمالك المحل وحده: أخبره، ويُفتح المحل للفريق كله بعد الدفع.';
 
 /** A shop's owner with an email account, signed in on their own browser, on their new shop's dashboard, with the shop's id. */
@@ -243,6 +245,10 @@ test('a plan, the bank account and the contact typed in the console are what a l
     const theirs = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
     csp.watch(theirs);
     const owner = await newOwner(theirs, info);
+    await owner.page.reload();
+    await expect(owner.page.getByRole('heading', { level: 2, name: 'ابدأ من هنا' })).toBeVisible();
+    await expect(owner.page.getByRole('region', { name: ASK_KHAYT })).toHaveCount(0);
+    await expect(owner.page.getByRole('link', { name: 'مساعدة' })).toHaveCount(0);
     await openSecondShowroom(owner.shopId);
     await endFreeDays(owner.shopId);
     await owner.page.goto('/subscribe');
@@ -344,6 +350,42 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await expect(visitor.getByRole('link', { name: /^واتساب .*050 900 0001/ })).toHaveAttribute('href', /^https:\/\/wa\.me\/966509000001\?text=/);
     await expectNoSidewaysScroll(visitor);
     await visitors.close();
+    // A new shop's owner finds both on the dashboard, written out, with the shop's name already in the message, here on a phone.
+    const theirPhone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    csp.watch(theirPhone);
+    const newcomer = await newOwner(theirPhone, info);
+    const askKhayt = newcomer.page.getByRole('region', { name: ASK_KHAYT });
+    const chat = askKhayt.getByRole('link', { name: 'واتساب 050 900 0001' });
+    await expect(chat).toHaveAttribute('href', /^https:\/\/wa\.me\/966509000001\?text=/);
+    const said = (await chat.getAttribute('href')) ?? '';
+    expect(decodeURIComponent(said)).toContain(`أنا من ${newcomer.shopName} وعندي سؤال عن خيط.`);
+    const letter = askKhayt.getByRole('link', { name: 'billing@example.com' });
+    expect(decodeURIComponent((await letter.getAttribute('href')) ?? '')).toBe(`mailto:billing@example.com?subject=سؤال من ${newcomer.shopName}`);
+    await expect(chat).toBeInViewport();
+    await expect(letter).toBeInViewport();
+    await expectNoSidewaysScroll(newcomer.page);
+    // The page before it, right after signing up, has them too; and the bar above every page has WhatsApp.
+    await newcomer.page.goto('/welcome');
+    await expect(newcomer.page.getByText(ASK_KHAYT)).toBeVisible();
+    await expect(newcomer.page.getByRole('link', { name: 'واتساب' })).toHaveAttribute('href', said);
+    await expect(newcomer.page.getByRole('link', { name: 'البريد الإلكتروني' })).toHaveAttribute('href', /^mailto:billing@example\.com\?subject=/);
+    await newcomer.page.goto('/orders');
+    await expect(newcomer.page.getByRole('banner').getByRole('link', { name: 'مساعدة: راسل خيط على واتساب' })).toHaveAttribute('href', said);
+    await expectNoSidewaysScroll(newcomer.page);
+    await newcomer.page.getByRole('button', { name: 'English' }).click();
+    const help = newcomer.page.getByRole('banner').getByRole('link', { name: 'Help: write to Khayt on WhatsApp' });
+    expect(decodeURIComponent((await help.getAttribute('href')) ?? '')).toContain(`I’m from ${newcomer.shopName} and I have a question about Khayt.`);
+    await theirPhone.close();
+    // Only the owner: the rest of the team asks the owner.
+    const team = await browser.newContext();
+    csp.watch(team);
+    await signInAsColleague(team, baseURL, info, newcomer.shopId, { name: 'ريم', role: 'reception' });
+    const colleague = await team.newPage();
+    await colleague.goto('/dashboard');
+    await expect(colleague.getByRole('heading', { level: 1 })).toContainText('ريم');
+    await expect(colleague.getByRole('region', { name: ASK_KHAYT })).toHaveCount(0);
+    await expect(colleague.getByRole('link', { name: 'مساعدة' })).toHaveCount(0);
+    await team.close();
     // And whoever works in a shop that Khayt's team paused: the message names the shop.
     await asOwner((c) => c.query('UPDATE tenants SET suspended_at = now() WHERE id = $1', [owner.shopId]));
     await owner.page.goto('/dashboard');

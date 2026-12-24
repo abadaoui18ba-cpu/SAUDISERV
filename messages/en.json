@@ -3363,6 +3363,13 @@
       "text": "Hello, I’m signing up to Khayt and need help with the email code.",
       "subject": "Help with the email code"
     },
+    "shop": {
+      "ask": "Need help or more information? Write to us.",
+      "help": "Help",
+      "helpLabel": "Help: write to Khayt on WhatsApp",
+      "text": "Hello, I’m from {shop} and I have a question about Khayt.",
+      "subject": "A question from {shop}"
+    },
     "forgot": {
       "text": "Hello, I can’t get into my Khayt account and need a new password.",
       "subject": "A new password for my Khayt account"
@@ -3640,7 +3647,7 @@
         "lead": "Khayt works without these, but a shop can’t pay you, someone who is stuck can’t reach you, or nobody tells you when something stops.",
         "contact": {
           "title": "How to reach you",
-          "why": "There is no email address or WhatsApp number, so a locked or paused shop, or someone who can’t sign in, has nowhere to write.",
+          "why": "There is no email address or WhatsApp number, so a new shop with a question, a locked or paused one, or someone who can’t sign in, has nowhere to write.",
           "do": "Add a contact"
         },
         "bank": {
@@ -4066,7 +4073,7 @@
       "iban": "IBAN",
       "ibanHint": "SA, then 22 digits. Spaces are fine.",
       "contact": "Contact",
-      "contactLead": "Where shops send the receipt and their questions.",
+      "contactLead": "Where shops send the receipt and their questions. It shows to each shop’s owner, on their dashboard and their subscription page, and to visitors on the landing page.",
       "contactEmail": "Email address",
       "contactEmailHint": "Empty: {email}.",
       "contactEmailNone": "Empty: no email address shows.",

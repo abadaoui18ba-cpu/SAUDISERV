@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
+import { ContactLine } from '@/components/brand/ContactLine';
 import { TrialTicket } from '@/components/subscription/TrialTicket';
 import { ButtonLink } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -29,10 +30,11 @@ export default async function WelcomePage() {
 
   const [t, locale] = await Promise.all([getTranslations('subscription.welcome'), getLocale()]);
   const name = localName(locale, seat.nameAr, seat.nameEn).trim().split(/\s+/)[0] ?? '';
+  const shop = localName(locale, seat.shopNameAr, seat.shopNameEn);
   return (
     <div className="mx-auto w-full max-w-[720px]">
       <Panel title={t('title')} lead={t('hello', { name: isolate(name), days: trialLength(access.startsAt, access.endsAt) })}>
-        <TrialTicket shop={localName(locale, seat.shopNameAr, seat.shopNameEn)} access={access} steps now={now} />
+        <TrialTicket shop={shop} access={access} steps now={now} />
         <p className="m-0 text-[14px] text-muted">{t('lead')}</p>
         <div className="flex flex-wrap items-center gap-2">
           <ButtonLink href="/" variant="primary">
@@ -43,6 +45,7 @@ export default async function WelcomePage() {
             {t('how')}
           </ButtonLink>
         </div>
+        <ContactLine about="shop" shop={shop} />
       </Panel>
     </div>
   );

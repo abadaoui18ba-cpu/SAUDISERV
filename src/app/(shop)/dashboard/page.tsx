@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { hideChecklistAction } from '@/app/(shop)/settings/actions';
+import { AskKhayt } from '@/components/brand/AskKhayt';
 import { Pipeline } from '@/components/dashboard/Pipeline';
 import { Rows, type Row } from '@/components/dashboard/Rows';
 import { SalesChart } from '@/components/dashboard/SalesChart';
@@ -253,7 +254,12 @@ export default async function DashboardPage() {
         </Link>
       ) : null}
 
-      {canManageShop(viewer.role) ? <StartHere viewer={viewer} /> : null}
+      {canManageShop(viewer.role) ? (
+        <>
+          <AskKhayt shop={localName(locale, viewer.shopNameAr, viewer.shopNameEn)} />
+          <StartHere viewer={viewer} />
+        </>
+      ) : null}
 
       <KpiList label={t('figures.label')}>
         <Kpi label={t('figures.open')} value={figures.open.orders} sub={t('figures.openSub', { count: figures.open.pieces })} href="/orders" />

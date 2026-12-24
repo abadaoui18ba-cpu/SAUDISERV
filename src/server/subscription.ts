@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { byPrice, type Pack } from '@/domain/packs';
 import { NO_SETTINGS, type SubscriptionSettings } from '@/domain/subscription';
 import type { Pack as PackRow } from '@/generated/prisma/client';
@@ -24,6 +25,9 @@ export async function subscriptionSettings(): Promise<SubscriptionSettings> {
 export function contactOf(settings: SubscriptionSettings): { email: string | null; whatsapp: string | null } {
   return { email: settings.contactEmail ?? env().SUPPORT_EMAIL ?? null, whatsapp: settings.whatsapp };
 }
+
+/** The same, read once for a page that shows it in more than one place. */
+export const khaytContact = cache(async () => contactOf(await subscriptionSettings()));
 
 /** When Khayt's admins last saved the settings (the console's page); null before the first time. */
 export async function subscriptionSettingsChangedAt(): Promise<Date | null> {
