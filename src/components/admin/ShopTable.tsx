@@ -5,10 +5,11 @@ import { Chip } from '@/components/ui/Chip';
 import { isNewShop, lastUsed, planState, shopState } from '@/domain/admin';
 import { shopAccess } from '@/domain/subscription';
 import { formatDate } from '@/i18n/format';
-import { localName } from '@/i18n/text';
+import { localName, ltr } from '@/i18n/text';
 import type { AdminShop } from '@/server/admin/shops';
 import { listPacks } from '@/server/subscription';
-import { contactOf, PLAN_TONE, STATE_TONE } from './text';
+import { MobileLinks } from './parts';
+import { PLAN_TONE, STATE_TONE } from './text';
 
 /**
  * Shops in a table (the overview's newest, the shops list): each opens on its page. Figures only:
@@ -48,7 +49,6 @@ export async function ShopTable({ rows, label, now }: { rows: AdminShop[]; label
             const plan = planState(s, now);
             const access = shopAccess(s, now);
             const until = access.state === 'trial' || access.state === 'paid' ? access.endsAt : access.state === 'demo' ? null : access.since;
-            const contact = contactOf({ email: s.ownerEmail, mobile: s.ownerMobile });
             return (
               <tr key={s.id}>
                 <th scope="row" className="min-w-[180px]">
@@ -66,7 +66,8 @@ export async function ShopTable({ rows, label, now }: { rows: AdminShop[]; label
                   {s.ownerId ? (
                     <span className="flex flex-col items-start">
                       {s.ownerName ? <bdi>{s.ownerName}</bdi> : null}
-                      {contact ? <span className="text-[12px] whitespace-nowrap text-muted [font-variant-numeric:tabular-nums]">{contact}</span> : null}
+                      {s.ownerMobile ? <MobileLinks mobile={s.ownerMobile} className="text-[12px]" /> : null}
+                      {s.ownerEmail ? <span className="text-[12px] whitespace-nowrap text-muted">{ltr(s.ownerEmail)}</span> : null}
                     </span>
                   ) : (
                     <span className="text-muted">{t('shops.list.noOwner')}</span>

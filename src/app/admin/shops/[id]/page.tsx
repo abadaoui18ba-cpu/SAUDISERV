@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { DoneNote, EventList } from '@/components/admin/parts';
+import { DoneNote, EventList, MobileLinks } from '@/components/admin/parts';
 import { ShopPlanCard } from '@/components/admin/ShopPlan';
 import { contactOf, doneOf, personLabel, PLAN_TONE, STATE_TONE } from '@/components/admin/text';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
@@ -16,7 +16,7 @@ import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { isNewShop, lastUsed, NOTE_MAX, planState, REASON_MAX, shopState } from '@/domain/admin';
 import { formatDate, formatDateTime } from '@/i18n/format';
-import { localName } from '@/i18n/text';
+import { localName, ltr } from '@/i18n/text';
 import { adminEvents } from '@/server/admin/activity';
 import { shopDetail } from '@/server/admin/shops';
 import { requireAdmin } from '@/server/admins';
@@ -58,7 +58,6 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
   const state = shopState(shop, now);
   const plan = planState(shop, now);
   const used = lastUsed(shop);
-  const ownerContact = contactOf({ email: shop.ownerEmail, mobile: shop.ownerMobile });
 
   return (
     <>
@@ -114,12 +113,13 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
                 value: shop.ownerId ? (
                   <Link href={`/admin/accounts/${shop.ownerId}`} prefetch={false} className="inline-flex flex-col items-end text-info underline underline-offset-[3px]">
                     {shop.ownerName ? <bdi>{shop.ownerName}</bdi> : null}
-                    {ownerContact ? <span className="text-[12.5px] font-normal">{ownerContact}</span> : null}
+                    {shop.ownerEmail ? <span className="text-[12.5px] font-normal [overflow-wrap:anywhere]">{ltr(shop.ownerEmail)}</span> : null}
                   </Link>
                 ) : (
                   t('shops.list.noOwner')
                 ),
               },
+              { key: 'mobile', term: t('shop.ownerMobile'), value: shop.ownerMobile ? <MobileLinks mobile={shop.ownerMobile} className="justify-end" /> : '—' },
               { key: 'cr', term: t('shop.crNumber'), value: detail.crNumber ? <bdi>{detail.crNumber}</bdi> : '—' },
               { key: 'vat', term: t('shop.vatNumber'), value: detail.vatNumber ? <bdi>{detail.vatNumber}</bdi> : detail.noVat ? t('shop.noVat') : '—' },
               {

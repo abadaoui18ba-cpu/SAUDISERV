@@ -20,6 +20,7 @@ import { listMemberships } from '@/server/auth/memberships';
 import { currentSession } from '@/server/auth/session';
 import { db } from '@/server/db';
 import { dispatchMessage } from '@/server/sending';
+import { listTeam, saveStaff, type StaffInput } from '@/server/team';
 import { withTenant } from '@/server/tenant';
 import { getViewer } from '@/server/viewer';
 import { deviceByToken, unlockWorker } from '@/server/workshop';
@@ -42,7 +43,7 @@ vi.mock('next/headers', () => ({
   headers: async () => new Headers(),
 }));
 
-const { newEmail, lastEmail, signUp, newShop, cleanup } = testPeople();
+const { newMobile, newEmail, lastEmail, signIn, signUp, viewerOf, newShop, cleanup } = testPeople();
 const helperShops: string[] = [];
 const people: string[] = [];
 
@@ -141,11 +142,12 @@ describe('the shops’ figures', () => {
     expect(row?.lastActionAt).toBeInstanceOf(Date);
   });
 
-  it('name the owner, with their account', async () => {
+  it('name the owner, with their account and the number they gave at sign-up', async () => {
     const owner = await signUp('مالك المحل');
-    const shopId = await newShop(owner, 'محل المالك');
+    const mobile = newMobile();
+    const shopId = await newShop(owner, 'محل المالك', mobile);
     const [row] = (await allShops()).filter((s) => s.id === shopId);
-    expect(row).toMatchObject({ ownerId: owner.userId, ownerName: 'المالك', ownerEmail: owner.email, ownerMobile: null, team: 1, joined: 1 });
+    expect(row).toMatchObject({ ownerId: owner.userId, ownerName: 'المالك', ownerEmail: owner.email, ownerMobile: mobile, team: 1, joined: 1 });
   });
 
   it('are filtered, searched by the owner’s address, and paged', async () => {
@@ -158,6 +160,80 @@ describe('the shops’ figures', () => {
     // The spreadsheet file holds the same shops, all of them, unpaged.
     expect((await exportShops({ filter: 'starting', search: owner.email })).map((s) => s.id)).toEqual([shopId]);
     expect((await exportShops({ filter: 'all', search: undefined })).length).toBe((await allShops()).length);
+  });
+});
+
+describe('the owners’ numbers (decision 377)', () => {
+  const ofShop = (shopId: string) => asAppRole(async (c) => (await c.query('SELECT * FROM app_owner_mobiles($1)', [shopId])).rows);
+  const person = (branchId: string, over: Partial<StaffInput>): StaffInput => ({ nameAr: 'ليلى', nameEn: null, mobile: null, role: 'reception', branchId, dailyCapacity: null, active: true, ...over });
+
+  it('are the owner’s only, and only the app may ask for them', async () => {
+    const owner = await signUp();
+    const mobile = newMobile();
+    const shopId = await newShop(owner, 'محل الأرقام', mobile);
+    const viewer = await viewerOf(owner, shopId);
+    // The team's numbers stay the shop's, a second owner's too.
+    for (const role of ['reception', 'tailor', 'owner'] as const) {
+      expect(await saveStaff(viewer, null, person(viewer.branchId, { role, mobile: newMobile(), dailyCapacity: role === 'tailor' ? 3 : null }))).toMatchObject({ ok: true });
+    }
+    expect(await ofShop(shopId)).toEqual([{ shop_id: shopId, user_id: owner.userId, mobile }]);
+    // A shop whose owner never gave one has none.
+    expect(await ofShop((await fullShop('بلا رقم')).tenantId)).toEqual([]);
+    const forAnyone = await asOwner(async (c) => (await c.query(`SELECT has_function_privilege('public', 'app_owner_mobiles(uuid)', 'EXECUTE') AS ok`)).rows[0]?.ok);
+    expect(forAnyone).toBe(false);
+  });
+
+  it('follow what the owner writes under Team: changed, then removed', async () => {
+    const owner = await signUp();
+    const shopId = await newShop(owner, 'محل التغيير');
+    const viewer = await viewerOf(owner, shopId);
+    const [seat] = await listTeam(viewer);
+    if (!seat) throw new Error('the owner has no place');
+    const ownerMobile = async () => (await shopDetail(shopId))?.shop.ownerMobile;
+
+    const changed = newMobile();
+    const kept = person(seat.branchId, { nameAr: seat.nameAr, role: 'owner' });
+    expect(await saveStaff(viewer, seat.id, { ...kept, mobile: changed })).toMatchObject({ ok: true });
+    expect(await ownerMobile()).toBe(changed);
+    expect((await accountDetail(owner.userId))?.account).toMatchObject({ mobile: null, shopMobile: changed });
+    expect(await saveStaff(viewer, seat.id, kept)).toMatchObject({ ok: true });
+    expect(await ownerMobile()).toBeNull();
+    expect((await accountDetail(owner.userId))?.account).toMatchObject({ mobile: null, shopMobile: null });
+  });
+
+  it('are the number an account signs in with when the shop has none', async () => {
+    const owner = await signIn(newMobile());
+    const shopId = await newShop(owner, 'محل الرمز');
+    const viewer = await viewerOf(owner, shopId);
+    const [seat] = await listTeam(viewer);
+    if (!seat) throw new Error('the owner has no place');
+    expect(await saveStaff(viewer, seat.id, person(seat.branchId, { nameAr: seat.nameAr, role: 'owner' }))).toMatchObject({ ok: true });
+    expect((await shopDetail(shopId))?.shop.ownerMobile).toBe(owner.mobile);
+  });
+
+  it('are of the owner the figures name: the one still there, once the first has left', async () => {
+    const [first, second] = [await signUp('الأول'), await signUp('الثاني')];
+    const shopId = await newShop(first, 'محل المالكين');
+    const viewer = await viewerOf(first, shopId);
+    const mobile = newMobile();
+    const added = await saveStaff(viewer, null, person(viewer.branchId, { nameAr: 'الثاني', role: 'owner', mobile }));
+    if (!added.ok) throw new Error('not added');
+    await withTenant(shopId, (tx) => tx.staff.update({ where: { id: added.id }, data: { userId: second.userId } }));
+    await withTenant(shopId, (tx) => tx.staff.update({ where: { id: viewer.staffId }, data: { active: false } }));
+    const [row] = (await allShops()).filter((s) => s.id === shopId);
+    expect(row).toMatchObject({ ownerId: second.userId, ownerName: 'الثاني', ownerEmail: second.email, ownerMobile: mobile });
+  });
+
+  it('find the shop and the account, however they are typed', async () => {
+    const owner = await signUp();
+    const mobile = newMobile();
+    const shopId = await newShop(owner, 'محل الرقم', mobile);
+    const local = `0${mobile.slice(4, 6)} ${mobile.slice(6, 9)} ${mobile.slice(9)}`;
+    for (const search of [local, mobile, mobile.slice(4)]) {
+      expect((await listShops({ filter: 'all', search, page: 1 })).rows.map((s) => s.id), search).toEqual([shopId]);
+      expect((await listAccounts({ filter: 'all', search, page: 1 })).rows.map((a) => a.id), search).toEqual([owner.userId]);
+    }
+    expect((await exportShops({ filter: 'all', search: local })).map((s) => s.ownerMobile)).toEqual([mobile]);
   });
 });
 

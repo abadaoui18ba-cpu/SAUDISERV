@@ -4,8 +4,9 @@ import type { ReactNode } from 'react';
 import { buttonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
+import { formatSaudiMobile, whatsappUrl } from '@/domain/phone';
 import { formatDate, formatDateTime, formatMoney } from '@/i18n/format';
-import { localName } from '@/i18n/text';
+import { localName, ltr } from '@/i18n/text';
 import type { AdminEventRow } from '@/server/admin/activity';
 import { ACTION_KEY, contactOf, personLabel, type Done } from './text';
 
@@ -19,6 +20,27 @@ export async function DoneNote({ done }: { done: Done | null }) {
         {t(done)}
       </Note>
     </div>
+  );
+}
+
+/** A mobile number Khayt's team can reach someone on (decision 377): it calls, and WhatsApp opens beside it. */
+export async function MobileLinks({ mobile, className = '' }: { mobile: string; className?: string }) {
+  const t = await getTranslations('admin.common');
+  const number = ltr(formatSaudiMobile(mobile));
+  const chat = whatsappUrl(mobile);
+  const link = 'text-info underline underline-offset-[3px]';
+  return (
+    <span className={`inline-flex flex-wrap items-baseline gap-x-2.5 [font-variant-numeric:tabular-nums] ${className}`}>
+      <a href={`tel:${mobile}`} className={`whitespace-nowrap ${link}`}>
+        {number}
+      </a>
+      {chat ? (
+        <a href={chat} target="_blank" rel="noopener noreferrer" className={link}>
+          {t('whatsapp')}
+          <span className="sr-only"> {number}</span>
+        </a>
+      ) : null}
+    </span>
   );
 }
 

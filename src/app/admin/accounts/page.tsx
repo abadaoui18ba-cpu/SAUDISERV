@@ -9,8 +9,9 @@ import { Chip } from '@/components/ui/Chip';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegLinks } from '@/components/ui/SegLinks';
 import { ACCOUNT_FILTERS, accountFilterOf, pageOf, type AccountFilter } from '@/domain/admin';
+import { formatSaudiMobile } from '@/domain/phone';
 import { formatDate } from '@/i18n/format';
-import { localName } from '@/i18n/text';
+import { localName, ltr } from '@/i18n/text';
 import { listAccounts } from '@/server/admin/accounts';
 import { requireAdmin } from '@/server/admins';
 
@@ -78,6 +79,8 @@ export default async function AdminAccountsPage({ searchParams }: { searchParams
               <tbody>
                 {list.rows.map((a) => {
                   const contact = contactOf(a);
+                  // Beside the address: an account without one is already named by its number.
+                  const number = a.email ? (a.shopMobile ?? a.mobile) : null;
                   const shops = a.places.filter((p) => p.active);
                   return (
                     <tr key={a.id}>
@@ -86,6 +89,9 @@ export default async function AdminAccountsPage({ searchParams }: { searchParams
                           {a.name ? <bdi>{a.name}</bdi> : <span className="[font-variant-numeric:tabular-nums]">{contact || '—'}</span>}
                         </Link>
                         {a.name && contact ? <span className="block text-[12px] font-normal whitespace-nowrap text-muted [font-variant-numeric:tabular-nums]">{contact}</span> : null}
+                        {number ? (
+                          <span className="block text-[12px] font-normal whitespace-nowrap text-muted [font-variant-numeric:tabular-nums]">{ltr(formatSaudiMobile(number))}</span>
+                        ) : null}
                       </th>
                       <td className="max-w-[280px]">
                         {shops.length ? (

@@ -22,8 +22,8 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * One browser (Khayt's admins only): when and how it first came, the account signed in on it and
- * that account's shops, and its visits, the latest first, each with its pages in order and the
- * time each stayed on screen.
+ * that account's shops (each opens on its page, with its owner's number), and its visits, the
+ * latest first, each with its pages in order and the time each stayed on screen.
  */
 export default async function LeadPage({ params }: { params: Promise<{ visitor: string }> }) {
   await requireAdmin();
@@ -78,9 +78,9 @@ export default async function LeadPage({ params }: { params: Promise<{ visitor: 
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {lead.shops.map((shop) => (
                     <li key={shop.shopId} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-[10px] border border-line px-3 py-2">
-                      <span className="font-semibold">
+                      <Link href={`/admin/shops/${shop.shopId}`} prefetch={false} className="font-semibold text-info underline underline-offset-[3px]">
                         <bdi>{localName(locale, shop.nameAr, shop.nameEn)}</bdi>
-                      </span>
+                      </Link>
                       {shop.isDemo ? <Chip>{root('shell.demoShop')}</Chip> : null}
                       {shop.active ? null : <Chip tone="late">{t('detail.inactive')}</Chip>}
                       <span className="basis-full text-[12.5px] text-muted">

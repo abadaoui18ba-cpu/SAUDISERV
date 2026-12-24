@@ -27,7 +27,8 @@ import { recordAdmin } from './record';
  * src/app/admin, behind requireAdmin().
  *
  * The app's role sees one shop at a time: the figures of every shop come from app_admin_shops()
- * (migration "admin_console"), which gives names, dates and counts, and nothing else.
+ * (migration "admin_console"), which gives names, dates and counts, and nothing else; the number
+ * its owner gave for it, from app_owner_mobiles() (migration "owner_mobiles", decision 377).
  */
 
 /** A shop as the console lists it. */
@@ -35,7 +36,7 @@ export interface AdminShop extends ShopUse {
   id: string;
   nameAr: string;
   nameEn: string | null;
-  /** The shop's owner: their name in the shop, and their account's address and number */
+  /** The shop's owner: their name in the shop, their account's address, and the number they gave for the shop, or else their account's */
   ownerId: string | null;
   ownerName: string | null;
   ownerEmail: string | null;
@@ -92,9 +93,10 @@ type FigureRow = {
 /** Every shop, or one, newest first. */
 async function figures(only: string | null): Promise<AdminShop[]> {
   const rows = await db().$queryRaw<FigureRow[]>`
-    SELECT s.*, u.email AS owner_email, u.mobile AS owner_mobile
+    SELECT s.*, u.email AS owner_email, COALESCE(m.mobile, u.mobile) AS owner_mobile
       FROM app_admin_shops(${only}::uuid) s
       LEFT JOIN users u ON u.id = s.owner_id
+      LEFT JOIN app_owner_mobiles(${only}::uuid) m ON m.shop_id = s.shop_id
      ORDER BY s.created_at DESC, s.shop_id`;
   return rows.map((r) => ({
     id: r.shop_id,

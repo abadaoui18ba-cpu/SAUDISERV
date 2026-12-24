@@ -1,25 +1,30 @@
 /**
  * Khayt's admin console (decisions 278 to 291), through the real screens: only Khayt's admins open
- * it; an admin finds a new shop by its owner's address, keeps a note on it, pauses it (its team
- * can't open it, and the page for choosing a shop says why) and resumes it, and downloads the list;
- * signs an account out everywhere, turns it off (signing in says so) and on again; and finds all of
- * it in Khayt's own record; and is told on the first page when a part of the server has stopped. In
- * Arabic and English, on a computer and a 390 px phone.
+ * it; an admin finds a new shop by its owner's address or number, which calls them or opens their
+ * WhatsApp, keeps a note on it, pauses it (its team can't open it, and the page for choosing a shop
+ * says why) and resumes it, and downloads the list; signs an account out everywhere, turns it off
+ * (signing in says so) and on again; and finds all of it in Khayt's own record; and is told on the
+ * first page when a part of the server has stopped. In Arabic and English, on a computer and a
+ * 390 px phone.
  */
 import type { BrowserContext, TestInfo } from '@playwright/test';
-import { asOwner, testEmail } from './support/db';
+import { asOwner, testEmail, testMobile } from './support/db';
 import { expectNoSidewaysScroll, signInAsAdmin, signInWithPassword, signUpWithEmailAccount } from './support/flows';
 import { expect, test } from './support/test';
 
 const SECTIONS = 'أقسام الإدارة';
 
+/** A number as the console writes it. */
+const written = (local: string) => local.replace(/^(\d{3})(\d{3})/, '$1 $2 ');
+
 /** A shop's owner with an email account, signed in on their own browser, on their new shop's dashboard. */
 async function newOwner(context: BrowserContext, info: TestInfo) {
-  const account = { name: 'سالم', email: testEmail(info.workerIndex), password: `حرير-${info.workerIndex}-kh2026` };
+  const mobile = testMobile(info.workerIndex);
+  const account = { name: 'سالم', email: testEmail(info.workerIndex), password: `حرير-${info.workerIndex}-kh2026`, mobile: mobile.local };
   const shopName = `محل الإدارة ${account.email.slice(4, 16)}`;
   const page = await context.newPage();
   await signUpWithEmailAccount(page, account, shopName);
-  return { page, account, shopName };
+  return { page, account, mobile, shopName };
 }
 
 test('an admin finds a new shop, keeps a note, pauses it and resumes it, and downloads the list; nobody else sees the console', async ({
@@ -55,9 +60,17 @@ test('an admin finds a new shop, keeps a note, pauses it and resumes it, and dow
   await expect(rows.nth(1)).toContainText(owner.account.email);
   await expect(rows.nth(1)).toContainText('جديد');
   await expectNoSidewaysScroll(page);
+  // And by the number they gave when they made it (decision 377), which calls them or opens their WhatsApp.
+  await page.getByRole('searchbox', { name: 'ابحث في المحلات' }).fill(owner.mobile.local);
+  await page.getByRole('button', { name: 'بحث', exact: true }).click();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(1).getByRole('link', { name: written(owner.mobile.local) }).first()).toHaveAttribute('href', `tel:${owner.mobile.e164}`);
   await rows.nth(1).getByRole('link', { name: owner.shopName }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(owner.shopName);
   await expect(page.getByRole('table')).toContainText(owner.account.email);
+  const facts = page.getByRole('region', { name: 'المحل', exact: true });
+  await expect(facts.getByRole('link', { name: written(owner.mobile.local) }).first()).toHaveAttribute('href', `tel:${owner.mobile.e164}`);
+  await expect(facts.getByRole('link', { name: 'واتساب' })).toHaveAttribute('href', `https://wa.me/${owner.mobile.e164.slice(1)}`);
   await expectNoSidewaysScroll(page);
 
   // A note: never empty, then kept as written.
@@ -125,7 +138,7 @@ test('an admin finds a new shop, keeps a note, pauses it and resumes it, and dow
   const lines = (await exported.text()).replace(/^\uFEFF/, '').split('\r\n');
   expect(lines[0]).toMatch(/^Shop,Shop name in English,Owner,Owner’s email,Owner’s mobile,Made on,State,Subscription,Free days end,Paid until,Plan,Branches,Points of sale,Workshops,Team,/);
   expect(lines.filter(Boolean)).toHaveLength(2);
-  expect(lines[1]).toContain(`${owner.shopName},,سالم,${owner.account.email},,`);
+  expect(lines[1]).toContain(`${owner.shopName},,سالم,${owner.account.email},${written(owner.mobile.local)},`);
   // No plan yet; one branch, a point of sale and no workshop; the owner, with an account; nothing else yet.
   expect(lines[1]).toMatch(/,Active,Free trial,\d{4}-\d{2}-\d{2},,,1,1,0,1,1,0,0,0,0,0,0,0,/);
   await theirs.close();
@@ -144,6 +157,7 @@ test('an admin signs an account out everywhere, turns it off and on again, and f
   const rows = page.getByRole('table').getByRole('row');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(1)).toContainText(person.account.email);
+  await expect(rows.nth(1)).toContainText(written(person.mobile.local));
   await expect(rows.nth(1)).toContainText(person.shopName);
   await expectNoSidewaysScroll(page);
   await rows.nth(1).getByRole('link', { name: 'سالم' }).click();

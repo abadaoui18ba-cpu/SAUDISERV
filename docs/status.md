@@ -24,8 +24,27 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | The free trial and the subscription (the owner's request) | Done; live |
 | Plans and flexible subscriptions (the owner's request) | Done; live |
 | Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | Done; live |
+| The mobile number at sign-up (the owner's request) | Done; on the live site at its next update |
 
 The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
+
+## The mobile number at sign-up
+
+The owner's request (24 December 2026): a mobile number on the sign-up form, with no code sent to it, and confirming by email as before. Decisions 376 and 377.
+
+**Works**
+- **The form asks for it**, on the sign-up page and at the end of the landing page, and the page that makes a shop for someone who came with Google, or adds one, asks too, filled in when Khayt has it. A Saudi mobile, typed any way; it can't be left empty, and the form says what it is for.
+- **Nothing is sent to it and it signs nobody in**: the emailed code stays the one confirmation. The owner changes or removes it in Setup, under Team and roles.
+- **Khayt's console shows it** in the shops to call, the shops, a shop's page, the accounts and the spreadsheet: it calls, WhatsApp opens beside it, and the searches find it. The privacy notice says so.
+- **A sign-up page that was open during the update still works**: its form makes the shop, without a number.
+
+**Checked**
+- Lint and typecheck clean; unit tests: 49 files, 702 tests; database tests: 29 files, 415 tests; browser tests: 156, on a computer and a phone, against a production build.
+- The sign-up page (empty, and refused), the landing page's form, the new-shop page, the console's pages and the privacy notice, looked at in Arabic and English on a phone and a computer.
+- A sign-up page opened on the live version, sent once this version ran in its place: it made its shop. CI does the same through the server's whole update.
+
+**Not checked yet**
+- On the live server: its owner updates it.
 
 ## Emails turned on
 

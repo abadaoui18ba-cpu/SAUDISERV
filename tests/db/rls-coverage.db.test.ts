@@ -109,7 +109,7 @@ describe('app database role', () => {
     expect(rights).toEqual({ schema: false, database: false });
   });
 
-  it('can call only the functions that run as the owner on purpose: the two of the retention job, the two of the leads screens and the admin console’s', async () => {
+  it('can call only the functions that run as the owner on purpose: the two of the retention job, the two of the leads screens and the two of the admin console', async () => {
     const fns = await asOwner(async (client) => {
       const res = await client.query<{ name: string }>(
         `SELECT p.oid::regprocedure::text AS name FROM pg_proc p
@@ -118,7 +118,14 @@ describe('app database role', () => {
       );
       return res.rows.map((r) => r.name).sort();
     });
-    expect(fns).toEqual(['app_admin_shops(uuid)', 'app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_ids()', 'app_shop_names(uuid[])']);
+    expect(fns).toEqual([
+      'app_admin_shops(uuid)',
+      'app_forget_old_access_logs()',
+      'app_lead_shops(uuid[])',
+      'app_owner_mobiles(uuid)',
+      'app_shop_ids()',
+      'app_shop_names(uuid[])',
+    ]);
   });
 
   it('can only add to the logs, measurement sets, design history, order timelines, payments and Khayt’s own notes and record, never change or delete them', async () => {

@@ -14,7 +14,8 @@ import { recordAdmin } from './record';
  * The accounts in Khayt's admin console (decisions 282 and 283): who can sign in, where they work,
  * and what Khayt's team can do for them: turn an account off or on again, sign it out everywhere,
  * confirm its address, email it a link to choose a new password. Only for src/app/admin, behind
- * requireAdmin(). The shops each account works in come from app_lead_shops() (migration "visits").
+ * requireAdmin(). The shops each account works in come from app_lead_shops() (migration "visits"),
+ * and the number an owner gave for theirs from app_owner_mobiles() (migration "owner_mobiles").
  */
 
 /** A place in a shop, as the console names it. */
@@ -31,7 +32,10 @@ export interface AdminAccount {
   id: string;
   name: string | null;
   email: string | null;
+  /** The number it signs in with */
   mobile: string | null;
+  /** The number they gave for the shop they own, the newest first (decision 377): how to reach them, never how they sign in */
+  shopMobile: string | null;
   emailVerifiedAt: Date | null;
   disabledAt: Date | null;
   createdAt: Date;
@@ -52,6 +56,7 @@ type AccountRow = {
   name: string | null;
   email: string | null;
   mobile: string | null;
+  shop_mobile: string | null;
   email_verified_at: Date | null;
   disabled_at: Date | null;
   created_at: Date;
@@ -68,13 +73,14 @@ type PlaceRow = { user_id: string; shop_id: string; role: string; active: boolea
 /** Every account, or one, newest first, with its sessions and its places in shops. */
 async function accounts(only: string | null): Promise<AdminAccount[]> {
   const rows = await db().$queryRaw<AccountRow[]>`
-    SELECT u.id, u.name, u.email, u.mobile, u.email_verified_at, u.disabled_at, u.created_at, u.last_sign_in_at,
+    SELECT u.id, u.name, u.email, u.mobile, m.mobile AS shop_mobile, u.email_verified_at, u.disabled_at, u.created_at, u.last_sign_in_at,
            (SELECT count(*)::int FROM sessions s WHERE s.user_id = u.id AND s.expires_at > now()) AS sessions,
            (SELECT max(s.last_seen_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen,
            EXISTS (SELECT 1 FROM admins a WHERE a.user_id = u.id OR (u.mobile IS NOT NULL AND a.mobile = u.mobile)) AS admin,
            (u.password_hash IS NOT NULL) AS has_password,
            (u.google_sub IS NOT NULL) AS google
       FROM users u
+      LEFT JOIN (SELECT DISTINCT ON (o.user_id) o.user_id, o.mobile FROM app_owner_mobiles(NULL) o ORDER BY o.user_id, o.shop_id DESC) m ON m.user_id = u.id
      WHERE ${only}::uuid IS NULL OR u.id = ${only}::uuid
      ORDER BY u.created_at DESC, u.id`;
   if (!rows.length) return [];
@@ -93,6 +99,7 @@ async function accounts(only: string | null): Promise<AdminAccount[]> {
       name: r.name,
       email: r.email,
       mobile: r.mobile,
+      shopMobile: r.shop_mobile,
       emailVerifiedAt: r.email_verified_at,
       disabledAt: r.disabled_at,
       createdAt: r.created_at,
@@ -121,7 +128,7 @@ export async function listAccounts(input: { filter: AccountFilter; search: strin
   const counts = Object.fromEntries(ACCOUNT_FILTERS.map((f) => [f, all.filter((a) => accountInFilter(a, f)).length])) as Record<AccountFilter, number>;
   const query = adminQuery(input.search);
   const rows = all.filter(
-    (a) => accountInFilter(a, input.filter) && (!query || matchesQuery(query, [a.name, a.email, a.mobile, ...a.places.flatMap((p) => [p.nameAr, p.nameEn])])),
+    (a) => accountInFilter(a, input.filter) && (!query || matchesQuery(query, [a.name, a.email, a.mobile, a.shopMobile, ...a.places.flatMap((p) => [p.nameAr, p.nameEn])])),
   );
   return { ...pageSlice(rows, input.page), counts };
 }

@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { NeedsCard } from '@/components/admin/NeedsCard';
+import { MobileLinks } from '@/components/admin/parts';
 import { ServerCard } from '@/components/admin/ServerCard';
 import { ShopTable } from '@/components/admin/ShopTable';
-import { contactOf } from '@/components/admin/text';
 import { countText, percentOf } from '@/components/leads/text';
 import { Card } from '@/components/ui/Card';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { lastUsed } from '@/domain/admin';
 import { partsDown } from '@/domain/health';
 import { formatDate } from '@/i18n/format';
-import { localName } from '@/i18n/text';
+import { localName, ltr } from '@/i18n/text';
 import { missingNeeds } from '@/server/admin/needs';
 import { adminOverview } from '@/server/admin/overview';
 import type { AdminShop } from '@/server/admin/shops';
@@ -24,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('admin.overview'))('title') };
 }
 
-/** One of the two lists of shops to call: each shop, who to call there, and since when. */
+/** One of the two lists of shops to call: each shop, who to call there and on which number, and since when. */
 async function CallList({ title, hint, shops, when, all }: { title: string; hint: string; shops: AdminShop[]; when: 'made' | 'lastUsed'; all: string }) {
   const [t, locale] = await Promise.all([getTranslations('admin.overview.help'), getLocale()]);
   return (
@@ -38,18 +38,19 @@ async function CallList({ title, hint, shops, when, all }: { title: string; hint
       ) : (
         <ul className="m-0 flex list-none flex-col p-0">
           {shops.map((s) => {
-            const contact = contactOf({ email: s.ownerEmail, mobile: s.ownerMobile });
             const used = lastUsed(s);
             return (
               <li key={s.id} className="flex flex-col border-b border-line py-2 last:border-b-0">
                 <Link href={`/admin/shops/${s.id}`} prefetch={false} className="self-start font-semibold text-info underline underline-offset-[3px]">
                   <bdi>{localName(locale, s.nameAr, s.nameEn)}</bdi>
                 </Link>
-                <span className="text-[12.5px] text-muted">
-                  {s.ownerName ? <bdi>{s.ownerName}</bdi> : null}
-                  {s.ownerName && contact ? ' · ' : null}
-                  {contact ? <span className="[font-variant-numeric:tabular-nums]">{contact}</span> : null}
-                </span>
+                {s.ownerName ? (
+                  <span className="text-[12.5px] text-muted">
+                    <bdi>{s.ownerName}</bdi>
+                  </span>
+                ) : null}
+                {s.ownerMobile ? <MobileLinks mobile={s.ownerMobile} className="text-[13px] font-semibold" /> : null}
+                {s.ownerEmail ? <span className="text-[12.5px] text-muted [overflow-wrap:anywhere]">{ltr(s.ownerEmail)}</span> : null}
                 <span className="text-[12.5px] text-muted">
                   {when === 'made' || !used ? t('made', { date: formatDate(s.createdAt, locale) }) : t('lastUsed', { date: formatDate(used, locale) })}
                 </span>

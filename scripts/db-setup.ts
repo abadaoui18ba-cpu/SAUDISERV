@@ -27,9 +27,17 @@ const HIDDEN_TABLES = ['_prisma_migrations'];
 /**
  * Functions that run as the owner: for the retention job (migration "retention"), the shops' ids,
  * and deleting a shop's access-log entries once they are two years old; for the leads screens
- * (migration "visits"), the shops of some accounts and the names of some shops.
+ * (migration "visits"), the shops of some accounts and the names of some shops; for Khayt's console,
+ * the shops' figures (migration "admin_console") and their owners' numbers ("owner_mobiles").
  */
-const APP_FUNCTIONS = ['app_shop_ids()', 'app_forget_old_access_logs()', 'app_lead_shops(uuid[])', 'app_shop_names(uuid[])', 'app_admin_shops(uuid)'];
+const APP_FUNCTIONS = [
+  'app_shop_ids()',
+  'app_forget_old_access_logs()',
+  'app_lead_shops(uuid[])',
+  'app_shop_names(uuid[])',
+  'app_admin_shops(uuid)',
+  'app_owner_mobiles(uuid)',
+];
 /** Schema owned by the app role, where pg-boss keeps its job queue. */
 const QUEUE_SCHEMA = 'pgboss';
 

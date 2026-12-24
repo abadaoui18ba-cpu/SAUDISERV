@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { DoneNote, EventList } from '@/components/admin/parts';
+import { DoneNote, EventList, MobileLinks } from '@/components/admin/parts';
 import { contactOf, doneOf, personLabel } from '@/components/admin/text';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton } from '@/components/forms/fields';
@@ -13,7 +13,6 @@ import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { formatSaudiMobile } from '@/domain/phone';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { localName, ltr } from '@/i18n/text';
 import { accountDetail } from '@/server/admin/accounts';
@@ -68,6 +67,9 @@ export default async function AdminAccountPage({ params, searchParams }: { param
   ]);
   const self = account.id === admin.userId;
   const contact = contactOf(account);
+  // The number it signs in with, or else the one its owner gave for their shop; both when they differ.
+  const number = account.mobile ?? account.shopMobile;
+  const shopNumber = account.shopMobile !== number ? account.shopMobile : null;
   const help = (['signOut', 'confirm', 'passwordEmail'] as const).filter((a) => actions.includes(a));
   const confirmOff = one(search.confirm) === 'off' && actions.includes('disable');
   const ways = [account.hasPassword ? t('account.password') : null, account.google ? t('account.google') : null, account.mobile ? t('account.code') : null].filter(
@@ -132,7 +134,8 @@ export default async function AdminAccountPage({ params, searchParams }: { param
                   '—'
                 ),
               },
-              { key: 'mobile', term: t('account.mobile'), value: account.mobile ? ltr(formatSaudiMobile(account.mobile)) : '—' },
+              { key: 'mobile', term: t('account.mobile'), value: number ? <MobileLinks mobile={number} className="justify-end" /> : '—' },
+              ...(shopNumber ? [{ key: 'shopMobile', term: t('account.shopMobile'), value: <MobileLinks mobile={shopNumber} className="justify-end" /> }] : []),
               { key: 'ways', term: t('account.signsIn'), value: ways.length ? ways.join(' · ') : '—' },
               { key: 'made', term: t('account.made'), value: formatDate(account.createdAt, locale) },
               { key: 'last', term: t('account.lastSignIn'), value: account.lastSignInAt ? formatDateTime(account.lastSignInAt, locale) : t('common.never') },

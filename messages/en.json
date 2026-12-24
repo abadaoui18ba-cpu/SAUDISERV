@@ -3051,6 +3051,7 @@
     "staff": {
       "title": "If you work at a shop",
       "body": "The shop keeps your name, mobile number and role. Khayt keeps your account: your name and email address, and your password changed into a form it can’t be read back from, or Google’s number for your account if you sign in with Google. Khayt records what you do in the shop, with your name, so that the shop’s records say who did what; these are kept for as long as the shop uses Khayt. Khayt also records the pages you open in it, as the last section below says.",
+      "owner": "If you own the shop, Khayt’s team also uses the mobile number you gave when you made it, or later in Setup, to call you or write to you on WhatsApp about your shop and its subscription. You can change it or remove it in Setup, under Team and roles.",
       "emailsResend": "Khayt emails your address only to confirm it is yours and, when you ask, to send a link to choose a new password. These emails go through Resend, the company that sends them for Khayt, from the United States."
     },
     "link": "Privacy notice",
@@ -3576,7 +3577,8 @@
       "older": "Older",
       "page": "Page {page}",
       "search": "Search",
-      "clear": "Clear"
+      "clear": "Clear",
+      "whatsapp": "WhatsApp"
     },
     "states": {
       "paused": "Paused",
@@ -3800,6 +3802,7 @@
       "vatNumber": "VAT number",
       "noVat": "Not registered",
       "owner": "Owner",
+      "ownerMobile": "Owner’s mobile",
       "branches": "Branches",
       "figures": "The shop’s figures",
       "customers": "Customers",
@@ -3926,6 +3929,7 @@
       "confirmed": "confirmed",
       "notConfirmed": "not confirmed",
       "mobile": "Mobile",
+      "shopMobile": "Mobile given for the shop",
       "signsIn": "Signs in with",
       "password": "Password",
       "google": "Google",

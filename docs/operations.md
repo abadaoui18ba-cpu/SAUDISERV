@@ -201,10 +201,12 @@ waiting to be typed; nobody is signed out and no data is lost.
 
 ## Accounts and signing in
 
-A shop signs up at `/sign-up` with the owner's full name, the shop's name, an email address and a
-password, or with "Continue with Google" when it is on (below), and signs in at `/sign-in` the same
-way (decisions 254 to 265). The owner adds their team from Setup, Team: each person's page makes an
-invitation link, which the owner sends (copied, or on WhatsApp); it works once, for 7 days.
+A shop signs up at `/sign-up` with the owner's full name, the shop's name, a mobile number, an email
+address and a password, or with "Continue with Google" when it is on (below), and signs in at
+`/sign-in` with the address and the password, or with Google (decisions 254 to 265). The number is
+only for Khayt's team to reach the owner: nothing is sent to it, and it signs nobody in (376). The
+owner adds their team from Setup, Team: each person's page makes an invitation link, which the owner
+sends (copied, or on WhatsApp); it works once, for 7 days.
 
 Until emails are on ("Emails", below), an address typed at sign-up isn't checked, and nothing is
 given on the strength of an address alone: a new password, and an admin, go through the people who
@@ -330,6 +332,10 @@ Khayt's own team works in the admin console at `/admin` (decisions 278 to 291):
   30 days, the accounts (new, email to confirm, turned off), how far the shops made in the last 30
   days got (a customer, an order, an invoice), and the shops to call: new ones still without an
   order after 3 days, and ones that made orders and then went quiet. Khayt's demo shop is left out.
+- **Reaching an owner**: their mobile number, as they typed it when they made the shop (decisions
+  376 and 377), is beside their email address in the shops to call, the list of shops and a shop's
+  page; press it to call, or WhatsApp beside it. Nobody checked it: no code is sent to it. Shops made
+  before the form asked for it have none until the owner adds theirs in Setup, under Team and roles.
 - **Shops**: every shop with its owner, when it was made and last used, and its figures (never its
   customers or its money); a search by the shop's or owner's name, address or number; filters; a CSV
   file of what the list shows. A shop's page has its details and team, Khayt's notes about it (kept
