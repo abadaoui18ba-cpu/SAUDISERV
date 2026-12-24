@@ -376,11 +376,13 @@ and on the page for choosing a shop, opens the console.
 
 ### Free days and subscriptions
 
-Every shop has 3 free days from the moment it is made (decisions 293 to 311). When they end, the
+Every shop has 7 free days from the moment it is made (decisions 293 to 311 and 380). When they end, the
 shop locks: its team is sent to its subscription page, its workshop tablet and its messages to
 customers stop, and nothing is deleted. Its owner pays by bank transfer and sends Khayt the receipt;
-Khayt's team then opens the shop in the console. Khayt's demo shop never locks. Shops that existed
-before this update got their 3 days from the moment the update reached the server.
+Khayt's team then opens the shop in the console. Khayt's demo shop never locks. Shops made before
+there was a trial got their free days from the moment that update reached the server. The free days
+were 3 until 24 December 2026: the update that made them 7 gives every shop that hasn't paid 7 days
+from its start, and opens again one that locked before its seventh day.
 
 Once, before the first shop subscribes, set up what shops see on their subscription page in the
 console's **Subscription** section (decisions 312 to 324):

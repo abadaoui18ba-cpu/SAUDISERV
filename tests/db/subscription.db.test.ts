@@ -1,12 +1,14 @@
 /**
  * The free trial and the subscription (decisions 293 to 303 and 312 to 324), through the server
- * services on the app's database role: a new shop's 3 free days, what a locked shop stops (the
+ * services on the app's database role: a new shop's 7 free days, what a locked shop stops (the
  * team's screens, the workshop tablet, the messages) and what it keeps (its owner's place, the shop
  * choice saying so), a payment confirmed on a plan and free days added by Khayt's team (dates, the
  * shop's activity, Khayt's record, refusals), plans made, retired and changed, what a plan covers
  * enforced while paid time runs, Khayt's subscription settings, and the console's figures and filters.
  */
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NO_LIMITS, type PackInput } from '@/domain/packs';
 import { NO_SETTINGS, REFERENCE_MAX, TRIAL_DAYS, type SubscriptionSettings } from '@/domain/subscription';
@@ -173,10 +175,57 @@ describe('a new shop', () => {
     expect(plan.paidUntil).toBeNull();
   });
 
+  it('gets the same from the database, when nothing says how many', async () => {
+    const shopId = randomUUID();
+    helperShops.push(shopId);
+    await asOwner((c) => c.query(`INSERT INTO tenants (id, name_ar, updated_at) VALUES ($1, 'بلا مدة', now())`, [shopId]));
+    const plan = await planOf(shopId);
+    expect(plan.trialEndsAt.getTime() - plan.trialStartsAt.getTime()).toBe(TRIAL_DAYS * DAY);
+  });
+
   it('can’t end its free days before they start: the database refuses it too', async () => {
     const owner = await signUp();
     const shopId = await newShop(owner);
     await expect(asOwner((c) => c.query('UPDATE tenants SET trial_ends_at = trial_starts_at WHERE id = $1', [shopId]))).rejects.toThrow(/tenants_trial_check/);
+  });
+});
+
+describe('the update that made 3 free days 7 (decision 380)', () => {
+  it('gives the shops that haven’t paid 7 days from their start, and changes nothing for the others', async () => {
+    const update = readFileSync(path.resolve(import.meta.dirname, '../../prisma/migrations/20261224124000_seven_free_days/migration.sql'), 'utf8');
+    const now = Date.now();
+    // When the free days started and ended, and until when the shop has paid, in days from now; then their end after the update.
+    const shops: { name: string; started: number; ended: number; paid?: number; demo?: boolean; after: number }[] = [
+      { name: 'in its free days', started: -1, ended: 2, after: 6 },
+      { name: 'locked, its seventh day still to come', started: -5, ended: -2, after: 2 },
+      { name: 'locked for longer', started: -20, ended: -17, after: -13 },
+      { name: 'given more days by Khayt’s team', started: -2, ended: 9, after: 9 },
+      { name: 'given a few days by Khayt’s team', started: -4, ended: 1, after: 3 },
+      { name: 'paid', started: -2, ended: 1, paid: 32, after: 1 },
+      { name: 'paid once', started: -60, ended: -57, paid: -20, after: -57 },
+      { name: 'the demo shop', started: -30, ended: -27, demo: true, after: -27 },
+    ];
+    const at = (days: number) => new Date(now + days * DAY);
+    const after = await asOwner(async (c) => {
+      await c.query('BEGIN');
+      try {
+        for (const s of shops) {
+          await c.query('INSERT INTO tenants (id, name_ar, name_en, is_demo, trial_starts_at, trial_ends_at, paid_until, updated_at) VALUES ($1, $2, $2, $3, $4, $5, $6, now())', [
+            randomUUID(),
+            s.name,
+            s.demo ?? false,
+            at(s.started),
+            at(s.ended),
+            s.paid === undefined ? null : at(s.paid),
+          ]);
+        }
+        await c.query(update);
+        return (await c.query<{ name: string; ends: Date }>('SELECT name_en AS name, trial_ends_at AS ends FROM tenants WHERE name_en = ANY($1)', [shops.map((s) => s.name)])).rows;
+      } finally {
+        await c.query('ROLLBACK');
+      }
+    });
+    expect(Object.fromEntries(after.map((s) => [s.name, s.ends]))).toEqual(Object.fromEntries(shops.map((s) => [s.name, at(s.after)])));
   });
 });
 

@@ -30,7 +30,7 @@ const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
 const at = (ms: number) => new Date(NOW.getTime() + ms);
 
-/** A shop made `madeAgo` ms ago with its 3 free days, and no payment. */
+/** A shop made `madeAgo` ms ago with its free days, and no payment. */
 const shop = (madeAgo: number, over: Partial<ShopPlan> = {}): ShopPlan => ({
   isDemo: false,
   trialStartsAt: at(-madeAgo),
@@ -40,11 +40,11 @@ const shop = (madeAgo: number, over: Partial<ShopPlan> = {}): ShopPlan => ({
 });
 
 describe('a shop’s state', () => {
-  it('is a free trial for 3 days from the moment it is made, then locked', () => {
-    expect(shopAccess(shop(0), NOW)).toEqual({ open: true, state: 'trial', startsAt: NOW, endsAt: at(3 * DAY) });
-    expect(shopAccess(shop(3 * DAY - 1), NOW)).toMatchObject({ open: true, state: 'trial' });
-    expect(shopAccess(shop(3 * DAY), NOW)).toEqual({ open: false, state: 'trialOver', since: NOW });
-    expect(isLocked(shop(5 * DAY), NOW)).toBe(true);
+  it('is a free trial for 7 days from the moment it is made, then locked', () => {
+    expect(shopAccess(shop(0), NOW)).toEqual({ open: true, state: 'trial', startsAt: NOW, endsAt: at(7 * DAY) });
+    expect(shopAccess(shop(7 * DAY - 1), NOW)).toMatchObject({ open: true, state: 'trial' });
+    expect(shopAccess(shop(7 * DAY), NOW)).toEqual({ open: false, state: 'trialOver', since: NOW });
+    expect(isLocked(shop(9 * DAY), NOW)).toBe(true);
     expect(isLocked(shop(DAY), NOW)).toBe(false);
   });
 
@@ -73,8 +73,8 @@ describe('a new shop’s free days', () => {
 
 describe('what the owner is told', () => {
   it('shows the free days left, urgent in the last day', () => {
-    expect(planNotice(shopAccess(shop(0), NOW), NOW)).toEqual({ kind: 'trial', endsAt: at(3 * DAY), remaining: { unit: 'days', count: 3 }, urgent: false });
-    expect(planNotice(shopAccess(shop(2 * DAY + 5 * HOUR), NOW), NOW)).toMatchObject({ remaining: { unit: 'hours', count: 19 }, urgent: true });
+    expect(planNotice(shopAccess(shop(0), NOW), NOW)).toEqual({ kind: 'trial', endsAt: at(7 * DAY), remaining: { unit: 'days', count: 7 }, urgent: false });
+    expect(planNotice(shopAccess(shop(6 * DAY + 5 * HOUR), NOW), NOW)).toMatchObject({ remaining: { unit: 'hours', count: 19 }, urgent: true });
   });
 
   it('says when the paid time ends only in its last 7 days', () => {
@@ -89,7 +89,7 @@ describe('what the owner is told', () => {
 
   it('says nothing for the demo shop or a locked one (its page says it)', () => {
     expect(planNotice(shopAccess(shop(0, { isDemo: true }), NOW), NOW)).toBeNull();
-    expect(planNotice(shopAccess(shop(4 * DAY), NOW), NOW)).toBeNull();
+    expect(planNotice(shopAccess(shop(8 * DAY), NOW), NOW)).toBeNull();
   });
 
   it('reads time left in days, hours, then minutes, never 0 while some is left', () => {
@@ -108,7 +108,7 @@ describe('what the owner is told', () => {
     expect(trialProgress(at(-DAY), at(2 * DAY), NOW)).toBeCloseTo(1 / 3);
     expect(trialProgress(at(-4 * DAY), at(-DAY), NOW)).toBe(1);
     expect(trialProgress(at(DAY), at(2 * DAY), NOW)).toBe(0);
-    expect(trialLength(at(0), at(3 * DAY))).toBe(TRIAL_DAYS);
+    expect(trialLength(at(0), at(7 * DAY))).toBe(7);
     expect(trialLength(at(0), at(10 * DAY + HOUR))).toBe(10);
     expect(trialLength(at(0), at(HOUR))).toBe(1);
   });
@@ -116,7 +116,7 @@ describe('what the owner is told', () => {
 
 describe('a confirmed payment', () => {
   it('follows on from the free days while they run', () => {
-    expect(paidTime(shop(DAY), 'month', NOW)).toEqual({ from: at(2 * DAY), until: addMonths(at(2 * DAY), 1) });
+    expect(paidTime(shop(DAY), 'month', NOW)).toEqual({ from: at(6 * DAY), until: addMonths(at(6 * DAY), 1) });
   });
 
   it('follows on from a paid time that hasn’t ended, and starts now after one that has', () => {
@@ -142,7 +142,7 @@ describe('a confirmed payment', () => {
 
 describe('free days added by Khayt’s team', () => {
   it('count from the end of the free days, or from now when they have ended', () => {
-    expect(addedDays(shop(DAY), 5, NOW)).toEqual(at(7 * DAY));
+    expect(addedDays(shop(DAY), 5, NOW)).toEqual(at(11 * DAY));
     expect(addedDays(shop(10 * DAY), 5, NOW)).toEqual(at(5 * DAY));
   });
 

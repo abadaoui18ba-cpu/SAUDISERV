@@ -24,7 +24,7 @@ const SECTIONS_AR = [
   'عميلك يعرف قبل أن يسأل.',
   'ما يحفظه أشطر موظف عندك، يطبّقه النظام في كل مرة.',
   'قبل أن تبدأ، الإجابات باختصار.',
-  'شغّل محلك على خيط، 3 أيام مجاناً.',
+  'شغّل محلك على خيط، 7 أيام مجاناً.',
 ];
 
 const SECTIONS_EN = [
@@ -35,7 +35,7 @@ const SECTIONS_EN = [
   'Your customer knows before he asks.',
   'What your best employee knows by heart, the system applies every time.',
   'Before you start, the short answers.',
-  'Run your shop on Khayt, free for 3 days.',
+  'Run your shop on Khayt, free for 7 days.',
 ];
 
 test('a visitor gets the landing page in Arabic, with the demo shop’s screens, then in English', async ({ page }, info) => {
@@ -156,17 +156,17 @@ test('the rules can be tried: the VAT in a total, and the Arabic search', async 
 
 test('creating a shop starts on the page, with the account and the shop’s name', async ({ page }) => {
   await openLanding(page);
-  // The 3 free days (decision 302): among the hero's promises, on its button, and in the questions.
-  await expect(page.getByRole('list', { name: 'باختصار' }).getByText('تجربة مجانية 3 أيام', { exact: true })).toBeVisible();
-  await expect(page.getByText('ماذا يحدث بعد الأيام الثلاثة المجانية؟', { exact: true })).toBeAttached();
-  await page.getByRole('link', { name: 'جرّب 3 أيام مجاناً' }).first().click();
+  // The 7 free days (decisions 302 and 380): among the hero's promises, on its button, and in the questions.
+  await expect(page.getByRole('list', { name: 'باختصار' }).getByText('تجربة مجانية 7 أيام', { exact: true })).toBeVisible();
+  await expect(page.getByText('ماذا يحدث بعد الأيام السبعة المجانية؟', { exact: true })).toBeAttached();
+  await page.getByRole('link', { name: 'جرّب 7 أيام مجاناً' }).first().click();
   await expect(page).toHaveURL(/#start$/);
-  const start = page.getByRole('region', { name: 'شغّل محلك على خيط، 3 أيام مجاناً.' });
+  const start = page.getByRole('region', { name: 'شغّل محلك على خيط، 7 أيام مجاناً.' });
   await expect(start.getByLabel('الاسم الكامل')).toBeInViewport();
   // What comes next: the address confirmed first, as emails are on for these tests.
   await expect(start.getByRole('list', { name: 'ما يحدث بعدها' }).getByRole('listitem')).toHaveText([
     'أكّد بريدك الإلكتروني بالرمز أو الزر الذي نرسله',
-    'يُفتح محلك على خيط مجاناً لمدة 3 أيام',
+    'يُفتح محلك على خيط مجاناً لمدة 7 أيام',
     'الخطوات الأولى: بيانات محلك وأسعارك وفريقك',
     'روابط دعوة لمن يعمل معك',
   ]);
@@ -205,10 +205,10 @@ test('a shared link shows Khayt’s words and picture, and search engines find t
     expect(tags['og:title'], `${path} ${lang}`).toBe(title);
     expect(tags['og:description'], `${path} ${lang}`).toBe(tags.description);
     expect(tags['twitter:card'], `${path} ${lang}`).toBe('summary_large_image');
-    // The picture's address is whole, as they need it; the file is this server's.
+    // The picture's address is whole, as they need it, and changes with the free days it says; the file is this server's.
     const picture = new URL(tags['og:image'] ?? '');
-    expect(picture.pathname, `${path} ${lang}`).toBe(`/brand/share-${lang}.jpg`);
-    const file = await request.get(picture.pathname);
+    expect(`${picture.pathname}${picture.search}`, `${path} ${lang}`).toBe(`/brand/share-${lang}.jpg?days=7`);
+    const file = await request.get(`${picture.pathname}${picture.search}`);
     expect(file.headers()['content-type']).toBe('image/jpeg');
     expect((await file.body()).length).toBeLessThan(300_000);
   }
@@ -227,7 +227,7 @@ test.describe('in the browser inside Instagram', () => {
 
   test('the page offers the email sign-up only, and the sign-in says where Google works', async ({ page }) => {
     await openLanding(page);
-    const start = page.getByRole('region', { name: 'شغّل محلك على خيط، 3 أيام مجاناً.' });
+    const start = page.getByRole('region', { name: 'شغّل محلك على خيط، 7 أيام مجاناً.' });
     await expect(start.getByLabel('كلمة المرور')).toBeAttached();
     await expect(page.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveCount(0);
     await expect(start.getByText(/^سجّل ببريدك الإلكتروني وكلمة مرور\./)).toBeAttached();

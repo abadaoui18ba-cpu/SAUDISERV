@@ -76,7 +76,7 @@ test('a new shop signs up with a name, the shop’s name, a mobile number, an em
   await expect(page.getByRole('list', { name: 'خطوات التسجيل' }).getByRole('listitem')).toHaveText([
     /أُنشئ الحساب$/,
     /أكّد بريدك الإلكتروني$/,
-    /يُفتح محلك مجاناً لمدة 3 أيام$/,
+    /يُفتح محلك مجاناً لمدة 7 أيام$/,
   ]);
   await expectNoSidewaysScroll(page);
   await page.goto('/dashboard');
@@ -95,9 +95,9 @@ test('a new shop signs up with a name, the shop’s name, a mobile number, an em
   await page.getByLabel('الرمز', { exact: true }).fill(arabicDigits(code));
   await page.getByRole('button', { name: 'تأكيد', exact: true }).click();
 
-  // The welcome page: the 3 free days have started, with their clock and the first steps.
+  // The welcome page: the 7 free days have started, with their clock and the first steps.
   await expect(page).toHaveURL(/\/welcome$/);
-  await expect(page.getByText(/بدأت تجربتك المجانية: 3 أيام لتجرّب كل ما في خيط\.$/)).toContainText(`أهلاً \u2068${account.name}\u2069.`);
+  await expect(page.getByText(/بدأت تجربتك المجانية: 7 أيام لتجرّب كل ما في خيط\.$/)).toContainText(`أهلاً \u2068${account.name}\u2069.`);
   const ticket = page.getByRole('region', { name: 'خياط التجربة' });
   await expect(ticket.getByText('التجربة المجانية تعمل')).toBeVisible();
   await expect(ticket.getByRole('timer')).toBeVisible();
@@ -112,7 +112,7 @@ test('a new shop signs up with a name, the shop’s name, a mobile number, an em
   await expect(steps.getByRole('link', { name: 'خذ طلباً' })).toHaveAttribute('href', '/take');
   // The owner sees the time left at the top of every page, and the way to subscribe.
   const bar = page.getByRole('complementary', { name: 'اشتراكك' });
-  await expect(bar).toContainText(/المتبقي من تجربتك المجانية: (يومان|3 أيام)/);
+  await expect(bar).toContainText('المتبقي من تجربتك المجانية: 7 أيام');
   await bar.getByRole('link', { name: 'اشترك' }).click();
   await expect(page).toHaveURL(/\/subscribe$/);
   await expect(page.getByRole('heading', { level: 2, name: 'طريقة الاشتراك' })).toBeVisible();

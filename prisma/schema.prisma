@@ -46,8 +46,8 @@ model Tenant {
   suspendedReason String?   @map("suspended_reason")
   /// When its free days started (decision 293): when it was made; for shops made before the trial, when the trial came
   trialStartsAt   DateTime  @default(now()) @map("trial_starts_at") @db.Timestamptz(3)
-  /// When they end: 3 days later (TRIAL_DAYS, src/domain/subscription.ts), or later once Khayt's team adds days
-  trialEndsAt     DateTime  @default(dbgenerated("(now() + '3 days'::interval)")) @map("trial_ends_at") @db.Timestamptz(3)
+  /// When they end: 7 days later (TRIAL_DAYS, src/domain/subscription.ts), or later once Khayt's team adds days
+  trialEndsAt     DateTime  @default(dbgenerated("(now() + '7 days'::interval)")) @map("trial_ends_at") @db.Timestamptz(3)
   /// When the time its confirmed payments cover ends (decision 297); none until Khayt's team confirms one
   paidUntil       DateTime? @map("paid_until") @db.Timestamptz(3)
   /// The plan its paid time is on (decisions 315 and 316); none before its first payment

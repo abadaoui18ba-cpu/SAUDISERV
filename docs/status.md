@@ -26,8 +26,26 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | Done; live |
 | The mobile number at sign-up (the owner's request) | Done; on the live site at its next update |
 | Reaching Khayt from the dashboard, on WhatsApp and by email (the owner's request) | Done; on the live site at its next update, once the number and the address are typed there |
+| Seven free days instead of three (the owner's request) | Done; on the live site at its next update |
 
 The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
+
+## Seven free days
+
+The owner's request (24 December 2026): the free trial is 7 days instead of 3. Decision 380.
+
+**Works**
+- **A new shop has 7 free days**, and every page says so: the landing page, the sign-up's steps, the welcome page with its clock, the bar above every page and the subscription page. What happens after them is as before.
+- **The shops that haven't paid get the same** at the update: 7 days from the start of theirs, which opens again one that locked before its seventh day. Days added by Khayt's team stay when they run longer, and a shop that has paid keeps its dates.
+- **The pictures of a shared link** (WhatsApp, Facebook, X) say 7 days, at a new address, so that those sites don't show the ones they kept.
+
+**Checked**
+- Lint and typecheck clean; unit tests: 49 files, 704 tests; database tests: 29 files, 418 tests; browser tests: 156, on a computer and a phone, against a production build.
+- The update on eight kinds of shops: in its free days, locked for 2 days and for 17, given days by Khayt's team (many, and a few), paid, paid once, and the demo shop. CI updates a server from the live version, and its shop, which signed up for 3 days, has 7 after it.
+- The landing page, the sign-up's steps, the welcome page, the subscription page and the bar (5 days left, and the last day), looked at in Arabic and English on a phone and a computer.
+
+**Not checked yet**
+- On the live server: its owner updates it.
 
 ## Reaching Khayt from the dashboard
 

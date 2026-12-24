@@ -86,7 +86,7 @@ function ownerMobile(form: FormReader, formData: FormData): string | null {
 
 /**
  * Sign-up (decision 254): the owner's full name, the shop's name, an email address and a
- * password make the account, the shop with its first branch and its 3 free days (decision 293),
+ * password make the account, the shop with its first branch and its free days (decision 293),
  * and the owner's place in it. The mobile number is only kept there, for Khayt's team to reach
  * them (decision 376): nothing is sent to it.
  */
@@ -334,7 +334,7 @@ export async function chooseShopAction(formData: FormData): Promise<void> {
 
 /**
  * A shop for an account that is signed in (one made with Google, or a person adding a shop): its
- * name, its first branch, its 3 free days, and the person as its owner, with their mobile number
+ * name, its first branch, its free days, and the person as its owner, with their mobile number
  * (decision 376). It opens on its welcome page (decision 300). The English name waits in Setup.
  */
 export async function createShopAction(_: FormState, formData: FormData): Promise<FormState> {

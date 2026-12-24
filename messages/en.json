@@ -3099,7 +3099,7 @@
         "noApp": "No app for your customers",
         "devices": "Runs in the browser you already have",
         "invoices": "Tax invoices with a QR code",
-        "trial": "3-day free trial"
+        "trial": "7-day free trial"
       }
     },
     "stage": {
@@ -3298,7 +3298,7 @@
         },
         "start": {
           "q": "How do I start?",
-          "a": "{google, select, yes {Create your shop’s account with your email address and a password, or with Google.} other {Create your shop’s account with your email address and a password.}} Your 3 free days start at once, and a short list on your first page takes you through your details, prices and team."
+          "a": "{google, select, yes {Create your shop’s account with your email address and a password, or with Google.} other {Create your shop’s account with your email address and a password.}} Your 7 free days start at once, and a short list on your first page takes you through your details, prices and team."
         },
         "devices": {
           "q": "Do I need new devices?",
@@ -3317,7 +3317,7 @@
           "a": "Your shop. Its data is kept apart from every other shop’s, and each employee sees only what their role allows. Khayt’s team sees your shop’s account, its team and its totals, not your customers."
         },
         "after": {
-          "q": "What happens after the 3 free days?",
+          "q": "What happens after the 7 free days?",
           "a": "The shop locks and Khayt asks you to subscribe. Your customers, measurements and orders are kept, and the shop opens again once your bank transfer is confirmed."
         }
       }
@@ -3325,11 +3325,11 @@
     "statement": "Khayt is sold to shops. It is not a marketplace. <muted>Your customers stay yours, and two shops’ data never mix.</muted>",
     "start": {
       "label": "Sign up",
-      "title": "Run your shop on Khayt, free for 3 days.",
-      "lede": "{google, select, yes {Sign up with Google, or with your email address and a password.} other {Sign up with your email address and a password.}} The trial starts the moment you sign up, with nothing to pay and no card. When the 3 days end, the shop locks until you subscribe. If you already have a shop on Khayt, sign in.",
+      "title": "Run your shop on Khayt, free for 7 days.",
+      "lede": "{google, select, yes {Sign up with Google, or with your email address and a password.} other {Sign up with your email address and a password.}} The trial starts the moment you sign up, with nothing to pay and no card. When the 7 days end, the shop locks until you subscribe. If you already have a shop on Khayt, sign in.",
       "steps": {
         "label": "What happens next",
-        "shop": "Your shop opens on Khayt, free for 3 days",
+        "shop": "Your shop opens on Khayt, free for 7 days",
         "setup": "First steps: your shop’s details, prices and team",
         "team": "Invitation links for the people who work with you",
         "confirm": "Confirm your email address with the code or the button we send"
@@ -3338,7 +3338,7 @@
     "footer": {
       "tagline": "Khayt · the system for men’s tailoring shops"
     },
-    "cta": "Try it free for 3 days",
+    "cta": "Try it free for 7 days",
     "byHand": {
       "calls": "He follows his order from a link, and when it is ready you tell him on WhatsApp with one press.",
       "auto": "Message ready to send",

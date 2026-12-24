@@ -14,7 +14,7 @@ The full brief is `docs/brief.md`. Read it before any milestone work. Progress i
 - No secrets in the repo. `.env.example` lists every variable with a dummy value.
 - Small commits. After each milestone: tests pass, types check, lint is clean, `docs/status.md` updated.
 - Don't change anything in `marketing/` or `prototype/`.
-- Not in release 1 (brief section 11): outside/central workshops and transfers, fabric stock and the consumption formula, expenses and payroll, reports, the customer wardrobe and reorder, other garments' realistic views, 3D, Excel import, ZATCA integration phase, subscription billing by card or a payment provider (the 3 free days, the lock, payments by bank transfer confirmed by Khayt's team, and the plans made in the console are in: decisions 293 to 324), the free-text design assistant.
+- Not in release 1 (brief section 11): outside/central workshops and transfers, fabric stock and the consumption formula, expenses and payroll, reports, the customer wardrobe and reorder, other garments' realistic views, 3D, Excel import, ZATCA integration phase, subscription billing by card or a payment provider (the 7 free days, the lock, payments by bank transfer confirmed by Khayt's team, and the plans made in the console are in: decisions 293 to 324 and 380), the free-text design assistant.
 
 ## Stack
 
@@ -58,7 +58,7 @@ pnpm account reset-link <email>   # a link that sets a new password, for someone
 pnpm account confirm <email>      # confirms an address by hand, for an inbox that can't receive the code yet
 pnpm account set-email <05…> <email>  # an email address, and a link to choose a password, for an account made with a mobile number (no texted codes without a provider)
 pnpm landing:shots [address]      # the landing page's pictures of the demo shop, from the running app, after pnpm db:seed
-pnpm share:pictures               # the pictures a shared link to Khayt shows (public/brand/share-*.jpg) and favicon.ico, after a change to the landing's title or its phone picture
+pnpm share:pictures               # the pictures a shared link to Khayt shows (public/brand/share-*.jpg) and favicon.ico, after a change to the landing's title, its button (which says the free days) or its phone picture
 ```
 
 Everything in containers: see the top of `docker-compose.yml` (`Dockerfile` targets `app` and `tools`). Health check: `GET /api/health` (the database), `GET /api/health/all` (also the storage, the worker, the disk, the backups and the emails: for a monitoring service, decision 371).

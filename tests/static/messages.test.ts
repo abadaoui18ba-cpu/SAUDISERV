@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse, TYPE, type MessageFormatElement } from '@formatjs/icu-messageformat-parser';
 import { describe, expect, it } from 'vitest';
+import { TRIAL_DAYS } from '@/domain/subscription';
 
 type Tree = { [key: string]: string | Tree };
 const load = (locale: string): Tree =>
@@ -59,6 +60,15 @@ describe('messages', () => {
 
   it('are valid ICU messages with the same arguments in both languages', () => {
     for (const key of Object.keys(ar)) expect(argumentsIn(ar[key] ?? ''), key).toEqual(argumentsIn(en[key] ?? ''));
+  });
+
+  it('promise on the landing page as many free days as a shop gets', () => {
+    // Its sentences write the number; every other page gets it from the shop's own dates.
+    const inWords = { 3: 'الثلاثة', 5: 'الخمسة', 7: 'السبعة', 10: 'العشرة' }[TRIAL_DAYS as number];
+    for (const key of ['hero.promises.trial', 'faq.items.start.a', 'faq.items.after.q', 'start.title', 'start.lede', 'start.steps.shop', 'cta']) {
+      expect(en[`landing.${key}`], key).toMatch(new RegExp(`\\b${TRIAL_DAYS}[- ](free )?days?\\b`));
+      expect(ar[`landing.${key}`], key).toMatch(new RegExp(`(^| )${TRIAL_DAYS} أيام( |$)|(الأيام|أيامك) ${inWords} `));
+    }
   });
 
   it('write the Arabic file in Arabic', () => {

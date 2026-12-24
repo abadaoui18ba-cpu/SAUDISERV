@@ -76,10 +76,10 @@ async function openSecondShowroom(shopId: string): Promise<void> {
   );
 }
 
-/** The shop's 3 free days ended a minute ago: a browser test can't wait for them. */
+/** The shop's 7 free days ended a minute ago: a browser test can't wait for them. */
 async function endFreeDays(shopId: string): Promise<void> {
   await asOwner((c) =>
-    c.query(`UPDATE tenants SET trial_starts_at = now() - interval '3 days 1 minute', trial_ends_at = now() - interval '1 minute' WHERE id = $1`, [shopId]),
+    c.query(`UPDATE tenants SET trial_starts_at = now() - interval '7 days 1 minute', trial_ends_at = now() - interval '1 minute' WHERE id = $1`, [shopId]),
   );
 }
 
@@ -101,7 +101,7 @@ test('the free days end: the shop locks for its whole team; free days, then a pa
   await colleague.goto('/dashboard');
   await expect(colleague).toHaveURL(/\/dashboard$/);
   await expect(colleague.getByRole('complementary', { name: 'اشتراكك' })).toHaveCount(0);
-  await expect(owner.page.getByRole('complementary', { name: 'اشتراكك' })).toContainText(/المتبقي من تجربتك المجانية: (يومان|3 أيام)/);
+  await expect(owner.page.getByRole('complementary', { name: 'اشتراكك' })).toContainText('المتبقي من تجربتك المجانية: 7 أيام');
 
   // Over: every page of the shop, and its files, go to the subscription page (decision 294).
   await endFreeDays(owner.shopId);
@@ -339,7 +339,7 @@ test('a plan, the bank account and the contact typed in the console are what a l
     csp.watch(visitors);
     const visitor = await visitors.newPage();
     await visitor.goto('/');
-    const start = visitor.getByRole('region', { name: 'شغّل محلك على خيط، 3 أيام مجاناً.' });
+    const start = visitor.getByRole('region', { name: 'شغّل محلك على خيط، 7 أيام مجاناً.' });
     await expect(start.getByText('عندك سؤال قبل أن تبدأ؟')).toBeAttached();
     await expect(start.getByRole('link', { name: 'واتساب' })).toHaveAttribute('href', /^https:\/\/wa\.me\/966509000001\?text=/);
     await expect(start.getByRole('link', { name: 'البريد الإلكتروني' })).toHaveAttribute('href', /^mailto:billing@example\.com\?subject=/);

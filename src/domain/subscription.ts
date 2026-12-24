@@ -1,6 +1,6 @@
 /**
- * Khayt's free trial and subscription (decisions 293 to 303): 3 free days from the moment a shop
- * is made, then the shop locks until Khayt's team confirms a payment, which opens it for a month
+ * Khayt's free trial and subscription (decisions 293 to 303 and 380): 7 free days from the moment a
+ * shop is made, then the shop locks until Khayt's team confirms a payment, which opens it for a month
  * or a year. What a shop's state is at a moment, what the owner is told, how a confirmed payment
  * or added free days move the dates, and what Khayt's admins type in the console. Pure rules:
  * src/server/subscription.ts and src/server/admin/ apply them.
@@ -10,7 +10,7 @@ import { parsePrice } from './catalog';
 import { normalizeSaudiMobile, toLatinDigits } from './phone';
 
 /** Free days from the moment a shop is made (the database's default for tenants.trial_ends_at is the same). */
-export const TRIAL_DAYS = 3;
+export const TRIAL_DAYS = 7;
 /** The bar tells the owner when the paid time ends this many days before it does. */
 export const RENEW_NOTICE_DAYS = 7;
 /** Free days an admin adds at once (decision 298). */
@@ -88,7 +88,7 @@ export function planNotice(access: Access, now: Date): PlanNotice | null {
 
 /**
  * Time left, in the units the owner reads: days, to the nearest one (a shop made a minute ago has its
- * 3 free days, not 2), the last two in hours, then minutes; never below a minute while some is left.
+ * 7 free days, not 6), the last two in hours, then minutes; never below a minute while some is left.
  */
 export type TimeLeft = { unit: 'days' | 'hours' | 'minutes'; count: number };
 
@@ -104,7 +104,7 @@ export function clockParts(ms: number): { days: number; hours: number; minutes: 
   return { days: Math.floor(s / 86_400), hours: Math.floor((s % 86_400) / 3_600), minutes: Math.floor((s % 3_600) / 60), seconds: s % 60 };
 }
 
-/** How many days the free trial runs, as the welcome page says it: 3, or more once Khayt's team added days. */
+/** How many days the free trial runs, as the welcome page says it: 7, or more once Khayt's team added days. */
 export function trialLength(startsAt: Date, endsAt: Date): number {
   return Math.max(1, Math.round((endsAt.getTime() - startsAt.getTime()) / DAY_MS));
 }
