@@ -13,7 +13,7 @@ import { NO_SETTINGS, REFERENCE_MAX, TRIAL_DAYS, type SubscriptionSettings } fro
 import { adminEvents } from '@/server/admin/activity';
 import { missingNeeds } from '@/server/admin/needs';
 import { allShops, listShops, shopsPerPack } from '@/server/admin/shops';
-import { addFreeDays, changePlan, confirmPayment, retirePack, savePack, saveSubscriptionSettings, type PlanChoice } from '@/server/admin/subscription';
+import { addFreeDays, changePlan, confirmPayment, retirePack, saveContact, savePack, saveSubscriptionSettings, type PlanChoice } from '@/server/admin/subscription';
 import type { Admin } from '@/server/admins';
 import { newToken, tokenHash } from '@/server/auth/crypto';
 import { confirmAddressByHand } from '@/server/auth/emails';
@@ -619,6 +619,20 @@ describe('Khayt’s subscription settings', () => {
     expect(await subscriptionSettings()).toEqual({ ...settings, accountName: null, whatsapp: null });
     const events = (await adminEvents({})).rows.filter((e) => e.action === 'settings.subscription' && e.admin?.id === admin.userId);
     expect(events).toHaveLength(2);
+  });
+
+  it('take the contact alone from the command on the server, and keep the rest', async () => {
+    const admin = await newAdmin();
+    const typed: SubscriptionSettings = { ...NO_SETTINGS, bankName: 'مصرف الإنماء', iban: 'SA0380000000608010167519', contactEmail: 'billing@example.com' };
+    await saveSubscriptionSettings(admin, typed);
+    await saveContact({ whatsapp: '+966509000003' });
+    expect(await subscriptionSettings()).toEqual({ ...typed, whatsapp: '+966509000003' });
+    await saveContact({ contactEmail: 'contact@example.com' });
+    expect(await subscriptionSettings()).toEqual({ ...typed, whatsapp: '+966509000003', contactEmail: 'contact@example.com' });
+    // On a new server nothing was typed yet: there is no row.
+    await asOwner((c) => c.query('DELETE FROM subscription_settings'));
+    await saveContact({ whatsapp: '+966509000004', contactEmail: 'contact@example.com' });
+    expect(await subscriptionSettings()).toEqual({ ...NO_SETTINGS, whatsapp: '+966509000004', contactEmail: 'contact@example.com' });
   });
 
   it('say what Khayt still needs before shops can pay, until it is typed', async () => {

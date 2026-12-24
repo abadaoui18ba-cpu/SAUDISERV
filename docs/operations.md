@@ -144,6 +144,7 @@ From `/srv/khayt`:
 docker compose ps                                                        # what runs
 docker compose logs --tail 100 app                                       # the app's log (also worker, proxy, db, storage)
 docker compose run --rm tools pnpm admin add you@example.com             # an admin, who opens the console at /admin (also list, remove)
+docker compose run --rm tools pnpm contact 05XXXXXXXX you@example.com    # how shops reach you, on WhatsApp and by email ("Free days and subscriptions")
 docker compose run --rm tools pnpm account reset-link their@example.com  # a new password for someone who forgot theirs
 docker compose run --rm tools pnpm account confirm their@example.com     # an address confirmed by hand ("Emails")
 docker compose run --rm tools pnpm account set-email 05XXXXXXXX their@example.com  # an email address for an account made with a mobile number
@@ -399,7 +400,11 @@ console's **Subscription** section (decisions 312 to 324):
   name, the IBAN, and the email address and WhatsApp number that receive the receipts. What is left
   empty doesn't show: without an IBAN the page asks the owner to write to Khayt, and without an email
   address it uses `SUPPORT_EMAIL`. A change shows on every shop's page at once. The contact is also
-  what the landing page, a paused shop, an account turned off and a forgotten password show.
+  what each shop's owner finds on their dashboard and in the bar above every page (decision 378), and
+  what the landing page, a paused shop, an account turned off and a forgotten password show. The
+  number is a WhatsApp chat, so use one that Khayt's team answers, and the address must be a mailbox
+  that exists. The same two can be typed on the server: `pnpm contact 05XXXXXXXX you@example.com`
+  ("Every day on the server") saves them, or only the one given; with nothing it says what they are.
 
 The console's first page, "Still to set up", lists what is missing of all this, and whether emails
 are on; it goes once nothing is.
@@ -457,8 +462,8 @@ Khayt records the pages each browser opens and how long each stays on screen (de
 244). The console's Visits section (`/admin/leads`) shows the visitors, where they came from, who
 made an account and a shop, each browser's pages, and a CSV export. The nightly retention job
 deletes each page 13 months after it was opened. The privacy notice tells visitors what is recorded
-and lets each browser stop it; requests about this record need a contact address, which Khayt
-doesn't publish yet.
+and lets each browser stop it; requests about this record come to the contact typed in the console
+(Subscription), which the landing page shows.
 
 ## Backups
 

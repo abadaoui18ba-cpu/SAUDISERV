@@ -260,6 +260,11 @@ export async function saveSubscriptionSettings(admin: Admin, settings: Subscript
   });
 }
 
+/** The contact alone, from the command on the server (scripts/contact.ts, decision 379): what isn't given stays as it is. */
+export async function saveContact(contact: Partial<Pick<SubscriptionSettings, 'contactEmail' | 'whatsapp'>>): Promise<void> {
+  await db().subscriptionSettings.upsert({ where: { id: 1 }, create: { id: 1, ...contact }, update: contact });
+}
+
 /* ------------------------------------------------------------------ Plans */
 
 const packRow = (pack: PackInput) => ({

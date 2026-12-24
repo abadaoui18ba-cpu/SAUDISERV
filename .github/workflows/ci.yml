@@ -209,6 +209,17 @@ jobs:
           test "$(sudo running)" = "$(sudo git -C /srv/source log -1 --format=%h)"
           sudo running > "$RUNNER_TEMP/first"
           docker system df
+      - name: Say how shops reach Khayt's team
+        run: |
+          contact() { (cd /srv/khayt && sudo docker compose run --rm -T tools pnpm -s contact "$@" < /dev/null); }
+          landing() { curl -kfsS https://localhost/ > "$RUNNER_TEMP/landing"; }
+          landing
+          if grep -q 'https://wa.me/' "$RUNNER_TEMP/landing"; then exit 1; fi
+          if contact 12345 contact@khayt.example; then exit 1; fi
+          contact 966509000001 contact@khayt.example
+          landing
+          grep -q 'https://wa.me/966509000001' "$RUNNER_TEMP/landing"
+          grep -q 'mailto:contact@khayt.example' "$RUNNER_TEMP/landing"
       - name: Emails are turned on once Resend takes one, and off again
         run: |
           node .github/server/resend.mjs 9180 re_a_key_for_this_test khayt.example & resend=$!

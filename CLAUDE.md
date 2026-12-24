@@ -53,6 +53,7 @@ pnpm dev                          # app on http://localhost:3000
 pnpm worker                       # job worker (messages, reminders)
 pnpm backup [folder]              # whole system into <folder>/<time>/; pnpm restore <that folder> into a new database (docs/operations.md)
 pnpm admin add <email>            # Khayt's admins, who open the console at /admin: shops, accounts, visits (also list, remove; a mobile number works too)
+pnpm contact <05…> <email>        # how shops reach Khayt's team, on WhatsApp and by email: the console's Subscription contact, shown on the owner's dashboard and the landing page (decisions 378 and 379)
 pnpm account reset-link <email>   # a link that sets a new password, for someone who forgot theirs (with emails off: with them on, the forgot page emails it)
 pnpm account confirm <email>      # confirms an address by hand, for an inbox that can't receive the code yet
 pnpm account set-email <05…> <email>  # an email address, and a link to choose a password, for an account made with a mobile number (no texted codes without a provider)

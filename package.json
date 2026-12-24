@@ -30,6 +30,7 @@
     "share:pictures": "tsx scripts/share-pictures.ts",
     "admin": "tsx --conditions=react-server scripts/admin.ts",
     "account": "tsx --conditions=react-server scripts/account.ts",
+    "contact": "tsx --conditions=react-server scripts/contact.ts",
     "postinstall": "prisma generate"
   },
   "dependencies": {

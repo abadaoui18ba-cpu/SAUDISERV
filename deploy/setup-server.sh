@@ -359,6 +359,7 @@ EOF
 
 Shops sign up at https://$domain/sign-up with an email address and a password.
 Khayt's admin console (/admin): cd $DIR && docker compose run --rm tools pnpm admin add you@example.com
+How shops reach you:            cd $DIR && docker compose run --rm tools pnpm contact 05XXXXXXXX you@example.com
 A forgotten password:           cd $DIR && docker compose run --rm tools pnpm account reset-link their@example.com
 "Continue with Google":         bash $DIR/deploy/set-google.sh
 Emails, with Resend:            bash $DIR/deploy/set-email.sh
