@@ -168,7 +168,7 @@ The owner's request (December 2026): more plans, such as Pro and Enterprise, mad
 
 ## The free trial and the subscription
 
-The owner's request (December 2026): after sign-up, a page that says the account is made and an email that confirms the address; 3 free days from sign-up; then the shop locks until it pays, with a way to subscribe or to contact Khayt. This brings in part of what decisions 224 and 287 had kept out (the trial and paying for Khayt; payment by card stays out). Decisions 293 to 311; running it is in docs/operations.md, "Free days and subscriptions".
+The owner's request (December 2026): after sign-up, a page that says the account is made and an email that confirms the address; 3 free days from sign-up (7 since 24 December 2026: "Seven free days", above); then the shop locks until it pays, with a way to subscribe or to contact Khayt. This brings in part of what decisions 224 and 287 had kept out (the trial and paying for Khayt; payment by card stays out). Decisions 293 to 311; running it is in docs/operations.md, "Free days and subscriptions".
 
 **Works**
 - **After sign-up**: the page says the account is made, shows the steps (account made, confirm your email, your shop opens free for 3 days) and takes the code from the email. The email has the code and a button that confirms the address in one click. The button confirms the address and nothing else: on another phone or computer it says the address is confirmed and offers sign-in, and the sign-up page left open moves on by itself. Then the welcome page: the shop's trial ticket (its 3 free days, the clock, when they end) and the first three steps. With emails off on the server, the welcome page comes straight after sign-up.
