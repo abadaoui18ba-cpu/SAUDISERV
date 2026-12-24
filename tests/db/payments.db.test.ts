@@ -249,7 +249,7 @@ describe('correcting a payment (decision 348)', () => {
 
     // Once the drawer is closed over them, only the owner; the next close shows the difference the other way.
     expect(await closeDay(owner, branch, { opening: 0, counted: 3_000, kept: 3_000, reason: 'ناقص 180', cash: 21_000 })).toEqual({ ok: true, difference: -18_000 });
-    expect((await paymentsOf(owner, o.number)).map((p) => p.correction?.closedOn)).toEqual([today(), today()]);
+    expect((await paymentsOf(owner, o.number)).map((p) => p.correction?.closedOn)).toEqual([drawerToday(), drawerToday()]);
     expect(await correctPayment(reception, o.id, deposit!.id, fix(2_000))).toEqual({ ok: false, reason: 'notYours' });
     expect(await correctPayment(owner, o.id, deposit!.id, fix(2_000))).toMatchObject({ ok: true });
     const next = await cashDrawer(owner, branch);
