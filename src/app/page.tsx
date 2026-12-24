@@ -13,7 +13,7 @@ import { currentDevice } from '@/server/workshop';
 export async function generateMetadata(): Promise<Metadata> {
   const [t, locale] = await Promise.all([getTranslations(), getLocale()]);
   const page = { title: t('landing.meta.title'), description: t('landing.meta.description') };
-  return { ...shareMetadata({ ...page, locale: isLocale(locale) ? locale : 'ar', path: '/', siteName: t('meta.title') }), title: { absolute: page.title }, description: page.description };
+  return { ...shareMetadata({ ...page, locale: isLocale(locale) ? locale : 'ar', path: '/', siteName: t('meta.title'), translated: true }), title: { absolute: page.title }, description: page.description };
 }
 
 /**

@@ -1,6 +1,7 @@
 import '@fontsource/alexandria/800.css';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { Fragment, type ReactNode } from 'react';
 import { GoogleChoice } from '@/components/auth/GoogleChoice';
@@ -17,7 +18,10 @@ import { AT_RISK, promisedDay, STAGES, VAT_PERCENT } from '@/domain/order';
 import { PIN_LENGTH } from '@/domain/production';
 import { DEFAULT_SETTINGS } from '@/domain/settings';
 import { isLocale } from '@/i18n/config';
+import { LOCALE_HEADER, localPath } from '@/i18n/urls';
 import { formatDay, formatMoney, formatTime } from '@/i18n/format';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { env } from '@/server/env';
 import { googleHere } from '@/server/auth/google';
 import { emailsOn } from '@/server/email';
 import { sendsByHand } from '@/server/provider';
@@ -68,6 +72,9 @@ export async function Landing() {
   const ask = contactLink(contactOf(await subscriptionSettings()), tr('contact.start.subject'));
 
   const brand = t('nav.label');
+  // At /en the address keeps the page English: switching leaves it for /. At / the page changes in place.
+  const atEnglishAddress = (await headers()).get(LOCALE_HEADER) === 'en';
+  const site = env().APP_URL.replace(/\/$/, '');
   const shop = t('messages.shop');
   const day = today();
   const week = DEFAULT_SETTINGS.orders.workDays;
@@ -111,6 +118,25 @@ export async function Landing() {
     <NextIntlClientProvider messages={client}>
       <DesignProvider>
         <div className={s.page}>
+          <JsonLd
+            data={{
+              '@context': 'https://schema.org',
+              '@graph': [
+                { '@type': 'Organization', '@id': `${site}/#khayt`, name: 'Khayt', alternateName: 'خيط', url: site, logo: `${site}/brand/khayt-icon-ink.svg` },
+                {
+                  '@type': 'SoftwareApplication',
+                  name: brand,
+                  url: `${site}${localPath('/', locale)}`,
+                  description: t('meta.description'),
+                  inLanguage: locale,
+                  applicationCategory: 'BusinessApplication',
+                  operatingSystem: 'Web',
+                  areaServed: 'SA',
+                  publisher: { '@id': `${site}/#khayt` },
+                },
+              ],
+            }}
+          />
           <a href="#main" className={s.skip}>
             {tr('shell.skipToContent')}
           </a>
@@ -131,7 +157,7 @@ export async function Landing() {
                   {ta('signIn.title')}
                 </Link>
                 <div className={s.navLang}>
-                  <LanguageSwitch />
+                  <LanguageSwitch to={atEnglishAddress ? '/' : undefined} />
                 </div>
                 <a href="#start" className={s.btn}>
                   {t('nav.start')}
@@ -421,6 +447,8 @@ export async function Landing() {
               <Wordmark label={brand} />
               <span>{t('footer.tagline')}</span>
               <p className={s.footLinks}>
+                {/* A plain link: the address says the language, which only a whole page load reads. */}
+                <a href={localPath('/knowledge', locale)}>{tr('knowledge.name')}</a>
                 <Link href="/privacy">{tr('privacy.link')}</Link>
                 <Link href="/sign-in">{ta('signIn.title')}</Link>
                 {ask ? <a href={ask}>{tr('contact.us')}</a> : null}

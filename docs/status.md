@@ -27,8 +27,22 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | The mobile number at sign-up (the owner's request) | Done; on the live site at its next update |
 | Reaching Khayt from the dashboard, on WhatsApp and by email (the owner's request) | Done; on the live site at its next update, once the number and the address are typed there |
 | Seven free days instead of three (the owner's request) | Done; on the live site at its next update |
+| A knowledge center and search engines (the owner's request) | Done; on the live site once merged into `main` and the server updated |
 
 The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
+
+## The knowledge center and search engines
+
+The owner's request (24 December 2026). Decisions 381 to 383.
+
+**Works**
+- **Six guides** at `/knowledge` in Arabic and `/en/knowledge` in English: taking thobe measurements, thobes across the Gulf, the Ramadan and Eid 2027 season, running a workshop, VAT and invoices, e-invoicing. The home page's footer links to them, and each ends with the way to sign up.
+- **The home page in English** has its own address, `/en`.
+- **Search engines** get every page in both languages in `/sitemap.xml`, each naming its other language, with structured data.
+
+**Not checked yet**
+- The articles' wording, by someone who knows the trade and the tax rules; ZATCA's own pages (its site couldn't be opened from the session).
+- On the live server, and in Google Search Console.
 
 ## Seven free days
 

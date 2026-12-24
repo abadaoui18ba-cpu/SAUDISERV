@@ -65,9 +65,10 @@ describe('messages', () => {
   it('promise on the landing page as many free days as a shop gets', () => {
     // Its sentences write the number; every other page gets it from the shop's own dates.
     const inWords = { 3: 'الثلاثة', 5: 'الخمسة', 7: 'السبعة', 10: 'العشرة' }[TRIAL_DAYS as number];
-    for (const key of ['hero.promises.trial', 'faq.items.start.a', 'faq.items.after.q', 'start.title', 'start.lede', 'start.steps.shop', 'cta']) {
-      expect(en[`landing.${key}`], key).toMatch(new RegExp(`\\b${TRIAL_DAYS}[- ](free )?days?\\b`));
-      expect(ar[`landing.${key}`], key).toMatch(new RegExp(`(^| )${TRIAL_DAYS} أيام( |$)|(الأيام|أيامك) ${inWords} `));
+    for (const key of ['hero.promises.trial', 'faq.items.start.a', 'faq.items.after.q', 'start.title', 'start.lede', 'start.steps.shop', 'cta', 'knowledge.cta.button']) {
+      const full = key.startsWith('knowledge.') ? key : `landing.${key}`;
+      expect(en[full], key).toMatch(new RegExp(`\\b${TRIAL_DAYS}[- ](free )?days?\\b`));
+      expect(ar[full], key).toMatch(new RegExp(`(^| )${TRIAL_DAYS} أيام( |$)|(الأيام|أيامك) ${inWords} `));
     }
   });
 

@@ -1,0 +1,46 @@
+import type { Article } from '../types';
+
+export const gulfThobes: Article = {
+  slug: 'thobe-styles-across-the-gulf',
+  topic: 'tailoring',
+  published: '2026-12-24',
+  updated: '2026-12-24',
+  ar: {
+    title: 'الثوب في السعودية والخليج: الأسماء وأبرز الفروق',
+    description: 'الثوب السعودي والكندورة الإماراتية والدشداشة الكويتية والعمانية: فروق عامة يحتاج الخياط أن يسأل عنها قبل القص.',
+    blocks: [
+      { p: 'الثوب الرجالي في دول الخليج متقارب في أصله، لكن لكل بلد ذوقه، ولكل منطقة وجيل تفضيلاتها. الفروق التالية عامة وليست قاعدة، والمرجع دائماً ما يطلبه العميل.' },
+      { h: 'السعودية: الثوب' },
+      { p: 'يشتهر بالياقة القائمة أو القلابي، مع الأكمام السادة أو الكبك، وقصّة مرتبة. يكثر الأبيض في الصيف، والألوان الداكنة والأقمشة الأثقل في الشتاء.' },
+      { h: 'الإمارات: الكندورة' },
+      { p: 'الشائع فيها غياب الياقة، مع خيط متدلٍّ من فتحة الرقبة، وخطوط هادئة.' },
+      { h: 'الكويت: الدشداشة' },
+      { p: 'قريبة في شكلها من الثوب السعودي، وتختلف في تفاصيل الياقة والقصّة بحسب الخياط والذوق.' },
+      { h: 'عُمان: الدشداشة' },
+      { p: 'تتميّز غالباً بغياب الياقة وشرّابة صغيرة عند فتحة الصدر، وكثيراً ما يُزيَّن محيط الرقبة والأكمام بتطريز.' },
+      { h: 'قطر والبحرين' },
+      { p: 'يُعرف اللباس فيهما بالثوب أو الدشداشة، وتتقارب قصّاته مع الجوار مع تفضيلات محلية.' },
+      { h: 'ماذا يعني هذا للخياط؟' },
+      { ul: ['لا تعتمد على اسم البلد وحده: اعرض الخيارات واحداً واحداً.', 'سجّل نوع الياقة والجبزور والأكمام والجيوب والتطريز مع كل طلب.', 'أرِ العميل تصميمه واحصل على موافقته قبل القص، فالتعديل بعد القص مكلف.'] },
+    ],
+  },
+  en: {
+    title: 'The thobe in Saudi Arabia and the Gulf: names and main differences',
+    description: 'The Saudi thobe, Emirati kandura, Kuwaiti and Omani dishdasha: general differences a tailor should ask about before cutting.',
+    blocks: [
+      { p: 'The men’s robe of the Gulf countries shares its roots, but each country has its taste, and regions and generations have their own preferences. The differences below are general, not rules: what the customer asks for always comes first.' },
+      { h: 'Saudi Arabia: the thobe' },
+      { p: 'Known for a standing or folded collar, plain or French cuffs and a tidy cut. White is common in summer; darker colours and heavier cloth in winter.' },
+      { h: 'United Arab Emirates: the kandura' },
+      { p: 'Usually without a collar, with a long tassel hanging from the neckline, and quiet lines.' },
+      { h: 'Kuwait: the dishdasha' },
+      { p: 'Close in shape to the Saudi thobe, differing in collar and cut details according to the tailor and taste.' },
+      { h: 'Oman: the dishdasha' },
+      { p: 'Usually collarless with a small tassel at the chest opening, often with embroidery around the neckline and sleeves.' },
+      { h: 'Qatar and Bahrain' },
+      { p: 'Called a thobe or dishdasha, with cuts close to those of their neighbours and local preferences.' },
+      { h: 'What this means for a tailor' },
+      { ul: ['Don’t rely on the country’s name: go through the options one by one.', 'Record the collar, placket, cuffs, pockets and embroidery with every order.', 'Show the customer his design and get his approval before cutting, because changes after cutting are costly.'] },
+    ],
+  },
+};
