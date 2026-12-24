@@ -20,7 +20,7 @@ export const pricing: Article = {
     ],
     faq: [
       { q: 'كم سعر تفصيل الثوب؟', a: 'لا يوجد سعر موحد: يختلف بحسب القماش والمدينة والتطريز وسرعة التسليم. احسب تكلفتك ثم أضف هامشك.' },
-      { q: 'كم العربون المناسب؟', a: 'كثير من المحلات تأخذ نصف المبلغ. المهم أن يغطي ما ستخسره لو لم يعد العميل، وأن يُكتب على الإيصال.' },
+      { q: 'كم العربون المناسب؟', a: 'لا توجد نسبة ملزمة. المهم أن يغطي ما ستخسره لو لم يعد العميل، وأن يُكتب على الإيصال. خيط يبدأ بعربون 50% ويمكنك تغييره.' },
     ],
   },
   en: {
@@ -38,7 +38,7 @@ export const pricing: Article = {
     ],
     faq: [
       { q: 'How much does it cost to have a thobe tailored?', a: 'There is no single price: it depends on cloth, city, embroidery and speed. Work out your cost, then add your margin.' },
-      { q: 'What deposit should a tailor take?', a: 'Many shops take half. It should cover what you lose if the customer never returns, and be written on the receipt.' },
+      { q: 'What deposit should a tailor take?', a: 'There is no set share. It should cover what you lose if the customer never returns, and be written on the receipt. Khayt starts at 50%, and you can change it.' },
     ],
   },
 };
