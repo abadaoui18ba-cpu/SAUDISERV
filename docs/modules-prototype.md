@@ -1,0 +1,39 @@
+# Business modules: a prototype
+
+`prototype-modules/` is a clickable prototype of six sections proposed for Khayt after release 1, each cut for a thobe tailoring shop: e-invoicing (ZATCA's integration phase), accounts, stock, purchasing, people and pay, customers and marketing. It is a proposal for the owner to look at, not a specification yet and not part of the product: nothing in `src/` reads it, and lint, the type check and the Docker images leave it out.
+
+Open `prototype-modules/index.html` in a browser (no build, no server). Arabic first, English from the button at the top; light and dark; the phone layout below 900 px.
+
+## What each section shows
+
+| Section | What it shows | Worth trying |
+| --- | --- | --- |
+| The shop today | One page that reads every section and lists what needs the owner | Follow a card to its section |
+| E-invoicing | A showroom's connection to Fatoora in four steps, what the authority accepted or refused, putting a refused invoice right, the credit note, working through an internet outage, the rules in plain words | Connect Al Malqa; put INV-1844 right; try an outage |
+| Accounts | The month from sales to profit, expenses, each order's margin after its cloth, supplies and piece pay, what customers owe, the VAT return's two boxes, cash and bank, the accountant's file | Add an expense; read A-1026's margin |
+| Stock | Cloth by the roll and dye lot, cloth held for orders, the roll each piece is cut from, supplies, the count, customers' own cloth, cloth for Ramadan | Record a cut; count a cloth |
+| Purchasing | What to order, the purchase order and its message to the supplier, receiving roll by roll, the supplier's invoice and paying it | Receive PO-0113; pay its invoice |
+| People and pay | Today's attendance, the worker's phone (zone, his language, the phone's own lock), payroll from pieces, advances, leave, papers that expire | The worker's phone in Urdu; approve the payroll |
+| Customers and marketing | The Eid plan from the workshop's capacity, groups of customers from the shop's data, a WhatsApp campaign with consent and sending hours, offers, loyalty, ratings | Change the last Eid order day; make a campaign |
+
+## What is true and what is not
+
+- Every figure, name, price and identifier is invented. The shop is the demo shop, Al Noor Tailoring.
+- Nothing is sent anywhere: no ZATCA, no bank, no WhatsApp. The authority's answers are sample ones.
+- The rules the screens quote (ZATCA dates and refusal codes, Ramadan hours, the cap on advance deductions, social insurance shares, WhatsApp prices, roll sizes) come from `docs/modules-research.md`. That research read search-result extracts, not the official texts in full, so each rule needs checking with a tax adviser, a labour-law specialist or a shop owner before it becomes a rule of the product.
+- The code is prototype code (global state, string-built pages), like `prototype/`. Port the behaviour and the wording, never the architecture.
+
+## How it was checked
+
+A script loaded every page and tab in both languages with no script errors, and another clicked through the main flows in Arabic and English at 1360 px and 390 px: connecting a showroom (with its refusals), fixing and re-sending an invoice, a credit note, an outage, a cut, a purchase order, receiving and paying, an expense, a settled debt, a deposit, closing the month, the phone check-in inside and outside the zone, approving the payroll, an advance above the 10% cap refused, a renewed paper, the Eid cut-off, a campaign and a closed complaint. No page scrolled sideways at either width. Screens were looked at in light and dark. It was not tried on a real phone or in Safari.
+
+## Decisions for the owner
+
+1. The deposit: one invoice for the whole order when it is taken (decision 136, as today) or a prepayment invoice then a final one. It changes what goes to ZATCA. A tax adviser's question.
+2. The ZATCA link: built directly against Fatoora, or through an approved provider. Wave 25 (revenue above SAR 187,500) is due on 1 February 2027.
+3. Attendance: a web link that relies on the phone's own lock (what the prototype assumes: nothing to install, no fingerprint stored), or an app.
+4. Accounts: the prototype stops at the owner's profit and a file for the accountant, with no general ledger.
+5. Messages: which WhatsApp provider, and whether the shop pays per message or the plan includes them.
+6. Which plan holds each section.
+
+All six sections are outside release 1 (CLAUDE.md, "Not in release 1"), so building any of them is the owner's call. A proposed order: e-invoicing first (it has a legal date), then stock and purchasing, attendance and payroll, accounts (it reads from the three before), marketing (it waits for a message provider).

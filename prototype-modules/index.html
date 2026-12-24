@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Khayt business modules</title>
+<meta name="claude:search" content="A clickable prototype of the business sections of Khayt, a system for men's tailoring shops in Saudi Arabia, in Arabic and English. You connect a showroom to ZATCA e-invoicing, track cloth by the roll, order from suppliers, read profit and VAT, run attendance and piece-rate payroll, and plan Eid campaigns, all on sample data. It looks like a back-office app with warm white pages, black ink and one gold thread. Also called a tailor shop ERP.">
+<link rel="icon" href="brand/khayt-icon-ink.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@400;500;600;700&family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app" class="app"></div>
+<div id="toasts" aria-live="polite"></div>
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/stock.js"></script>
+<script src="js/buy.js"></script>
+<script src="js/einv.js"></script>
+<script src="js/books.js"></script>
+<script src="js/team.js"></script>
+<script src="js/reach.js"></script>
+<script src="js/home.js"></script>
+<script src="js/about.js"></script>
+<script>
+window.claude?.hot?.ready ? window.claude.hot.ready(boot) : boot(window.claude?.hot?.data ?? {});
+</script>
+</body>
+</html>

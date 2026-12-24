@@ -602,3 +602,7 @@ The owner's design (December 2026), as the page a visitor gets at Khayt's own ad
 See `CLAUDE.md` ("Run, test, seed") for local development, the top of `docker-compose.yml` for running everything in containers, and docs/operations.md ("The server") for the live server.
 
 To try the demo shop: sign in with `DEMO_OWNER_MOBILE` (0500000001 in `.env.example`) and read the code on `/dev/outbox`. A new number goes on to create its own shop.
+
+## After release 1: a prototype of the business modules
+
+`prototype-modules/` proposes six sections (e-invoicing, accounts, stock, purchasing, people and pay, customers and marketing) as a clickable prototype, with its research in `docs/modules-research.md` and its notes and open decisions in `docs/modules-prototype.md`. Nothing of it is built in the app, and the owner decides whether and in what order it is.
