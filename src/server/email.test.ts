@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { emailDriver, emailProviderName, emailsOn, RESEND_URL, resendDriver, sendEmail, type EmailDriver } from './email';
 import type { Env } from './env';
 
+/** How the emails went, as noted for the console (src/server/health.ts); the database isn't there. */
+const noted = vi.hoisted(() => [] as string[]);
+vi.mock('./health', () => ({
+  beat: async (name: string) => {
+    noted.push(name);
+    if (name === 'emailFailed') throw new Error('no database');
+  },
+}));
+
 const EMAIL = { to: 'owner@example.com', subject: 'Your Khayt code: 123456', html: '<p>123456</p>', text: '123456' };
 const SETTINGS = { apiKey: 're_test_0123456789', from: 'Khayt <no-reply@example.com>', replyTo: 'help@example.com' };
 
@@ -90,20 +99,27 @@ describe('sending an email', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(await sent).toEqual({ ok: true, ref: 'r1' });
     expect(d.send.mock.calls.map((c) => (c as unknown[])[1])).toEqual(['key-1', 'key-1']);
+    expect(noted.splice(0)).toEqual(['emailSent']);
     vi.useRealTimers();
   });
 
   it('doesn’t try again a refusal that needs a change of settings', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const d = driver({ ok: false, error: '403 validation_error', retry: false });
+    // The answer is the same when it can't be noted.
     expect(await sendEmail(EMAIL, 'key-2', d)).toMatchObject({ ok: false });
     expect(d.send).toHaveBeenCalledTimes(1);
     expect(error).toHaveBeenCalledWith(expect.stringContaining('403 validation_error'));
+    expect(noted.splice(0)).toEqual(['emailFailed']);
+    // An address that nobody could write to says nothing about Khayt's emails.
+    await sendEmail(EMAIL, 'key-2b', driver({ ok: false, error: '422 validation_error', retry: false, badAddress: true }));
+    expect(noted).toEqual([]);
     error.mockRestore();
   });
 
   it('sends nothing when emails are off', async () => {
     expect(await sendEmail(EMAIL, 'key-3', null)).toMatchObject({ ok: false, retry: false });
+    expect(noted).toEqual([]);
   });
 });
 

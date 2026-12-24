@@ -208,6 +208,25 @@ jobs:
           test "$(sudo running)" = "$(sudo git -C /srv/source log -1 --format=%h)"
           sudo running > "$RUNNER_TEMP/first"
           docker system df
+      - name: Emails are turned on once Resend takes one, and off again
+        run: |
+          node .github/server/resend.mjs 9180 re_a_key_for_this_test khayt.example & resend=$!
+          sleep 1
+          set_email() { printf '%s\n' "$@" | sudo KHAYT_RESEND=http://127.0.0.1:9180 bash /srv/khayt/deploy/set-email.sh; }
+          asks_for_an_address() { curl -kfsS https://localhost/sign-in/forgot | grep -q 'type="email"'; }
+          # A key nobody made, then a domain that isn't verified: nothing changes.
+          sudo cp /srv/khayt/.env "$RUNNER_TEMP/settings"
+          if set_email re_a_key_nobody_made 'Khayt <no-reply@khayt.example>'; then exit 1; fi
+          if set_email re_a_key_for_this_test 'Khayt <no-reply@other.example>'; then exit 1; fi
+          sudo diff "$RUNNER_TEMP/settings" /srv/khayt/.env
+          if asks_for_an_address; then exit 1; fi
+          set_email re_a_key_for_this_test 'Khayt <no-reply@khayt.example>'
+          asks_for_an_address
+          test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
+          healthy
+          set_email ''
+          if asks_for_an_address; then exit 1; fi
+          kill "$resend"
       - name: Update it while people use the site
         run: |
           forms() { docker run --rm --entrypoint cat khayt-app:latest .next/server/server-reference-manifest.json | jq -S '.node | keys'; }
@@ -272,7 +291,7 @@ jobs:
     timeout-minutes: 30
     env:
       # The version usekhayt.com runs. Move it on once the server is updated (docs/operations.md, "Updating").
-      LIVE: 8c2a69db9d9bdb6dc640b45cfb06274a617f9662
+      LIVE: c76c006050e0037cc042e7a241ce5ff10fdc9551
       # A name Caddy makes a certificate for by itself, and which leads to this machine.
       DOMAIN: khayt.localhost
       SETUP: sudo KHAYT_REPO=/srv/source KHAYT_BRANCH=ci bash
@@ -301,6 +320,8 @@ jobs:
           (cd /srv/khayt && sudo docker compose run --rm -T tools pnpm -s db:seed < /dev/null)
           node .github/server/owner.mjs before "https://$DOMAIN" "$RUNNER_TEMP/session.json"
           sudo rows | tee "$RUNNER_TEMP/rows"
+          sudo running | tee "$RUNNER_TEMP/live"
+          test -s "$RUNNER_TEMP/live"
       - name: Its next update, as its owner runs it, while people use the site
         run: |
           sudo git -C /srv/source checkout -q -B ci "$GITHUB_SHA"
@@ -311,17 +332,12 @@ jobs:
           visitors --count "$RUNNER_TEMP/answers"
           test "$(sudo git -C /srv/khayt rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(sudo running)" = "$(sudo git -C /srv/khayt log -1 --format=%h)"
-          # Nobody gets an error page. For this one update Caddy itself starts afresh, which takes a moment.
-          test "$(grep -c '^5' "$RUNNER_TEMP/answers")" = 0
-          test "$(grep -c '^000' "$RUNNER_TEMP/answers")" -le 15
+          test "$(cut -d' ' -f1 "$RUNNER_TEMP/answers" | sort -u)" = 200
       - name: Everything works after it, and nothing is lost
         run: |
           healthy "$DOMAIN"
           sudo rows | diff "$RUNNER_TEMP/rows" -
           node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
-          # Shops now send their customers' messages themselves, and the page with the codes is closed.
-          sudo grep -qx 'SMS_DRIVER=hand' /srv/khayt/.env
-          if sudo grep -q DEV_OUTBOX_KEY /srv/khayt/.env; then exit 1; fi
           test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
       - name: The backup it made first can be restored
         run: |
@@ -330,14 +346,14 @@ jobs:
       - name: Going back to the live version
         run: |
           sudo bash /srv/khayt/deploy/previous.sh
-          test -z "$(sudo running)"
+          test "$(sudo running)" = "$(cat "$RUNNER_TEMP/live")"
           node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
       - name: An update that can't start leaves the live version running
         run: |
           sudo sed -i 's/^CMD \["node", "server.js"\]$/CMD ["node", "-e", "process.exit(1)"]/' /srv/source/Dockerfile
           sudo new-version 'A version that stops at once'
           if $SETUP /srv/khayt/deploy/setup-server.sh; then exit 1; fi
-          test -z "$(sudo running)"
+          test "$(sudo running)" = "$(cat "$RUNNER_TEMP/live")"
           node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
       - name: And the update, once it can
         run: |

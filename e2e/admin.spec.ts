@@ -240,6 +240,7 @@ test('the console says when a part of the server has stopped, first on the page,
     // The worker and the storage run beside this copy.
     await expect(server.getByRole('listitem').filter({ hasText: 'مخزن الملفات يستجيب.' })).toBeVisible();
     await expect(server.getByRole('listitem').filter({ hasText: 'آخر إشارة منه' })).toBeVisible();
+    await expect(server.getByRole('heading', { name: 'رسائل خيط البريدية' })).toBeVisible();
     await expectNoSidewaysScroll(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await expectNoSidewaysScroll(page);

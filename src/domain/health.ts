@@ -1,14 +1,16 @@
 /**
- * Whether the parts of Khayt that nobody sees still work (decision 371): the file storage, the job
- * worker, the server's disk and the nightly backup. The console's first page shows them, and
- * GET /api/health/all answers them to a monitoring service outside the server (src/server/health.ts).
+ * Whether the parts of Khayt that nobody sees still work (decisions 371 and 375): the file storage,
+ * the job worker, the server's disk, the nightly backup and Khayt's emails. The console's first page
+ * shows them, and GET /api/health/all answers them to a monitoring service outside the server
+ * (src/server/health.ts).
  */
 
 /**
  * The signs of life kept in the database: the worker's each minute, a backup's once it is made, the
- * last time someone outside asked (`watched`), and since when they are kept (`counting`).
+ * last email that went out and the last one that couldn't (`emailSent`, `emailFailed`), the last time
+ * someone outside asked (`watched`), and since when they are kept (`counting`).
  */
-export type Beat = 'worker' | 'backup' | 'watched' | 'counting';
+export type Beat = 'worker' | 'backup' | 'emailSent' | 'emailFailed' | 'watched' | 'counting';
 
 export const HEALTH = {
   /** The worker shows itself every minute; an update stops it for a moment. */
@@ -22,7 +24,7 @@ export const HEALTH = {
 } as const;
 
 /** What may stop without anyone seeing it, in the order the console shows them. */
-export const PARTS = ['storage', 'worker', 'disk', 'backup'] as const;
+export const PARTS = ['storage', 'worker', 'disk', 'backup', 'emails'] as const;
 export type Part = (typeof PARTS)[number];
 
 export interface Signs {
@@ -30,6 +32,8 @@ export interface Signs {
   storage: boolean;
   /** The server's disk, in bytes; null when it can't be read. */
   disk: { free: number; total: number } | null;
+  /** Khayt sends emails (EMAIL_DRIVER). */
+  emails: boolean;
   beats: Partial<Record<Beat, Date>>;
 }
 
@@ -42,6 +46,11 @@ function silent(beats: Signs['beats'], beat: Beat, limit: number, now: Date): bo
   return !last || now.getTime() - last.getTime() > limit;
 }
 
+/** The last email Khayt tried to send didn't go out: the next one that does puts it right. */
+function emailsStuck({ emails, beats }: Signs): boolean {
+  return emails && !!beats.emailFailed && !(beats.emailSent && beats.emailSent > beats.emailFailed);
+}
+
 /** The parts that don't work. A disk that can't be read isn't counted. */
 export function partsDown(signs: Signs, now: Date): Part[] {
   const down: Record<Part, boolean> = {
@@ -49,6 +58,7 @@ export function partsDown(signs: Signs, now: Date): Part[] {
     worker: silent(signs.beats, 'worker', (HEALTH.workerMinutes * HOUR) / 60, now),
     disk: signs.disk !== null && signs.disk.free < HEALTH.diskFreeGb * GB,
     backup: silent(signs.beats, 'backup', HEALTH.backupHours * HOUR, now),
+    emails: emailsStuck(signs),
   };
   return PARTS.filter((part) => down[part]);
 }

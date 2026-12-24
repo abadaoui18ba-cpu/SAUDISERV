@@ -39,7 +39,7 @@ export default async function SignUpPage() {
           <TextField name="shopName" label={t('signUp.shopName')} maxLength={NAME_MAX} autoComplete="organization" dir="auto" autoFocus />
           <TextField name="name" label={t('signUp.name')} maxLength={NAME_MAX} autoComplete="name" defaultValue={account.name} />
           <FormMessage />
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             <SubmitButton>{t('newShop.submit')}</SubmitButton>
             <Link href="/sign-in/shop" className={AUTH_LINK}>
               {t('newShop.back')}
@@ -54,7 +54,7 @@ export default async function SignUpPage() {
     <Panel title={t('signUp.title')} lead={t('signUp.lead')}>
       <SignUpForm autoFocus />
       <GoogleChoice />
-      <div className="flex flex-wrap items-center gap-x-1 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center gap-x-3 border-t border-line pt-4">
         <span className="text-muted">{t('signUp.haveAccount')}</span>
         <Link href="/sign-in" className={AUTH_LINK}>
           {t('signUp.signIn')}

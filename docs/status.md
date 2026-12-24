@@ -17,13 +17,32 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Landing page (after release 1’s milestones) | Done |
 | Visits and leads (the owner’s request, after the landing page) | Done |
 | The server (Hostinger VPS, usekhayt.com) | Live at https://usekhayt.com |
-| Email and Google sign-up (the owner's request, after the server) | Done; live after the server's next update |
-| Emails: confirming an address, and a forgotten password (the owner's request) | Done; on the live site once the owner has a Resend account and runs `deploy/set-email.sh` |
-| Khayt's admin console: shops, accounts, activity (the owner's request) | Done; on the live site after the server's next update |
-| Fixes from the owner's testing | Done; on the live site after the server's next update |
-| The free trial and the subscription (the owner's request) | Done; on the live site after the server's next update |
-| Plans and flexible subscriptions (the owner's request) | Done; on the live site after the server's next update |
-| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | Done; on the live site after the server's next update, which is run once with the command in docs/operations.md, "Updating" |
+| Email and Google sign-up (the owner's request, after the server) | Done; live |
+| Emails: confirming an address, and a forgotten password (the owner's request) | Done; on the live site once usekhayt.com is verified at Resend and its key is typed with `deploy/set-email.sh` |
+| Khayt's admin console: shops, accounts, activity (the owner's request) | Done; live |
+| Fixes from the owner's testing | Done; live |
+| The free trial and the subscription (the owner's request) | Done; live |
+| Plans and flexible subscriptions (the owner's request) | Done; live |
+| Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | Done; live |
+
+The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
+
+## Emails turned on
+
+The owner's request (24 December 2026), after finding the page that said Khayt sends no emails. Decisions 373 to 375.
+
+**Works**
+- **No page says that emails are off**: "Forgot your password" on a server without them says that Khayt's team gives a private link, and where to ask for it. A link on a line of its own on the sign-in pages now starts where the text above it does.
+- **`deploy/set-email.sh` tries the key first**: it sends a test email through Resend to Resend's own test address, says in words when the key is refused or the domain isn't verified yet, and changes nothing then.
+- **The console says when emails stop going out**, first on its page, with the command that prints why, and `/api/health/all` tells a monitoring service.
+
+**Checked**
+- Lint and typecheck clean; unit tests: 49 files, 701 tests; database tests: 29 files, 410 tests; browser tests: 154, on a computer and a phone, against a production build.
+- "Forgot your password", signing in, signing up and a spent password link, looked at in Arabic and English on a phone and a computer, with emails off and on, with and without a contact typed in the console.
+- `deploy/set-email.sh` against stand-ins for Resend and Docker: a key nobody made, a domain that isn't verified, no answer, a sender that isn't one, the app that doesn't start; each time the settings stayed as they were. The key never shows in the list of running programs. CI runs it on a server of its own, from the refusals to the page that asks for an address.
+
+**Not checked yet**
+- A real email from Resend: this waits for the domain to be verified there and the key to be typed on the server.
 
 ## Ready for the first campaign
 
@@ -86,7 +105,7 @@ The owner's request (December 2026): more plans, such as Pro and Enterprise, mad
 - Once, the console's accounts list on a phone measured a sideways scroll; it didn't happen again in 5 more runs, and this change doesn't touch that page.
 
 **Not checked yet**
-- On the live site, until the server's next update (`bash /srv/khayt/deploy/setup-server.sh`). There, "Basic" holds the price typed before; if none was typed and no shop had paid, there is no plan until one is made in the console.
+- On the live site, signed in. There, "Basic" holds the price typed before; if none was typed and no shop had paid, there is no plan until one is made in the console.
 - A real bank transfer, end to end, and a real phone.
 
 ## The free trial and the subscription
@@ -109,7 +128,7 @@ The owner's request (December 2026): after sign-up, a page that says the account
 - Found and fixed while testing: the locked page's empty space (the owner's screenshot): the shop's state and how to subscribe now sit side by side, the steps numbered, the IBAN copied in one tap, and on a phone a button down to the steps; the console's "Paid until" showed no year, which a year's payment needs.
 
 **Not checked yet**
-- On the live site, until the server's next update (`bash /srv/khayt/deploy/setup-server.sh`), and the confirmation email from Resend in a real inbox, once emails are on there (`deploy/set-email.sh`).
+- On the live site, signed in, and the confirmation email from Resend in a real inbox, once emails are on there (`deploy/set-email.sh`).
 - A real bank transfer, end to end. Payment by card isn't there: no payment provider is chosen.
 - A real phone, and Safari on an iPhone.
 
@@ -117,7 +136,7 @@ The owner's request (December 2026): after sign-up, a page that says the account
 
 - **The figure follows each measurement as it is typed** (December 2026, decision 292). On a customer's measurement sheet, and in step 2 on the phone, a person not measured yet saw the thobe keep the reference size until all nine measures were typed. Now the length, shoulder, chest and sleeve each shape it as soon as they are typed (the others keep the reference), and each check before cutting shows once both measures it compares are typed. Both catch up when typing pauses for about 0.3 s, so a number on its way doesn't shrink the figure or flash a warning; the labels show each key at once.
   - Checked: lint and types; unit tests, 573 (new: the figure's shape and the warnings from part of a sheet); database tests, 308; the customer, phone, orders, studio and full-day flows at both sizes, with a new check that the figure grows taller once the length alone is typed (it fails against the old code). The figure after each of the nine measures in Arabic and English, on a computer and in the phone flow, and typed key by key: no dip on the way to 160, no warning flashing on the way to 112.
-  - Not checked: a real phone or tablet; on the live site after the server's next update.
+  - Not checked: a real phone or tablet; on the live site.
 
 ## Khayt's admin console
 
@@ -140,7 +159,7 @@ The owner's request (December 2026): a simple admin for a SaaS, to manage the cl
 - Found and fixed while testing: the shops and accounts lists repeated the page's title (they now say how many they show); the overview's figures were one uneven block (now shops, then accounts); an owner's Arabic name sat at the far side of its cell in English; the visits' browser test still looked for the old "Visits and leads" button.
 
 **Not checked yet**
-- On the live site, until the server's next update (`bash /srv/khayt/deploy/setup-server.sh`).
+- On the live site, signed in.
 - Many shops: the lists are worked out from one query over every shop, which is quick for hundreds of shops; thousands would need the search and pages in the database.
 - A real phone, and Safari on an iPhone.
 
@@ -166,7 +185,7 @@ The owner's request (December 2026): emails that confirm an account's address an
 
 **Not checked yet**
 - Real emails: this session can't reach resend.com, so the Resend driver is tested against a stand-in that answers as Resend's API documents. Whether emails arrive, and land in the inbox rather than spam, shows once the owner's domain is verified at Resend and the script has run.
-- On the live site, until the server's next update (`bash /srv/khayt/deploy/setup-server.sh`) and `deploy/set-email.sh`.
+- On the live site, until `deploy/set-email.sh` has run there.
 - A real phone, and Safari on an iPhone.
 
 ## Email and Google sign-up
@@ -195,7 +214,7 @@ The owner's request (December 2026): a shop signs up with a full name, the shop'
 **Not checked yet**
 - Google with a real Google client: the tests stand in for Google's page; Khayt's side (the redirect, the answer's checks) is tested. The button shows once the owner makes the client and runs `deploy/set-google.sh`.
 - Addresses are checked, and a forgotten password is reset by email, once emails are on (see Emails); until then both go through Khayt's team.
-- On the live server, until its next update (`bash /srv/khayt/deploy/setup-server.sh`) and `pnpm admin add` with the owner's address.
+- On the live server, until `pnpm admin add` with the owner's address.
 - A real phone, and Safari on an iPhone.
 
 ## The server

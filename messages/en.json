@@ -207,8 +207,8 @@
     },
     "forgot": {
       "title": "Forgot your password",
-      "lead": "Khayt doesn’t send emails yet, so a new password comes with a link from Khayt’s team.",
-      "how": "Ask Khayt’s team for the link, with the email address of your account. The link works once, within {hours, plural, one {# hour} other {# hours}}.",
+      "lead": "Khayt’s team gives you a private link to choose a new one.",
+      "how": "Ask for it with the email address of your account. The link works once, within {hours, plural, one {# hour} other {# hours}}.",
       "write": "Write to us:",
       "staff": "If you work at a shop, its owner knows how to reach us.",
       "google": "If you made your account with Google, use the Google button on the sign-in page.",
@@ -3664,7 +3664,8 @@
         "state": {
           "down": "Stopped",
           "low": "Nearly full",
-          "late": "Late"
+          "late": "Late",
+          "stuck": "Not going out"
         },
         "storage": {
           "title": "Files",
@@ -3687,6 +3688,12 @@
           "up": "The last one: {time}, on this server. Keep a copy elsewhere too.",
           "none": "None recorded yet. One is made every night.",
           "down": "None since {time}. Make one now, and read why the nightly one failed:"
+        },
+        "emails": {
+          "title": "Khayt’s emails",
+          "up": "The last one went out: {time}.",
+          "none": "None sent yet.",
+          "down": "The last one, {time}, didn’t go out: new shops open without confirming their address, and whoever forgot their password gets no link. This prints why (Resend’s daily limit reached, or a key deleted there, for example):"
         }
       },
       "kpis": {

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Turns on Khayt's emails on the server (decisions 266 to 277): the code that confirms an account's
 # email address, and the link to choose a new password. It asks for the API key made at Resend for
-# this site's domain, and the sender, writes them into /srv/khayt/.env, and restarts the app. The
-# key isn't shown as it is typed or pasted, and goes only into that file. Run it as root, in the
-# server's terminal:
+# this site's domain, and the sender, and has Resend take one test email with them (decision 374).
+# Only then does it write them into /srv/khayt/.env and restart the app. The key isn't shown as it
+# is typed or pasted, and goes only into that file. Run it as root, in the server's terminal:
 #
 #   bash /srv/khayt/deploy/set-email.sh
 #
@@ -13,6 +13,26 @@ set -euo pipefail
 
 # shellcheck source=deploy/common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/common.sh"
+
+# One email with this key and sender, to the address Resend keeps for tests: only Resend can say that
+# the key works and that the sender's domain is verified there. curl reads the key from a file of its
+# own: on its command line, everyone on the server could see it.
+try_email() {
+  local from=${sender//\\/\\\\} site=${sender##*@} answer said
+  site=${site%>}
+  printf '\nTrying them with a test email...\n'
+  answer=$(curl -sS --max-time 20 --config <(printf 'header = "Authorization: Bearer %s"\n' "$key") \
+    -A khayt -H 'Content-Type: application/json' -w '\n%{http_code}' \
+    --data "{\"from\":\"$from\",\"to\":[\"delivered@resend.dev\"],\"subject\":\"Khayt\",\"text\":\"Emails are being turned on for $domain.\"}" \
+    "${KHAYT_RESEND:-https://api.resend.com}/emails") || fail "Nothing was changed: Resend didn't answer. Run this again in a few minutes."
+  if [ "${answer##*$'\n'}" = 200 ]; then return; fi
+  said=$(sed -n 's/.*"message" *: *"\([^"]*\)".*/\1/p' <<< "$answer")
+  case $said in
+    *'not verified'*) fail "Nothing was changed: $site isn't verified at Resend yet. https://resend.com/domains shows the DNS records it needs, and says \"Verified\" once it finds them (minutes, sometimes a few hours). Then run this again." ;;
+    *'API key'*) fail 'Nothing was changed: Resend refuses this key. Make a new one with "Sending access" at https://resend.com/api-keys, then run this again.' ;;
+    *) fail "Nothing was changed: Resend refused the test email. It says: ${said:-$answer}" ;;
+  esac
+}
 
 [ "$(id -u)" = 0 ] || fail 'Run this as root (the server terminal in Hostinger signs in as root).'
 [ -f "$FILE" ] || fail "There is no $FILE yet: run deploy/setup-server.sh first."
@@ -38,10 +58,7 @@ if [ -n "$key" ]; then
   name_and_address="^[^<>\"]{1,80} <$address>\$"
   address_only="^$address\$"
   [[ $sender =~ $name_and_address || $sender =~ $address_only ]] || fail "That is not a sender: type an address, or a name and the address in < >, like Khayt <no-reply@$domain>."
-  case $sender in
-    *"@$domain" | *"@$domain>") ;;
-    *) printf 'Note: Resend sends only from a domain verified there; this sender is not on %s.\n' "$domain" ;;
-  esac
+  try_email
 fi
 
 one_at_a_time

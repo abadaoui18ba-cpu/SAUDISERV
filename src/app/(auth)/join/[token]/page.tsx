@@ -107,7 +107,7 @@ export default async function JoinPage({ params, searchParams }: Props) {
         </ActionForm>
         <GoogleChoice next={page} explain />
       </section>
-      <div className="flex flex-wrap items-center gap-x-1 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center gap-x-3 border-t border-line pt-4">
         <span className="text-muted">{t('auth.join.haveAccount')}</span>
         <Link href={`/sign-in?${new URLSearchParams({ next: page }).toString()}`} className={AUTH_LINK}>
           {t('auth.join.signIn')}

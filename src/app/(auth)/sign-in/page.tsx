@@ -48,7 +48,7 @@ export default async function SignInPage({ searchParams }: Props) {
         <EmailField label={t('signIn.email')} autoFocus />
         <PasswordField name="password" label={t('signIn.password')} autoComplete="current-password" />
         <FormMessage />
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
           <SubmitButton>{t('signIn.submit')}</SubmitButton>
           <Link href="/sign-in/forgot" className={AUTH_LINK}>
             {t('signIn.forgot')}
@@ -56,7 +56,7 @@ export default async function SignInPage({ searchParams }: Props) {
         </div>
       </ActionForm>
       <GoogleChoice next={next} explain />
-      <div className="flex flex-wrap items-center gap-x-1 border-t border-line pt-4">
+      <div className="flex flex-wrap items-center gap-x-3 border-t border-line pt-4">
         {next ? (
           <Link href={next} className={AUTH_LINK}>
             {t('join.create')}

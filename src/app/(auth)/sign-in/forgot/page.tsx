@@ -19,7 +19,8 @@ export async function generateMetadata(): Promise<Metadata> {
 /**
  * Forgot your password? With emails on (decision 268), the account's address and a button that
  * emails it a link. With emails off (decision 259), how to ask Khayt's team for a link
- * (`pnpm account reset-link`). Both say where to write (decision 364).
+ * (`pnpm account reset-link`), without a word about emails (decision 373). Both say where to
+ * write (decision 364).
  */
 export default async function ForgotPasswordPage() {
   const [t, auth] = await Promise.all([getTranslations('auth.forgot'), getTranslations('auth')]);
@@ -50,8 +51,7 @@ export default async function ForgotPasswordPage() {
   return (
     <Panel title={t('title')} lead={t('lead')}>
       <p className="m-0">{t('how', { hours: RESET_LINK_MINUTES / 60 })}</p>
-      <WriteToUs about="forgot" lead={t('write')} />
-      <p className="m-0 text-muted">{t('staff')}</p>
+      <WriteToUs about="forgot" lead={t('write')} none={t('staff')} />
       {google}
       {back}
     </Panel>

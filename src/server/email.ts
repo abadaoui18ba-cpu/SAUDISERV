@@ -1,6 +1,7 @@
 import 'server-only';
 import { db } from './db';
 import { env, type Env } from './env';
+import { beat } from './health';
 
 /*
  * Khayt's own emails (decision 266): a code that confirms an account's address, and a link to
@@ -119,7 +120,8 @@ const RETRY_AFTER_MS = 1000;
 
 /**
  * Sends one email, trying once more a second later when the provider's answer says it may help
- * (the same key, so it can't arrive twice). Logs a failure for Khayt's team, without the email.
+ * (the same key, so it can't arrive twice). For Khayt's team, logs a failure, without the email, and
+ * notes how it went, so that the console says when emails stop going out (decision 375).
  */
 export async function sendEmail(email: OutgoingEmail, key: string, driver: EmailDriver | null = emailDriver()): Promise<EmailOutcome> {
   if (!driver) return { ok: false, error: 'emails are off (EMAIL_DRIVER is unset)', retry: false };
@@ -129,6 +131,10 @@ export async function sendEmail(email: OutgoingEmail, key: string, driver: Email
     outcome = await driver.send(email, key);
   }
   if (!outcome.ok) console.error(`[email] not sent through ${driver.name} (${key}): ${outcome.error}`);
+  // An address that nobody could write to says nothing about Khayt's emails.
+  if (outcome.ok || !outcome.badAddress) {
+    await beat(outcome.ok ? 'emailSent' : 'emailFailed').catch((err: unknown) => console.error('[email] how it went could not be noted:', err));
+  }
   return outcome;
 }
 

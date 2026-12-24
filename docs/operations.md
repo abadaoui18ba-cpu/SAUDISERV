@@ -111,8 +111,9 @@ stops"). What is on it: `df -h /`, `docker system df` and `du -sh /srv/khayt/bac
 ### Being told when something stops
 
 The console's first page shows, under "The server", whether the file storage, the job worker, the
-disk and the nightly backup work, and what to do when one doesn't (decision 371). But nobody looks at
-it all day, and it can't open when the server itself is off. So someone outside has to look:
+disk, the nightly backup and Khayt's emails work, and what to do when one doesn't (decisions 371 and
+375). But nobody looks at it all day, and it can't open when the server itself is off. So someone
+outside has to look:
 
 1. Make an account at a service that watches websites (an "uptime monitor"; check that the plan you
    choose may be used by a business).
@@ -129,6 +130,7 @@ It answers 200 while everything works, and 503 with the names of what doesn't, f
 | `worker` | No sign of life for 10 minutes: messages wait, and nothing is deleted at night. | `docker compose restart worker` |
 | `disk` | Less than 8 GB free. | "When the disk fills" |
 | `backup` | None for a day and a half. | `tail -n 20 /var/log/khayt-backup.log`, then make one ("Every night") |
+| `emails` | The last one couldn't go out; the next one that does clears it. | `docker compose logs --no-log-prefix app \| grep '\[email\] not sent' \| tail -n 5`, then "Emails" |
 
 No answer at all means that the server, or its way to the internet, is down: look in Hostinger. Once
 a service asks, "Being told when Khayt stops" leaves the console's list of what is still to set up;
@@ -266,9 +268,9 @@ data is kept in the United States).
 To turn them on, once, with Khayt's own Resend account:
 
 1. At https://resend.com, make the account. Under Domains, add `usekhayt.com`.
-2. In Hostinger's DNS for `usekhayt.com`, add the records Resend lists, exactly as shown: a TXT
-   record on `resend._domainkey`, and an MX and a TXT record on `send` (sometimes a fourth, for
-   DMARC). They change nothing for the site or any mailbox of the domain.
+2. In Hostinger's DNS for `usekhayt.com`, add the records Resend lists, exactly as shown (on
+   `resend._domainkey` and `send`; sometimes another, for DMARC). They change nothing for the site
+   or any mailbox of the domain.
 3. Wait until Resend says "Verified" for the domain (minutes, sometimes a few hours).
 4. Under API Keys, make a key with "Sending access" for `usekhayt.com`. Keep the window open: the
    key is shown once.
@@ -279,7 +281,9 @@ To turn them on, once, with Khayt's own Resend account:
 bash /srv/khayt/deploy/set-email.sh
 ```
 
-It restarts the app, and puts the earlier settings back if the app doesn't start with the new ones.
+It first sends a test email through Resend, to an address Resend keeps for that (decision 374). If
+Resend refuses the key, or the domain isn't verified yet, it says so and changes nothing. Then it
+restarts the app, and puts the earlier settings back if the app doesn't start with the new ones.
 From then on, a new account confirms its address before it opens Khayt; an account made earlier is
 asked at its next visit, and presses "Send the code" (the page also corrects a mistyped address,
 with the account's password). Replies to Khayt's emails go to the email address typed in the console,
@@ -293,8 +297,14 @@ on `usekhayt.com` before its mailbox works, say), can be confirmed by hand:
 docker compose run --rm tools pnpm account confirm their@example.com
 ```
 
-Resend's dashboard (Emails) shows each email sent, delivered or bounced. A failure the app sees is
-in its log (`[email] not sent through Resend`), and the person is told on the page to try again.
+Resend's dashboard (Emails) shows each email sent, delivered or bounced. When one couldn't go out,
+the person is told on the page to try again, and a new shop opens without its code (asked for a day
+later); the console's first page says so until one goes out, with the command that prints why from
+the app's log (`[email] not sent through resend`):
+
+- `daily_quota_exceeded` or `monthly_quota_exceeded`: Resend's free plan is used up. Take its paid
+  plan at https://resend.com, under Settings, Billing.
+- `API key is invalid`, or a domain that isn't verified: run `set-email.sh` again with a key that works.
 
 ## The Hijri months
 

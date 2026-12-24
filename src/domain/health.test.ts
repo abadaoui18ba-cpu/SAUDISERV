@@ -8,6 +8,7 @@ const HOURS = 60;
 const well = (over: Partial<Signs> = {}, beats: Signs['beats'] = {}): Signs => ({
   storage: true,
   disk: { free: 30 * GB, total: 100 * GB },
+  emails: true,
   beats: { counting: ago(90 * 24 * HOURS), worker: ago(1), backup: ago(8 * HOURS), ...beats },
   ...over,
 });
@@ -32,6 +33,15 @@ describe('the parts nobody sees', () => {
     expect(partsDown(well({}, fresh(5)), NOW)).toEqual([]);
     expect(partsDown(well({}, fresh(11)), NOW)).toEqual(['worker']);
     expect(partsDown(well({}, fresh(37 * HOURS)), NOW)).toEqual(['worker', 'backup']);
+  });
+
+  it('count emails from the last one that couldn’t go out until one does', () => {
+    expect(partsDown(well({}, { emailSent: ago(300) }), NOW)).toEqual([]);
+    expect(partsDown(well({}, { emailSent: ago(300), emailFailed: ago(20) }), NOW)).toEqual(['emails']);
+    expect(partsDown(well({}, { emailFailed: ago(20) }), NOW)).toEqual(['emails']);
+    expect(partsDown(well({}, { emailSent: ago(2), emailFailed: ago(20) }), NOW)).toEqual([]);
+    // Turned off since: they are among what is still to set up.
+    expect(partsDown(well({ emails: false }, { emailFailed: ago(20) }), NOW)).toEqual([]);
   });
 
   it('say nothing of a disk that can’t be read', () => {

@@ -31,7 +31,7 @@ export default async function NewPasswordPage({ params }: { params: Promise<{ to
     const emails = emailsOn();
     return (
       <Panel title={t('closedTitle')} lead={t(emails ? 'closedEmails' : 'closed', { hours })}>
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-4">
+        <div className="flex flex-wrap items-center gap-x-5 border-t border-line pt-4">
           {emails ? (
             <Link href="/sign-in/forgot" className={AUTH_LINK}>
               {t('again')}

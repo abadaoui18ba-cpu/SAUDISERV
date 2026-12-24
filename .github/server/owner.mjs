@@ -7,8 +7,7 @@ import { chromium } from '@playwright/test';
 
 const [when, site, session] = process.argv.slice(2);
 const owner = { name: 'Rehearsal Owner', shopName: 'Rehearsal Thobes', email: 'rehearsal@example.com', password: 'Rehearsal-thobes-26' };
-// Without a hyphen, which the search of versions before 22 December 2026 takes as it is typed.
-const customer = { name: 'Fahad Al Harbi', mobile: '0509000001' };
+const customer = { name: 'Fahad Al-Harbi', mobile: '0509000001' };
 
 const browser = await chromium.launch();
 const open = async (options = {}) => (await browser.newContext({ ignoreHTTPSErrors: true, locale: 'en-GB', ...options })).newPage();
