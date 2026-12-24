@@ -8,6 +8,7 @@ const [port, key, verified] = process.argv.slice(2);
 createServer(async (request, response) => {
   const answer = (status, body) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
   const refuse = (status, message) => answer(status, { statusCode: status, name: 'validation_error', message });
+  if (request.method !== 'POST') return refuse(405, 'Method not allowed');
   let body = '';
   for await (const part of request) body += part;
   const { from, to } = JSON.parse(body);

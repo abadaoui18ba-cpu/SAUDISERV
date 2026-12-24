@@ -211,13 +211,18 @@ jobs:
       - name: Emails are turned on once Resend takes one, and off again
         run: |
           node .github/server/resend.mjs 9180 re_a_key_for_this_test khayt.example & resend=$!
-          sleep 1
+          timeout 60 sh -c 'until curl -s -o /dev/null http://127.0.0.1:9180; do sleep 0.2; done'
           set_email() { printf '%s\n' "$@" | sudo KHAYT_RESEND=http://127.0.0.1:9180 bash /srv/khayt/deploy/set-email.sh; }
+          # refused <key> <sender> <why>: the script stops, and says so.
+          refused() {
+            if set_email "$1" "$2" > "$RUNNER_TEMP/said" 2>&1; then exit 1; fi
+            cat "$RUNNER_TEMP/said"
+            grep -q "$3" "$RUNNER_TEMP/said"
+          }
           asks_for_an_address() { curl -kfsS https://localhost/sign-in/forgot | grep -q 'type="email"'; }
-          # A key nobody made, then a domain that isn't verified: nothing changes.
           sudo cp /srv/khayt/.env "$RUNNER_TEMP/settings"
-          if set_email re_a_key_nobody_made 'Khayt <no-reply@khayt.example>'; then exit 1; fi
-          if set_email re_a_key_for_this_test 'Khayt <no-reply@other.example>'; then exit 1; fi
+          refused re_a_key_nobody_made 'Khayt <no-reply@khayt.example>' 'Resend refuses this key'
+          refused re_a_key_for_this_test 'Khayt <no-reply@other.example>' "other.example isn't verified"
           sudo diff "$RUNNER_TEMP/settings" /srv/khayt/.env
           if asks_for_an_address; then exit 1; fi
           set_email re_a_key_for_this_test 'Khayt <no-reply@khayt.example>'

@@ -18,7 +18,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Visits and leads (the owner’s request, after the landing page) | Done |
 | The server (Hostinger VPS, usekhayt.com) | Live at https://usekhayt.com |
 | Email and Google sign-up (the owner's request, after the server) | Done; live |
-| Emails: confirming an address, and a forgotten password (the owner's request) | Done; on the live site once usekhayt.com is verified at Resend and its key is typed with `deploy/set-email.sh` |
+| Emails: confirming an address, and a forgotten password (the owner's request) | Done; on the live site once the key is typed there with `deploy/set-email.sh` (usekhayt.com is verified at Resend) |
 | Khayt's admin console: shops, accounts, activity (the owner's request) | Done; live |
 | Fixes from the owner's testing | Done; live |
 | The free trial and the subscription (the owner's request) | Done; live |
@@ -40,9 +40,11 @@ The owner's request (24 December 2026), after finding the page that said Khayt s
 - Lint and typecheck clean; unit tests: 49 files, 701 tests; database tests: 29 files, 410 tests; browser tests: 154, on a computer and a phone, against a production build.
 - "Forgot your password", signing in, signing up and a spent password link, looked at in Arabic and English on a phone and a computer, with emails off and on, with and without a contact typed in the console.
 - `deploy/set-email.sh` against stand-ins for Resend and Docker: a key nobody made, a domain that isn't verified, no answer, a sender that isn't one, the app that doesn't start; each time the settings stayed as they were. The key never shows in the list of running programs. CI runs it on a server of its own, from the refusals to the page that asks for an address.
+- The same script against Resend itself, with throwaway settings: it refused a made-up key and a domain that isn't verified, in the words above, and took an email from `Khayt <no-reply@usekhayt.com>`, so the domain is verified there.
+- Khayt's own emails (the code and the password link, in Arabic and English), sent by the app's code through Resend to its test address: all four were taken, and each one sent again with its key counted once.
 
 **Not checked yet**
-- A real email from Resend: this waits for the domain to be verified there and the key to be typed on the server.
+- An email in a real inbox, and whether it lands in the spam folder: once the key is typed on the server.
 
 ## Ready for the first campaign
 
