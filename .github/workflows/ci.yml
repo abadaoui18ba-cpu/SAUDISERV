@@ -197,6 +197,7 @@ jobs:
           sudo chown -R root:root /srv/source
           sudo git -C /srv/source checkout -q -B ci
           sudo install -m 755 .github/server/{running,healthy,new-version,visitors} /usr/local/bin/
+          sudo bash .github/server/ports
       - name: Set up a new server
         run: |
           $SETUP /srv/source/deploy/setup-server.sh localhost
@@ -310,6 +311,7 @@ jobs:
           sudo chown -R root:root /srv/source
           sudo git -C /srv/source checkout -q -B ci "$LIVE"
           sudo install -m 755 .github/server/{running,healthy,new-version,rows,visitors} /usr/local/bin/
+          sudo bash .github/server/ports
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
