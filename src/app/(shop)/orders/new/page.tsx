@@ -50,7 +50,7 @@ function stepHref(customerId: string, profileId: string, source?: { design?: str
 /**
  * A new order, in the prototype wizard's steps: the customer, then the garment (an approved
  * design, another garment or an alteration, or rework of a delivered piece), then the price
- * and date. Fabric is left out: the design carries its cloth (brief section 11).
+ * and date; and the cloth, where the shop keeps its stock in Khayt (decision 408).
  */
 export default async function NewOrderPage({ searchParams }: { searchParams: Promise<Search> }) {
   const viewer = await requireSection('orders');

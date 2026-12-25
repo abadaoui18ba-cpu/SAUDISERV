@@ -30,8 +30,43 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | A knowledge center and search engines (the owner's request) | Done; on the live site once merged into `main` and the server updated |
 | The foundation of the business modules (the owner's request) | Done; nothing of it shows in a shop; on the live site once merged into `main` and the server updated |
 | E-invoicing with ZATCA, the integration phase (the owner’s request) | Built, and accepted by ZATCA's sandbox; off until the server is set up; to try in ZATCA's simulation with one real shop |
+| Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done; on the live site once merged into `main` and the server updated; then tick it in the plans that should have it |
 
 The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
+
+## Stock
+
+The owner's request (25 December 2026), the second of the six sections. Decisions 405 to 426.
+
+**Works**
+- **The owner switches it on** in Setup, Sections. An empty shop is told the three things to do first: how much cloth a garment takes, its cloths, its rolls.
+- **Cloth by the roll and its dye lot**, taken in by the metre or the yard, numbered by itself, with a label to print whose code opens the roll's page. The list says what is in the shop, held, free, and how many thobes it still makes.
+- **An order holds its cloth.** The design finds its own cloth, or it is chosen as the order is taken: one of the shop's, the customer's own, or none. When there isn't enough it says so, and the order is taken all the same.
+- **The cutter sees which rolls to cut from**, on their screen and the workshop tablet; the printed sheet names the cloth. "Done" records the cut, or they name another roll. A cut nobody could tell is asked for; a wrong one is put right.
+- **A count** sets the shelf right under the name of who counted. Buttons and the rest come off with each thobe that is cut. Offcuts, waste, fast and slow cloth, and a log of every metre that nobody can change.
+- **The customer's own cloth**, with what went back to them. It is in the copy of their data, and its words go when they are deleted.
+- **Who sees what**: the owner everything; the cutter everything but amounts; the front desk the cloth and what is held.
+- **On the dashboard**: orders short of cloth, cloths and supplies running out, cuts to say.
+- **In Khayt's console**: the sections of each plan; a shop reads, before it pays, what a plan would take from it.
+
+**Left out on purpose**
+- Purchase orders and goods on the way: they come with the purchasing section.
+- What each cloth earns, and a forecast for Ramadan: the prototype's figures were invented, and nothing in a shop's own records gives them yet.
+- How many metres a thobe takes: no source could be checked, so each shop types its own.
+- A price for sewing alone, when the customer brings the cloth: prices stay as they are.
+
+**Checked**
+- Lint and typecheck clean; unit tests: 66 files, 824 tests; database tests: 32 files, 488 tests, 32 of them new; browser tests: 172 (6 skipped), 4 of them new, on a computer and a phone, against a production build and the real worker.
+- **Every address of the stock with each of the eight roles**: "not found" for whoever may not open it, and no amount in anything the cutter or the front desk receives.
+- Two people recording one cut at once, a form sent twice, a roll that changed while it was being counted; a stock that fails, with the order taken and the stage finished all the same.
+- The screens by eye, in Arabic and English, on a computer, a phone and the workshop tablet, the main ones in the dark theme too; the workshop sheet and the rolls' labels as they print.
+- **A very big shop**: 40 cloths, 427 rolls, 60,000 movements, 515 waiting orders. Every page took a third of a second or less.
+- The update from the live version, in CI, on a machine of its own.
+
+**Not checked yet**
+- By a real shop, with its own rolls and a label printer.
+
+**Before shops pay for it**: no plan has the stock until it is ticked in the console (Subscription, then the plan). A shop that used it in its free days would lose it on paying for a plan without it.
 
 ## E-invoicing (ZATCA's integration phase)
 
@@ -64,7 +99,7 @@ The owner's request (25 December 2026), the first of the six sections. Decisions
 The owner's request (25 December 2026). Decisions 385 to 392; how it works is in docs/modules-architecture.md.
 
 **Works**
-- **Nothing changes for a shop** until a section is built and the server is set up for it. E-invoicing is the first one built; nothing of the other five shows.
+- **Nothing changes for a shop** until a section is built and the server is set up for it. E-invoicing and the stock are built; nothing of the other four shows.
 - **Each section can be switched on or off by itself**, by the owner, when the plan gives it. The server checks it on every page and in every service.
 - **What happens in a shop is written down** (orders, finished stages, payments, invoices), for the sections to take. The worker hands each one over once, and what the accounts and e-invoicing need waits for them.
 - **A test fails when a section reaches into another**, or when Khayt itself comes to need one.
@@ -664,4 +699,4 @@ To try the demo shop: sign in with `DEMO_OWNER_MOBILE` (0500000001 in `.env.exam
 
 ## After release 1: a prototype of the business modules
 
-`prototype-modules/` proposes six sections (e-invoicing, accounts, stock, purchasing, people and pay, customers and marketing) as a clickable prototype, with its research in `docs/modules-research.md` and its notes and open decisions in `docs/modules-prototype.md`. The foundation they stand on is built in the app; of the sections themselves nothing is, and the owner decides whether and in what order they are.
+`prototype-modules/` proposes six sections (e-invoicing, accounts, stock, purchasing, people and pay, customers and marketing) as a clickable prototype, with its research in `docs/modules-research.md` and its notes and open decisions in `docs/modules-prototype.md`. The foundation they stand on, e-invoicing and the stock are built in the app; the owner decides whether and in what order the other four are.
