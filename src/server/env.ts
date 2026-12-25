@@ -58,7 +58,23 @@ const schema = z.object({
   RESEND_API_KEY: optional(z.string().min(10)),
   /** The sender of Khayt's emails, `Name <address>` on a domain the provider has verified. */
   EMAIL_FROM: optional(z.string().refine(isSender, 'EMAIL_FROM must be an address, or a name and an address: Khayt <no-reply@example.com>.')),
+  /**
+   * E-invoicing with ZATCA (src/server/modules/einv): which of its environments Khayt works with. sandbox
+   * tries the software, simulation is a shop's trial, production is the real one. Unset: e-invoicing
+   * isn't there, and nothing shows it.
+   */
+  ZATCA_ENV: optional(z.enum(['sandbox', 'simulation', 'production'])),
+  /** Seals the showrooms' stamping keys in the database. Lost or changed, every showroom has to be connected again. */
+  EINV_KEY_SECRET: optional(z.string().min(32, 'EINV_KEY_SECRET must be at least 32 characters.')),
+  /** Another address in place of ZATCA's, for the tests. */
+  ZATCA_URL: optional(z.url()),
 }).superRefine((e, ctx) => {
+  if (!e.ZATCA_ENV !== !e.EINV_KEY_SECRET) {
+    ctx.addIssue({ code: 'custom', path: ['EINV_KEY_SECRET'], message: 'Set both ZATCA_ENV and EINV_KEY_SECRET, or neither.' });
+  }
+  if (e.ZATCA_URL && e.ZATCA_ENV !== 'sandbox') {
+    ctx.addIssue({ code: 'custom', path: ['ZATCA_URL'], message: 'ZATCA_URL is for the tests: it works only with ZATCA_ENV=sandbox.' });
+  }
   if (!e.GOOGLE_CLIENT_ID !== !e.GOOGLE_CLIENT_SECRET) {
     ctx.addIssue({ code: 'custom', path: ['GOOGLE_CLIENT_SECRET'], message: 'Set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither.' });
   }
@@ -75,6 +91,9 @@ const schema = z.object({
   }
   if (e.RESEND_API_KEY?.startsWith(EXAMPLE_PREFIX)) {
     ctx.addIssue({ code: 'custom', path: ['RESEND_API_KEY'], message: 'RESEND_API_KEY is the example from .env.example. Set the key from Resend, or leave it unset.' });
+  }
+  if (e.EINV_KEY_SECRET?.startsWith(EXAMPLE_PREFIX)) {
+    ctx.addIssue({ code: 'custom', path: ['EINV_KEY_SECRET'], message: 'EINV_KEY_SECRET is the example from .env.example. Set a random value (for example: openssl rand -base64 48).' });
   }
   if (e.DEV_OUTBOX_KEY?.startsWith(EXAMPLE_PREFIX)) {
     ctx.addIssue({ code: 'custom', path: ['DEV_OUTBOX_KEY'], message: 'DEV_OUTBOX_KEY is the example from .env.example. Set a random value, or leave it unset.' });
