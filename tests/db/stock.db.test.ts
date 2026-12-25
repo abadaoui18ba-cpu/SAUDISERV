@@ -1,5 +1,5 @@
 /**
- * The stock through its real services, as the app's database role (decisions 405 to 419): cloth by the
+ * The stock through its real services, as the app's database role (decisions 405 to 426): cloth by the
  * roll, what each order is made from, the cuts and who says them, counting, supplies, and who may do
  * what. Whatever happens in the stock, an order is taken and a stage is finished.
  */
@@ -11,6 +11,7 @@ import { MODULE_HOME } from '@/domain/modules';
 import { choosesCloth, keepsStock } from '@/domain/modules/stock/access';
 import { ROLES, type Role } from '@/domain/roles';
 import { saveDirectGarment } from '@/server/catalog';
+import { deleteCustomer, exportCustomer } from '@/server/customers';
 import { createDesign, freezeApproval, getDesign } from '@/server/designs';
 import { deliverEvent } from '@/server/modules/delivery';
 import { moduleAlerts, ModuleOffError, switchModule } from '@/server/modules/gate';
@@ -482,6 +483,44 @@ describe('the customer’s own cloth', () => {
     expect((await suppliesOf(shop.owner)).map((s) => s.leftQty)).toEqual([15_000]);
     expect(await cuttingDesk(shop.owner)).toMatchObject({ unsaid: [], ask: [] });
     expect(await recordCut(shop.owner, o.itemId, [{ number: roll, cm: 300 }])).toEqual({ ok: false, reason: 'own' });
+  });
+
+  it('is in the copy of the customer’s data, and nothing said of it stays when they are deleted, the stock on or off', async () => {
+    const made = await newShop('نسخة وحذف');
+    // A customer with nothing owed, unlike the one createShop() makes.
+    const shop = await withTenant(made.tenantId, async (tx) => {
+      const customer = await tx.customer.create({ data: { name: 'فهد', nameKey: 'فهد', mobile: '+966551234822', homeBranchId: made.branchId } });
+      const profile = await tx.customerProfile.create({ data: { customerId: customer.id, name: 'فهد', relation: 'self' } });
+      const mm = { length: 1500, shoulder: 480, sleeve: 620, chest: 1140, waist: 1060, hip: 1120, neck: 410, cuff: 240, hem: 620 };
+      await tx.measurementSet.create({ data: { profileId: profile.id, takenById: made.owner.staffId, source: 'body', ...mm } });
+      return { ...made, customerId: customer.id, profileId: profile.id };
+    });
+    const [roll = 0] = await rolls(shop, await newCloth(shop), '10 A');
+    const what = 'كتان أحضره أبو فهد';
+    const own = await takeOrder(shop, { cloth: { from: 'own', ownWhat: what, ownMetres: '3.5' } });
+    expect(await setCloth(shop.reception, own.itemId, { from: 'own', ownWhat: `${what} أمس`, ownMetres: '3.5', pieceMetres: '' })).toEqual({ ok: true });
+    expect(await giveBack(shop.reception, own.itemId, '0.4')).toEqual({ ok: true });
+    const cut = await takeOrder(shop);
+    expect(await recordCut(shop.owner, cut.itemId, [{ number: roll, cm: 300 }])).toEqual({ ok: true, cm: 300 });
+
+    const kept = async () => (await exportCustomer(shop.owner, shop.customerId))?.orders.flatMap((o) => o.items.map((i) => i.cloth));
+    const all = [
+      { cloth: null, cutMetres: null, ownCloth: { what: `${what} أمس`, metres: 3.5, broughtAt: expect.any(String), givenBackMetres: 0.4, givenBackAt: expect.any(String) } },
+      { cloth: 'توراي أبيض', cutMetres: 3, ownCloth: null },
+    ];
+    expect(await kept()).toEqual(all);
+    expect(await switchModule(shop.owner, 'stock', false)).toEqual({ ok: true });
+    expect(await kept()).toEqual(all);
+
+    for (const o of [own, cut]) expect(await cancelOrder(shop.owner, o.id, { reason: 'ألغى العميل', refund: null })).toMatchObject({ ok: true });
+    expect(await deleteCustomer(shop.owner, shop.customerId)).toEqual({ ok: true, kept: 2 });
+    // Its metres stay with the order; not a word of it is left, here or in the log.
+    const { rows } = await asOwner((c) => c.query<{ own_what: string; own_cm: number }>('SELECT own_what, own_cm FROM stock_items WHERE tenant_id = $1 AND source = $2', [shop.tenantId, 'own']));
+    expect(rows).toEqual([{ own_what: '—', own_cm: 350 }]);
+    const said = await asOwner((c) => c.query('SELECT 1 FROM audit_logs WHERE tenant_id = $1 AND (before::text LIKE $2 OR after::text LIKE $2)', [shop.tenantId, '%أبو فهد%']));
+    expect(said.rowCount).toBe(0);
+    expect(await switchModule(shop.owner, 'stock', true)).toEqual({ ok: true });
+    expect(await ownCloths(shop.reception)).toEqual([]);
   });
 });
 

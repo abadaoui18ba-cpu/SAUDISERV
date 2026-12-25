@@ -28,6 +28,7 @@ import { audit } from './audit';
 import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
 import { closeLinksSentTo, customerMessagesForExport, shopSendsByHand, stopCustomerMessages, tellNewNumber, type MessageExport } from './messages';
+import { forgetCustomer } from './modules/gate';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { customerOrdersForExport, hasOrders, type OrderExport } from './orders';
 import { getFile } from './storage';
@@ -811,7 +812,7 @@ export const DELETED_NAME = '—';
  * The shop keeps the orders, payments, invoices and credit notes of a customer who has some
  * (the VAT records, kept six years): they move to a stand-in customer without a name, a number
  * or notes, and their pieces lose their measurements, notes and the designs they came from (the
- * order keeps what was made and its price). A company's tax invoices keep its name, VAT number
+ * order keeps what was made and its price), and whatever a module wrote about the person (decision 426). A company's tax invoices keep its name, VAT number
  * and address, as the law asks. Not while an order is open or anything is owed.
  */
 export async function deleteCustomer(viewer: Viewer, id: string): Promise<DeleteCustomerResult> {
@@ -847,7 +848,7 @@ export async function deleteCustomerTx(tx: TenantDb, id: string, by: DeletionCau
   if (by.reason === 'retention' && !(await by.stillDue(tx))) return { ok: false, reason: 'active' };
   const orders = await tx.order.findMany({
     where: { customerId: id },
-    select: { id: true, total: true, cancelledAt: true, deliveredAt: true, payments: { select: { amount: true } } },
+    select: { id: true, total: true, cancelledAt: true, deliveredAt: true, payments: { select: { amount: true } }, items: { select: { id: true } } },
   });
   const open = orders.filter((o) => !o.cancelledAt && !o.deliveredAt).length;
   if (open) return { ok: false, reason: 'openOrders', count: open };
@@ -863,6 +864,7 @@ export async function deleteCustomerTx(tx: TenantDb, id: string, by: DeletionCau
     });
     const person = await tx.customerProfile.create({ data: { customerId: keeper.id, name: DELETED_NAME, relation: 'self' }, select: { id: true } });
     await tx.$executeRaw`UPDATE order_items SET snapshot = snapshot - 'measurements', design_id = NULL, design_version = NULL, note = NULL WHERE order_id = ANY(${ids}::uuid[])`;
+    await forgetCustomer(tx, orders.flatMap((o) => o.items.map((i) => i.id)));
     await tx.order.updateMany({ where: { id: { in: ids } }, data: { customerId: keeper.id, profileId: person.id, deliveryNote: null } });
     await tx.orderLink.deleteMany({ where: { orderId: { in: ids } } });
   }

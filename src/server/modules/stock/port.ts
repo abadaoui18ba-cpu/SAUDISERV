@@ -2,7 +2,7 @@ import 'server-only';
 import type { ModulePort } from '../registry';
 import { cutterDone, noteCut } from './cuts';
 import { attention } from './desk';
-import { clothOf, clothOffers, readCloth } from './order-cloth';
+import { clothOf, clothOffers, forget, keptAbout, readCloth } from './order-cloth';
 
 /** What the stock offers the rest of Khayt. */
 export const port: ModulePort = {
@@ -11,5 +11,7 @@ export const port: ModulePort = {
   clothOffers,
   readCloth,
   clothOf,
+  keptAbout,
+  forget,
   cutterDone,
 };

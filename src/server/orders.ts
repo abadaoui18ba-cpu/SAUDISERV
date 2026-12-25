@@ -53,8 +53,8 @@ import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type Inv
 import { lockOrder } from './locks';
 import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
 import { emit } from './modules/events';
-import { askModule } from './modules/gate';
-import type { ClothChoice, ClothField, ClothOffer, PieceCloth } from './modules/registry';
+import { askModule, keptAbout } from './modules/gate';
+import type { ClothChoice, ClothField, ClothOffer, PieceCloth, PieceKept } from './modules/registry';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { latestSets, newerForOrder } from './remeasured';
@@ -1890,7 +1890,8 @@ export interface OrderExport {
   cancelReason: string | null;
   delivery: boolean;
   deliveryNote: string | null;
-  items: { quantity: number; unitPrice: number; total: number; stage: Stage; note: string | null; snapshot: unknown }[];
+  /** `cloth`: what the stock wrote about it, also while it is off */
+  items: { quantity: number; unitPrice: number; total: number; stage: Stage; note: string | null; snapshot: unknown; cloth: PieceKept | null }[];
   payments: { at: string; kind: string; method: PaymentMethod; amount: number }[];
   fittings: { at: string; status: string }[];
 }
@@ -1912,11 +1913,12 @@ export async function customerOrdersForExport(tx: TenantDb, customerId: string):
       delivery: true,
       deliveryNote: true,
       profile: { select: { name: true } },
-      items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, stage: true, note: true, snapshot: true } },
+      items: { orderBy: { position: 'asc' }, select: { id: true, quantity: true, unitPrice: true, total: true, stage: true, note: true, snapshot: true } },
       payments: { orderBy: { at: 'asc' }, select: { at: true, kind: true, method: true, amount: true } },
       fittings: { orderBy: { at: 'asc' }, select: { at: true, status: true } },
     },
   });
+  const cloths = await keptAbout(tx, rows.flatMap((o) => o.items.map((i) => i.id)));
   return rows.map((o) => ({
     number: orderNumber(o.number),
     person: o.profile.name,
@@ -1929,7 +1931,7 @@ export async function customerOrdersForExport(tx: TenantDb, customerId: string):
     cancelReason: o.cancelReason,
     delivery: o.delivery,
     deliveryNote: o.deliveryNote,
-    items: o.items,
+    items: o.items.map(({ id, ...i }) => ({ ...i, cloth: cloths.get(id) ?? null })),
     payments: o.payments.map((p) => ({ ...p, at: p.at.toISOString() })),
     fittings: o.fittings.map((f) => ({ ...f, at: f.at.toISOString() })),
   }));

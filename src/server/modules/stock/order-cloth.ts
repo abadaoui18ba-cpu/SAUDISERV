@@ -10,7 +10,7 @@ import { isUuid } from '../../ids';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
 import { assertModule } from '../gate';
-import type { ClothChoice, ClothOffer, ClothProblem, ClothRead, PieceCloth, PieceToCut } from '../registry';
+import type { ClothChoice, ClothOffer, ClothProblem, ClothRead, PieceCloth, PieceKept, PieceToCut } from '../registry';
 import { assertChoosesCloth } from './access';
 import { cutsOf, heldPiece, saveItem, type CutRoll } from './cuts';
 import { loadPieces, loadShelf, waits, type Piece, type Shelf, type ShelfCloth } from './shelf';
@@ -218,8 +218,9 @@ export async function setCloth(viewer: Viewer, itemId: string, choice: ClothChoi
       action: 'stock.order_cloth',
       entity: 'order',
       entityId: piece.orderId,
-      before: { source: was?.source ?? null, clothId: known, ownWhat: was?.ownWhat ?? null, ownCm: was?.ownCm ?? null, pieceCm: was?.pieceCm ?? null },
-      after: { number: piece.number, ...chosen, ...(cloth ? { nameAr: cloth.nameAr, nameEn: cloth.nameEn } : {}), pieceCm: cm },
+      // Never what was typed about the customer's cloth: this log can't be changed when they are deleted.
+      before: { source: was?.source ?? null, clothId: known, ownCm: was?.ownCm ?? null, pieceCm: was?.pieceCm ?? null },
+      after: { number: piece.number, source: chosen.source, clothId: chosen.clothId, ownCm: chosen.ownCm, ...(cloth ? { nameAr: cloth.nameAr, nameEn: cloth.nameEn } : {}), pieceCm: cm },
     });
     return { ok: true };
   });
@@ -248,7 +249,8 @@ export async function ownCloths(viewer: Viewer): Promise<OwnCloth[]> {
   assertChoosesCloth(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'stock');
-    const pieces = await loadPieces(tx, { stockItem: { is: { source: 'own' } } });
+    // A customer who was deleted has nothing to come back for.
+    const pieces = await loadPieces(tx, { stockItem: { is: { source: 'own' } }, order: { customer: { deletedAt: null } } });
     const list = pieces.flatMap((p): OwnCloth[] => {
       const r = p.row;
       if (!r?.ownWhat || r.ownCm === null || !r.ownAt) return [];
@@ -275,4 +277,30 @@ export async function giveBack(viewer: Viewer, itemId: string, metres: string): 
     await audit(tx, { actorId: viewer.staffId, action: 'stock.own_back', entity: 'order', entityId: piece.orderId, after: { number: piece.number, cm } });
     return { ok: true };
   });
+}
+
+/* ---------- a customer's right to a copy, and to be deleted (decision 426) ---------- */
+
+/** What was written about these pieces: the cloth they are made from, and the one the customer brought. */
+export async function keptAbout(tx: TenantDb, itemIds: readonly string[]): Promise<Map<string, PieceKept>> {
+  if (!itemIds.length) return new Map();
+  const cuts = await cutsOf(tx, itemIds);
+  const rows = await tx.stockItem.findMany({ where: { itemId: { in: [...itemIds] } }, select: { itemId: true, clothId: true, ownWhat: true, ownCm: true, ownAt: true, backCm: true, backAt: true } });
+  const cloths = await tx.stockCloth.findMany({ where: { id: { in: [...[...cuts.values()].flat(), ...rows].flatMap((r) => r.clothId ?? []) } }, select: { id: true, nameAr: true } });
+  return new Map(itemIds.flatMap((id) => {
+    const row = rows.find((r) => r.itemId === id);
+    const cut = cuts.get(id) ?? [];
+    if (!row && !cut.length) return [];
+    const clothId = cut[0]?.clothId ?? row?.clothId;
+    const own = row?.ownWhat && row.ownCm !== null && row.ownAt ? { what: row.ownWhat, metres: row.ownCm / 100, broughtAt: row.ownAt.toISOString(), givenBackMetres: row.backCm === null ? null : row.backCm / 100, givenBackAt: row.backAt?.toISOString() ?? null } : null;
+    return [[id, { cloth: cloths.find((c) => c.id === clothId)?.nameAr ?? null, cutMetres: cut.length ? cut.reduce((sum, r) => sum + r.cm, 0) / 100 : null, ownCloth: own }] as const];
+  }));
+}
+
+/** What stands in for the words about a cloth whose customer was deleted: its metres and days stay with the order. */
+const FORGOTTEN = '—';
+
+/** Takes out the words typed about the cloth the customer brought. */
+export async function forget(tx: TenantDb, itemIds: readonly string[]): Promise<void> {
+  if (itemIds.length) await tx.stockItem.updateMany({ where: { itemId: { in: [...itemIds] }, ownWhat: { not: null } }, data: { ownWhat: FORGOTTEN } });
 }

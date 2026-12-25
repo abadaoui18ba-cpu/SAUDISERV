@@ -5,7 +5,7 @@ import { audit } from '../audit';
 import { assertCanManageShop, type Viewer } from '../permissions';
 import { withTenant, type TenantDb } from '../tenant';
 import { queueCatchUp } from './events';
-import { PORTS, type ModuleAlert, type ModulePort, type Ports } from './registry';
+import { PORTS, type ModuleAlert, type ModulePort, type PieceKept, type Ports } from './registry';
 
 /*
  * Which modules work in a shop (decision 386): those that are built, that its plan gives and that
@@ -68,6 +68,23 @@ export async function askModule<T>(tx: TenantDb, module: ModuleName, part: (port
     await tx.$executeRaw`ROLLBACK TO SAVEPOINT module_part`;
     return null;
   }
+}
+
+/*
+ * What a customer may ask of the shop about their own data (PDPL) doesn't wait for a module to be on
+ * (decision 426): one that was switched off, or that the plan no longer gives, still holds what it wrote.
+ */
+
+/** What the modules wrote about these pieces of a customer's orders, by the piece. */
+export async function keptAbout(tx: TenantDb, itemIds: readonly string[], ports: Ports = PORTS): Promise<Map<string, PieceKept>> {
+  const all = new Map<string, PieceKept>();
+  for (const m of MODULES) for (const [id, kept] of (await ports[m]?.keptAbout?.(tx, itemIds)) ?? []) all.set(id, { ...all.get(id), ...kept });
+  return all;
+}
+
+/** The customer of these pieces is deleted: every module takes out what it wrote about them. */
+export async function forgetCustomer(tx: TenantDb, itemIds: readonly string[], ports: Ports = PORTS): Promise<void> {
+  for (const m of MODULES) await ports[m]?.forget?.(tx, itemIds);
 }
 
 /** The modules that work in the shop and whose pages this person opens: the menu's, asked once a page. */

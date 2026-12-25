@@ -4,7 +4,7 @@ import { createCustomer, expectNoSidewaysScroll, expectPdf, saveFirstMeasures, s
 import { expect, test } from './support/test';
 
 /**
- * The stock (decisions 405 to 419) in a new shop: the owner switches the section on and types what a
+ * The stock (decisions 405 to 426) in a new shop: the owner switches the section on and types what a
  * garment takes, the cloths and the rolls; an order holds its cloth, the workshop tablet's cutter cuts
  * it from the roll shown, and a count sets the shelf right. Then the front desk takes an order made
  * from the customer's own cloth, and gives back what is left of it.

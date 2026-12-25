@@ -95,6 +95,15 @@ export interface PieceCloth {
   said: string;
 }
 
+/** What a module wrote about a piece of a customer's order, as the copy of their data says it. */
+export interface PieceKept {
+  /** The shop's cloth it is made from, and the metres cut for it */
+  cloth: string | null;
+  cutMetres: number | null;
+  /** The cloth they brought themselves, and what went back to them */
+  ownCloth: { what: string; metres: number; broughtAt: string; givenBackMetres: number | null; givenBackAt: string | null } | null;
+}
+
 /** What the cutter's card sends with "Done". */
 export interface CutterSays {
   said: string;
@@ -142,6 +151,13 @@ export interface ModulePort {
   readCloth?: (tx: TenantDb, piece: PieceToCut, choice: ClothChoice) => Promise<ClothRead | null>;
   /** What it knows of these pieces, by their ids; one it has nothing to say about isn't there. */
   clothOf?: (tx: TenantDb, itemIds: readonly string[]) => Promise<Map<string, PieceCloth>>;
+  /**
+   * What it wrote about these pieces, for the copy of everything the shop keeps about a customer (PDPL).
+   * Asked whether it is on or off, as `forget` is: what it holds stays either way.
+   */
+  keptAbout?: (tx: TenantDb, itemIds: readonly string[]) => Promise<Map<string, PieceKept>>;
+  /** A customer is deleted for good, and the shop keeps these pieces without them: takes out what it wrote about the person. When it fails, nobody is deleted. */
+  forget?: (tx: TenantDb, itemIds: readonly string[]) => Promise<void>;
   /** The cutter finished a piece: records the rolls. The caller holds the order. Only a roll the cutter named can be refused. */
   cutterDone?: (tx: TenantDb, itemId: string, says: CutterSays, staffId: string, now: Date) => Promise<{ ok: true } | CutterRefusal>;
 }
