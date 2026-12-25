@@ -53,6 +53,8 @@ import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type Inv
 import { lockOrder } from './locks';
 import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
 import { emit } from './modules/events';
+import { askModule } from './modules/gate';
+import type { ClothChoice, ClothField, ClothOffer, PieceCloth } from './modules/registry';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { latestSets, newerForOrder } from './remeasured';
@@ -199,6 +201,8 @@ export interface NewOrderContext {
   person: DesignPerson;
   /** The customer's people, to order for another of them */
   profiles: { id: string; name: string }[];
+  /** The cloths each piece may be ordered in, by its design, garment or delivered piece; none while the stock is off (decision 408) */
+  cloths: Map<string, ClothOffer>;
   /** The person's approved designs, the latest first */
   designs: OrderableDesign[];
   /** Other garments and alterations, ordered directly */
@@ -284,6 +288,7 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
         quantity: true,
         snapshot: true,
         designVersion: true,
+        garmentTypeId: true,
         garmentType: { select: { workDays: true } },
         design: { select: { number: true } },
         order: { select: { id: true, number: true, createdAt: true } },
@@ -307,6 +312,18 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
       });
     }
 
+    const lengthMm = profile.measurementSets[0]?.length ?? null;
+    const toCut = [
+      ...designs.map((d) => ({ key: d.id, garmentTypeId: garmentRows.find((g) => g.code === d.garment)?.id ?? '', design: d.spec, lengthMm, rework: false })),
+      ...garments.map((g) => ({ key: g.id, garmentTypeId: g.id, design: null, lengthMm, rework: false })),
+      ...rework.map((r) => {
+        const i = delivered.find((d) => d.id === r.itemId);
+        const snap = parseItemSnapshot(i?.snapshot);
+        return { key: r.itemId, garmentTypeId: i?.garmentTypeId ?? '', design: snap?.kind === 'design' ? snap.spec : null, lengthMm: lengthMm ?? snap?.measurements?.mm.length ?? null, rework: true };
+      }),
+    ];
+    const offers = await askModule(tx, 'stock', (p) => p.clothOffers?.(tx, toCut), now);
+
     const branches = await showrooms(tx);
     const settings = (await loadSettings(tx)).orders;
     const workload = await loadWorkload(tx);
@@ -319,6 +336,7 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
       vat: await chargesVat(tx),
       person: personOf(customer, profile, now),
       profiles: customer.profiles,
+      cloths: new Map(toCut.flatMap((c, i) => { const offer = offers?.[i]; return offer ? [[c.key, offer] as const] : []; })),
       designs,
       garments,
       addOns,
@@ -349,9 +367,11 @@ export interface NewOrderInput {
   deposit: { amount: number; method: string } | null;
   fitting: { day: string; time: string } | null;
   delivery: { note: string | null } | null;
+  /** What it is made from, where the form asked for it (decision 408) */
+  cloth?: ClothChoice | null;
 }
 
-export type NewOrderField = 'quantity' | 'note' | 'promisedOn' | 'deposit' | 'method' | 'fitting' | 'deliveryNote' | 'branch';
+export type NewOrderField = 'quantity' | 'note' | 'promisedOn' | 'deposit' | 'method' | 'fitting' | 'deliveryNote' | 'branch' | ClothField;
 export type NewOrderProblem = 'invalid' | 'required' | 'tooLong' | 'tooMany' | 'past' | 'far' | 'tooMuch' | 'afterPromised';
 
 export type CreateOrderResult =
@@ -604,6 +624,12 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput, send: Se
       const check = checkDeposit(input.deposit.amount, price.total);
       if (check !== 'ok') problems.deposit = check === 'amount' ? 'invalid' : 'tooMuch';
     }
+    // The stock's part: a cloth left out is said beside it, and nothing else of it can keep an order from being taken (decision 410).
+    const { snapshot } = piece;
+    const toCut = { garmentTypeId: piece.garmentTypeId, design: snapshot.kind === 'design' ? snapshot.spec : null, lengthMm: snapshot.measurements?.mm.length ?? null, rework: piece.source === 'rework' };
+    const { cloth: choice } = input;
+    const cloth = choice ? await askModule(tx, 'stock', (p) => p.readCloth?.(tx, toCut, choice), now) : null;
+    if (cloth && !cloth.ok) Object.assign(problems, cloth.problems);
     if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
 
     const number = await nextNumber(tx, 'order');
@@ -653,6 +679,7 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput, send: Se
         data: piece.source === 'design' && piece.design ? { design: piece.design.number, version: piece.design.version } : Prisma.DbNull,
       },
     });
+    if (cloth?.ok) await askModule(tx, 'stock', () => cloth.keep(item.id), now);
     await emit(tx, 'order.taken', order.id, now);
     if (input.deposit) {
       const method = input.deposit.method as PaymentMethod;
@@ -1161,6 +1188,8 @@ export interface OrderItemView {
   addOns: FrozenAddOn[];
   /** The measurements it is made from; only for those who open customers */
   measurements: ItemMeasurements | null;
+  /** What the stock knows of its cloth; null while the shop hasn't switched it on, or it has nothing to say */
+  cloth: PieceCloth | null;
 }
 
 export interface PaymentView {
@@ -1331,6 +1360,8 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       ? await tx.measurementSet.findMany({ where: { id: { in: setIds } }, select: { id: true, takenBy: { select: { nameAr: true, nameEn: true } } } })
       : [];
 
+    const cloths = await askModule(tx, 'stock', (p) => p.clothOf?.(tx, o.items.map((i) => i.id)), now);
+
     const items: OrderItemView[] = o.items.map((i, n) => {
       const snap = snapshots[n] ?? null;
       const m = showMeasurements ? (snap?.measurements ?? null) : null;
@@ -1363,6 +1394,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
               was: m.was ? { values: m.was.mm, at: new Date(m.was.at) } : null,
             }
           : null,
+        cloth: cloths?.get(i.id) ?? null,
       };
     });
 

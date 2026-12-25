@@ -16,6 +16,8 @@ export interface ActivityFormat {
   locale: string;
   money: (halalas: number) => string;
   signedMoney: (halalas: number) => string;
+  /** Cloth, from centimetres */
+  metres: (cm: number) => string;
   /** A calendar day, "2026-12-20" */
   day: (day: string) => string;
   /** A time of day, "17:00" */
@@ -109,6 +111,14 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     return s ? isolate(local(s)) : t('unknownStaff');
   };
   const order = (n: number | null) => ({ text: n === null ? '—' : isolate(orderNumber(n)), href: n === null ? null : `/orders/${n}` });
+  /** The fields of a cloth or a supply, once each: its look is three of them. */
+  const clothFields = (keys: string[]) => {
+    const label: Record<string, string> = {
+      nameAr: 'name', nameEn: 'name', origin: 'origin', supplier: 'supplier', cloth: 'look', colour: 'look', pattern: 'look', rollCm: 'rollLength', minCm: 'minimum', min: 'minimum', perThobe: 'perThobe', active: 'active',
+    };
+    return [...new Set(keys.flatMap((k) => label[k] ?? []))].map((k) => t(`fields.stock.${k}`));
+  };
+  const difference = (cm: number) => (cm ? t('details.cashDifference', { difference: isolate(`${cm > 0 ? '+' : ''}${f.metres(cm)}`) }) : t('stock.same'));
   const offer = () => {
     const known = (id ? names.offers[id] : undefined) ?? shopName(after) ?? shopName(before);
     return known ? quoted(local(known)) : t('deletedOffer');
@@ -392,6 +402,62 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     case 'einv.sentAgain': {
       const number = str(after.number);
       return done(t('entries.einv.sentAgain', { number: number ? isolate(number) : '—' }), number ? `/e-invoicing/${number}` : null);
+    }
+    /* ---------- the stock (its own log has every metre) ---------- */
+    case 'stock.cloth_added':
+    case 'stock.cloth_changed':
+    case 'stock.rolls_in':
+    case 'stock.counted': {
+      const cloth = isolate(local(shopName(after) ?? { nameAr: '—', nameEn: null }));
+      const href = id ? `/stock/cloth/${id}` : null;
+      if (entry.action === 'stock.cloth_added') return done(t('entries.stock.clothAdded', { cloth }), href);
+      if (entry.action === 'stock.cloth_changed') return done(t('entries.stock.clothChanged', { cloth }), href, changed(clothFields(strs(after.changed))));
+      const cm = num(after.cm) ?? 0;
+      if (entry.action === 'stock.rolls_in') return done(t('entries.stock.rollsIn', { count: num(after.rolls) ?? 0, cloth, metres: isolate(f.metres(cm)) }), href);
+      return done(t('entries.stock.counted', { cloth }), href, [difference(cm)]);
+    }
+    case 'stock.roll_changed':
+    case 'stock.written_off': {
+      const roll = num(after.number);
+      const href = roll === null ? null : `/stock/rolls/${roll}`;
+      if (entry.action === 'stock.written_off') {
+        const cloth = isolate(local(shopName(after) ?? { nameAr: '—', nameEn: null }));
+        return done(t('entries.stock.writtenOff', { metres: isolate(f.metres(num(after.cm) ?? 0)), number: roll ?? '—', cloth }), href, [t('details.reason', { reason: t('stock.reasons', { reason: str(after.reason) ?? '' }) })]);
+      }
+      const lines: string[] = [];
+      if ((before.lot ?? null) !== (after.lot ?? null)) lines.push(t('details.rule', { rule: t('fields.stock.lot'), change: change(str(before.lot) ?? '—', str(after.lot) ?? '—') }));
+      const [was, is] = [num(before.price), num(after.price)];
+      if (was !== is) lines.push(t('details.price', { change: change(was === null ? '—' : f.money(was), is === null ? '—' : f.money(is)) }));
+      return done(t('entries.stock.rollChanged', { number: roll ?? '—' }), href, lines);
+    }
+    case 'stock.order_cloth':
+    case 'stock.own_back':
+    case 'stock.cut_corrected':
+    case 'stock.cut_undone': {
+      const o = order(num(after.number));
+      const href = num(after.number) === null ? null : `/stock/orders/${num(after.number)}`;
+      if (entry.action === 'stock.own_back') return done(t('entries.stock.ownBack', { order: o.text, metres: isolate(f.metres(num(after.cm) ?? 0)) }), href);
+      if (entry.action === 'stock.order_cloth') {
+        const cloth = shopName(after);
+        return done(t('entries.stock.orderCloth', { order: o.text, from: cloth ? isolate(local(cloth)) : t('stock.sources', { source: str(after.source) ?? '' }) }), href);
+      }
+      const rolls = (v: unknown) => f.list((Array.isArray(v) ? v : []).map((r) => t('stock.fromRoll', { number: num(obj(r).number) ?? '—', metres: f.metres(num(obj(r).cm) ?? 0) })));
+      if (entry.action === 'stock.cut_undone') return done(t('entries.stock.cutUndone', { order: o.text }), href, [rolls(before.rolls)]);
+      return done(t('entries.stock.cutCorrected', { order: o.text }), href, [change(rolls(before.rolls), rolls(after.rolls))]);
+    }
+    case 'stock.supply_added':
+    case 'stock.supply_changed': {
+      const supply = isolate(local(shopName(after) ?? { nameAr: '—', nameEn: null }));
+      if (entry.action === 'stock.supply_added') return done(t('entries.stock.supplyAdded', { supply }), '/stock?tab=supplies');
+      return done(t('entries.stock.supplyChanged', { supply }), '/stock?tab=supplies', changed(clothFields(strs(after.changed))));
+    }
+    case 'stock.supplies_counted':
+      return done(t('entries.stock.suppliesCounted', { count: num(after.supplies) ?? 0 }), '/stock?tab=supplies', [t('stock.differed', { count: num(after.changed) ?? 0 })]);
+    case 'stock.need_changed': {
+      const garment = (id ? names.garments[id] : undefined) ?? shopName(after);
+      const takes = (o: Json) => (num(o.cm) === null ? '—' : f.metres(num(o.cm) ?? 0));
+      const steps = (o: Json) => (Array.isArray(o.steps) ? o.steps.length : 0);
+      return done(t('entries.stock.needChanged', { garment: garment ? isolate(local(garment)) : '—' }), '/stock/needs', [change(takes(before), takes(after)), ...(steps(after) || steps(before) ? [t('stock.steps', { count: steps(after) })] : [])]);
     }
     case 'branch.created':
     case 'branch.updated': {

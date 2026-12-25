@@ -73,6 +73,8 @@ export function needsNote(source: OrderSource, kind: GarmentKind): boolean {
 
 /** Where the shop's driver takes the order (an address or directions). */
 export const DELIVERY_NOTE_MAX = 200;
+/** What a customer's own cloth is, in the words of whoever took it in. */
+export const OWN_CLOTH_MAX = 120;
 
 /** Why an order was cancelled. */
 export const CANCEL_REASON_MAX = 200;

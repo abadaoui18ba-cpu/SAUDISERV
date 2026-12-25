@@ -74,6 +74,12 @@ export function signedMoney(halalas: number, locale: string): string {
   return halalas > 0 ? `+${formatMoney(halalas, locale)}` : formatMoney(halalas, locale);
 }
 
+/** Cloth, from centimetres: "6.4 م" / "6.4 m". */
+export function formatMetres(cm: number, locale: string): string {
+  const n = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Math.abs(cm) / 100);
+  return `${cm < 0 ? '−' : ''}${n} ${locale === 'en' ? 'm' : 'م'}`;
+}
+
 /** A calendar day ("2026-12-19") at noon UTC, so formatting it in UTC can't move it to another day. */
 function noonOf(day: string): Date {
   const [y = 0, m = 1, d = 1] = day.split('-').map(Number);

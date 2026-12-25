@@ -1,5 +1,6 @@
 import 'server-only';
-import { MODULES, moduleState, planModules, type ModuleName, type ModuleState } from '@/domain/modules';
+import { cache } from 'react';
+import { MODULES, moduleState, opensModule, planModules, type ModuleName, type ModuleState } from '@/domain/modules';
 import { audit } from '../audit';
 import { assertCanManageShop, type Viewer } from '../permissions';
 import { withTenant, type TenantDb } from '../tenant';
@@ -48,6 +49,34 @@ export async function assertModule(tx: TenantDb, module: ModuleName, now: Date =
 export async function portOf(tx: TenantDb, module: ModuleName, now: Date = new Date(), ports: Ports = PORTS): Promise<ModulePort | null> {
   return (await moduleRunning(tx, module, now, ports)) ? (ports[module] ?? null) : null;
 }
+
+/**
+ * Asks a module for its part in the base's own work: null while it doesn't run in the shop, and null when
+ * it fails. Only what the module itself did is then undone, so an order is taken and a stage is finished
+ * whatever happens in a module.
+ */
+export async function askModule<T>(tx: TenantDb, module: ModuleName, part: (port: ModulePort) => Promise<T> | undefined, now: Date = new Date(), ports: Ports = PORTS): Promise<T | null> {
+  const port = await portOf(tx, module, now, ports);
+  if (!port) return null;
+  await tx.$executeRaw`SAVEPOINT module_part`;
+  try {
+    const answer = await part(port);
+    await tx.$executeRaw`RELEASE SAVEPOINT module_part`;
+    return answer ?? null;
+  } catch (err) {
+    console.error('[modules]', module, 'could not do its part', err);
+    await tx.$executeRaw`ROLLBACK TO SAVEPOINT module_part`;
+    return null;
+  }
+}
+
+/** The modules that work in the shop and whose pages this person opens: the menu's, asked once a page. */
+export const openModules = cache(async (viewer: Viewer): Promise<ModuleName[]> => {
+  const theirs = MODULES.filter((m) => opensModule(viewer.role, m) && builtPort(m));
+  if (!theirs.length) return [];
+  const states = await withTenant(viewer.tenantId, (tx) => moduleStates(tx));
+  return theirs.filter((m) => states[m].running);
+});
 
 /** The modules built in this Khayt, with their state in the shop: Setup's "Sections". */
 export async function shopModules(viewer: Viewer): Promise<{ module: ModuleName; state: ModuleState }[]> {

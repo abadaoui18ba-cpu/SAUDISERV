@@ -1481,7 +1481,29 @@
         "branch": "Choose an open showroom.",
         "tooMany": "No more than the pieces delivered, less any already ordered as rework."
       },
-      "created": "{number} created. Its tag is ready to print."
+      "created": "{number} created. Its tag is ready to print.",
+      "cloth": {
+        "label": "Cloth",
+        "choose": "Choose the cloth",
+        "fits": "As in the design",
+        "others": "Other cloths",
+        "option": "{name} · {free} free",
+        "own": "Cloth the customer brought",
+        "none": "None of the shop’s cloth",
+        "noneHint": "Nothing comes off the shop’s cloth.",
+        "enough": "The order takes {need}; {free} is free.",
+        "lots": "The order takes {need}. No single dye lot is enough, so the shade may differ a little from piece to piece.",
+        "short": "The order takes {need}, and what is free {count, plural, =0 {doesn’t make one piece} one {makes only # piece} other {makes only # pieces}}. You can take the order; it stays short until a new roll comes in.",
+        "ownWhat": "What it is",
+        "ownWhatHint": "For example: white Japanese cotton",
+        "ownMetres": "Metres brought",
+        "ownMetresHint": "The order takes about {need}.",
+        "errors": {
+          "choose": "Choose the cloth it is made from.",
+          "gone": "This cloth is no longer offered. Choose another.",
+          "metres": "Type the metres, such as 3.5."
+        }
+      }
     },
     "page": {
       "tabs": {
@@ -1791,6 +1813,21 @@
       "customerView": {
         "title": "What the customer sees",
         "hint": "The customer opens this from a private link. No app and no login. Internal notes and worker names are never shown."
+      },
+      "cloth": {
+        "term": "Cloth",
+        "rolls": "{count, plural, one {roll {numbers}} other {rolls {numbers}}}",
+        "states": {
+          "ask": "Not said yet",
+          "held": "Held for it",
+          "short": "Not enough",
+          "cut": "Cut",
+          "unsaid": "Cut, roll not said",
+          "own": "The customer’s own",
+          "none": "Not the shop’s cloth"
+        },
+        "say": "Say which cloth",
+        "open": "Open in the stock"
       }
     },
     "remeasured": {
@@ -2020,6 +2057,36 @@
       },
       "shopLocked": "This shop is locked",
       "shopLockedBody": "The shop’s free days or subscription have ended, so the tablet can’t be used for now. Ask the shop’s owner."
+    },
+    "cloth": {
+      "from": "Cloth: cut it from",
+      "cutFrom": "Cloth: recorded as cut from",
+      "roll": "Roll {number}",
+      "lot": "Lot {lot}",
+      "own": "Cut the customer’s own cloth: {what}, {metres}.",
+      "ownUnsaid": "Cut the customer’s own cloth.",
+      "none": "This order isn’t from the shop’s cloth.",
+      "ask": "Nobody said which cloth this order is from. Ask before you cut, then name the roll you cut from.",
+      "short": "{count, plural, one {No roll is left for # whole piece of it.} other {No roll is left for # whole pieces of it.}} Ask before you cut.",
+      "lots": "From more than one dye lot: lay them side by side under the light before you cut.",
+      "other": "I cut from another roll",
+      "which": "Which roll did you cut from?",
+      "more": "I cut more cloth for it",
+      "rollLabel": "Roll",
+      "chooseRoll": "Choose the roll",
+      "metresLabel": "Metres cut",
+      "errors": {
+        "roll": {
+          "required": "Choose the roll you cut from.",
+          "invalid": "That roll isn’t of this order’s cloth.",
+          "short": "Only {metres} is left on that roll."
+        },
+        "metres": {
+          "required": "Type how many metres you cut.",
+          "invalid": "Type the metres, such as 3.2.",
+          "short": "Only {metres} is left on that roll."
+        }
+      }
     }
   },
   "finance": {
@@ -2714,6 +2781,26 @@
           "title": "Connect your showroom to ZATCA",
           "body": "Its invoices aren’t sent to ZATCA until it is connected.",
           "action": "Connect"
+        },
+        "stockStart": {
+          "title": "Set your stock up",
+          "body": "Add your cloths and type the metres a thobe takes, and Khayt knows how far your cloth goes.",
+          "action": "Open the stock"
+        },
+        "stockShort": {
+          "title": "{count, plural, one {# order is short of cloth} other {# orders are short of cloth}}",
+          "body": "No roll is left for a whole piece. Take a new roll in, or change the order’s cloth.",
+          "action": "See them"
+        },
+        "stockLow": {
+          "title": "{count, plural, one {# item is running low} other {# items are running low}}",
+          "body": "Under the minimum you set.",
+          "action": "See them"
+        },
+        "stockSay": {
+          "title": "{count, plural, one {# order is missing its cloth} other {# orders are missing their cloth}}",
+          "body": "Say which cloth it is from, or which roll it was cut from, so the stock stays right.",
+          "action": "Say it"
         }
       }
     },
@@ -2926,6 +3013,22 @@
         "connected": "{branch} connected to ZATCA",
         "renewed": "{branch}’s connection to ZATCA renewed",
         "sentAgain": "{number} sent to ZATCA again"
+      },
+      "stock": {
+        "clothAdded": "New cloth in the stock: {cloth}",
+        "clothChanged": "{cloth} changed in the stock",
+        "rollsIn": "{count, plural, one {# roll} other {# rolls}} of {cloth} taken in: {metres}",
+        "counted": "{cloth} counted",
+        "rollChanged": "Roll {number} changed",
+        "writtenOff": "{metres} of roll {number} written off ({cloth})",
+        "orderCloth": "Order {order} is made from {from}",
+        "ownBack": "{metres} of the customer’s own cloth given back, order {order}",
+        "cutCorrected": "The cut of order {order} put right",
+        "cutUndone": "The cut of order {order} taken back: the cloth is on its rolls again",
+        "supplyAdded": "New supply: {supply}",
+        "supplyChanged": "Supply {supply} changed",
+        "suppliesCounted": "{count, plural, one {# supply} other {# supplies}} counted",
+        "needChanged": "The cloth that {garment} takes changed"
       }
     },
     "details": {
@@ -2997,6 +3100,17 @@
         "kind": "type",
         "phone": "phone number",
         "address": "address"
+      },
+      "stock": {
+        "name": "name",
+        "origin": "origin",
+        "supplier": "supplier",
+        "look": "the studio’s cloth",
+        "rollLength": "roll length",
+        "minimum": "minimum",
+        "perThobe": "what a thobe takes",
+        "active": "whether it is in use",
+        "lot": "dye lot"
       }
     },
     "sections": {
@@ -3019,6 +3133,14 @@
       "sample": "Taken from his own thobe",
       "quick": "Confirmed by a quick check",
       "estimate": "Estimated, not taken on the customer"
+    },
+    "stock": {
+      "reasons": "{reason, select, offcut {an offcut too short to use} damaged {damaged} returned {returned to the supplier} mistake {taken in by mistake} other {unknown}}",
+      "sources": "{source, select, own {the customer’s own cloth} other {none of the shop’s cloth}}",
+      "fromRoll": "{metres} from roll {number}",
+      "same": "No difference",
+      "differed": "{count, plural, =0 {No difference} one {# of them differed} other {# of them differed}}",
+      "steps": "{count, plural, =0 {No shorter lengths} one {With # shorter length} other {With # shorter lengths}}"
     }
   },
   "privacy": {

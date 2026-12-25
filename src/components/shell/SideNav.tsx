@@ -3,18 +3,25 @@ import Link from 'next/link';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { Avatar } from '@/components/ui/Avatar';
 import { Icon } from '@/components/ui/Icon';
+import { MODULE_HOME, type ModuleName } from '@/domain/modules';
 import type { Role } from '@/domain/roles';
 import { NavLink } from './NavLink';
-import { menuFor, SECTION_ICON, SECTION_PATH } from './nav';
+import { menuFor, MODULE_ICON, SECTION_ICON, SECTION_PATH } from './nav';
 
 /**
  * The side menu on desktop: logo, then the sections in groups along a stitched seam, and at
  * the bottom the person signed in, with their account.
  */
-export async function SideNav({ role, person }: { role: Role; person: string }) {
+export async function SideNav({ role, modules, person }: { role: Role; modules: readonly ModuleName[]; person: string }) {
   const t = await getTranslations();
-  const groups = menuFor(role);
-  const hrefs = groups.flatMap((g) => g.sections.map((s) => SECTION_PATH[s]));
+  const groups = menuFor(role, modules).map((g) => ({
+    key: g.key,
+    items: [
+      ...g.sections.map((s) => ({ key: s, href: SECTION_PATH[s], icon: SECTION_ICON[s], label: t(`nav.sections.${s}`) })),
+      ...g.modules.flatMap((m) => { const home = MODULE_HOME[m]; return home ? [{ key: m, href: home.href, icon: MODULE_ICON[m], label: t(`activity.modules.${m}`) }] : []; }),
+    ],
+  }));
+  const hrefs = groups.flatMap((g) => g.items.map((i) => i.href));
 
   return (
     <aside className="k-side sticky top-0 hidden h-dvh w-[236px] flex-none flex-col gap-[18px] overflow-y-auto border-e border-line px-3 py-[18px] wide:flex">
@@ -34,15 +41,15 @@ export async function SideNav({ role, person }: { role: Role; person: string }) 
               {t(`nav.groups.${group.key}`)}
             </p>
             <ul aria-labelledby={`nav-${group.key}`} className="m-0 flex list-none flex-col gap-0.5 p-0">
-              {group.sections.map((section) => (
-                <li key={section}>
+              {group.items.map((item) => (
+                <li key={item.key}>
                   <NavLink
-                    href={SECTION_PATH[section]}
+                    href={item.href}
                     siblings={hrefs}
                     className="k-seam-link flex min-h-[42px] items-center gap-2.5 rounded-[10px] px-2.5 font-medium text-side-ink no-underline hover:bg-idle-bg aria-[current=page]:font-bold"
                   >
-                    <Icon name={SECTION_ICON[section]} />
-                    <span className="k-seam-label">{t(`nav.sections.${section}`)}</span>
+                    <Icon name={item.icon} />
+                    <span className="k-seam-label">{item.label}</span>
                   </NavLink>
                 </li>
               ))}

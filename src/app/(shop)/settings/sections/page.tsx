@@ -6,6 +6,7 @@ import { SubmitButton } from '@/components/forms/fields';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
+import { MODULE_HOME } from '@/domain/modules';
 import { shopModules } from '@/server/modules/gate';
 import { requireSection } from '@/server/viewer';
 import { switchModuleAction } from '../actions';
@@ -32,7 +33,7 @@ export default async function SectionsPage() {
               </span>
               <span className="text-muted">{t(`sections.about.${name}`)}</span>
             </span>
-            {state.running ? <ButtonLink href="/e-invoicing">{t('sections.open')}</ButtonLink> : null}
+            {state.running && MODULE_HOME[name] ? <ButtonLink href={MODULE_HOME[name].href}>{t('sections.open')}</ButtonLink> : null}
             {state.on || state.inPlan ? (
               <ActionForm action={switchModuleAction.bind(null, name, !state.on)} className="flex flex-col gap-2">
                 <SubmitButton variant={state.on ? 'secondary' : 'primary'}>{t(state.on ? 'sections.turnOff' : 'sections.turnOn')}</SubmitButton>

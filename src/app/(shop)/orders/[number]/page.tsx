@@ -11,6 +11,7 @@ import { ToSendCard } from '@/components/messages/ToSend';
 import { OrderStatus } from '@/components/link/OrderStatus';
 import { CustomerLinkCard, InvoiceCard } from '@/components/orders/OrderDocuments';
 import { CorrectionForm, HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
+import { PieceClothLine } from '@/components/orders/PieceClothLine';
 import { changesLine, Remeasured } from '@/components/orders/Remeasured';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
@@ -33,6 +34,7 @@ import { invoiceNumber, type InvoiceType } from '@/domain/invoice';
 import { fromMm, MEASURES, type Unit } from '@/domain/measurements';
 import { orderNumber, parseOrderNumber, vatIncluded, type Stage } from '@/domain/order';
 import { measureChanges } from '@/domain/order-item';
+import { opensModule } from '@/domain/modules';
 import { isWorkStage } from '@/domain/production';
 import { canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatTime } from '@/i18n/format';
@@ -174,7 +176,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
       <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
         <div className="flex min-w-0 flex-col gap-3">
           <SegLinks label={t('page.tabs.label')} items={tabs.map((x) => ({ key: x, href: href(x), current: x === tab, label: t(`page.tabs.${x}`) }))} />
-          {tab === 'overview' ? <Overview order={order} seesCustomers={seesCustomers} seesStudio={canOpen(viewer.role, 'studio')} locale={locale} t={t} /> : null}
+          {tab === 'overview' ? <Overview order={order} seesCustomers={seesCustomers} seesStudio={canOpen(viewer.role, 'studio')} seesStock={opensModule(viewer.role, 'stock')} locale={locale} t={t} /> : null}
           {tab === 'production' ? <Production order={order} viewer={viewer} locale={locale} t={t} /> : null}
           {tab === 'measurements' ? <MeasurementsTab order={order} locale={locale} t={t} /> : null}
           {tab === 'payments' ? <Payments order={order} viewer={viewer} fix={typeof query.fix === 'string' ? query.fix : ''} locale={locale} t={t} /> : null}
@@ -240,7 +242,7 @@ function Header({ order, printSheet, locale, t }: { order: OrderView; printSheet
 
 /* ---------- overview ---------- */
 
-async function Overview({ order, seesCustomers, seesStudio, locale, t }: { order: OrderView; seesCustomers: boolean; seesStudio: boolean; locale: string; t: T }) {
+async function Overview({ order, seesCustomers, seesStudio, seesStock, locale, t }: { order: OrderView; seesCustomers: boolean; seesStudio: boolean; seesStock: boolean; locale: string; t: T }) {
   const tc = await getTranslations('catalog');
   const { customer, profile } = order;
   const designs = order.items.flatMap((i) => (i.design ? [{ item: i, design: i.design }] : []));
@@ -301,6 +303,7 @@ async function Overview({ order, seesCustomers, seesStudio, locale, t }: { order
   }
   rows.push({ key: 'fitting', term: t('page.fitting'), value: fitting });
   for (const i of order.items) {
+    if (i.cloth) rows.push({ key: `cloth-${i.id}`, term: t('page.cloth.term'), value: <PieceClothLine cloth={i.cloth} href={seesStock ? `/stock/orders/${order.number}` : null} locale={locale} t={t} /> });
     if (i.note) rows.push({ key: `note-${i.id}`, term: t('page.note'), value: <bdi className="whitespace-pre-line">{i.note}</bdi> });
   }
   rows.push({

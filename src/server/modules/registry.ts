@@ -1,7 +1,9 @@
 import 'server-only';
+import type { DesignSpec } from '@/domain/catalog';
 import type { EventKind, ModuleName } from '@/domain/modules';
 import type { TenantDb } from '../tenant';
 import { port as einv } from './einv/port';
+import { port as stock } from './stock/port';
 
 /** Something the base said happened, as a module gets it: the kind says which row `entityId` names (EVENT_KINDS). */
 export interface TakenEvent {
@@ -26,9 +28,86 @@ export interface InvoicePaper {
   buyer: { name: string; vatNumber: string | null; address: string } | null;
 }
 
+/** A piece about to be ordered, as the stock needs to know it. */
+export interface PieceToCut {
+  garmentTypeId: string;
+  /** The approved design's; null for a garment without one */
+  design: Pick<DesignSpec, 'cloth' | 'colour' | 'pattern'> | null;
+  /** The person's length, millimetres */
+  lengthMm: number | null;
+  /** A delivered piece put right or made again */
+  rework: boolean;
+}
+
+/** The cloths that an order may be made from, for the order form. */
+export interface ClothOffer {
+  /** What one piece takes, centimetres */
+  pieceCm: number;
+  /** Those the design asks for first */
+  cloths: {
+    id: string;
+    nameAr: string;
+    nameEn: string | null;
+    /** The design's own cloth, colour and weave */
+    fits: boolean;
+    /** Centimetres that no other order waits for, and the pieces they make: in all, and from one dye lot */
+    freeCm: number;
+    makes: number;
+    inOneLot: number;
+  }[];
+  /** The one it is from unless someone says otherwise; null asks */
+  first: string | null;
+}
+
+/** What the order form sends back: a cloth's id, "own" with what the customer brought, or "none". */
+export interface ClothChoice {
+  from: string;
+  ownWhat: string;
+  ownMetres: string;
+}
+
+export type ClothField = 'cloth' | 'ownWhat' | 'ownMetres';
+export type ClothProblem = 'required' | 'invalid' | 'tooLong';
+export type ClothRead = { ok: true; keep: (itemId: string) => Promise<void> } | { ok: false; problems: Partial<Record<ClothField, ClothProblem>> };
+
+/** What the stock knows of an order's piece, for the order's page and the cutter's card. */
+export interface PieceCloth {
+  itemId: string;
+  /**
+   * ask: nobody said what it is made from; held: its cloth waits for it, short: not all of it;
+   * cut: from these rolls; unsaid: it was cut, and nobody said from which roll; own: the customer's
+   * cloth; none: none of the shop's
+   */
+  state: 'ask' | 'held' | 'short' | 'cut' | 'unsaid' | 'own' | 'none';
+  cloth: { nameAr: string; nameEn: string | null } | null;
+  /** Centimetres: what the whole order takes, or what was cut for it; null when the shop hasn't said what a piece takes */
+  cm: number | null;
+  /** Where from: planned while it waits, then what was cut */
+  rolls: { number: number; lot: string | null; cm: number }[];
+  /** Dye lots among them */
+  lots: number;
+  /** Pieces that no roll is left for */
+  missing: number;
+  own: { what: string; cm: number; backCm: number | null } | null;
+  /** The rolls a cutter may name instead */
+  others: { number: number; lot: string | null; cm: number; nameAr: string; nameEn: string | null }[];
+  /** Sent back with "Done", so that what the cutter saw is what is recorded */
+  said: string;
+}
+
+/** What the cutter's card sends with "Done". */
+export interface CutterSays {
+  said: string;
+  /** Another roll than the one shown, and the metres cut from it; empty when it was as shown */
+  roll: string;
+  metres: string;
+}
+
+export type CutterRefusal = { ok: false; field: 'roll' | 'metres'; reason: 'required' | 'invalid' | 'short'; leftCm?: number };
+
 /** Something of a module's that waits for the owner. */
 export interface ModuleAlert {
-  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds';
+  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay';
   count: number;
   href: string;
 }
@@ -57,6 +136,14 @@ export interface ModulePort {
   attention?: (tx: TenantDb, now: Date) => Promise<ModuleAlert[]>;
   /** What it says about the printed copies of these invoices, by their ids; one it doesn't know isn't there. */
   papers?: (tx: TenantDb, invoiceIds: readonly string[], now: Date) => Promise<Map<string, InvoicePaper>>;
+  /** The cloths each of these pieces may be ordered in; null where it has nothing to ask. */
+  clothOffers?: (tx: TenantDb, pieces: readonly PieceToCut[]) => Promise<(ClothOffer | null)[]>;
+  /** Reads what was chosen for a piece about to be ordered: what is wrong with it, or keeps it once the order is there. Null when it asks nothing of this piece. */
+  readCloth?: (tx: TenantDb, piece: PieceToCut, choice: ClothChoice) => Promise<ClothRead | null>;
+  /** What it knows of these pieces, by their ids; one it has nothing to say about isn't there. */
+  clothOf?: (tx: TenantDb, itemIds: readonly string[]) => Promise<Map<string, PieceCloth>>;
+  /** The cutter finished a piece: records the rolls. The caller holds the order. Only a roll the cutter named can be refused. */
+  cutterDone?: (tx: TenantDb, itemId: string, says: CutterSays, staffId: string, now: Date) => Promise<{ ok: true } | CutterRefusal>;
 }
 
 export type Ports = Partial<Record<ModuleName, ModulePort>>;
@@ -65,4 +152,4 @@ export type Ports = Partial<Record<ModuleName, ModulePort>>;
  * The modules built so far. One that isn't here doesn't exist for a shop: nothing shows it, nobody
  * can switch it on and its pages answer "not found".
  */
-export const PORTS: Ports = { einv };
+export const PORTS: Ports = { einv, stock };

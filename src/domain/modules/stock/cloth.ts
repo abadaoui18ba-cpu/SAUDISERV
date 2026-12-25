@@ -30,7 +30,6 @@ export type MoveKind = (typeof MOVE_KINDS)[number];
 export const CLOTH_NAME_MAX = 80;
 export const CLOTH_TEXT_MAX = 60;
 export const LOT_MAX = 40;
-export const OWN_WHAT_MAX = 120;
 /** Rolls taken in at once. */
 export const ROLLS_AT_ONCE = 20;
 

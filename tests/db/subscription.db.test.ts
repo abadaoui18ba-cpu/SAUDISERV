@@ -282,24 +282,24 @@ describe('a payment Khayt’s team confirms', () => {
     const viewer = await viewerOf(owner, shopId);
     await signedInBrowser(owner.userId, shopId);
     const pack = await newPack(admin, {});
-    await db().pack.update({ where: { id: pack }, data: { modules: ['stock', 'later'] } });
+    await db().pack.update({ where: { id: pack }, data: { modules: ['books', 'later'] } });
     // Saving the plan's form leaves its modules as they are.
     const { id: _id, retired: _retired, modules: _modules, ...form } = (await packById(pack))!;
     expect(await savePack(admin, pack, form)).toMatchObject({ ok: true });
     expect(await confirmPayment(admin, shopId, 'month', { packId: pack, numbers: {} }, '')).toMatchObject({ ok: true });
-    expect(await withTenant(shopId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: shopId }, select: { packModules: true } }))).toEqual({ packModules: ['stock'] });
+    expect(await withTenant(shopId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: shopId }, select: { packModules: true } }))).toEqual({ packModules: ['books'] });
 
     // Not built: not found, whatever the plan says.
-    await expect(requireModule('stock')).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
-    PORTS.stock = {};
+    await expect(requireModule('books')).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
+    PORTS.books = {};
     try {
-      await expect(requireModule('stock')).rejects.toThrow('404');
-      expect(await switchModule(viewer, 'stock', true)).toEqual({ ok: true });
-      expect(await requireModule('stock')).toMatchObject({ tenantId: shopId });
-      expect(await switchModule(viewer, 'stock', false)).toEqual({ ok: true });
-      await expect(requireModule('stock')).rejects.toThrow('404');
+      await expect(requireModule('books')).rejects.toThrow('404');
+      expect(await switchModule(viewer, 'books', true)).toEqual({ ok: true });
+      expect(await requireModule('books')).toMatchObject({ tenantId: shopId });
+      expect(await switchModule(viewer, 'books', false)).toEqual({ ok: true });
+      await expect(requireModule('books')).rejects.toThrow('404');
     } finally {
-      delete PORTS.stock;
+      delete PORTS.books;
     }
   });
 

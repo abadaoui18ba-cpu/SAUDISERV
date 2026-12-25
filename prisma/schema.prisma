@@ -2018,7 +2018,7 @@ model StockSupply {
   /// What comes off for each thobe that is cut
   perThobe  Int       @default(0) @map("per_thobe")
   min       Int?
-  left      Int       @default(0)
+  leftQty   Int       @default(0) @map("left")
   active    Boolean   @default(true)
   countedAt DateTime? @map("counted_at") @db.Timestamptz(3)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

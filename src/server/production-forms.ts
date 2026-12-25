@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import type { FormState } from '@/components/forms/state';
 import { orderNumber, STAGES, type Stage } from '@/domain/order';
 import { isWorkStage, PROBLEM_NOTE_MAX, REWORK_REASON_MAX } from '@/domain/production';
+import { formatMetres } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { FormReader } from './form';
 import {
@@ -42,9 +43,17 @@ export async function changePiece(actor: ProductionActor, data: FormData): Promi
 
   let result: ProductionResult;
   switch (change) {
-    case 'next':
-      result = await advancePiece(actor, itemId, from);
+    case 'next': {
+      // The cutter's card says where the cloth came from; from the board nothing is said, and the plan of that moment counts.
+      const cut = data.has('said') ? { said: f.raw('said'), roll: f.raw('roll'), metres: f.raw('metres') } : null;
+      const moved = await advancePiece(actor, itemId, from, cut);
+      if (!moved.ok && moved.reason === 'roll') {
+        const { field, reason, leftCm = 0 } = moved.refusal;
+        return refused({ [field]: t(`cloth.errors.${field}.${reason}`, { metres: formatMetres(leftCm, locale) }) }, { roll: f.raw('roll'), metres: f.raw('metres') });
+      }
+      result = moved;
       break;
+    }
     case 'back':
       result = await movePieceBack(actor, itemId, from);
       break;

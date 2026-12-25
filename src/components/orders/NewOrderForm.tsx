@@ -16,6 +16,7 @@ import {
   DELIVERY_NOTE_MAX,
   itemPrice,
   NOTE_MAX,
+  OWN_CLOTH_MAX,
   PAYMENT_METHODS,
   promisedDay,
   suggestedDeposit,
@@ -25,7 +26,9 @@ import {
   type Workload,
 } from '@/domain/order';
 import type { OrderSettings } from '@/domain/settings';
-import { formatDay, formatMoney } from '@/i18n/format';
+import { formatDay, formatMetres, formatMoney } from '@/i18n/format';
+import { localName } from '@/i18n/text';
+import type { ClothOffer } from '@/server/modules/registry';
 
 export interface NewOrderPiece {
   /** What the note is for: anything for the workshop, what to change, what to redo */
@@ -48,6 +51,8 @@ export interface NewOrderFormProps {
   /** Its prices include VAT: the shop is registered for it (decision 350) */
   vat: boolean;
   piece: NewOrderPiece;
+  /** The shop's cloths it may be made from; null where the stock has nothing to ask (decision 408) */
+  cloth: ClothOffer | null;
   addOns: { id: string; name: string; price: number }[];
   /** Who the order is for, at the head of the summary: the person, then the customer when they differ */
   forWhom: string[];
@@ -73,7 +78,7 @@ export function NewOrderForm(props: NewOrderFormProps) {
   );
 }
 
-function Fields({ today, settings, workload, vat, piece, addOns, forWhom, branches, branchId, phone = false }: NewOrderFormProps) {
+function Fields({ today, settings, workload, vat, piece, cloth, addOns, forWhom, branches, branchId, phone = false }: NewOrderFormProps) {
   const t = useTranslations('orders');
   const tf = useTranslations('forms');
   const locale = useLocale();
@@ -145,6 +150,8 @@ function Fields({ today, settings, workload, vat, piece, addOns, forWhom, branch
           {piece.free ? t('take.form.reworkHint', { count: piece.maxQuantity }) : t('take.form.bulkHint', { count: BULK_PIECES })}
         </p>
       </div>
+
+      {cloth ? <ClothFields offer={cloth} quantity={quantity} /> : null}
 
       <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
         <legend className="mb-1 p-0 text-xs font-semibold text-muted">{addOns.length ? t('take.form.addOns') : t('rush')}</legend>
@@ -371,6 +378,57 @@ function Fields({ today, settings, workload, vat, piece, addOns, forWhom, branch
         </div>
       )}
     </>
+  );
+}
+
+/** What it is made from: one of the shop's cloths, the customer's own, or none of the shop's. */
+function ClothFields({ offer, quantity }: { offer: ClothOffer; quantity: number }) {
+  const t = useTranslations('orders.take.cloth');
+  const locale = useLocale();
+  const { state } = useActionForm();
+  const sent = state.values;
+  const errors = state.errors ?? {};
+  const [from, setFrom] = useState(sent?.cloth ?? offer.first ?? '');
+  const chosen = offer.cloths.find((c) => c.id === from);
+  const need = formatMetres(offer.pieceCm * quantity, locale);
+  const option = (c: ClothOffer['cloths'][number]) => (
+    <option key={c.id} value={c.id}>
+      {t('option', { name: localName(locale, c.nameAr, c.nameEn), free: formatMetres(c.freeCm, locale) })}
+    </option>
+  );
+  const fitting = offer.cloths.filter((c) => c.fits);
+  const others = offer.cloths.filter((c) => !c.fits);
+  const short = chosen ? chosen.makes < quantity : false;
+  let hint: string | null = null;
+  if (chosen) {
+    if (short) hint = t('short', { need, count: chosen.makes });
+    else if (chosen.inOneLot < quantity) hint = t('lots', { need });
+    else hint = t('enough', { need, free: formatMetres(chosen.freeCm, locale) });
+  } else if (from === 'none') hint = t('noneHint');
+  return (
+    <div className="flex flex-wrap items-start gap-3">
+      <Field label={t('label')} name="cloth" error={errors.cloth} hint={hint && short ? <b className="font-semibold text-late">{hint}</b> : hint} className="w-full max-w-[420px]">
+        {(field) => (
+          <select {...field} name="cloth" value={from} onChange={(e) => setFrom(e.currentTarget.value)} className={`${INPUT} cursor-pointer`}>
+            {offer.first ? null : <option value="">{t('choose')}</option>}
+            {fitting.length ? <optgroup label={t('fits')}>{fitting.map(option)}</optgroup> : null}
+            {fitting.length && others.length ? <optgroup label={t('others')}>{others.map(option)}</optgroup> : others.map(option)}
+            <option value="own">{t('own')}</option>
+            <option value="none">{t('none')}</option>
+          </select>
+        )}
+      </Field>
+      {from === 'own' ? (
+        <>
+          <Field label={t('ownWhat')} name="ownWhat" error={errors.ownWhat} hint={t('ownWhatHint')} className="w-[260px]">
+            {(field) => <input {...field} name="ownWhat" defaultValue={sent?.ownWhat ?? ''} maxLength={OWN_CLOTH_MAX} autoComplete="off" className={INPUT} />}
+          </Field>
+          <Field label={t('ownMetres')} name="ownMetres" error={errors.ownMetres} hint={t('ownMetresHint', { need })} className="w-[170px]">
+            {(field) => <input {...field} name="ownMetres" defaultValue={sent?.ownMetres ?? ''} inputMode="decimal" dir="ltr" autoComplete="off" maxLength={8} className={INPUT} />}
+          </Field>
+        </>
+      ) : null}
+    </div>
   );
 }
 

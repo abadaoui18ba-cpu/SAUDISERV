@@ -7,7 +7,7 @@ import type { FormState } from '@/components/forms/state';
 import { riyadhTime } from '@/domain/calendar';
 import { parsePrice } from '@/domain/catalog';
 import { invoiceNumber } from '@/domain/invoice';
-import { CANCEL_REASON_MAX, DELIVERY_NOTE_MAX, NOTE_MAX, PAYMENT_METHODS, QUANTITY_MAX } from '@/domain/order';
+import { CANCEL_REASON_MAX, DELIVERY_NOTE_MAX, NOTE_MAX, OWN_CLOTH_MAX, PAYMENT_METHODS, QUANTITY_MAX } from '@/domain/order';
 import { CORRECTION_REASON_MAX } from '@/domain/payment';
 import { can, canOpen } from '@/domain/roles';
 import { formatMoney, formatTime } from '@/i18n/format';
@@ -73,6 +73,9 @@ const FIELD: Record<NewOrderField, string> = {
   fitting: 'fittingDay',
   deliveryNote: 'deliveryNote',
   branch: 'branchId',
+  cloth: 'cloth',
+  ownWhat: 'ownWhat',
+  ownMetres: 'ownMetres',
 };
 
 /** Takes the order; on success its page opens with the news. */
@@ -100,6 +103,7 @@ export async function createOrderAction(target: NewOrderTarget, _: FormState, fo
   if (fitting && !fitting.day) form.fail('fittingDay', t('take.errors.day'));
   const delivery = form.checkbox('delivery') ? { note: form.text('deliveryNote', { max: DELIVERY_NOTE_MAX }) } : null;
   const shown = Number(form.raw('shownTotal'));
+  const cloth = formData.has('cloth') ? { from: form.raw('cloth'), ownWhat: form.raw('ownWhat'), ownMetres: form.raw('ownMetres') } : null;
   if (!form.ok || quantity === null) return form.refused();
 
   const addOnIds = [...formData.keys()].filter((k) => k.startsWith('addOn:') && formData.get(k) === 'on').map((k) => k.slice('addOn:'.length));
@@ -117,6 +121,7 @@ export async function createOrderAction(target: NewOrderTarget, _: FormState, fo
     deposit,
     fitting,
     delivery,
+    cloth,
   }, form.send());
   if (!result.ok) {
     switch (result.reason) {
@@ -181,6 +186,12 @@ function problemText(field: NewOrderField, problem: NewOrderProblem, t: OrdersT,
       return problem === 'past' ? t('take.errors.fittingPast') : problem === 'afterPromised' ? t('take.errors.fittingAfter') : t('take.errors.fittingInvalid');
     case 'branch':
       return t('take.errors.branch');
+    case 'cloth':
+      return problem === 'required' ? t('take.cloth.errors.choose') : t('take.cloth.errors.gone');
+    case 'ownWhat':
+      return problem === 'required' ? tf('required') : tf('tooLong', { max: OWN_CLOTH_MAX });
+    case 'ownMetres':
+      return t('take.cloth.errors.metres');
   }
 }
 

@@ -38,6 +38,8 @@ import { canOpen, type Role } from '@/domain/roles';
 import { isUuid } from './ids';
 import { orderMessage, stopOrderMessages } from './messages';
 import { emit } from './modules/events';
+import { askModule } from './modules/gate';
+import type { CutterRefusal, CutterSays, PieceCloth } from './modules/registry';
 import { latestSets } from './remeasured';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError } from './permissions';
@@ -500,6 +502,8 @@ export interface QueueCard {
   canSendBack: boolean;
   canReportProblem: boolean;
   reworkStages: WorkStage[];
+  /** What to cut it from, for a piece on the cutter's table while the stock is on (decision 411) */
+  cloth: PieceCloth | null;
 }
 
 export interface WorkerQueue {
@@ -579,6 +583,7 @@ export async function workerQueue(actor: ProductionActor, workerId: string): Pro
       tx,
       rows.map((r) => r.id),
     );
+    const cloths = stage === 'cut' && rows.length ? await askModule(tx, 'stock', (p) => p.clothOf?.(tx, rows.map((r) => r.id)), now) : null;
     const cards = rows.map((r): QueueCard => {
       const snap = parseItemSnapshot(r.snapshot);
       const was = snap?.measurements?.was;
@@ -618,6 +623,7 @@ export async function workerQueue(actor: ProductionActor, workerId: string): Pro
         canSendBack: canSendBack(actor, piece),
         canReportProblem: canReportProblem(actor, piece),
         reworkStages: reworkStages(piece),
+        cloth: cloths?.get(r.id) ?? null,
       };
     });
     const order = (a: QueueCard, b: QueueCard) => byUrgency({ promised: a.promisedOn, ...a }, { promised: b.promisedOn, ...b });
@@ -647,6 +653,9 @@ export type ProductionRefusal = 'notFound' | 'moved' | 'notAllowed' | 'unapprove
 export type ProductionResult =
   | { ok: true; number: number; stage: Stage; quantity: number; worker?: StaffName | null; counted?: number }
   | { ok: false; reason: ProductionRefusal };
+
+/** The cutter named another roll than the one shown, and it can't be that one. */
+export type AdvanceResult = ProductionResult | { ok: false; reason: 'roll'; refusal: CutterRefusal };
 
 /** A piece as a change needs it, its order locked. */
 async function lockedPiece(tx: TenantDb, itemId: string) {
@@ -683,12 +692,12 @@ const done = (row: Locked, stage: Stage): ProductionResult => ({ ok: true, numbe
  * Runs a change on one piece: finds and locks it, and refuses when it isn't the shop's or no
  * longer at the stage the page showed (someone moved it meanwhile).
  */
-async function onPiece(
+async function onPiece<R = ProductionResult>(
   actor: ProductionActor,
   itemId: string,
   from: Stage,
-  change: (tx: TenantDb, row: Locked, piece: ProductionPiece) => Promise<ProductionResult>,
-): Promise<ProductionResult> {
+  change: (tx: TenantDb, row: Locked, piece: ProductionPiece) => Promise<R | ProductionResult>,
+): Promise<R | ProductionResult> {
   if (!isUuid(itemId)) return { ok: false, reason: 'notFound' };
   return withTenant(actor.tenantId, async (tx) => {
     const row = await lockedPiece(tx, itemId);
@@ -702,13 +711,16 @@ async function onPiece(
  * Finishes the piece's stage and passes it to the next (a worker's Done, the board's arrow, the
  * quality check's pass). From Order taken it goes to cutting, only with an approved design
  * (rule 4). A stage finished before (after rework or a move back) is recorded as redone, so the
- * worker's count of finished pieces doesn't take it twice.
+ * worker's count of finished pieces doesn't take it twice. `cut`: what the cutter's card said of the
+ * cloth, for the stock (decision 411).
  */
-export async function advancePiece(actor: ProductionActor, itemId: string, from: Stage): Promise<ProductionResult> {
-  return onPiece(actor, itemId, from, async (tx, row, piece) => {
+export async function advancePiece(actor: ProductionActor, itemId: string, from: Stage, cut: CutterSays | null = null): Promise<AdvanceResult> {
+  return onPiece<AdvanceResult>(actor, itemId, from, async (tx, row, piece) => {
     if (!canAdvance(actor, piece)) return { ok: false, reason: 'notAllowed' };
     const to = nextStage(piece);
     if (!to) return { ok: false, reason: 'notAllowed' };
+    const recorded = cut && from === 'cut' ? await askModule(tx, 'stock', (p) => p.cutterDone?.(tx, itemId, cut, actor.staffId, new Date())) : null;
+    if (recorded && !recorded.ok) return { ok: false, reason: 'roll', refusal: recorded };
     if (from === 'new' && !mayCut({ fromDesign: row.designId !== null, approved: parseItemSnapshot(row.snapshot)?.kind === 'design' })) {
       return { ok: false, reason: 'unapproved' };
     }

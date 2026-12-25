@@ -167,6 +167,36 @@ export function PieceText({ name, label, hint, maxLength, rows = 2 }: { name: st
   );
 }
 
+/** A short value on one line: a number of metres. */
+export function PieceInput({ name, label, maxLength, inputMode, className }: { name: string; label: string; maxLength: number; inputMode?: 'decimal' | 'numeric'; className?: string }) {
+  const id = useId();
+  const { error, echoed } = useField(name);
+  return (
+    <div className={`flex min-w-0 flex-col gap-1 ${className ?? ''}`}>
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <input
+        id={id}
+        name={name}
+        inputMode={inputMode}
+        maxLength={maxLength}
+        dir="ltr"
+        autoComplete="off"
+        defaultValue={echoed ?? ''}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className="min-h-8 w-full min-w-0 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink aria-invalid:border-bad max-wide:min-h-11 max-wide:text-base"
+      />
+      {error ? (
+        <p id={`${id}-error`} className="m-0 text-[12.5px] font-semibold text-bad">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 /** A labelled choice inside a piece's form; `submitOnChange` sends it as soon as it is picked. */
 export function PieceSelect({
   name,

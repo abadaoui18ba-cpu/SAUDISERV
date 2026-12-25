@@ -5,6 +5,7 @@
  * src/server/modules applies them. A module's own rules live in a folder beside this file,
  * src/domain/modules/<its name>.
  */
+import type { Role } from '../roles';
 import { shopAccess, type ShopPlan } from '../subscription';
 
 /** E-invoicing with ZATCA, stock, purchasing, accounts, people and pay, customers and marketing. */
@@ -52,6 +53,19 @@ export interface ModuleState {
 
 export function moduleState(built: boolean, inPlan: boolean, on: boolean): ModuleState {
   return { built, inPlan, on, running: built && inPlan && on };
+}
+
+/**
+ * Where a module's own pages start, and who opens them: for the menu and the links to them. Its services
+ * have their own rules, and check them whatever a page shows (tests/static/modules.test.ts compares).
+ */
+export const MODULE_HOME: Partial<Record<ModuleName, { href: string; roles: readonly Role[] }>> = {
+  einv: { href: '/e-invoicing', roles: ['owner'] },
+  stock: { href: '/stock', roles: ['owner', 'reception', 'cutter'] },
+};
+
+export function opensModule(role: Role, module: ModuleName): boolean {
+  return MODULE_HOME[module]?.roles.includes(role) ?? false;
 }
 
 /* ------------------------------------------------------------------ Events */

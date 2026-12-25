@@ -54,6 +54,7 @@ const IDS = {
   device: id(90),
   set: id(100),
   tenant: id(110),
+  cloth: id(120),
 };
 
 const NAMES: ActivityNames = {
@@ -77,6 +78,7 @@ function entry(action: string, entity: string, entityId: string | null, after?: 
 }
 
 const staffRow = { nameAr: 'ليلى', nameEn: 'Layla', mobile: '+966500000002', role: 'reception', branchId: IDS.branch, dailyCapacity: null, active: true };
+const clothNames = { nameAr: 'توراي أبيض', nameEn: 'Toray white' };
 const orderRules = { depositPercent: 50, rushPercent: 30, rushDaysPercent: 50, queuePercent: 100, workDays: [6, 0, 1, 2, 3, 4] };
 
 /** An entry for each action, shaped as the services write it. */
@@ -170,6 +172,20 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'einv.connected': entry('einv.connected', 'branch', IDS.branch, { environment: 'production', expiresAt: '2031-12-31T00:00:00.000Z' }),
   'einv.renewed': entry('einv.renewed', 'branch', IDS.branch, { environment: 'production', expiresAt: '2031-12-31T00:00:00.000Z' }),
   'einv.sentAgain': entry('einv.sentAgain', 'invoice', null, { number: 'INV-12' }),
+  'stock.cloth_added': entry('stock.cloth_added', 'stock_cloth', IDS.cloth, clothNames),
+  'stock.cloth_changed': entry('stock.cloth_changed', 'stock_cloth', IDS.cloth, { ...clothNames, changed: ['nameEn', 'colour', 'pattern', 'minCm'] }),
+  'stock.rolls_in': entry('stock.rolls_in', 'stock_cloth', IDS.cloth, { ...clothNames, rolls: 3, cm: 6_750 }),
+  'stock.counted': entry('stock.counted', 'stock_cloth', IDS.cloth, { ...clothNames, rolls: 3, cm: -120 }),
+  'stock.roll_changed': entry('stock.roll_changed', 'stock_roll', id(121), { number: 12, lot: 'JP-2620', price: 52_000 }, { lot: null, price: 50_000 }),
+  'stock.written_off': entry('stock.written_off', 'stock_roll', id(121), { number: 12, ...clothNames, cm: 80, reason: 'offcut' }),
+  'stock.order_cloth': entry('stock.order_cloth', 'order', IDS.order, { number: 1042, source: 'cloth', ...clothNames }, { source: null }, IDS.reception),
+  'stock.own_back': entry('stock.own_back', 'order', IDS.order, { number: 1042, cm: 60 }),
+  'stock.cut_corrected': entry('stock.cut_corrected', 'order', IDS.order, { number: 1042, rolls: [{ number: 14, cm: 640 }] }, { rolls: [{ number: 12, cm: 320 }, { number: 13, cm: 320 }] }),
+  'stock.cut_undone': entry('stock.cut_undone', 'order', IDS.order, { number: 1042 }, { rolls: [{ number: 12, cm: 640 }] }),
+  'stock.supply_added': entry('stock.supply_added', 'stock_supply', id(122), { nameAr: 'طقاطق', nameEn: 'Snaps' }),
+  'stock.supply_changed': entry('stock.supply_changed', 'stock_supply', id(122), { nameAr: 'طقاطق', nameEn: 'Snaps', changed: ['perThobe', 'min', 'active'] }),
+  'stock.supplies_counted': entry('stock.supplies_counted', 'tenant', IDS.tenant, { supplies: 6, changed: 2 }),
+  'stock.need_changed': entry('stock.need_changed', 'garment_type', IDS.bisht, { nameAr: 'بشت', cm: 320, steps: [{ upToMm: 1400, cm: 300 }] }, { cm: null, steps: [] }),
   'branch.created': entry('branch.created', 'branch', IDS.branch, { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: null, address: null, active: true }),
   'branch.updated': entry(
     'branch.updated',
@@ -271,6 +287,24 @@ describe('money', () => {
       actor: 'Yusuf',
     });
     expect(ar('cash.closed').details).toEqual(['المتوقع 950 ر.س، المعدود 940 ر.س', 'الفرق −10 ر.س', 'السبب: Change given twice']);
+  });
+});
+
+describe('the stock', () => {
+  it('says what came in, what a count changed, and what an order is made from', () => {
+    expect(en('stock.rolls_in')).toEqual({ title: '3 rolls of Toray white taken in: 67.5 m', details: [], href: `/stock/cloth/${IDS.cloth}`, actor: 'Yusuf' });
+    expect(en('stock.counted')).toMatchObject({ title: 'Toray white counted', details: ['Difference −1.2 m'] });
+    expect(ar('stock.counted')).toMatchObject({ title: 'جرد توراي أبيض', details: ['الفرق −1.2 م'] });
+    expect(en('stock.order_cloth')).toMatchObject({ title: 'Order A-1042 is made from Toray white', href: '/stock/orders/1042', actor: 'Layla' });
+    const own = entry('stock.order_cloth', 'order', IDS.order, { number: 1042, source: 'own' });
+    expect(plain(describeEntry(own, NAMES, EN).title)).toBe('Order A-1042 is made from the customer’s own cloth');
+  });
+
+  it('keeps what was there before beside what was put right', () => {
+    expect(en('stock.cut_corrected').details).toEqual(['3.2 m from roll 12 and 3.2 m from roll 13 → 6.4 m from roll 14']);
+    expect(en('stock.roll_changed').details).toEqual(['dye lot: — → JP-2620', 'Price: SAR 500 → SAR 520']);
+    expect(en('stock.written_off').details).toEqual(['Reason: an offcut too short to use']);
+    expect(en('stock.cloth_changed').details).toEqual(['Changed: name, the studio’s cloth and minimum']);
   });
 });
 

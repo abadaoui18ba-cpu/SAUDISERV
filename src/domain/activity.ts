@@ -15,7 +15,7 @@ export const GROUP_SUBJECTS: Record<Exclude<ActivityGroup, 'all'>, readonly stri
   customers: ['customer', 'profile', 'measurement'],
   prices: ['price'],
   team: ['staff', 'device'],
-  shop: ['shop', 'branch', 'settings', 'message_template', 'marketing', 'module'],
+  shop: ['shop', 'branch', 'settings', 'message_template', 'marketing', 'module', 'stock'],
 };
 
 /** Entries on one page of the log; older ones are a link away. */

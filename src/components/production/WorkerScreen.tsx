@@ -17,6 +17,7 @@ import { PROBLEM_NOTE_MAX } from '@/domain/production';
 import { formatDate } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import type { QueueCard, WorkerQueue } from '@/server/production';
+import { CutCloth, CutRoll } from './CutCloth';
 import { PieceButton, PieceForm, PieceText, ProductionForms } from './forms';
 import { ReworkForm } from './ReworkForm';
 
@@ -238,7 +239,8 @@ function PieceCard({
             <span className="min-w-0">{t('board.problem', { note: c.problem })}</span>
           </p>
         ) : null}
-        <Actions card={c} self={self} worker={worker} workerId={workerId} stage={stage} t={t} />
+        {c.cloth ? <CutCloth cloth={c.cloth} locale={locale} t={t} /> : null}
+        <Actions card={c} self={self} worker={worker} workerId={workerId} stage={stage} locale={locale} t={t} />
         {c.mine && c.canSendBack ? <ReworkForm itemId={c.itemId} stages={c.reworkStages} t={t} stage={stage} /> : null}
       </div>
     </article>
@@ -246,14 +248,31 @@ function PieceCard({
 }
 
 /** Done (or passed, at the check), take it or give it, and report a problem. */
-function Actions({ card: c, self, worker, workerId, stage, t }: { card: QueueCard; self: boolean; worker: string; workerId: string; stage: (s: Stage) => string; t: Texts['t'] }) {
+function Actions({
+  card: c,
+  self,
+  worker,
+  workerId,
+  stage,
+  locale,
+  t,
+}: {
+  card: QueueCard;
+  self: boolean;
+  worker: string;
+  workerId: string;
+  stage: (s: Stage) => string;
+  locale: string;
+  t: Texts['t'];
+}) {
   const done = c.mine && c.canAdvance && c.next;
   const take = !c.mine && c.canTake;
   if (!done && !take && !c.canReportProblem) return null;
   return (
     <div className="flex flex-wrap items-start gap-2">
       {done && c.next ? (
-        <PieceForm itemId={c.itemId} from={c.stage} change="next">
+        <PieceForm itemId={c.itemId} from={c.stage} change="next" className="flex min-w-0 flex-col items-start gap-2">
+          {c.cloth ? <CutRoll cloth={c.cloth} locale={locale} t={t} /> : null}
           <PieceButton variant="primary" size="md" icon="check">
             {c.stage === 'qc' ? t('station.pass') : t('station.done', { stage: stage(c.next) })}
           </PieceButton>
