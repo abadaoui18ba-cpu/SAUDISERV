@@ -5,7 +5,7 @@
  */
 const expNet = (e) => (e.vat ? e.amt - vatIn(e.amt) : e.amt);
 const expMonth = () => EXP.filter((e) => e.d > -D0.getDate() && (!cashOnly() || e.how === 'cash'));
-const wagesMonth = () => { const p = payTotals(); return Math.round(p.gross + p.gosi); };
+const wagesMonth = () => PORT.wages().total;
 function monthNow() {
   const fixed = expMonth().reduce((s, e) => s + expNet(e), 0), wages = wagesMonth();
   const costs = MTD.cloth + wages + fixed;
@@ -14,9 +14,9 @@ function monthNow() {
 const owedToShop = () => OWE.reduce((s, o) => s + o.amt, 0);
 /** What an order earned before rent and the other fixed costs. */
 function orderMargin(o) {
-  const net = o.price - vatIn(o.price), sup = o.alt ? 0 : Math.round(accPerThobe() * o.qty * 100) / 100;
-  const m = net - o.cloth - sup - o.work;
-  return { net, sup, m, share: m / net };
+  const net = o.price - vatIn(o.price), sup = o.alt ? 0 : Math.round(accPerThobe() * o.qty * 100) / 100, work = on('team') ? o.work : HAND.make * o.qty;
+  const m = net - o.cloth - sup - work;
+  return { net, sup, work, m, share: m / net };
 }
 /** The quarter today falls in: its months, its last day, and when its return is due. */
 function quarter() {
@@ -43,14 +43,14 @@ function booksNow() {
   expMonth().forEach((e) => { cats[e.cat] = (cats[e.cat] || 0) + expNet(e); });
   cats.pay = (cats.pay || 0) + m.wages; cats.cloth = (cats.cloth || 0) + m.cloth;
   const sorted = Object.entries(cats).sort((a, b) => b[1] - a[1]), max = sorted[0][1];
-  const perThobe = Math.round((m.fixed + onPayroll().filter((s) => s.pay === 'month').reduce((a, s) => a + s.basic + s.housing, 0)) / MTD.thobes);
+  const perThobe = Math.round((m.fixed + PORT.wages().fixed) / MTD.thobes);
   return kpis([
     { l: t('المبيعات', 'Sales'), v: money(m.sales), s: t('قبل الضريبة، من الفواتير الصادرة', 'before VAT, from invoices issued') },
     { l: t('التكاليف', 'Costs'), v: money(m.costs), s: t('قماش وأجور ومصروفات', 'cloth, wages and expenses') },
     { l: t('الربح حتى اليوم', 'Profit so far'), v: money(m.profit), s: t(`${pct(Math.round(share * 100))} من المبيعات`, `${pct(Math.round(share * 100))} of sales`), tone: m.profit > 0 ? 'good' : 'bad' },
     { l: t('لك عند العملاء', 'Owed to you'), v: money(owedToShop()), s: t(`${OWE.length} طلبات سُلّمت ولم تُسدَّد`, `${OWE.length} orders handed over, not paid`), act: 'tab', data: { view: 'books', tab: 'owe' } },
-    { l: t('عليك للموردين', 'You owe suppliers'), v: money(owedAll()), s: overdueBills().length ? t(`${overdueBills().length} متأخرة`, `${overdueBills().length} late`) : '', tone: overdueBills().length ? 'bad' : '', act: 'go', data: { view: 'buy', tab: 'bills' } },
-  ], true) + `<div class="g21"><div class="col">` +
+    { l: t('عليك للموردين', 'You owe suppliers'), v: money(PORT.owed()), s: PORT.overdue().length ? t(`${PORT.overdue().length} متأخرة`, `${PORT.overdue().length} late`) : '', tone: PORT.overdue().length ? 'bad' : '', act: 'go', data: { view: 'buy', tab: 'bills' } },
+  ], true) + handCard() + `<div class="g21"><div class="col">` +
     card(t(`${fmtD(D0, 'my')}: من المبيعات إلى الربح`, `${fmtD(D0, 'my')}: from sales to profit`), dl([
       [t('المبيعات قبل الضريبة', 'Sales before VAT'), money(m.sales)],
       [t('القماش واللوازم التي قُصّت لها', 'Cloth and supplies cut for them'), signed(-1, money(m.cloth))],
@@ -102,7 +102,7 @@ function booksOrders() {
     { l: t('الأفضل', 'The best'), v: pct(Math.round(best.share * 100)), s: `${best.o.no} · ${P(best.o.what)}`, tone: 'good' },
     { l: t('الأضعف', 'The weakest'), v: pct(Math.round(worst.share * 100)), s: `${worst.o.no} · ${P(worst.o.what)}`, tone: 'bad' },
   ], true) + note('late', t(`${worst.o.no}: ${P(worst.o.c)} ربحه ${pct(Math.round(worst.share * 100))} فقط`, `${worst.o.no}: ${P(worst.o.c)} earned only ${pct(Math.round(worst.share * 100))}`), t('سعر الجملة لم يحسب أجور القطعة كاملة: أجر الخياط والقصّاص والكوّاء لا ينخفض مع الكمية. عند تسعير طلب جملة قادم، يعرض خيط هذا الرقم قبل تأكيد السعر.', 'The bulk price did not allow for the piece pay in full: the tailor’s, cutter’s and finisher’s pay does not fall with quantity. When the next bulk order is priced, Khayt shows this figure before the price is confirmed.')) +
-    card(t('طلبات سُلّمت: ماذا ربح كل طلب', 'Delivered orders: what each one earned'), table([t('الطلب', 'Order'), [t('السعر قبل الضريبة', 'Price before VAT'), 'n'], [t('القماش', 'Cloth'), 'n'], [t('اللوازم', 'Supplies'), 'n'], [t('أجر القطعة', 'Piece pay'), 'n'], [t('الربح', 'Margin'), 'n'], ''], rows.map((r) => [`<b>${ltr(r.o.no)}</b> ${P(r.o.c)}<span class="sub">${P(r.o.what)}</span>`, [money(r.net), 'n'], [r.o.cloth ? money(r.o.cloth) : `<span class="muted">${t('قماش العميل', 'own cloth')}</span>`, 'n'], [money(r.sup), 'n'], [money(r.o.work), 'n'], [`<b>${money(r.m)}</b>`, 'n'], `<div style="min-inline-size:96px">${tape(Math.max(0, r.share), tone(r.share))}<span class="small ${tone(r.share) === 'good' ? 'muted' : tone(r.share)}">${pct(Math.round(r.share * 100))}</span></div>`]), { foot: [t('المجموع', 'Total'), [money(tot.net), 'n'], '', '', '', [money(tot.m), 'n'], pct(Math.round((tot.m / tot.net) * 100))] }), { sub: t('القماش بتكلفة شرائه من الطاقة التي قُصّ منها، وأجر القطعة مما سُجّل على شاشة الورشة.', 'Cloth at what its own roll cost, and piece pay from what the workshop screen recorded.') });
+    card(t('طلبات سُلّمت: ماذا ربح كل طلب', 'Delivered orders: what each one earned'), table([t('الطلب', 'Order'), [t('السعر قبل الضريبة', 'Price before VAT'), 'n'], [t('القماش', 'Cloth'), 'n'], [t('اللوازم', 'Supplies'), 'n'], [t('أجر القطعة', 'Piece pay'), 'n'], [t('الربح', 'Margin'), 'n'], ''], rows.map((r) => [`<b>${ltr(r.o.no)}</b> ${P(r.o.c)}<span class="sub">${P(r.o.what)}</span>`, [money(r.net), 'n'], [r.o.cloth ? money(r.o.cloth) : `<span class="muted">${t('قماش العميل', 'own cloth')}</span>`, 'n'], [money(r.sup), 'n'], [money(r.work), 'n'], [`<b>${money(r.m)}</b>`, 'n'], `<div style="min-inline-size:96px">${tape(Math.max(0, r.share), tone(r.share))}<span class="small ${tone(r.share) === 'good' ? 'muted' : tone(r.share)}">${pct(Math.round(r.share * 100))}</span></div>`]), { foot: [t('المجموع', 'Total'), [money(tot.net), 'n'], '', '', '', [money(tot.m), 'n'], pct(Math.round((tot.m / tot.net) * 100))] }), { sub: t('القماش بتكلفة شرائه من الطاقة التي قُصّ منها، وأجر القطعة مما سُجّل على شاشة الورشة.', 'Cloth at what its own roll cost, and piece pay from what the workshop screen recorded.') });
 }
 
 /* ---------- customers who owe ---------- */
@@ -128,7 +128,7 @@ ACT.owePaid = ({ no }) => { const i = OWE.findIndex((x) => x.no === no), o = OWE
 /* ---------- the VAT return ---------- */
 function booksVat() {
   const q = quarter(), sales = QUARTER.sales, out = sales * VAT;
-  const billsNet = QUARTER.buys + BILL.filter((b) => b.d === 0).reduce((s, b) => s + b.total - vatIn(b.total), 0);
+  const billsNet = PORT.buysNet();
   const buys = billsNet + QUARTER.rentEtc + EXP.filter((e) => e.d === 0 && e.vat).reduce((s, e) => s + expNet(e), 0), inp = buys * VAT, due = out - inp;
   const dd = diff(q.due);
   const copy = `1) ${num(sales, 2)} | ${num(out, 2)}\n7) ${num(buys, 2)} | ${num(inp, 2)}\n${t('الصافي', 'Net')}: ${num(due, 2)}`;
@@ -138,7 +138,7 @@ function booksVat() {
       ['7', t('المشتريات الخاضعة للنسبة الأساسية (15%)', 'Standard-rated purchases (15%)'), [money(buys, 2), 'n'], [money(inp, 2), 'n']],
     ], { plain: true, foot: ['', t('صافي الضريبة المستحقة للهيئة', 'Net VAT due to the authority'), '', [money(due, 2), 'n']] }) + `<div class="row">${btn(t('انسخ الأرقام', 'Copy the figures'), 'copy', { text: copy }, 'sm', 'copy')}${btn(t('افتح قائمة الفواتير', 'Open the invoice list'), 'go', { view: 'einv', tab: 'list' }, 'sm')}</div>`, { sub: t('محل تفصيل يملأ عادةً هاتين الخانتين فقط. الخانات الأخرى (صادرات، معفاة، استيراد) تبقى صفراً.', 'A tailoring shop usually fills these two boxes only. The others (exports, exempt, imports) stay at zero.') }) +
     `<div class="col">` + card(t('من أين جاءت الخانة 7', 'Where box 7 comes from'), dl([[t('فواتير الموردين', 'Suppliers’ invoices'), money(billsNet, 2)], [t('إيجار ومصروفات لها فاتورة ضريبية', 'Rent and expenses with a tax invoice'), money(buys - billsNet, 2)], [t('المجموع', 'Total'), money(buys, 2), 'total']])) +
-    card(t('قبل أن تقدّم', 'Before you file'), `<ol class="tl"><li>${invBad().length ? `<span class="bad">${t(`${invBad().length === 1 ? 'فاتورة واحدة' : invBad().length + ' فواتير'} رفضتها الهيئة لم تُصحَّح بعد.`, `${invBad().length} invoice the authority refused is not put right yet.`)}</span> ${linkb(t('افتحها', 'Open it'), 'go', { view: 'einv', tab: 'list' })}` : t('كل الفواتير قبلتها الهيئة.', 'Every invoice was accepted.')}</li><li>${t('مصروف بلا فاتورة ضريبية لا تدخل ضريبته هنا.', 'An expense without a tax invoice adds no VAT here.')}</li><li>${t('الرواتب والرسوم الحكومية خارج الإقرار.', 'Wages and government fees are outside the return.')}</li></ol>`) + `</div></div>`;
+    card(t('قبل أن تقدّم', 'Before you file'), `<ol class="tl"><li>${PORT.refused().length ? `<span class="bad">${t(`${PORT.refused().length === 1 ? 'فاتورة واحدة' : PORT.refused().length + ' فواتير'} رفضتها الهيئة لم تُصحَّح بعد.`, `${PORT.refused().length} invoice the authority refused is not put right yet.`)}</span> ${linkb(t('افتحها', 'Open it'), 'go', { view: 'einv', tab: 'list' })}` : t('كل الفواتير قبلتها الهيئة.', 'Every invoice was accepted.')}</li><li>${t('مصروف بلا فاتورة ضريبية لا تدخل ضريبته هنا.', 'An expense without a tax invoice adds no VAT here.')}</li><li>${t('الرواتب والرسوم الحكومية خارج الإقرار.', 'Wages and government fees are outside the return.')}</li></ol>`) + `</div></div>`;
 }
 
 /* ---------- cash drawers and the bank ---------- */
@@ -170,7 +170,7 @@ function booksAcct() {
   return note('info', t('خيط ليس برنامج محاسبة كاملاً، ولا يحتاج أن يكون', 'Khayt is not a full accounting package, and need not be'), t('المالك يقرأ الربح والضريبة هنا. الميزانية والقوائم الختامية يعدّها محاسبك في نظامه (قيود، دفترة، وافق…). خيط يسلّمه القيود جاهزة فلا يعيد إدخال فاتورة واحدة.', 'The owner reads profit and VAT here. The balance sheet and year-end statements are your accountant’s work in his own system (Qoyod, Daftra, Wafeq…). Khayt hands him the entries ready, so he retypes no invoice.')) +
     `<div class="g21">` + card(t(`ملف ${fmtD(D0, 'my')} للمحاسب`, `The ${fmtD(D0, 'my')} file for the accountant`), table([t('ما فيه', 'What is in it'), [t('العدد', 'Count'), 'n'], [t('المبلغ', 'Amount'), 'n']], [
       [t('فواتير المبيعات والإشعارات الدائنة', 'Sales invoices and credit notes'), ['212', 'n'], [money(m.sales * 1.15), 'n']],
-      [t('فواتير الموردين', 'Suppliers’ invoices'), [String(BILL.length), 'n'], [money(BILL.reduce((s, b) => s + b.total, 0)), 'n']],
+      [t('فواتير الموردين', 'Suppliers’ invoices'), [on('buy') ? String(BILL.length) : '—', 'n'], [money(on('buy') ? BILL.reduce((s, b) => s + b.total, 0) : HAND.buys * (1 + VAT)), 'n']],
       [t('المصروفات', 'Expenses'), [String(expMonth().length), 'n'], [money(expMonth().reduce((s, e) => s + e.amt, 0)), 'n']],
       [t('مسيّر الرواتب', 'Payroll'), [String(onPayroll().length), 'n'], [money(m.wages), 'n']],
       [t('حركة الصندوق والبنك', 'Cash and bank movements'), ['—', 'n'], ['', 'n']],

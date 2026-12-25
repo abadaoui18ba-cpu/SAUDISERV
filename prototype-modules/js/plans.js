@@ -13,7 +13,7 @@ const yearOf = (p) => p.month * 10;
 const TIER = { home: 0, live: 0, khayt: 0, einv: 0, plans: 0, about: 0, stock: 1, buy: 1, books: 1, team: 2, reach: 2 };
 const TAB_TIER = { 'reach-page': 0, 'reach-msgs': 0, 'reach-inbox': 0, 'reach-auto': 0, 'reach-rate': 0, 'team-people': 1, 'team-docs': 1, 'books-bep': 2, 'books-ahead': 2, 'books-acct': 2, 'buy-rfq': 2, 'buy-score': 2, 'stock-abc': 2 };
 const tierOf = (view, tab) => (tab && TAB_TIER[view + '-' + tab] !== undefined ? TAB_TIER[view + '-' + tab] : TIER[view] || 0);
-const locked = (view, tab) => tierOf(view, tab) > S.plan;
+const locked = (view, tab) => tierOf(view, tab) > S.plan || switchedOff(view, tab);
 const viewOpen = (view) => (TIER[view] || 0) <= S.plan || Object.keys(TAB_TIER).some((k) => k.startsWith(view + '-') && TAB_TIER[k] <= S.plan);
 const planChip = (i) => chip(i === 0 ? '' : i === 1 ? 'info' : 'dark', P(PLANS[i].n));
 
@@ -66,12 +66,13 @@ const REL = {
   reach: [['team', 'line', ['الحملة لا تَعِد بأكثر من طاقة الورشة', 'A campaign promises no more than the workshop can sew']], ['stock', 'abc', ['القماش الراكد يصير عرضاً', 'Slow cloth becomes an offer']], ['books', 'price', ['الخصم يُقاس بربح الثوب', 'A discount is measured against the thobe’s profit']]],
 };
 function related(view) {
-  const list = REL[view];
-  if (!list) return '';
+  const list = (REL[view] || []).filter(([v, tab]) => !switchedOff(v, tab));
+  if (!list.length) return '';
   return `<nav class="rel" aria-label="${t('متصل بهذا القسم', 'Connected to this section')}"><span class="rel-h">${icon('link', 15)}${t('متصل بهذا القسم', 'Connected to this section')}</span>${list.map(([v, tab, why]) => `<button type="button" class="rel-b${locked(v, tab) ? ' lk' : ''}" data-act="go" data-view="${v}" data-tab="${tab}">${locked(v, tab) ? icon('lock', 14) : icon(v, 16)}<span><b>${P(VIEWS[v].name)}</b>${P(why)}</span></button>`).join('')}</nav>`;
 }
 
 function lockPanel(view, tab) {
+  if (switchedOff(view, tab) && tierOf(view, tab) <= S.plan) return offPanel(view);
   const tier = tierOf(view, tab), plan = PLANS[tier], f = FEAT.find((x) => x.v === view);
   const rows = f ? f.rows.filter((r) => tierOf(r[1], r[2]) === tier) : [];
   return `<div class="lockp"><span class="lock-i">${icon('lock', 26)}</span><h2>${t(`هذا في باقة "${P(plan.n)}"`, `This is in the “${P(plan.n)}” plan`)}</h2><p class="muted">${t(`أنت تعاين النموذج كمحل على باقة "${P(PLANS[S.plan].n)}". هكذا يرى صاحب المحل ما ليس في باقته: يعرف ما يكسبه، ولا يُخفى عنه.`, `You are previewing as a shop on the “${P(PLANS[S.plan].n)}” plan. This is how an owner sees what his plan does not hold: he learns what he would gain, and nothing is hidden from him.`)}</p>${rows.length ? `<ul class="ticks">${rows.map((r) => `<li>${icon('check', 16)}${P(r[0])}</li>`).join('')}</ul>` : ''}<div class="row center">${btn(t(`عاينه بباقة "${P(plan.n)}"`, `Preview it on “${P(plan.n)}”`), 'planSet', { p: tier }, 'pri')}${btn(t('قارن الباقات', 'Compare the plans'), 'go', { view: 'plans' })}</div></div>`;
@@ -150,8 +151,8 @@ VIEWS.plans = {
       [`<b>${t('الربط بواتساب', 'The WhatsApp link')}</b>`, t('مباشرة مع Meta. رقم واحد لخيط في الأساسية والنمو، ورقم المحل في الاحترافية.', 'Directly with Meta. One Khayt number on Starter and Growth, the shop’s own on Pro.'), t('مزوّد برسم شهري لكل محل.', 'A provider with a monthly fee for each shop.')],
     ], { plain: true }), { cls: 'accent', sub: t('اعتمدها المالك كما هي. أي سطر يتغير بكلمة منه.', 'Approved by the owner as they stand. Any line changes at a word from him.') });
     return title(t('الباقات', 'Plans'), t('أي قسم في أي باقة، ولماذا. اختر باقة لتعاين النموذج كما يراه محل عليها.', 'Which section is in which plan, and why. Pick a plan to preview the prototype as a shop on it sees it.')) +
-      seg('plans', [['offer', t('الباقات الثلاث', 'The three plans')], ['matrix', t('المقارنة', 'Side by side')], ['journey', t('كيف تترابط الأقسام', 'How the sections connect')], ['msg', t('كلفة الرسائل', 'What messages cost')], ['mine', t('اشتراك المحل', 'The shop’s subscription')], ['start', t('أول أسبوع', 'The first week')], ['ask', t('ما اعتُمد', 'What was approved')]]) +
-      ({ offer, matrix, journey, ask, msg: plansMsg, mine: plansMine, start: plansStart }[tab] || offer)();
+      seg('plans', [['offer', t('الباقات الثلاث', 'The three plans')], ['matrix', t('المقارنة', 'Side by side')], ['journey', t('كيف تترابط الأقسام', 'How the sections connect')], ['mods', t('تشغيل الأقسام', 'Switch sections on and off')], ['msg', t('كلفة الرسائل', 'What messages cost')], ['mine', t('اشتراك المحل', 'The shop’s subscription')], ['start', t('أول أسبوع', 'The first week')], ['ask', t('ما اعتُمد', 'What was approved')]]) +
+      ({ offer, matrix, journey, ask, mods: plansMods, msg: plansMsg, mine: plansMine, start: plansStart }[tab] || offer)();
   },
 };
 ACT.billSet = ({ k }) => { S.bill = k; };

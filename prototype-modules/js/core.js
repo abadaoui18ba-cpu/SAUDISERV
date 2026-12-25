@@ -98,7 +98,7 @@ const attrs = (data) => Object.entries(data || {}).map(([k, v]) => ` data-${k}="
 const chip = (tone, text) => `<span class="chip ${tone || ''}">${text}</span>`;
 let btnOff = () => false;
 const btn = (label, act, data, cls = '', ic) => btnOff(act, data) ? '' : `<button type="button" class="btn ${cls}" data-act="${act}"${attrs(data)}>${ic ? icon(ic, 16) : ''}${label}</button>`;
-const linkb = (label, act, data) => `<button type="button" class="linkb" data-act="${act}"${attrs(data)}>${label}</button>`;
+const linkb = (label, act, data) => btnOff(act, data) ? `<span>${label}</span>` : `<button type="button" class="linkb" data-act="${act}"${attrs(data)}>${label}</button>`;
 const ltr = (s) => `<span class="ltr">${esc(s)}</span>`;
 const tape = (share, tone) => `<span class="tape"${tone ? ` data-tone="${tone}"` : ''}><i style="inline-size:${Math.max(0, Math.min(100, Math.round(share * 100)))}%"></i></span>`;
 const sw = (hex, lg) => `<span class="sw${lg ? ' lg' : ''}" style="background:${hex}"></span>`;
@@ -130,7 +130,7 @@ const note = (tone, title, body, acts) => `<div class="note ${tone || ''}">${ico
 const title = (h, sub, acts) => `<div class="title"><div><h1>${h}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
 /** Tabs inside a page: [[id, label, badge?]]. */
 function seg(view, tabs0) {
-  const tabs = [...tabs0, ...(EXTRA[view] || []).map((x) => [x.id, P(x.label), x.badge ? x.badge() : 0])].filter(([id]) => canSee(view, id));
+  const tabs = [...tabs0, ...(EXTRA[view] || []).map((x) => [x.id, P(x.label), x.badge ? x.badge() : 0])].filter(([id]) => canSee(view, id) && !(view === 'reach' && switchedOff(view, id)));
   const cur = S.tab[view] || tabs[0][0];
   TABSEEN[view] = tabs;
   return `<div class="seg" role="tablist">${tabs.map(([id, label, n]) => { const lk = locked(view, id); return `<button type="button" role="tab" aria-selected="${cur === id}" data-act="tab" data-view="${view}" data-tab="${id}"${lk ? ' class="lk"' : ''}>${lk ? icon('lock', 14) : ''}${label}${n && !lk ? ` <span class="badge late">${n}</span>` : ''}</button>`; }).join('')}</div>${MARK}`;
@@ -230,7 +230,7 @@ ACT.copy = (d) => { try { navigator.clipboard.writeText(d.text).then(() => toast
 
 function shell() {
   const an = S.anim; S.anim = null;
-  const nav = NAV.map((g) => { const items = g.v.map((id) => { const x = VIEWS[id]; if (!x || !canSeeView(id)) return ''; const lk = !viewOpen(id), n = !lk && x.badge ? x.badge() : 0; return `<button type="button" class="navl${lk ? ' lk' : ''}" data-act="go" data-view="${id}"${S.view === id ? ' aria-current="page"' : ''}>${icon(id)}<span class="nl">${P(x.name)}</span>${lk ? `<span class="lkc">${icon('lock', 13)}${P(PLANS[TIER[id]].n)}</span>` : n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join(''); return items ? `<div class="navg">${P(g.g)}</div>${items}` : ''; }).join('');
+  const nav = NAV.map((g) => { const items = g.v.map((id) => { const x = VIEWS[id]; if (!x || !canSeeView(id) || switchedOff(id)) return ''; const lk = !viewOpen(id), n = !lk && x.badge ? x.badge() : 0; return `<button type="button" class="navl${lk ? ' lk' : ''}" data-act="go" data-view="${id}"${S.view === id ? ' aria-current="page"' : ''}>${icon(id)}<span class="nl">${P(x.name)}</span>${lk ? `<span class="lkc">${icon('lock', 13)}${P(PLANS[TIER[id]].n)}</span>` : n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join(''); return items ? `<div class="navg">${P(g.g)}</div>${items}` : ''; }).join('');
   const sheet = S.sheet && SHEETS[S.sheet.k] ? SHEETS[S.sheet.k](S.sheet) : null;
   return `<aside class="side${S.menu ? ' open' : ''}">
     <a class="logo" href="#home" data-act="go" data-view="home" aria-label="Khayt"><img class="lt" src="brand/khayt-wordmark.svg" alt="Khayt"><img class="dk" src="brand/khayt-wordmark-reversed.svg" alt="Khayt"></a>
@@ -249,7 +249,7 @@ function shell() {
     </header>
     <main class="page" id="page"><div class="wrap${an === 'page' ? ' enter' : ''}">${pageBody()}</div></main>
   </div>
-  <nav class="tabs-b" aria-label="${t('الأقسام', 'Sections')}">${TABS_B.filter((id) => canSeeView(id)).map((id) => `<button type="button" data-act="go" data-view="${id}"${viewOpen(id) ? '' : ' class="lk"'}${S.view === id && !S.menu ? ' aria-current="page"' : ''}>${icon(id, 22)}<span>${P(VIEWS[id].short || VIEWS[id].name)}</span></button>`).join('')}<button type="button" data-act="menu"${S.menu ? ' aria-current="page"' : ''}>${icon('more', 22)}<span>${t('المزيد', 'More')}</span></button></nav>
+  <nav class="tabs-b" aria-label="${t('الأقسام', 'Sections')}">${TABS_B.filter((id) => canSeeView(id) && !switchedOff(id)).map((id) => `<button type="button" data-act="go" data-view="${id}"${viewOpen(id) ? '' : ' class="lk"'}${S.view === id && !S.menu ? ' aria-current="page"' : ''}>${icon(id, 22)}<span>${P(VIEWS[id].short || VIEWS[id].name)}</span></button>`).join('')}<button type="button" data-act="menu"${S.menu ? ' aria-current="page"' : ''}>${icon('more', 22)}<span>${t('المزيد', 'More')}</span></button></nav>
   ${sheet ? `<div class="scrim${sheet.center ? ' center' : ''}" data-act="close" data-scrim="1"><div class="sheet${sheet.wide ? ' wide' : ''}${an === 'sheet' ? ' enter' : ''}" role="dialog" aria-modal="true" aria-label="${esc(sheet.title.replace(/<[^>]+>/g, ''))}"><header><div class="grow"><h2>${sheet.title}</h2>${sheet.sub ? `<p>${sheet.sub}</p>` : ''}</div><button type="button" class="ib" data-act="close" aria-label="${t('إغلاق', 'Close')}">${icon('x')}</button></header><div class="sb">${sheet.body}</div>${sheet.foot ? `<footer>${sheet.foot}</footer>` : ''}</div></div>` : ''}`;
 }
 
@@ -275,7 +275,7 @@ function render() {
   const sg2 = app.querySelector('.seg');
   if (sg2) { if (paged) { const on = sg2.querySelector('[aria-selected="true"]'); if (on) sg2.scrollLeft = on.offsetLeft - (sg2.clientWidth - on.offsetWidth) / 2; } else sg2.scrollLeft = sx; }
   S.fresh = false;
-  try { window.claude?.hot?.snapshot?.(() => ({ lang: S.lang, theme: S.theme, plan: S.plan })); } catch (e) { /* the viewer may not offer it */ }
+  try { window.claude?.hot?.snapshot?.(() => ({ lang: S.lang, theme: S.theme, plan: S.plan, off: S.off })); } catch (e) { /* the viewer may not offer it */ }
 }
 
 document.addEventListener('click', (ev) => {
@@ -310,6 +310,7 @@ function boot(saved) {
   if (saved && saved.lang) S.lang = saved.lang;
   if (saved && saved.theme) S.theme = saved.theme;
   if (saved && [0, 1, 2].includes(saved.plan)) S.plan = saved.plan;
+  if (saved && saved.off) S.off = { ...saved.off };
   const [view, tab] = location.hash.replace('#', '').split('-');
   if (VIEWS[view]) { S.view = view; if (tab) S.tab[view] = tab; }
   render();

@@ -1,5 +1,5 @@
 /* Cloth and supplies: by the roll and the dye lot, held for orders, cut, counted. */
-const onOrder = (fid) => PO.filter((p) => p.st === 'sent' || p.st === 'part').reduce((s, p) => s + p.lines.filter((l) => l.f === fid).reduce((a, l) => a + l.rolls * ROLL_M, 0), 0);
+const onOrder = (fid) => !on('buy') ? 0 : PO.filter((p) => p.st === 'sent' || p.st === 'part').reduce((s, p) => s + p.lines.filter((l) => l.f === fid).reduce((a, l) => a + l.rolls * ROLL_M, 0), 0);
 const freeM = (f) => Math.round((fabLeft(f) - held(f.id)) * 10) / 10;
 const fabValue = (f) => fabLeft(f) * f.cost;
 const weeksLeft = (f) => (f.use ? freeM(f) / f.use : 99);
@@ -44,9 +44,10 @@ VIEWS.stock = {
   badge: () => shortHolds().length + FAB.filter((f) => freeM(f) < f.min && !onOrder(f.id)).length,
   render() {
     const tab = curTab('stock', 'cloth');
-    const head = title(t('المخزون', 'Stock'), t('القماش بالطاقة وتشغيلة الصبغ، محجوز لطلباته، ومعروف كم ثوباً بقي منه.', 'Cloth by the roll and dye lot, held for its orders, with the thobes it still makes.'), btn(t('استلام بضاعة', 'Receive goods'), 'go', { view: 'buy', tab: 'orders' }, '', 'truck') + btn(t('جرد', 'Stock count'), 'tab', { view: 'stock', tab: 'count' }, 'pri'));
+    const head = title(t('المخزون', 'Stock'), t('القماش بالطاقة وتشغيلة الصبغ، محجوز لطلباته، ومعروف كم ثوباً بقي منه.', 'Cloth by the roll and dye lot, held for its orders, with the thobes it still makes.'), (on('buy') ? btn(t('استلام بضاعة', 'Receive goods'), 'go', { view: 'buy', tab: 'orders' }, '', 'truck') : btn(t('أدخل طاقة', 'Take in a roll'), 'sheet', { k: 'rollin' }, '', 'truck')) + btn(t('جرد', 'Stock count'), 'tab', { view: 'stock', tab: 'count' }, 'pri'));
     const tabs = seg('stock', [['cloth', t('الأقمشة', 'Cloth')], ['cut', t('الحجز والقص', 'Held and cutting'), HOLD.filter((h) => !h.cut).length], ['acc', t('اللوازم', 'Supplies')], ['count', t('الجرد', 'Stock count')], ['own', t('قماش العميل', 'Customers’ own cloth')], ['log', t('الحركة', 'Movements')]]);
-    return head + tabs + (extraTab('stock', tab) || { cloth: stockCloth, cut: stockCut, acc: stockAcc, count: stockCount, own: stockOwn, log: stockLog }[tab] || stockCloth)();
+    const missed = stockMissed ? note('late', t('المخزون كان مطفأً وقُصّت طلبات', 'Stock was off while orders were cut'), t('ما على الرف أقل مما هو مكتوب هنا. اجرد القماش مرة ليعود الرقم صحيحاً.', 'The shelf holds less than is written here. Count the cloth once to set it right.'), btn(t('جرد', 'Stock count'), 'tab', { view: 'stock', tab: 'count' }, 'sm')) : '';
+    return head + tabs + missed + (extraTab('stock', tab) || { cloth: stockCloth, cut: stockCut, acc: stockAcc, count: stockCount, own: stockOwn, log: stockLog }[tab] || stockCloth)();
   },
 };
 
@@ -128,7 +129,7 @@ function stockCut() {
   }).join('');
   return note('info', t('كيف يُحجز القماش ويُقص', 'How cloth is held and cut'), t('عند أخذ الطلب يُحجز قماشه من المتاح. عند القص يقترح خيط الطاقة: كل قطعة كاملة من طاقة واحدة، والطلب كله من تشغيلة واحدة ما أمكن، ومن الطاقة التي تترك أقل فضلة. القصّاص يؤكد على شاشة الورشة.', 'When an order is taken its cloth is held. At cutting Khayt proposes the roll: each piece whole from one roll, the whole order from one lot where possible, and from the roll that leaves the smallest offcut. The cutter confirms on the workshop screen.')) +
     `<div class="grid2">${cards || card('', `<p class="muted">${t('لا توجد طلبات تنتظر القص.', 'No orders are waiting to be cut.')}</p>`)}</div>` +
-    (done.length ? card(t('قُصّت اليوم', 'Cut today'), table([t('الطلب', 'Order'), t('القماش', 'Cloth'), t('من', 'From'), [t('الأمتار', 'Metres'), 'n']], done.map((h) => [ltr(h.no), P(fab(h.f).n), h.cutFrom.map(ltr).join(' · '), [metres(holdM(h)), 'n']]))) : '');
+    (done.length ? card(t('قُصّت اليوم', 'Cut today'), table([t('الطلب', 'Order'), t('القماش', 'Cloth'), t('من', 'From'), [t('الأمتار', 'Metres'), 'n']], done.map((h) => [ltr(h.no), P(fab(h.f).n), (h.cutFrom ? h.cutFrom.map(ltr).join(' · ') : t('قبل تشغيل المخزون', 'before stock was on')), [metres(holdM(h)), 'n']]))) : '');
 }
 ACT.cut = ({ no }) => {
   const h = HOLD.find((x) => x.no === no), f = fab(h.f), p = planCut(h);
@@ -163,8 +164,9 @@ ACT.countSave = () => {
   let dm = 0;
   f.rolls.forEach((r) => { const v = numVal('cnt-' + r.id); const d = Math.round((v - r.left) * 10) / 10; if (d) { MOVES.unshift({ d: 0, kind: 'count', f: f.id, roll: r.id, m: d, ref: ['جرد اليوم', 'Today’s count'], by: 'man' }); r.left = v; dm += d; } });
   dm = Math.round(dm * 10) / 10;
-  if (dm < 0) EXP.unshift({ d: 0, n: [`عجز مخزون: ${P(f.n)}`, `Stock shortfall: ${P(f.n)}`], amt: Math.round(-dm * f.cost * 100) / 100, cat: 'cloth', vat: false, how: 'none' });
-  S.countDone = dm === 0 ? t('النظام يطابق الرف. لا فرق.', 'The system matches the shelf. No difference.') : t(`الفرق ${dm > 0 ? '+' : '−'}${metres(Math.abs(dm))}، قيمته ${money(Math.abs(dm) * f.cost, 2)}. سُجّل في الحركة${dm < 0 ? ' وفي المصروفات' : ''}.`, `Difference ${dm > 0 ? '+' : '−'}${metres(Math.abs(dm))}, worth ${money(Math.abs(dm) * f.cost, 2)}. Logged${dm < 0 ? ' and added to expenses' : ''}.`);
+  if (dm < 0) emit('stock.loss', { n: [`عجز مخزون: ${f.n[0]}`, `Stock shortfall: ${f.n[1]}`], amt: Math.round(-dm * f.cost * 100) / 100 });
+  stockMissed = 0;
+  S.countDone = dm === 0 ? t('النظام يطابق الرف. لا فرق.', 'The system matches the shelf. No difference.') : t(`الفرق ${dm > 0 ? '+' : '−'}${metres(Math.abs(dm))}، قيمته ${money(Math.abs(dm) * f.cost, 2)}. سُجّل في الحركة${dm < 0 && on('books') ? ' وفي المصروفات' : ''}.`, `Difference ${dm > 0 ? '+' : '−'}${metres(Math.abs(dm))}, worth ${money(Math.abs(dm) * f.cost, 2)}. Logged${dm < 0 && on('books') ? ' and added to expenses' : ''}.`);
   S.fresh = true;
 };
 

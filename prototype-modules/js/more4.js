@@ -40,7 +40,7 @@ SHEETS.log = () => ({
 });
 const homeRender0 = VIEWS.home.render;
 VIEWS.home.render = function () {
-  const last = LOG.slice(0, 3);
+  const last = LOG.filter((l) => !switchedOff(l.view)).slice(0, 3);
   return homeRender0.call(this) + (who().see ? '' : card(t('آخر ما حدث', 'What happened last'), `<ol class="tl">${last.map((l) => `<li><time>${l.d === 0 ? t('اليوم', 'Today') : t('أمس', 'Yesterday')} ${ltr(l.h)}</time>${esc(P(l.x))}</li>`).join('')}</ol>`, { acts: btn(t('السجل كاملاً', 'The whole record'), 'sheet', { k: 'log' }, 'sm') }));
 };
 
@@ -69,12 +69,12 @@ function lvCalc() {
   let plan;
   try {
     f.rolls = rolls;
-    HOLD.filter((h) => h.f === f.id && !h.cut).forEach((h) => { const p = planCut(h); if (p.ok) p.cuts.forEach((c) => { const r = rolls.find((x) => x.id === c.roll); r.left = Math.round((r.left - c.m) * 10) / 10; }); });
-    plan = planCut({ f: f.id, pcs: Array(q).fill(m) });
+    if (on('stock')) HOLD.filter((h) => h.f === f.id && !h.cut).forEach((h) => { const p = planCut(h); if (p.ok) p.cuts.forEach((c) => { const r = rolls.find((x) => x.id === c.roll); r.left = Math.round((r.left - c.m) * 10) / 10; }); });
+    plan = PORT.cutPlan({ f: f.id, pcs: Array(q).fill(m) });
   } finally { f.rolls = shelf; }
   const tailor = STAFF.filter((s) => s.role === 'tailor').map((s) => ({ s, load: WORK[s.id].n / s.cap })).sort((a, b) => a.load - b.load)[0].s;
-  const work = q * (staff('imr').rate + tailor.rate + staff('bil').rate), cloth = Math.round(m * q * f.cost * 100) / 100, sup = Math.round(accPerThobe() * q * 100) / 100;
-  const direct = (cloth + sup + work) / q, fair = Math.ceil((((direct + fixedPerThobe()) / 0.75) * 1.15) / 5) * 5;
+  const work = q * PORT.make(tailor), cloth = Math.round(m * q * f.cost * 100) / 100, sup = Math.round(accPerThobe() * q * 100) / 100;
+  const direct = (cloth + sup + work) / q, fair = on('books') ? Math.ceil((((direct + fixedPerThobe()) / 0.75) * 1.15) / 5) * 5 : Math.ceil((PRICE_M[f.id] * m * 1.15) / 5) * 5;
   const each = Number(l.price) > 0 ? Number(l.price) : fair, total = Math.round(each * q * 100) / 100, dep = Math.round(total * l.dep), net = total - vatIn(total);
   const queue = HOLD.filter((h) => !h.cut).reduce((s, h) => s + h.pcs.length, 0), days = workdaysOut(Math.ceil((queue + q) / SEASON.perDay) + 3);
   return { l, f, m, q, plan, tailor, work, cloth, sup, fair, each, total, dep, net, margin: net - cloth - sup - work, days };
@@ -97,27 +97,29 @@ ACT.lvStep = () => {
     const u = unit('olaya'); u.icv++;
     l.o = x; l.no = 'A-' + (1053 + (u.icv - 1846)); l.inv = 'INV-' + u.icv; l.start = before;
     HOLD.push({ no: l.no, c, f: x.f.id, pcs: Array(x.q).fill(x.m), due: x.days, note: [`${x.q} × ثوب`, `${x.q} × thobe`] });
-    INV.unshift({ no: l.inv, kind: 'simp', br: 'olaya', o: l.no, c, total: x.total, d: 0, h: fmtT(new Date()), st: S.offline ? 'wait' : 'ok' });
-    BOX[0].amt = Math.round((BOX[0].amt + x.dep) * 100) / 100; QUARTER.sales += x.net; SEASON.booked += x.q;
-    did = t(`أُخذ الطلب ${l.no}: حُجز ${metres(x.m * x.q)}، صدرت ${l.inv}${x.dep ? `، ودخل العربون ${money(x.dep)}` : ''}`, `${l.no} taken: ${metres(x.m * x.q)} held, ${l.inv} issued${x.dep ? `, the ${money(x.dep)} deposit taken` : ''}`);
+    INV.unshift({ no: l.inv, kind: 'simp', br: 'olaya', o: l.no, c, total: x.total, d: 0, h: fmtT(new Date()), st: S.offline || !on('einv') ? 'wait' : 'ok', held: !on('einv') });
+    emit('order.taken'); if (x.dep) emit('money.in', { box: BOX[0].id, amt: x.dep }); QUARTER.sales += x.net; SEASON.booked += x.q;
+    did = t(`أُخذ الطلب ${l.no}: ${on('stock') ? `حُجز ${metres(x.m * x.q)}، ` : ''}صدرت ${l.inv}${x.dep ? `، ودخل العربون ${money(x.dep)}` : ''}`, `${l.no} taken: ${on('stock') ? `${metres(x.m * x.q)} held, ` : ''}${l.inv} issued${x.dep ? `, the ${money(x.dep)} deposit taken` : ''}`);
     msg = t(`${P(SHOP.n)}: استلمنا طلبك ${l.no}. موعده ${fmtD(day(x.days))}. تابعه من صفحتك.`, `${P(SHOP.n)}: we have your order ${l.no}, due ${fmtD(day(x.days))}. Follow it on your page.`);
   } else if (l.at === 1) {
-    if (ACT.cut({ no: l.no }) === false) { toast(t('القماش لا يكفي الآن', 'Not enough cloth now')); return false; }
-    WORK.imr.n += x.q;
+    const h = HOLD.find((y) => y.no === l.no);
+    if (!PORT.cutPlan(h).ok) { toast(t('القماش لا يكفي الآن', 'Not enough cloth now')); return false; }
+    if (!h.cut) emit('order.cut', { no: l.no });
+    h.cut = true; WORK.imr.n += x.q; emit('order.made');
     did = t(`قُصّ ${l.no}، وأُضيفت ${x.q} لقطع ${P(staff('imr').n)}`, `${l.no} cut; ${x.q} added to ${P(staff('imr').n)}’s pieces`);
   } else if (l.at === 2) {
-    WORK[x.tailor.id].n += x.q;
+    WORK[x.tailor.id].n += x.q; emit('order.made');
     did = t(`خِيط ${l.no}، وأُضيفت ${x.q} لقطع ${P(x.tailor.n)}`, `${l.no} sewn; ${x.q} added to ${P(x.tailor.n)}’s pieces`);
   } else if (l.at === 3) {
-    WORK.bil.n += x.q;
+    WORK.bil.n += x.q; emit('order.made');
     did = t(`${l.no} جاهز، وخرجت رسالة الاستلام`, `${l.no} is ready, and the pickup message went out`);
     msg = t(`${P(SHOP.n)}: طلبك ${l.no} جاهز للاستلام.${x.total - x.dep ? ` المتبقي ${money(x.total - x.dep)}.` : ''}`, `${P(SHOP.n)}: your order ${l.no} is ready.${x.total - x.dep ? ` ${money(x.total - x.dep)} left to pay.` : ''}`);
   } else {
-    BOX[2].amt = Math.round((BOX[2].amt + x.total - x.dep) * 100) / 100;
+    if (x.total - x.dep) emit('money.in', { box: 'bank', amt: x.total - x.dep });
     DONE.unshift({ no: l.no, c, what: [`${x.q} × ثوب، ${x.f.n[0]}`, `${x.q} × thobe, ${x.f.n[1]}`], qty: x.q, price: x.total, cloth: x.cloth, work: x.work, d: 0 });
     MTD.sales += Math.round(x.net); MTD.cloth += Math.round(x.cloth + x.sup); MTD.thobes += x.q;
     BRM.olaya.sales += Math.round(x.net); BRM.olaya.thobes += x.q;
-    did = t(`سُلّم ${l.no}، وربحه قبل المصاريف الثابتة ${money(x.margin)}`, `${l.no} handed over; it earned ${money(x.margin)} before fixed costs`);
+    did = t(`سُلّم ${l.no}${on('books') ? `، وربحه قبل المصاريف الثابتة ${money(x.margin)}` : ''}`, `${l.no} handed over${on('books') ? `; it earned ${money(x.margin)} before fixed costs` : ''}`);
     msg = t(`${P(SHOP.n)}: شكراً لك. كيف كان ثوبك؟ قيّمنا من صفحتك.`, `${P(SHOP.n)}: thank you. How is your thobe? Rate us on your page.`);
   }
   l.at++; l.before = before; l.log.push({ did, msg });
@@ -126,7 +128,7 @@ ACT.lvStep = () => {
 };
 function lvMoves() {
   const l = S.lv, now = lvSnap();
-  return `<div class="moves">${LV_FIG.map(([id, label, v, tab, , f]) => {
+  return `<div class="moves">${LV_FIG.filter(([, , v, tab]) => !switchedOff(v, tab)).map(([id, label, v, tab, , f]) => {
     const lk = locked(v, tab), from = l.before ? l.before[id] : now[id], d = Math.round((now[id] - from) * 100) / 100, all = l.start ? Math.round((now[id] - l.start[id]) * 100) / 100 : 0;
     return `<button type="button" class="mv${d && !lk ? ' hot' : ''}${lk ? ' lk' : ''}" data-act="go" data-view="${v}" data-tab="${tab}">${icon(lk ? 'lock' : v, 17)}<span class="grow"><b>${P(label)}</b><small>${P(VIEWS[v].name)}</small></span><span class="mv-n">${lk ? planChip(tierOf(v, tab)) : `<b class="num">${f(now[id])}</b>${d ? `<small class="${d > 0 ? 'good' : 'late'}">${signed(d, f(Math.abs(d)))}</small>` : all ? `<small class="muted">${t('منذ البداية', 'since the start')} ${signed(all, f(Math.abs(all)))}</small>` : ''}`}</span></button>`;
   }).join('')}</div>`;
@@ -136,19 +138,19 @@ VIEWS.live = {
   render() {
     const l = lvForm(), x = l.o || lvCalc(), done = l.at >= LV_STEPS.length, open = l.at === 0;
     const dep = (v, label) => `<button type="button" class="opt" aria-pressed="${l.dep === v}" data-act="lvDep" data-v="${v}">${label}</button>`;
-    const form = card(t('الطلب عند الاستقبال', 'The order at the front desk'), `<div class="form">${field(t('العميل', 'Customer'), select('lv-c', LV_C.map((c, i) => [i, P(c)]), l.c, 'lvPick'))}${field(t('القماش', 'Cloth'), select('lv-f', FAB.filter((f) => f.cost).map((f) => [f.id, P(f.n)]), l.f, 'lvPick'))}${field(t('المقاس', 'Size'), select('lv-m', SIZES.map(([v, n]) => [v, P(n)]), l.m, 'lvPick'))}${field(t('العدد', 'How many'), select('lv-q', [1, 2, 3, 4, 5, 6, 10].map((n) => [n, n]), l.q, 'lvPick'))}${field(t('سعر الثوب، شامل الضريبة', 'Price a thobe, VAT included'), input('lv-price', l.price, { dir: 'ltr', mode: 'decimal', ph: String(x.fair), on: 'lvPick' }), t('اتركه فارغاً للسعر المقترح.', 'Leave empty for the proposed price.'))}</div><div class="row" style="margin-block-start:10px"><span class="muted">${t('العربون', 'Deposit')}</span>${dep(0, t('بلا', 'None'))}${dep(0.5, t('النصف', 'Half'))}${dep(1, t('كاملاً', 'In full'))}</div>`);
+    const form = card(t('الطلب عند الاستقبال', 'The order at the front desk'), `<div class="form">${field(t('العميل', 'Customer'), select('lv-c', LV_C.map((c, i) => [i, P(c)]), l.c, 'lvPick'))}${field(t('القماش', 'Cloth'), select('lv-f', FAB.filter((f) => f.cost).map((f) => [f.id, P(f.n)]), l.f, 'lvPick'))}${field(t('المقاس', 'Size'), select('lv-m', SIZES.map(([v, n]) => [v, P(n)]), l.m, 'lvPick'))}${field(t('العدد', 'How many'), select('lv-q', [1, 2, 3, 4, 5, 6, 10].map((n) => [n, n]), l.q, 'lvPick'))}${field(t('سعر الثوب، شامل الضريبة', 'Price a thobe, VAT included'), input('lv-price', l.price, { dir: 'ltr', mode: 'decimal', ph: String(x.fair), on: 'lvPick' }), !on('books') ? t('اتركه فارغاً لسعر القائمة.', 'Leave empty for the list price.') : t('اتركه فارغاً للسعر المقترح.', 'Leave empty for the proposed price.'))}</div><div class="row" style="margin-block-start:10px"><span class="muted">${t('العربون', 'Deposit')}</span>${dep(0, t('بلا', 'None'))}${dep(0.5, t('النصف', 'Half'))}${dep(1, t('كاملاً', 'In full'))}</div>`);
     const says = card(t('ما يعرفه خيط قبل أن تَعِد العميل', 'What Khayt knows before you promise'), (x.plan.ok ? '' : note('bad', t('القماش لا يكفي بعد حجز الطلبات الأخرى', 'Not enough cloth after what other orders hold'), t(`يكفي ${x.plan.fits} من ${x.q}.`, `It makes ${x.plan.fits} of ${x.q}.`), btn(t('اطلب القماش', 'Order the cloth'), 'sheet', { k: 'newpo', f: x.f.id }, 'sm pri'))) + dl([
-      [t('القماش', 'Cloth'), x.plan.ok ? chip(x.plan.lots > 1 ? 'late' : 'good', x.plan.lots > 1 ? t('يكفي، من تشغيلتين', 'Enough, from two lots') : t('يكفي، من تشغيلة واحدة', 'Enough, from one lot')) : chip('bad', t('لا يكفي', 'Not enough'))],
+      !x.plan.unknown && [t('القماش', 'Cloth'), x.plan.ok ? chip(x.plan.lots > 1 ? 'late' : 'good', x.plan.lots > 1 ? t('يكفي، من تشغيلتين', 'Enough, from two lots') : t('يكفي، من تشغيلة واحدة', 'Enough, from one lot')) : chip('bad', t('لا يكفي', 'Not enough'))],
       [t('الموعد الممكن', 'Can be ready'), `${fmtD(day(x.days))} (${inDays(x.days)})`],
       [t('الخياط الأقل حملاً', 'The least loaded tailor'), P(x.tailor.n)],
       [t('المجموع', 'Total'), `<b>${money(x.total)}</b>`], [t('العربون الآن', 'Deposit now'), money(x.dep)],
-      [t('ربحه قبل المصاريف الثابتة', 'It earns, before fixed costs'), `<b class="${x.margin < 0 ? 'bad' : 'good'}">${money(x.margin)}</b>`],
+      on('books') && [t('ربحه قبل المصاريف الثابتة', 'It earns, before fixed costs'), `<b class="${x.margin < 0 ? 'bad' : 'good'}">${money(x.margin)}</b>`],
     ]), { cls: x.plan.ok ? '' : 'accent' });
     const step = LV_STEPS[l.at], last = l.log[l.log.length - 1];
     const rail = `<ol class="rail">${LV_STEPS.map((s, i) => `<li class="${i < l.at ? 'ok' : i === l.at ? 'on' : ''}"><i>${i < l.at ? icon('check', 14) : i + 1}</i><span>${P(s.h)}</span></li>`).join('')}</ol>`;
     const act = card(done ? t(`اكتمل الطلب ${l.no}`, `Order ${l.no} is complete`) : P(step.h), (last ? `<p>${last.did}.</p>` : `<p class="muted">${t('كل ضغطة تعمل ما يعمله المحل فعلاً، وترى الأرقام تتحرك في أقسامها.', 'Every press does what the shop really does, and you see the figures move in their sections.')}</p>`) + (last && last.msg ? `<div class="wa-line">${icon('chat', 16)}<span><small class="muted">${t('ما يصل العميل', 'What the customer gets')}</small>${last.msg}</span></div>` : '') +
-      (done ? dl([[t('السعر قبل الضريبة', 'Price before VAT'), money(x.net, 2)], [t('القماش واللوازم', 'Cloth and supplies'), signed(-1, money(x.cloth + x.sup, 2))], [t('أجور القص والخياطة والكي', 'Cutting, sewing and pressing pay'), signed(-1, money(x.work, 2))], [t('ربح الطلب', 'The order earned'), `<b class="${x.margin < 0 ? 'bad' : 'good'}">${money(x.margin, 2)}</b>`, 'total']]) : '') +
-      `<div class="row" style="margin-block-start:12px">${done ? btn(t('طلب آخر', 'Another order'), 'lvNew', {}, 'pri', 'plus') + (locked('books', 'orders') ? '' : btn(t('شاهده في ربح الطلبات', 'See it in profit by order'), 'go', { view: 'books', tab: 'orders' })) + btn(t('شاهد فاتورته', 'See its invoice'), 'findGo', { view: 'einv', tab: 'list', k: 'inv', no: l.inv }) : btn(P(step.h), 'lvStep', {}, 'pri', 'next') + `<span class="muted small">${t('يعمله', 'Done by')}: ${P(step.by)}</span>`}</div>`, { cls: 'accent' });
+      (done && on('books') ? dl([[t('السعر قبل الضريبة', 'Price before VAT'), money(x.net, 2)], [t('القماش واللوازم', 'Cloth and supplies'), signed(-1, money(x.cloth + x.sup, 2))], [t('أجور القص والخياطة والكي', 'Cutting, sewing and pressing pay'), signed(-1, money(x.work, 2))], [t('ربح الطلب', 'The order earned'), `<b class="${x.margin < 0 ? 'bad' : 'good'}">${money(x.margin, 2)}</b>`, 'total']]) : '') +
+      `<div class="row" style="margin-block-start:12px">${done ? btn(t('طلب آخر', 'Another order'), 'lvNew', {}, 'pri', 'plus') + (locked('books', 'orders') ? '' : btn(t('شاهده في ربح الطلبات', 'See it in profit by order'), 'go', { view: 'books', tab: 'orders' })) + (locked('einv', 'list') ? '' : btn(t('شاهد فاتورته', 'See its invoice'), 'findGo', { view: 'einv', tab: 'list', k: 'inv', no: l.inv })) : btn(P(step.h), 'lvStep', {}, 'pri', 'next') + `<span class="muted small">${t('يعمله', 'Done by')}: ${P(step.by)}</span>`}</div>`, { cls: 'accent' });
     return title(t('جرّب طلباً حياً', 'Try a live order'), t('طلب واحد من الاستقبال إلى التسليم. ما يحدث هنا يحدث في كل الأقسام: افتح أيها وستجد أثره.', 'One order from the front desk to handover. What happens here happens in every section: open any and you find its trace.')) + rail +
       `<div class="g21"><div class="col">${act}${open ? form + says : ''}${l.log.length ? card(t('ما حدث لهذا الطلب', 'What happened to this order'), `<ol class="tl">${l.log.map((s) => `<li>${s.did}</li>`).join('')}</ol>`) : ''}</div><div class="col">${card(t('الأرقام التي يحركها', 'The figures it moves'), lvMoves(), { sub: t('الأخضر والبرتقالي: ما تغيّر في آخر خطوة.', 'Green and orange: what the last step changed.') })}</div></div>`;
   },

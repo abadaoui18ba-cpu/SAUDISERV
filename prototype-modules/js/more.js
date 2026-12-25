@@ -5,13 +5,13 @@
  */
 
 /* ================= accounts: what a thobe costs, and its price ================= */
-const fixedPerThobe = () => Math.round((monthNow().fixed + onPayroll().filter((s) => s.pay === 'month').reduce((a, s) => a + s.basic + s.housing, 0)) / MTD.thobes);
+const fixedPerThobe = () => Math.round((monthNow().fixed + PORT.wages().fixed) / MTD.thobes);
 const SIZES = [['3.5', ['رجالي حتى 160 سم · 3.5 م', 'Adult to 160 cm · 3.5 m']], ['4', ['رجالي 160 إلى 180 سم · 4 م', 'Adult 160 to 180 cm · 4 m']], ['4.25', ['رجالي فوق 180 سم · 4.25 م', 'Adult over 180 cm · 4.25 m']], ['2.5', ['ولادي · 2.5 م', 'Boy · 2.5 m']]];
 function priceCalc() {
   const c = S.pr || (S.pr = { f: 'f1', m: '4', emb: false, cuff: false, qty: 1, price: '' });
   const f = fab(c.f), m = Number(c.m), premium = f.cost > 25;
   const cloth = m * f.cost, supplies = accPerThobe() + (c.cuff ? 6 : 0);
-  const work = 7 + (premium ? 30 : 25) + 6 + (c.emb ? 30 : 0);
+  const work = (on('team') ? 7 + (premium ? 30 : 25) + 6 : HAND.make) + (c.emb ? 30 : 0);
   const direct = cloth + supplies + work, fixed = fixedPerThobe();
   const round5 = (x) => Math.ceil(x / 5) * 5;
   const floor = round5((direct + fixed) * 1.15), fair = round5(((direct + fixed) / 0.75) * 1.15);
@@ -26,7 +26,7 @@ function booksPrice() {
     card(t('كم يكلّف هذا الثوب', 'What this thobe costs'), dl([
       [t(`القماش: ${x.m} م × ${money(x.f.cost, 1)}`, `Cloth: ${x.m} m × ${money(x.f.cost, 1)}`), money(x.cloth, 2)],
       [t('اللوازم: حشوة، أزرار، خيط، كيس', 'Supplies: interlining, buttons, thread, bag'), money(x.supplies, 2)],
-      [t(`أجر القطعة: قص 7، خياطة ${x.premium ? 30 : 25}، كي 6${c.emb ? '، تطريز 30' : ''}`, `Piece pay: cut 7, sew ${x.premium ? 30 : 25}, finish 6${c.emb ? ', embroidery 30' : ''}`), money(x.work, 2)],
+      [!on('team') ? t('كلفة الخياطة، كما كتبتها', 'Making it, as you typed') : t(`أجر القطعة: قص 7، خياطة ${x.premium ? 30 : 25}، كي 6${c.emb ? '، تطريز 30' : ''}`, `Piece pay: cut 7, sew ${x.premium ? 30 : 25}, finish 6${c.emb ? ', embroidery 30' : ''}`), money(x.work, 2)],
       [t('التكلفة المباشرة', 'Direct cost'), money(x.direct, 2), 'total'],
       [t('نصيبه من الإيجار والرواتب الثابتة', 'Its share of rent and fixed salaries'), money(x.fixed)],
     ]) + `<p class="muted small">${t('القماش بآخر سعر شراء، والأجور من أسعار القطعة المسجلة لكل عامل. القماش الغالي يذهب للخياط الأمهر بأجر أعلى.', 'Cloth at the last purchase price, and pay from each worker’s recorded piece rate. Dear cloth goes to the most skilled tailor at a higher rate.')}</p>`) + `</div><div class="col">` +
@@ -51,12 +51,13 @@ addTab('books', 'price', ['تسعير ثوب', 'Price a thobe'], booksPrice);
 /* ================= accounts: the cash ahead ================= */
 function cashAhead() {
   const ev = [], q = quarter(), monthEnd = new Date(D0.getFullYear(), D0.getMonth() + 1, 0), H = 45;
-  BILL.filter((b) => billDue(b) > 0).forEach((b) => ev.push({ d: Math.max(0, billDueDay(b)), n: t(`فاتورة ${P(sup(b.sup).n)} (${b.their})`, `${P(sup(b.sup).n)}’s invoice (${b.their})`), amt: -billDue(b), late: billDueDay(b) < 0 }));
-  if (PAYRUN.st !== 'ok') ev.push({ d: Math.max(0, diff(monthEnd)), n: t(`رواتب ${fmtD(D0, 'my')}`, `${fmtD(D0, 'my')} wages`), amt: -payTotals().net });
+  PORT.openBills().forEach((b) => ev.push({ d: Math.max(0, billDueDay(b)), n: t(`فاتورة ${P(sup(b.sup).n)} (${b.their})`, `${P(sup(b.sup).n)}’s invoice (${b.their})`), amt: -billDue(b), late: billDueDay(b) < 0 }));
+  if (!on('team')) [0, 31].forEach((x) => ev.push({ d: diff(monthEnd) + x, n: t('الأجور، كما كتبتها', 'Wages, as you typed'), amt: -HAND.wages }));
+  if (on('team') && PAYRUN.st !== 'ok') ev.push({ d: Math.max(0, diff(monthEnd)), n: t(`رواتب ${fmtD(D0, 'my')}`, `${fmtD(D0, 'my')} wages`), amt: -payTotals().net });
   ev.push({ d: diff(monthEnd) + 1, n: t('إيجار المعرضين والورشة', 'Rent: two showrooms and the workshop'), amt: -21000 });
-  ev.push({ d: diff(monthEnd) + 15, n: t('التأمينات الاجتماعية', 'Social insurance (GOSI)'), amt: -(payTotals().gosi + onPayroll().map(payOf).reduce((s, p) => s + p.gosiOwn, 0)) });
-  ev.push({ d: diff(monthEnd) + 31, n: t('رواتب الشهر القادم (تقدير)', 'Next month’s wages (estimate)'), amt: -payTotals().net });
-  if (diff(q.due) <= H) ev.push({ d: diff(q.due), n: t(`ضريبة الربع ${q.n}`, `Quarter ${q.n} VAT`), amt: -Math.round((QUARTER.sales - QUARTER.buys - QUARTER.rentEtc) * VAT) });
+  if (on('team')) ev.push({ d: diff(monthEnd) + 15, n: t('التأمينات الاجتماعية', 'Social insurance (GOSI)'), amt: -(payTotals().gosi + onPayroll().map(payOf).reduce((s, p) => s + p.gosiOwn, 0)) });
+  if (on('team')) ev.push({ d: diff(monthEnd) + 31, n: t('رواتب الشهر القادم (تقدير)', 'Next month’s wages (estimate)'), amt: -payTotals().net });
+  if (diff(q.due) <= H) ev.push({ d: diff(q.due), n: t(`ضريبة الربع ${q.n}`, `Quarter ${q.n} VAT`), amt: -Math.round((QUARTER.sales - (on('buy') ? QUARTER.buys : HAND.buys) - QUARTER.rentEtc) * VAT) });
   OWE.filter((o) => o.co).forEach((o) => ev.push({ d: Math.max(1, o.terms + o.d), n: t(`سداد ${P(o.c)} (${o.no})`, `${P(o.c)} pays (${o.no})`), amt: o.amt }));
   const perDay = Math.round((MTD.sales * 1.15) / D0.getDate());
   for (let w = 6; w <= H; w += 7) ev.push({ d: w, n: t('مبيعات أسبوع (بمعدل هذا الشهر)', 'A week of sales (at this month’s pace)'), amt: perDay * 6, est: true });
@@ -119,7 +120,7 @@ const SUPQ = { s1: { n: 14, late: 2, days: 2.6, short: 1, flaw: 0 }, s2: { n: 6,
 const RET = [{ no: 'DN-0004', bill: 'B-0028', sup: 's2', d: -36, amt: 0, why: ['طاقة بني: فرق لون عن التشغيلة، استُبدلت', 'Brown roll: shade off its lot, exchanged'] }];
 function buyScore() {
   const open = BILL.filter((b) => billDue(b) > 0);
-  return card(t('سجل الموردين', 'The suppliers’ record'), table([t('المورد', 'Supplier'), [t('أوامر', 'Orders'), 'n'], [t('في موعدها', 'On time'), 'n'], [t('متوسط الوصول', 'Average arrival'), 'n'], [t('طاقات ناقصة الطول', 'Rolls short in length'), 'n'], [t('عيوب', 'Flaws'), 'n'], t('الحكم', 'Verdict')], SUP.map((s) => { const q = SUPQ[s.id], on = (q.n - q.late) / q.n; return [`<b>${P(s.n)}</b><span class="sub">${P(s.what)}</span>`, [num(q.n), 'n'], [`${pct(Math.round(on * 100))}<div style="min-inline-size:70px">${tape(on, on > 0.85 ? 'good' : 'late')}</div>`, 'n'], [t(`${num(q.days, 1)} يوم`, `${num(q.days, 1)} days`), 'n'], [num(q.short), 'n'], [num(q.flaw), 'n'], on > 0.85 && !q.flaw ? chip('good', t('يُعتمد عليه', 'Dependable')) : chip('late', t('اطلب منه أبكر', 'Order from him earlier')), { act: 'sheet', data: { k: 'sup', id: s.id } }]; })), { sub: t('من أوامر الشراء والاستلام نفسها: تاريخ الوصول، وطول كل طاقة عند قياسها، وما أُرجع.', 'From the purchase orders and receipts themselves: the arrival date, each roll’s measured length, and what went back.') }) +
+  return card(t('سجل الموردين', 'The suppliers’ record'), table([t('المورد', 'Supplier'), [t('أوامر', 'Orders'), 'n'], [t('في موعدها', 'On time'), 'n'], [t('متوسط الوصول', 'Average arrival'), 'n'], [t('طاقات ناقصة الطول', 'Rolls short in length'), 'n'], [t('عيوب', 'Flaws'), 'n'], t('الحكم', 'Verdict')], SUP.map((s) => { const q = SUPQ[s.id], good = q.n ? (q.n - q.late) / q.n : 0; if (!q.n) return [`<b>${P(s.n)}</b><span class="sub">${P(s.what)}</span>`, ['0', 'n'], ['—', 'n'], ['—', 'n'], ['—', 'n'], ['—', 'n'], chip('', t('لا سجل بعد', 'No record yet')), { act: 'sheet', data: { k: 'sup', id: s.id } }]; return [`<b>${P(s.n)}</b><span class="sub">${P(s.what)}</span>`, [num(q.n), 'n'], [`${pct(Math.round(good * 100))}<div style="min-inline-size:70px">${tape(good, good > 0.85 ? 'good' : 'late')}</div>`, 'n'], [t(`${num(q.days, 1)} يوم`, `${num(q.days, 1)} days`), 'n'], [num(q.short), 'n'], [num(q.flaw), 'n'], good > 0.85 && !q.flaw ? chip('good', t('يُعتمد عليه', 'Dependable')) : chip('late', t('اطلب منه أبكر', 'Order from him earlier')), { act: 'sheet', data: { k: 'sup', id: s.id } }]; })), { sub: t('من أوامر الشراء والاستلام نفسها: تاريخ الوصول، وطول كل طاقة عند قياسها، وما أُرجع.', 'From the purchase orders and receipts themselves: the arrival date, each roll’s measured length, and what went back.') }) +
     note('late', t('الخليج الشتوية: ثلث أوامرها تأخر', 'Gulf Winter: a third of its orders came late'), t('متوسط وصولها 5.5 يوم. في رمضان اطلب قبل الحاجة بأسبوعين لا بأسبوع. خيط يضيف هذا الهامش إلى "ما يلزم طلبه".', 'It takes 5.5 days on average. In Ramadan order two weeks ahead, not one. Khayt adds this margin to “What to order”.')) +
     `<div class="grid2">` + card(t('أرجع بضاعة للمورد', 'Return goods to the supplier'), open.length ? `<div class="form">${field(t('الفاتورة', 'Invoice'), select('rt-bill', open.map((b) => [b.no, `${b.their} · ${P(sup(b.sup).n)} · ${t('الباقي', 'left')} ${money(billDue(b), 2)}`])))}${field(t('السبب', 'Reason'), select('rt-why', [[0, t('فرق لون عن التشغيلة', 'Shade differs from the lot')], [1, t('عيب في النسيج', 'A flaw in the weave')], [2, t('الطاقة أقصر من 22.5 م', 'The roll is shorter than 22.5 m')]]))}${field(t('قيمة المرتجع، شاملة الضريبة', 'Value returned, VAT included'), input('rt-amt', '', { dir: 'ltr', mode: 'decimal', ph: '0.00' }))}</div>` : `<p class="muted">${t('لا فاتورة مفتوحة.', 'No open invoice.')}</p>`, { acts: open.length ? btn(t('سجّل المرتجع', 'Record the return'), 'retSave', {}, 'sm pri') : '', sub: t('يُنقص ما عليك للمورد، ويخرج القماش من المخزون، وتُصحَّح ضريبة المدخلات في الإقرار.', 'It lowers what you owe, takes the cloth out of stock, and corrects the input VAT in the return.') }) +
     card(t('المرتجعات', 'Returns'), table([t('الإشعار', 'Note'), t('المورد', 'Supplier'), t('السبب', 'Reason'), [t('القيمة', 'Value'), 'n']], RET.map((r) => [`<b>${ltr(r.no)}</b><span class="sub">${inDays(r.d)}</span>`, P(sup(r.sup).n), P(r.why), [r.amt ? money(r.amt, 2) : t('استبدال', 'Exchange'), 'n']]))) + `</div>`;
@@ -168,7 +169,7 @@ ACT.advAskOk = ({ ok }) => {
   const a = S.advAsk, s = staff(a.s); S.advAsk = null;
   if (ok !== '1') { toast(t('رُفض طلب السلفة', 'Advance request refused')); return true; }
   const per = Math.min(125, Math.floor(payOf(s).gross * 0.1));
-  ADV.push({ id: 'v' + (ADV.length + 1), s: a.s, amt: a.amt, left: a.amt, per, d: 0, why: ['طلبها من جواله', 'Asked from his phone'] }); BOX[2].amt -= a.amt;
+  ADV.push({ id: 'v' + (ADV.length + 1), s: a.s, amt: a.amt, left: a.amt, per, d: 0, why: ['طلبها من جواله', 'Asked from his phone'] }); emit('money.out', { box: 'bank', amt: a.amt });
   toast(t(`سُجّلت السلفة، بقسط ${money(per)} في الشهر`, `Advance recorded, at ${money(per)} a month`)); return true;
 };
 /* the request shows above the advances */
@@ -245,7 +246,16 @@ addTab('einv', 'ready', ['الجاهزية', 'Readiness'], einvReady, () => read
 
 /* ================= the shop today: the week, on the owner's WhatsApp ================= */
 SHEETS.digest = () => {
-  const m = monthNow(), best = onPayroll().filter((s) => s.pay === 'piece').sort((a, b) => WORK[b.id].n / b.cap - WORK[a.id].n / a.cap)[0], low = FAB.filter((f) => f.use).sort((a, b) => weeksLeft(a) - weeksLeft(b))[0];
-  const lines = S.lang === 'ar' ? [`*${SHOP.n[0]}: ملخص الأسبوع*`, `المبيعات: ${num(Math.round(m.sales / 3.4))} ر.س · الربح حتى اليوم هذا الشهر: ${num(m.profit)} ر.س`, `الورشة: ${num(Math.round(MTD.thobes / 3.4))} ثوباً · الأنشط: ${best.n[0]}`, `القماش: ${low.n[0]} يكفي ${num(Math.max(0, weeksLeft(low)), 1)} أسبوع`, `الهيئة: ${invBad().length ? invBad().length + ' فاتورة مرفوضة تنتظرك' : 'كل الفواتير مقبولة'}`, `رمضان بعد ${daysAr(Math.max(0, diff(RAMADAN())))}`] : [`*${SHOP.n[1]}: the week*`, `Sales: SAR ${num(Math.round(m.sales / 3.4))} · Profit this month so far: SAR ${num(m.profit)}`, `Workshop: ${num(Math.round(MTD.thobes / 3.4))} thobes · Busiest: ${best.n[1]}`, `Cloth: ${low.n[1]} lasts ${num(Math.max(0, weeksLeft(low)), 1)} weeks`, `ZATCA: ${invBad().length ? invBad().length + ' refused invoice waiting' : 'all invoices accepted'}`, `Ramadan in ${Math.max(0, diff(RAMADAN()))} days`];
+  const m = monthNow(), best = on('team') && onPayroll().filter((s) => s.pay === 'piece').sort((a, b) => WORK[b.id].n / b.cap - WORK[a.id].n / a.cap)[0], low = on('stock') && FAB.filter((f) => f.use).sort((a, b) => weeksLeft(a) - weeksLeft(b))[0], bad = PORT.refused().length;
+  const sales = num(Math.round(m.sales / 3.4)), made = num(Math.round(MTD.thobes / 3.4)), wk = low && num(Math.max(0, weeksLeft(low)), 1);
+  /* a line for each section that is on */
+  const lines = [
+    t(`*${SHOP.n[0]}: ملخص الأسبوع*`, `*${SHOP.n[1]}: the week*`),
+    t(`المبيعات: ${sales} ر.س`, `Sales: SAR ${sales}`) + (on('books') ? t(` · الربح حتى اليوم هذا الشهر: ${num(m.profit)} ر.س`, ` · Profit this month so far: SAR ${num(m.profit)}`) : ''),
+    t(`الورشة: ${made} ثوباً`, `Workshop: ${made} thobes`) + (best ? t(` · الأنشط: ${best.n[0]}`, ` · Busiest: ${best.n[1]}`) : ''),
+    low && t(`القماش: ${low.n[0]} يكفي ${wk} أسبوع`, `Cloth: ${low.n[1]} lasts ${wk} weeks`),
+    on('einv') && t(`الهيئة: ${bad ? bad + ' فاتورة مرفوضة تنتظرك' : 'كل الفواتير مقبولة'}`, `ZATCA: ${bad ? bad + ' refused invoice waiting' : 'all invoices accepted'}`),
+    t(`رمضان بعد ${daysAr(Math.max(0, diff(RAMADAN())))}`, `Ramadan in ${Math.max(0, diff(RAMADAN()))} days`),
+  ].filter(Boolean);
   return { title: t('ملخص الأسبوع', 'The week in one message'), sub: t('يصل المالك على واتساب كل سبت 9:00 صباحاً', 'Sent to the owner on WhatsApp every Saturday at 9:00 am'), center: true, body: `<div class="wa-wall"><div class="wa-msg" dir="${S.lang === 'ar' ? 'rtl' : 'ltr'}">${lines.map((l) => esc(l).replace(/\*(.+?)\*/, '<b>$1</b>')).join('<br>')}<span class="wa-btn">${t('افتح خيط', 'Open Khayt')}</span><time>09:00</time></div></div><p class="muted small">${t('المالك الذي لا يفتح النظام كل يوم يعرف حال محله من رسالة واحدة.', 'An owner who does not open the system every day still knows the state of the shop from one message.')}</p>`, foot: btn(t('انسخ النص', 'Copy the text'), 'copy', { text: lines.join('\n') }, '', 'copy') };
 };

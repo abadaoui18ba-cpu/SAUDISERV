@@ -29,6 +29,7 @@ function buyOrders() {
 /** Cloth and supplies below their minimum with nothing on the way, and how much to order. */
 function needList() {
   const out = [];
+  if (!on('stock')) return out;
   FAB.forEach((f) => { const free = freeM(f) + onOrder(f.id); if (free < f.min) out.push({ f, rolls: Math.max(1, Math.ceil((f.min * 2 - free) / ROLL_M)), why: t(`المتاح مع ما في الطريق ${metres(Math.max(0, Math.round(free)))}، والحد الأدنى ${metres(f.min)}`, `${metres(Math.max(0, Math.round(free)))} free and on the way; the minimum is ${metres(f.min)}`) }); });
   ACC.forEach((a) => { if (a.stock < a.min) out.push({ a, qty: a.min * 2 - a.stock, why: t(`الموجود ${num(a.stock)} ${P(a.u)}، والحد الأدنى ${num(a.min)}`, `${num(a.stock)} ${P(a.u)} in stock; the minimum is ${num(a.min)}`) }); });
   return out;
@@ -47,7 +48,7 @@ SHEETS.newpo = (d) => {
     const s = d.sup || (d.f ? fab(d.f).sup : d.a ? ACC.find((a) => a.id === d.a).sup : 's1');
     let lines = [];
     if (d.all) lines = needList().filter((x) => (x.f || x.a).sup === s).map((x) => (x.f ? { f: x.f.id, rolls: x.rolls, price: Math.round(x.f.cost * ROLL_M * 100) / 100 } : { a: x.a.id, qty: x.qty, price: x.a.cost }));
-    else if (d.f) lines = [{ f: d.f, rolls: Number(d.rolls) || Math.max(1, Math.ceil((fab(d.f).min * 2 - freeM(fab(d.f)) - onOrder(d.f)) / ROLL_M)), price: Math.round(fab(d.f).cost * ROLL_M * 100) / 100 }];
+    else if (d.f) lines = [{ f: d.f, rolls: Number(d.rolls) || !on('stock') && 1 || Math.max(1, Math.ceil((fab(d.f).min * 2 - freeM(fab(d.f)) - onOrder(d.f)) / ROLL_M)), price: Math.round(fab(d.f).cost * ROLL_M * 100) / 100 }];
     else if (d.a) { const a = ACC.find((x) => x.id === d.a); lines = [{ a: a.id, qty: Math.max(a.min, a.min * 2 - a.stock), price: a.cost }]; }
     return { sup: s, lines, eta: 3 };
   })());
@@ -112,42 +113,40 @@ ACT.poSent = ({ no }) => { po(no).st = 'sent'; toast(t('أمر الشراء في
 /* ---------- receiving: every roll with its dye lot and its real length ---------- */
 SHEETS.recv = ({ no }) => {
   const p = po(no);
-  const r = S.recv || (S.recv = { no, rolls: p.lines.filter((l) => l.f).flatMap((l) => Array.from({ length: l.rolls }, () => ({ f: l.f, lot: '', m: ROLL_M, here: true }))), their: '', acc: p.lines.filter((l) => l.a).map((l) => ({ a: l.a, qty: l.qty })) });
+  const r = S.recv || (S.recv = { no, rolls: !on('stock') ? [] : p.lines.filter((l) => l.f).flatMap((l) => Array.from({ length: l.rolls }, () => ({ f: l.f, lot: '', m: ROLL_M, here: true }))), their: '', acc: !on('stock') ? [] : p.lines.filter((l) => l.a).map((l) => ({ a: l.a, qty: l.qty })) });
   const rows = r.rolls.map((x, i) => [`${i + 1}`, `${sw(fab(x.f).sw)}${P(fab(x.f).n)}`, `<input class="inp sm" dir="ltr" id="rv-lot${i}" value="${esc(x.lot)}" placeholder="JP-2620" aria-label="${t('التشغيلة', 'Dye lot')}" style="inline-size:112px">`, [`<input class="inp sm num" dir="ltr" inputmode="decimal" id="rv-m${i}" value="${x.m}" aria-label="${t('الطول بالمتر', 'Length in metres')}">`, 'n'], [`<label class="check" style="justify-content:flex-end"><input type="checkbox" id="rv-ok${i}" ${x.here ? 'checked' : ''}> <span>${t('وصلت', 'Arrived')}</span></label>`, 'n']]);
   return {
     title: `${t('استلام', 'Receive')} ${ltr(p.no)}`, sub: P(sup(p.sup).n), wide: true,
-    body: note('info', t('لماذا طاقةً طاقة؟', 'Why roll by roll?'), t('رقم التشغيلة مكتوب على ملصق الطاقة: به يقصّ خيط الطلب الواحد من درجة لون واحدة. قِس الطاقة إن شككت في طولها: الفرق عن 22.5 م يظهر في فاتورة المورد.', 'The dye lot is on the roll’s label: with it Khayt cuts one order from one shade. Measure a roll if you doubt its length: any gap from 22.5 m shows against the supplier’s invoice.')) +
+    body: !on('stock') ? `<div class="form">${field(t('رقم فاتورة المورد', 'The supplier’s invoice number'), input('rv-their', '', { dir: 'ltr', ph: 'NW-88502' }))}${field(t('إجمالي فاتورته', 'The invoice total'), input('rv-total', String(poTotal(p)), { dir: 'ltr', mode: 'decimal' }))}</div>` : note('info', t('لماذا طاقةً طاقة؟', 'Why roll by roll?'), t('رقم التشغيلة مكتوب على ملصق الطاقة: به يقصّ خيط الطلب الواحد من درجة لون واحدة. قِس الطاقة إن شككت في طولها: الفرق عن 22.5 م يظهر في فاتورة المورد.', 'The dye lot is on the roll’s label: with it Khayt cuts one order from one shade. Measure a roll if you doubt its length: any gap from 22.5 m shows against the supplier’s invoice.')) +
       (r.rolls.length ? `<div class="row">${field(t('التشغيلة لكل الطاقات', 'One lot for all rolls'), input('rv-lot-all', '', { dir: 'ltr', ph: 'JP-2620', on: 'recvLotAll' }), t('اكتبها مرة إن كانت الطاقات من تشغيلة واحدة.', 'Type it once when all rolls share a lot.'))}</div>` + table(['#', t('القماش', 'Cloth'), t('التشغيلة', 'Dye lot'), [t('الطول (م)', 'Length (m)'), 'n'], ['', 'n']], rows, { plain: true }) : '') +
       (r.acc.length ? table([t('الصنف', 'Item'), [t('الكمية المستلمة', 'Quantity received'), 'n']], r.acc.map((x, i) => [P(ACC.find((a) => a.id === x.a).n), [`<input class="inp sm num" dir="ltr" inputmode="numeric" id="rv-a${i}" value="${x.qty}" aria-label="${t('الكمية', 'Quantity')}">`, 'n']]), { plain: true, fit: true }) : '') +
       `<div class="form">${field(t('رقم فاتورة المورد', 'The supplier’s invoice number'), input('rv-their', '', { dir: 'ltr', ph: 'NW-88502' }), t('من فاتورته الضريبية. ضريبتها تدخل في إقرارك.', 'From their tax invoice. Its VAT goes into your return.'))}${hideMoney() ? '' : field(t('إجمالي فاتورته (شامل الضريبة)', 'Their invoice total (VAT included)'), input('rv-total', poTotal(p).toFixed(2), { dir: 'ltr', mode: 'decimal' }), t('إن اختلف عن أمر الشراء فسّر خيط الفرق.', 'If it differs from the purchase order, Khayt shows the gap.'))}</div>`,
-    foot: btn(t('إلغاء', 'Cancel'), 'close') + btn(t('أدخل المخزون وسجّل الفاتورة', 'Put in stock and log the invoice'), 'recvSave', { no: p.no }, 'pri', 'check'),
+    foot: btn(t('إلغاء', 'Cancel'), 'close') + btn(on('stock') ? t('أدخل المخزون وسجّل الفاتورة', 'Put in stock and log the invoice') : t('سجّل الفاتورة', 'Log the invoice'), 'recvSave', { no: p.no }, 'pri', 'check'),
   };
 };
 ACT.recvLotAll = (d, el) => { document.querySelectorAll('[id^="rv-lot"]').forEach((e) => { if (e.id !== 'rv-lot-all') e.value = el.value.toUpperCase(); }); return false; };
 ACT.recvSave = ({ no }) => {
   const p = po(no), r = S.recv;
   let missing = 0, shortM = 0, inM = 0;
-  const added = {};
+  const came = [];
   for (let i = 0; i < r.rolls.length; i++) {
     const x = r.rolls[i], here = val('rv-ok' + i), lot = String(val('rv-lot' + i)).toUpperCase(), m = numVal('rv-m' + i);
     if (!here) { missing++; continue; }
     if (!lot) { toast(t(`اكتب تشغيلة الطاقة ${i + 1}`, `Type the dye lot of roll ${i + 1}`)); return false; }
-    const f = fab(x.f), pre = f.rolls.length ? f.rolls[0].id.split('-')[0] : 'R', id = `${pre}-${String(Math.max(1000, ...FAB.flatMap((ff) => ff.rolls.map((q) => parseInt(q.id.split('-')[1], 10) || 0))) + 1 + i)}`;
-    f.rolls.unshift({ id, lot, m, left: m });
+    const f = fab(x.f);
+    came.push({ f: x.f, lot, m });
     shortM += Math.max(0, ROLL_M - m); inM += m;
-    added[x.f] = (added[x.f] || 0) + m;
     const line = p.lines.find((l) => l.f === x.f);
     if (line) f.cost = Math.round((line.price / ROLL_M) * 100) / 100;
   }
-  Object.entries(added).forEach(([f, m]) => MOVES.unshift({ d: 0, kind: 'in', f, roll: t('طاقات جديدة', 'new rolls'), m, ref: p.no, by: 'man' }));
-  r.acc.forEach((x, i) => { const a = ACC.find((q) => q.id === x.a); a.stock += numVal('rv-a' + i); });
+  emit('goods.in', { ref: p.no, rolls: came, acc: r.acc.map((x, i) => ({ a: x.a, qty: numVal('rv-a' + i) })) });
   const total = numVal('rv-total') || poTotal(p), their = val('rv-their') || '—';
   const bno = 'B-' + String(Math.max(...BILL.map((b) => parseInt(b.no.slice(2), 10))) + 1).padStart(4, '0');
   BILL.unshift({ no: bno, their, sup: p.sup, po: p.no, d: 0, total, pays: [], gap: Math.round((total - poTotal(p)) * 100) / 100, shortM: Math.round(shortM * 10) / 10 });
   p.st = missing ? 'part' : 'done'; p.eta = 0; p.bill = bno;
   if (missing) p.lines.forEach((l) => { if (l.f) l.rolls = l.rolls; });
   S.recv = null; S.sheet = hideMoney() ? null : { k: 'bill', no: bno }; S.fresh = true;
-  toast(t(`دخل المخزون ${metres(Math.round(inM * 10) / 10)}${missing ? `، وبقيت ${missing} طاقة لم تصل` : ''}. سُجّلت فاتورة المورد.`, `${metres(Math.round(inM * 10) / 10)} went into stock${missing ? `; ${missing} roll${missing === 1 ? '' : 's'} still to come` : ''}. The supplier’s invoice is logged.`));
+  toast(!on('stock') ? t('سُجّلت فاتورة المورد', 'The supplier’s invoice is recorded') : t(`دخل المخزون ${metres(Math.round(inM * 10) / 10)}${missing ? `، وبقيت ${missing} طاقة لم تصل` : ''}. سُجّلت فاتورة المورد.`, `${metres(Math.round(inM * 10) / 10)} went into stock${missing ? `; ${missing} roll${missing === 1 ? '' : 's'} still to come` : ''}. The supplier’s invoice is logged.`));
 };
 
 /* ---------- suppliers' invoices ---------- */
@@ -181,18 +180,18 @@ SHEETS.pay = ({ no }) => {
   const b = bill(no);
   return {
     title: t('دفعة لمورد', 'Pay a supplier'), sub: `${P(sup(b.sup).n)} · ${ltr(b.their)}`, center: true,
-    body: `<div class="form">${field(t('المبلغ', 'Amount'), input('pay-amt', billDue(b).toFixed(2), { dir: 'ltr', mode: 'decimal' }), t(`المتبقي ${money(billDue(b), 2)}`, `${money(billDue(b), 2)} left to pay`))}${field(t('من أين', 'From'), select('pay-how', BOX.map((x) => [x.id, `${P(x.n)} (${money(x.amt)})`]), 'bank'))}</div>`,
+    body: `<div class="form">${field(t('المبلغ', 'Amount'), input('pay-amt', billDue(b).toFixed(2), { dir: 'ltr', mode: 'decimal' }), t(`المتبقي ${money(billDue(b), 2)}`, `${money(billDue(b), 2)} left to pay`))}${field(t('من أين', 'From'), select('pay-how', BOX.map((x) => [x.id, on('books') ? `${P(x.n)} (${money(x.amt)})` : P(x.n)]), 'bank'))}</div>`,
     foot: btn(t('إلغاء', 'Cancel'), 'sheet', { k: 'bill', no }) + btn(t('سجّل الدفعة', 'Record the payment'), 'paySave', { no }, 'pri'),
   };
 };
 ACT.paySave = ({ no }) => {
-  const b = bill(no), amt = Math.min(billDue(b), numVal('pay-amt')), box = BOX.find((x) => x.id === val('pay-how'));
+  const b = bill(no), amt = Math.min(billDue(b), numVal('pay-amt')), box = BOX.find((x) => x.id === (val('pay-how') || 'bank'));
   if (amt <= 0) { toast(t('اكتب مبلغاً', 'Type an amount')); return false; }
-  if (amt > box.amt) { toast(t(`في ${P(box.n)} ${money(box.amt)} فقط`, `${P(box.n)} holds only ${money(box.amt)}`)); return false; }
+  if (!PORT.holds(box.id, amt)) { toast(t(`في ${P(box.n)} ${money(box.amt)} فقط`, `${P(box.n)} holds only ${money(box.amt)}`)); return false; }
   b.pays.push({ d: 0, amt, how: box.kind });
-  box.amt = Math.round((box.amt - amt) * 100) / 100;
+  emit('money.out', { box: box.id, amt });
   S.sheet = { k: 'bill', no }; S.fresh = true;
-  toast(t(`سُجّلت دفعة ${money(amt, 2)} وخرجت من ${P(box.n)}`, `${money(amt, 2)} paid from ${P(box.n)}`));
+  toast(on('books') ? t(`سُجّلت دفعة ${money(amt, 2)} وخرجت من ${P(box.n)}`, `${money(amt, 2)} paid from ${P(box.n)}`) : t(`سُجّلت دفعة ${money(amt, 2)}`, `${money(amt, 2)} paid`));
 };
 
 /* ---------- suppliers ---------- */

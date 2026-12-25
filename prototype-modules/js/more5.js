@@ -81,10 +81,10 @@ function reachMsgs() {
     ], { plain: true })) + `</div>` + (MSG.tops.length ? card(t('ما شحنته', 'What you bought'), table([t('متى', 'When'), [t('الرسائل', 'Messages'), 'n'], [t('المبلغ', 'Amount'), 'n']], MSG.tops.map((x) => [ltr(x.h), [num(x.n), 'n'], [money(x.amt, 2), 'n']]), { plain: true })) : '');
 }
 ACT.msgTop = ({ n }) => {
-  const q = Number(n), amt = Math.round(q * waSell() * 100) / 100, bank = BOX[2];
-  if (bank.amt < amt) { toast(t('رصيد البنك لا يكفي', 'Not enough in the bank')); return false; }
-  MSG.credit += q; MSG.tops.unshift({ n: q, amt, h: fmtT(new Date()) }); bank.amt = Math.round((bank.amt - amt) * 100) / 100;
-  EXP.unshift({ d: 0, n: [`رصيد رسائل واتساب، ${num(q)}`, `WhatsApp message credit, ${num(q)}`], amt, cat: 'ads', vat: true, how: 'bank' });
+  const q = Number(n), amt = Math.round(q * waSell() * 100) / 100;
+  if (!PORT.holds('bank', amt)) { toast(t('رصيد البنك لا يكفي', 'Not enough in the bank')); return false; }
+  MSG.credit += q; MSG.tops.unshift({ n: q, amt, h: fmtT(new Date()) });
+  emit('money.out', { box: 'bank', amt, exp: { n: [`رصيد رسائل واتساب، ${num(q)}`, `WhatsApp message credit, ${num(q)}`], cat: 'ads', vat: true } });
   toast(t(`شُحنت ${num(q)} رسالة بـ ${money(amt, 2)}، وسُجّلت مصروفاً`, `${num(q)} messages bought for ${money(amt, 2)}, recorded as an expense`));
 };
 addTab('reach', 'msgs', ['رصيد الرسائل', 'Message credit'], reachMsgs, () => (MSG.credit < 100 ? 1 : 0));

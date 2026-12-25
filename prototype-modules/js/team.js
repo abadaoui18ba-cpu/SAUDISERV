@@ -143,7 +143,7 @@ ACT.payOk = () => {
   onPayroll().forEach((s) => { const p = payOf(s), a = ADV.find((x) => x.s === s.id && x.left > 0); if (a && p.adv) a.paidNow = p.adv; });
   PAYRUN.st = 'ok'; PAYRUN.net = tot.net;
   ADV.forEach((a) => { if (a.paidNow) { a.left -= a.paidNow; a.paidNow = 0; } });
-  BOX[2].amt = Math.round((BOX[2].amt - tot.net) * 100) / 100;
+  emit('money.out', { box: 'bank', amt: tot.net });
   toast(t(`اعتُمد المسيّر: ${money(tot.net)} تخرج من البنك`, `Payroll approved: ${money(tot.net)} leaves the bank`));
 };
 SHEETS.slip = ({ id }) => {
@@ -179,10 +179,10 @@ ACT.advSave = () => {
   const s = staff(val('ad-s')), amt = numVal('ad-amt'), per = numVal('ad-per'), cap = Math.floor(payOf(s).gross * 0.1);
   if (amt <= 0 || per <= 0) { toast(t('اكتب المبلغ والقسط', 'Type the amount and the instalment')); return false; }
   if (per > cap) { toast(t(`القسط لا يتجاوز ${money(cap)} (10% من أجره) إلا بموافقته المكتوبة`, `The instalment is at most ${money(cap)} (10% of his pay) without his written consent`)); return false; }
-  if (amt > BOX[2].amt) { toast(t('رصيد البنك لا يكفي', 'The bank balance is not enough')); return false; }
+  if (!PORT.holds('bank', amt)) { toast(t('رصيد البنك لا يكفي', 'The bank balance is not enough')); return false; }
   const why = val('ad-why') || t('سلفة', 'Advance');
   ADV.push({ id: 'v' + (ADV.length + 1), s: s.id, amt, left: amt, per, d: 0, why: [why, why] });
-  BOX[2].amt -= amt; S.sheet = null; S.fresh = true;
+  emit('money.out', { box: 'bank', amt }); S.sheet = null; S.fresh = true;
   toast(t(`سُجّلت سلفة ${money(amt)} لـ ${P(s.n)}، تُسدَّد في ${Math.ceil(amt / per)} أشهر`, `${money(amt)} advance to ${P(s.n)} recorded, repaid over ${Math.ceil(amt / per)} months`));
 };
 
