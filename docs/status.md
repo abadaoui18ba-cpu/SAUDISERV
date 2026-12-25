@@ -36,14 +36,14 @@ The live server was updated by its owner by 24 December 2026 (version c76c006). 
 
 ## Stock
 
-The owner's request (25 December 2026), the second of the six sections. Decisions 405 to 426.
+The owner's request (25 December 2026), the second of the six sections. Decisions 405 to 430.
 
 **Works**
 - **The owner switches it on** in Setup, Sections. An empty shop is told the three things to do first: how much cloth a garment takes, its cloths, its rolls.
 - **Cloth by the roll and its dye lot**, taken in by the metre or the yard, numbered by itself, with a label to print whose code opens the roll's page. The list says what is in the shop, held, free, and how many thobes it still makes.
 - **An order holds its cloth.** The design finds its own cloth, or it is chosen as the order is taken: one of the shop's, the customer's own, or none. When there isn't enough it says so, and the order is taken all the same.
-- **The cutter sees which rolls to cut from**, on their screen and the workshop tablet; the printed sheet names the cloth. "Done" records the cut, or they name another roll. A cut nobody could tell is asked for; a wrong one is put right.
-- **A count** sets the shelf right under the name of who counted. Buttons and the rest come off with each thobe that is cut. Offcuts, waste, fast and slow cloth, and a log of every metre that nobody can change.
+- **The cutter sees which rolls to cut from**, on their screen and the workshop tablet; the printed sheet names the cloth. "Done" records the cut, or they name another roll. A cut nobody could tell is asked for, until somebody says it, a count has it, or nobody knows; a wrong one is put right. A piece the quality check sent back takes only the cloth cut again for it.
+- **A count** sets the shelf right under the name of who counted, in one go or roll by roll. Whatever was cut before it is in it, even when it is told afterwards. Cloth found on a roll written as finished goes back on it. Buttons and the rest come off with each thobe that is cut. Offcuts, waste, fast and slow cloth, and a log of every metre that nobody can change.
 - **The customer's own cloth**, with what went back to them. It is in the copy of their data, and its words go when they are deleted.
 - **Who sees what**: the owner everything; the cutter everything but amounts; the front desk the cloth and what is held.
 - **On the dashboard**: orders short of cloth, cloths and supplies running out, cuts to say.
@@ -56,12 +56,23 @@ The owner's request (25 December 2026), the second of the six sections. Decision
 - A price for sewing alone, when the customer brings the cloth: prices stay as they are.
 
 **Checked**
-- Lint and typecheck clean; unit tests: 66 files, 824 tests; database tests: 32 files, 488 tests, 32 of them new; browser tests: 172 (6 skipped), 4 of them new, on a computer and a phone, against a production build and the real worker.
+- Lint and typecheck clean; unit tests: 67 files, 839 tests; database tests: 32 files, 498 tests, 42 of them new; browser tests: 174 (6 skipped), 6 of them new, on a computer and a phone, against a production build and the real worker.
 - **The stock's pages with each of the eight roles**: "not found" for whoever may not open one. In what the cutter and the front desk receive, on these pages and the others they open, there is nothing of what the cloth cost.
-- Two people recording one cut at once, a form sent twice, a roll that changed while it was being counted; a stock that fails, with the order taken and the stage finished all the same.
+- Two people recording or putting right one cut at once, a form sent twice, a roll that changed while it was being counted; a stock that fails, with the order taken and the stage finished all the same.
 - The screens by eye, in Arabic and English, on a computer, a phone and the workshop tablet, the main ones in the dark theme too; the workshop sheet and the rolls' labels as they print.
-- **A very big shop** (the demo shop with 40 more cloths, 400 more rolls, 60,000 movements and 500 more waiting orders): its pages answered in 0.04 to 0.35 seconds, the middle of five tries. The slowest single answer, the dashboard's first, took 0.6.
+- **A very big shop** (the demo shop with 40 more cloths, 400 more rolls, 60,000 movements and 1,500 more orders: 500 waiting, 500 cut with no roll said, 500 sent back by the quality check): the stock's pages, an order's page and the dashboard answered in 0.03 to 0.39 seconds, the middle of five tries. The slowest single answer, the dashboard's first, took 0.5.
 - The update from the live version, in CI, on a machine of its own.
+
+**What a second review found, and fixed** before any of it reached the live site, each with a test:
+- A cut told, put right or taken back after a count took its cloth off twice, or gave back what the count had found gone (427).
+- A cut that reached the stock late was taken from the plan of that moment, which may name another roll by then (430).
+- A piece the quality check sent back held a second length, and took a second set of supplies (429).
+- An order was asked for its roll in the list and not on its own page, and nobody could end the question (428).
+- A roll written as finished couldn't be counted, though cloth can turn up on one.
+- An order cut from more than twelve rolls lost the thirteenth without a word.
+- Rolls sent twice, the second time under another cloth, came in twice.
+- A driver who opened an order, and whoever else assigns the workshop's work, were sent its cloth, against 415.
+- How long a cloth lasts was worked out from the shop's first day with the stock, and not the cloth's own.
 
 **Two faults of the orders found on the way, and fixed.** Both are in the live version until its next update:
 - A new order refused for one field put its deposit's payment method back to cash, so a deposit paid by card could be saved as cash, and the drawer's count come out wrong.
