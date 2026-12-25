@@ -5,12 +5,13 @@ import { Note } from '@/components/ui/Note';
 import { formatDate, formatMetres } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import { countList } from '@/server/modules/stock/counts';
+import { supplyList } from '@/server/modules/stock/supplies';
 import type { Viewer } from '@/server/permissions';
 import { ClothName, type TabProps } from './text';
 
 /** What to count: the cloths that have waited longest first, then the supplies. */
 export async function CountTab({ viewer, locale, t }: TabProps & { viewer: Viewer }) {
-  const cloths = await countList(viewer);
+  const [cloths, supplies] = await Promise.all([countList(viewer), supplyList(viewer)]);
   return (
     <>
       <Note tone="info">
@@ -36,8 +37,17 @@ export async function CountTab({ viewer, locale, t }: TabProps & { viewer: Viewe
           <p className="m-0 text-muted">{t('count.none')}</p>
         )}
       </Card>
-      <Card title={t('count.supplies')} actions={<ButtonLink href="/stock/count/supplies" size="sm" aria-label={t('count.supplies')}>{t('count.start')}</ButtonLink>}>
-        <p className="m-0 text-muted">{t('count.suppliesBody')}</p>
+      <Card
+        title={t('count.supplies')}
+        actions={
+          supplies.length ? (
+            <ButtonLink href="/stock/count/supplies" size="sm" aria-label={t('count.supplies')}>
+              {t('count.start')}
+            </ButtonLink>
+          ) : null
+        }
+      >
+        <p className="m-0 text-muted">{t(supplies.length ? 'count.suppliesBody' : 'supplies.empty')}</p>
       </Card>
     </>
   );
