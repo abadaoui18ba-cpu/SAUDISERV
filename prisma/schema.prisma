@@ -1623,7 +1623,7 @@ model Pack {
   extraPointOfSaleYear  Int?      @map("extra_point_of_sale_year")
   extraWorkshopMonth    Int?      @map("extra_workshop_month")
   extraWorkshopYear     Int?      @map("extra_workshop_year")
-  /// The modules it gives (src/domain/modules): none until one is built
+  /// The modules it gives (src/domain/modules), ticked in the console: not those of every plan (decision 420)
   modules               String[]  @default([])
   /// On the shops' subscription page; otherwise only Khayt's team gives it
   shown                 Boolean   @default(true)

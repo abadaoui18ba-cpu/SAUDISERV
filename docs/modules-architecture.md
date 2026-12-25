@@ -1,6 +1,6 @@
 # The business sections as modules
 
-How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392) and e-invoicing (393 to 404) are built in the app; the other five are not, and each is the owner's decision.
+How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404) and the stock (405 to 426) are built in the app; the other four are not, and each is the owner's decision.
 
 ## The rules
 
@@ -16,7 +16,7 @@ How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`
 | Off | The others |
 | --- | --- |
 | E-invoicing | Invoices are issued as before, and not sent. By law a shop registered for VAT must have it once its date has come. |
-| Stock | Orders are taken without checking the cloth; cost comes from the order's metres and the listed price; receiving goods records only the invoice. On return it asks for a count. |
+| Stock | Orders are taken without a word about the cloth; cost comes from the order's metres and the listed price; receiving goods records only the invoice. On return it says which orders were cut meanwhile, until a count. |
 | Purchasing | Stock takes rolls in directly; the owner types the quarter's suppliers' invoices for the VAT return. |
 | Accounts | Payroll and purchasing don't check a balance. Money movements wait, and enter the accounts when they are switched on. |
 | People | The accounts ask for two figures: the month's wages, and what making a thobe costs. |
@@ -26,31 +26,38 @@ How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`
 
 | Event | Taken by | If that one is off |
 | --- | --- | --- |
-| An order was taken | stock, e-invoicing | nothing to do |
-| An order was cut | stock | stock asks for a count later |
+| An invoice was issued | e-invoicing | kept until it is on |
+| An order was cut | stock | the stock says so later, and asks for a count |
 | A worker finished a stage | people | nothing: the workshop screen keeps the pieces |
 | Money came in / went out | accounts | kept until it is on |
-| The count came up short | accounts | kept until it is on |
+| A count set a roll right, or a roll was written off | accounts | kept until it is on |
 | Goods arrived | stock | stock asks for a count later |
+
+An order taken or cancelled tells the stock nothing: what is held follows from the open orders themselves (decision 409), and the cloth is chosen in the order form, through the stock's port.
 
 ## In the app
 
 | Part | Where |
 | --- | --- |
 | The six names, what a plan gives, which events each takes, whose events wait | `src/domain/modules/index.ts` |
-| The modules that are built (e-invoicing), each by its port | `src/server/modules/registry.ts` |
+| The modules that are built (e-invoicing, stock), each by its port | `src/server/modules/registry.ts` |
 | Is it on; switching; asking another module | `src/server/modules/gate.ts`: `moduleStates()`, `assertModule()`, `switchModule()`, `portOf()` |
+| The base asking a module inside its own work | `askModule()`: when the module fails, only its own part is undone, and the order is taken or the stage finished all the same |
+| Where a module's pages start, and for whom | `MODULE_HOME` in `src/domain/modules/index.ts`: the menu shows the ones that work |
+| Which sections a plan gives | ticked in the console's plan form: `plannedModules()`, `packs.modules`; those of every plan are `EVERY_PLAN` |
 | Pages | `requireModule()` in `src/server/viewer.ts` |
 | Saying what happened | `emit()` in `src/server/modules/events.ts` |
 | Handing it over, in the worker | `src/server/modules/delivery.ts` |
 | Work of a module's own outside a transaction, such as calling ZATCA | a port's `work()`, asked for with `queueWork()`, run by `doWork()`; `sweep()` finds each hour what was lost |
-| What a module adds to the base's screens | a port's `papers()` (an invoice's printed copy), `attention()` (the dashboard's suggestions) |
+| What a module adds to the base's screens | a port's `papers()` (an invoice's printed copy), `attention()` (the dashboard's suggestions); the stock's `clothOffers()` and `readCloth()` (the order form), `clothOf()` (the order's page, its workshop sheet, the cutter's card) and `cutterDone()` (what the cutter says with "Done") |
 | The owner's switches | Setup, Sections: `/settings/sections` |
 | E-invoicing | `src/domain/modules/einv`, `src/server/modules/einv`, `/e-invoicing`; tables `einv_units`, `einv_invoices`, `einv_documents`, `einv_answers` |
+| Stock | `src/domain/modules/stock`, `src/server/modules/stock`, `src/components/modules/stock`, `/stock`; tables `stock_cloths`, `stock_rolls`, `stock_moves`, `stock_items`, `stock_needs`, `stock_supplies`, `stock_supply_moves` |
+| A customer's copy of their data, and their deletion | a port's `keptAbout()` and `forget()`, asked of every section, on or off (decision 426) |
 | Tables | `tenant_modules`, `shop_events`, `event_takes`; `packs.modules`, `tenants.pack_modules` |
-| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none), `tests/db/einv.db.test.ts` |
+| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none), `tests/db/einv.db.test.ts`, `tests/db/stock.db.test.ts`; `e2e/einv.spec.ts`, `e2e/stock.spec.ts` |
 
-The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece.stage_done`, `payment.recorded`, `invoice.issued`. An order was cut is `piece.stage_done` at the stage `cut`; money in and out are both `payment.recorded`, by the sign of the amount. A short count and goods arriving come with the modules that say them.
+The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece.stage_done`, `payment.recorded`, `invoice.issued`, and the stock's own `stock.adjusted`. An order was cut is `piece.stage_done` at the stage `cut`; money in and out are both `payment.recorded`, by the sign of the amount; a count and a write-off are both `stock.adjusted`. Goods arriving come with the purchasing.
 
 ## Adding a module
 
@@ -58,5 +65,6 @@ The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece
 2. `src/server/modules/<name>/port.ts` exports its port: `take()` for the events it takes, and what other modules may ask. Add it to `PORTS`.
 3. Every page and action starts with `requireModule('<name>')` beside its permission check, and every service with `assertModule(tx, '<name>')`.
 4. The menu, links and dashboard show it only when `moduleStates()` says it is running.
-5. With the first module that isn't in every plan: the plan's modules in the console's plan form (e-invoicing is in every plan, `EVERY_PLAN`).
-6. Run its flow with every other module off, and with every one on.
+5. The console's plan form offers it by itself once it is in `PORTS`, unless it is in `EVERY_PLAN`. Its name is `activity.modules.<name>` and its line `sections.about.<name>` in both languages.
+6. When it writes something about a customer: `keptAbout()` gives it for the copy of their data, `forget()` takes it out when they are deleted, and its entries in the activity log never have it (decision 426).
+7. Run its flow with every other module off, and with every one on.
