@@ -4,10 +4,11 @@ import { createCustomer, expectNoSidewaysScroll, expectPdf, saveFirstMeasures, s
 import { expect, test } from './support/test';
 
 /**
- * The stock (decisions 405 to 426) in a new shop: the owner switches the section on and types what a
+ * The stock (decisions 405 to 430) in a new shop: the owner switches the section on and types what a
  * garment takes, the cloths and the rolls; an order holds its cloth, the workshop tablet's cutter cuts
  * it from the roll shown, and a count sets the shelf right. Then the front desk takes an order made
- * from the customer's own cloth, and gives back what is left of it.
+ * from the customer's own cloth, and gives back what is left of it. Last, two orders are cut from rolls
+ * that nobody said, and a count finds cloth on a roll written as finished.
  */
 
 /** A number or a name as the app puts it in a sentence: isolated from the words around it. */
@@ -276,4 +277,101 @@ test('an order made from the customer’s own cloth: written as it is taken, nev
   await desk.goto('/stock?tab=own');
   await expect(line(desk, `A-${number}`)).toContainText('أُعيد الباقي: 0.7 م');
   await counter.close();
+});
+
+test('a cut that nobody said is asked for on the order’s own page: it is let go, or told after a count, which stays as it was measured', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const owner = testMobile(info.workerIndex);
+  await signUpNewShop(page, owner, { nameAr: 'محل القص الناقص', nameEn: 'Untold Cut Shop', owner: 'المالك' });
+  const shopId = await shopOf(owner.e164);
+  const abaya = await addAbaya(shopId);
+  // The stock on, and a cloth of which no roll was typed yet.
+  const { rows } = await asOwner(async (c) => {
+    await c.query(`INSERT INTO tenant_modules (id, tenant_id, module, on_at) VALUES (gen_random_uuid(), $1, 'stock', now())`, [shopId]);
+    await c.query(`INSERT INTO stock_needs (tenant_id, garment_type_id, cm) VALUES ($1, $2, 300)`, [shopId, abaya]);
+    return c.query<{ id: string }>(`INSERT INTO stock_cloths (id, tenant_id, name_ar, updated_at) VALUES (gen_random_uuid(), $1, 'كريب أسود', now()) RETURNING id`, [shopId]);
+  });
+  const cloth = rows[0]!.id;
+  const card = (title: string) => page.locator('section').filter({ has: page.getByRole('heading', { name: title, exact: true }) }).last();
+
+  // Two orders are cut all the same, finished on the board where nobody sees the rolls.
+  const cutNumbers: string[] = [];
+  for (const first of ['سلطان', 'ماجد']) {
+    const form = await openAbayaForm(page, info.workerIndex, first);
+    await form.getByLabel('القماش').selectOption({ label: 'كريب أسود · المتاح 0 م' });
+    await form.getByRole('button', { name: 'إنشاء الطلب' }).click();
+    const number = await orderTaken(page);
+    await sendToCutting(page, number);
+    await page.getByRole('button', { name: 'إنهاء القص' }).click();
+    await expect(page.getByText(`انتقل ${iso(`A-${number}`)} إلى الخياطة.`)).toBeVisible();
+    cutNumbers.push(number);
+  }
+  const [told = '', gone = ''] = cutNumbers;
+  // The worker hands the finished cuts to the stock.
+  await expect(async () => {
+    await page.goto('/stock?tab=cut');
+    for (const n of cutNumbers) await expect(page.getByRole('link', { name: `حدّد الطاقة: A-${n}` })).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 30_000 });
+  await expectNoSidewaysScroll(page);
+
+  // Nobody knows the roll of one of them: it isn't asked for any more.
+  await page.getByRole('link', { name: `حدّد الطاقة: A-${gone}` }).click();
+  await expect(page.getByText('قُصّ ولم تُحدَّد طاقته')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'سجّل القص', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'أوقف السؤال' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'لن يُسأل عن طاقة هذه القطعة بعد الآن.' })).toBeVisible();
+  await expect(page.getByText('لم يُسجَّل من أي طاقة قُصّت هذه القطعة أول مرة.')).toBeVisible();
+  await expectNoSidewaysScroll(page);
+
+  // The roll is typed as it came, 10 m, and measured: the 3 m of the other order are gone from it already.
+  await page.goto(`/stock/rolls/new?cloth=${cloth}`);
+  await page.getByLabel('الطول').fill('10');
+  await page.getByRole('button', { name: 'أدخل الطاقة' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'دخلت' })).toBeVisible();
+  await page.getByRole('link', { name: 'اجرد', exact: true }).click();
+  await expect(page.getByText('طلب قُصّ ولم تُحدَّد طاقته')).toBeVisible();
+  await page.getByLabel('المقاس على الطاقة 1، بالمتر').fill('7');
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: 'اعتمد الجرد' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'حُفظ الجرد: الفرق' })).toContainText('−3 م');
+
+  // Somebody remembers: the order gets its roll, and the roll keeps what was measured.
+  await page.goto(`/stock/orders/${told}`);
+  const record = card('سجّل القص');
+  await expect(record).toContainText('والطاقة التي قيست بعد القص يبقى المكتوب عليها كما قيس.');
+  await record.getByLabel('الطاقة').selectOption({ label: 'الطاقة 1 · عليها 7 م' });
+  await record.getByLabel('الأمتار').fill('30');
+  await record.getByRole('button', { name: 'سجّل القص' }).click();
+  await expect(record.getByText('لم يكن على الطاقة 1 أكثر من')).toBeVisible();
+  await record.getByLabel('الأمتار').fill('3');
+  await record.getByRole('button', { name: 'سجّل القص' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'سُجّل القص.' })).toBeVisible();
+  await expect(page.getByRole('definition').filter({ hasText: 'من الطاقة 1' })).toContainText('3 م');
+  await expectNoSidewaysScroll(page);
+  await page.goto('/stock/rolls/1');
+  await expect(page.getByText('الباقي عليها').locator('xpath=following-sibling::b')).toHaveText('7 م');
+
+  // Written off as finished, though there is cloth on it: its own page takes what was measured.
+  await page.getByLabel('السبب').selectOption({ label: 'فضلة لا تكفي' });
+  await page.getByRole('button', { name: 'أخرجه' }).click();
+  await expect(page.getByText('انتهت هذه الطاقة.')).toBeVisible();
+  const found = card('هل بقي عليها قماش؟');
+  await found.getByRole('button', { name: 'احفظ ما عليها' }).click();
+  await expect(found.getByLabel('المقاس على الطاقة 1، بالمتر')).toHaveAccessibleDescription(/اكتب الأمتار، مثل 22\.5\./);
+  await found.getByLabel('المقاس على الطاقة 1، بالمتر').fill('1.5');
+  await expectNoSidewaysScroll(page);
+  await found.getByRole('button', { name: 'احفظ ما عليها' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'حُفظ الجرد: الفرق' })).toContainText('1.5 م');
+  // And in the count of the whole cloth, the finished rolls are folded under the others.
+  await page.goto('/stock/rolls/1');
+  await page.getByLabel('السبب').selectOption({ label: 'فضلة لا تكفي' });
+  await page.getByRole('button', { name: 'أخرجه' }).click();
+  await expect(page.getByText('انتهت هذه الطاقة.')).toBeVisible();
+  await page.goto(`/stock/count/${cloth}`);
+  await expect(page.getByText('المكتوب أنه لم يبقَ من هذا القماش شيء.')).toBeVisible();
+  await page.getByText('طاقات مكتوب أنها انتهت (1)').click();
+  await page.getByLabel('المقاس على الطاقة 1، بالمتر').fill('0.8');
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: 'اعتمد الجرد' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'حُفظ الجرد: الفرق' })).toContainText('0.8 م');
 });
