@@ -6,6 +6,8 @@ const day = (n: number) => new Date(Date.UTC(2027, 0, n));
 describe('how fast a cloth goes', () => {
   it('is said by its last cut and by its part of all that is cut', () => {
     expect([paceOf(2, 0.4), paceOf(2, 0.1), paceOf(15, 0.1), paceOf(31, 0.4), paceOf(20, 0.4)]).toEqual(['fast', 'usual', 'slow', 'still', 'fast']);
+    // Never cut: new for as long as nobody could call it slow.
+    expect([paceOf(2, 0, false), paceOf(15, 0, false), paceOf(31, 0, false)]).toEqual(['new', 'slow', 'still']);
   });
 
   it('gives the weeks that are left, once there are two weeks to go by', () => {

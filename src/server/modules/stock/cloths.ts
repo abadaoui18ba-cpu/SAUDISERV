@@ -289,6 +289,16 @@ export async function clothFields(viewer: Viewer, id: string): Promise<(ClothInp
 
 /* ---------- rolls ---------- */
 
+/** The cloths that rolls can be taken in for: those on offer, by name. `roll`: a roll's usual length, metres as typed. */
+export async function clothChoices(viewer: Viewer): Promise<{ id: string; nameAr: string; nameEn: string | null; roll: string }[]> {
+  assertKeepsStock(viewer);
+  return withTenant(viewer.tenantId, async (tx) => {
+    await assertModule(tx, 'stock');
+    const cloths = await tx.stockCloth.findMany({ where: { active: true }, orderBy: [{ nameAr: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true, rollCm: true } });
+    return cloths.map((c) => ({ id: c.id, nameAr: c.nameAr, nameEn: c.nameEn, roll: c.rollCm === null ? '' : metresInput(c.rollCm) }));
+  });
+}
+
 export interface RollInput {
   length: string;
   lot: string;
@@ -374,6 +384,29 @@ export async function rollPage(viewer: Viewer, number: number): Promise<RollPage
       clothId: r.clothId, nameAr: r.cloth.nameAr, nameEn: r.cloth.nameEn, studio: studioOf(r.cloth), inOn: riyadhDay(r.createdAt),
       moves: r.moves.map((m) => ({ id: m.id, kind: m.kind, cm: m.cm, at: m.at, reason: m.reason, orderNumber: m.item?.order.number ?? null, staffAr: m.staff?.nameAr ?? null, staffEn: m.staff?.nameEn ?? null })),
     };
+  });
+}
+
+export interface RollLabel {
+  number: number;
+  lot: string | null;
+  lengthCm: number;
+  inOn: Day;
+  nameAr: string;
+  nameEn: string | null;
+  origin: string | null;
+}
+
+/** What goes on the labels of these rolls, by their number: never what they cost. */
+export async function rollLabels(viewer: Viewer, numbers: readonly number[]): Promise<RollLabel[]> {
+  assertKeepsStock(viewer);
+  return withTenant(viewer.tenantId, async (tx) => {
+    await assertModule(tx, 'stock');
+    const rolls = await tx.stockRoll.findMany({
+      where: { number: { in: numbers.slice(0, ROLLS_AT_ONCE) } }, orderBy: { number: 'asc' },
+      select: { number: true, lot: true, lengthCm: true, createdAt: true, cloth: { select: { nameAr: true, nameEn: true, origin: true } } },
+    });
+    return rolls.map(({ cloth, createdAt, ...r }) => ({ ...r, ...cloth, inOn: riyadhDay(createdAt) }));
   });
 }
 

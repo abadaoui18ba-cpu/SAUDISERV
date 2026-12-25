@@ -49,6 +49,8 @@ export interface Piece {
   who: string;
   /** What one takes: typed for this order, else the garment's. Null while the shop typed neither: the stock then says nothing of it (decision 407) */
   pieceCm: number | null;
+  /** The garment's own figure, whatever was typed for this order */
+  usualCm: number | null;
   source: ItemSource;
   row: ItemRow;
 }
@@ -112,6 +114,7 @@ export async function loadNeeds(tx: TenantDb): Promise<{ needs: Map<string, Need
 function pieceOf(row: PieceRow, needs: Map<string, Need>, offered: readonly Matching[]): Piece {
   const snap = parseItemSnapshot(row.snapshot);
   const { order } = row;
+  const usualCm = pieceCm(needs.get(row.garmentTypeId), snap?.measurements?.mm.length ?? null);
   return {
     itemId: row.id,
     orderId: order.id,
@@ -125,7 +128,8 @@ function pieceOf(row: PieceRow, needs: Map<string, Need>, offered: readonly Matc
     nameAr: snap?.garment.nameAr ?? row.garmentType.nameAr,
     nameEn: snap ? snap.garment.nameEn : row.garmentType.nameEn,
     who: order.profile.relation === 'self' ? order.customer.name : order.profile.name,
-    pieceCm: row.stockItem?.pieceCm ?? pieceCm(needs.get(row.garmentTypeId), snap?.measurements?.mm.length ?? null),
+    pieceCm: row.stockItem?.pieceCm ?? usualCm,
+    usualCm,
     source: sourceOf(row.stockItem, matchesOf(snap?.kind === 'design' ? snap.spec : null, offered)),
     row: row.stockItem,
   };

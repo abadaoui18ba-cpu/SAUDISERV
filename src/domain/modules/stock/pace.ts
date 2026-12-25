@@ -9,14 +9,18 @@ export const SLOW_DAYS = 14;
 export const STILL_DAYS = 30;
 export const FAST_SHARE = 0.15;
 
-export const PACES = ['fast', 'usual', 'slow', 'still'] as const;
+export const PACES = ['new', 'fast', 'usual', 'slow', 'still'] as const;
 export type Pace = (typeof PACES)[number];
 
-/** `idleDays`: since its last cut, or since its first roll came when it was never cut. `share`: its part of the metres cut lately, 0 to 1. */
-export function paceOf(idleDays: number, share: number): Pace {
+/**
+ * `idleDays`: since its last cut, or since its first roll came when it was never cut (`everCut`).
+ * `share`: its part of the metres cut lately, 0 to 1.
+ */
+export function paceOf(idleDays: number, share: number, everCut = true): Pace {
   if (idleDays > STILL_DAYS) return 'still';
   if (share > FAST_SHARE) return 'fast';
-  return idleDays > SLOW_DAYS ? 'slow' : 'usual';
+  if (idleDays > SLOW_DAYS) return 'slow';
+  return everCut ? 'usual' : 'new';
 }
 
 /** The days looked back on for a cloth's pace, and the least of them it takes to say how long it lasts. */

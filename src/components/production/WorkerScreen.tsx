@@ -269,7 +269,8 @@ function Actions({
   const take = !c.mine && c.canTake;
   if (!done && !take && !c.canReportProblem) return null;
   return (
-    <div className="flex flex-wrap items-start gap-2">
+    // In one line with the button under the cutter's roll, until the problem is being typed.
+    <div className="flex flex-wrap items-end gap-2 has-[[data-problem][open]]:items-start">
       {done && c.next ? (
         <PieceForm itemId={c.itemId} from={c.stage} change="next" className="flex min-w-0 flex-col items-start gap-2">
           {c.cloth ? <CutRoll cloth={c.cloth} locale={locale} t={t} /> : null}
@@ -286,7 +287,7 @@ function Actions({
         </PieceForm>
       ) : null}
       {c.canReportProblem ? (
-        <details className="group min-w-0 flex-[1_1_220px]">
+        <details data-problem="" className="group min-w-0 flex-[1_1_220px]">
           <summary className="inline-flex min-h-[42px] cursor-pointer list-none items-center gap-1.5 rounded-full border border-line bg-surface px-[18px] font-semibold text-ink hover:bg-surface-2 max-wide:min-h-11 [&::-webkit-details-marker]:hidden">
             <Icon name="alert" size={16} />
             {t('station.problemOpen')}

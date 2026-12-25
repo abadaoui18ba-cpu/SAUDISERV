@@ -57,7 +57,7 @@ export function moduleState(built: boolean, inPlan: boolean, on: boolean): Modul
 
 /**
  * Where a module's own pages start, and who opens them: for the menu and the links to them. Its services
- * have their own rules, and check them whatever a page shows (tests/static/modules.test.ts compares).
+ * have their own rules, and check them whatever a page shows (tests/db/stock.db.test.ts compares).
  */
 export const MODULE_HOME: Partial<Record<ModuleName, { href: string; roles: readonly Role[] }>> = {
   einv: { href: '/e-invoicing', roles: ['owner'] },

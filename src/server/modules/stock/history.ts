@@ -78,7 +78,7 @@ export async function paceList(viewer: Viewer, now: Date = new Date()): Promise<
       const priced = c.rolls.filter((r) => r.price !== null);
       return {
         id: c.id, nameAr: c.nameAr, nameEn: c.nameEn, studio: c.studio, leftCm: c.standing.leftCm, cutCm, share, lastCut: last, idleDays,
-        weeks: weeksLeft(c.standing.freeCm, cutCm, pace.days), pace: paceOf(idleDays, share),
+        weeks: weeksLeft(c.standing.freeCm, cutCm, pace.days), pace: paceOf(idleDays, share, last !== null),
         worth: priced.reduce((sum, r) => sum + Math.round(((r.price ?? 0) * r.cm) / r.lengthCm), 0), unpriced: c.rolls.length - priced.length,
       };
     });

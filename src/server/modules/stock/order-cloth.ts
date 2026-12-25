@@ -145,6 +145,8 @@ export interface OrderPiece {
   pieceCm: number | null;
   /** Typed for this order alone */
   ownPieceCm: number | null;
+  /** The shop's own figure for such a garment */
+  usualCm: number | null;
   /** The cloth it is made from while it isn't cut, or was cut from */
   clothId: string | null;
   /** Not cut yet: its cloth can still be changed */
@@ -175,7 +177,7 @@ export async function orderClothPage(viewer: Viewer, number: number): Promise<Or
         const early = !!p.row?.cutAt && (p.cancelled || p.stage === 'new' || p.stage === 'cut');
         return {
           itemId: p.itemId, number: p.number, nameAr: p.nameAr, nameEn: p.nameEn, who: p.who, quantity: p.quantity, promisedOn: p.promisedOn, cancelled: p.cancelled,
-          facts: factsOf(p, shelf, cut), pieceCm: p.pieceCm, ownPieceCm: p.row?.pieceCm ?? null,
+          facts: factsOf(p, shelf, cut), pieceCm: p.pieceCm, ownPieceCm: p.row?.pieceCm ?? null, usualCm: p.usualCm,
           clothId: cut[0]?.clothId ?? (p.source.kind === 'cloth' ? p.source.clothId : null), open: waits(p), early: early && cut.length > 0,
         };
       }),
