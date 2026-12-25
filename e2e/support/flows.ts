@@ -253,6 +253,8 @@ export async function expectPdf(page: Page, link: Locator): Promise<string> {
   const response = await page.request.get((await link.getAttribute('href'))!);
   expect(response.status()).toBe(200);
   expect(response.headers()['content-type']).toBe('application/pdf');
+  // The pages' policy would stop the browser's own viewer.
+  expect(response.headers()['content-security-policy']).toBeUndefined();
   const pdf = (await response.body()).toString('latin1');
   expect(pdf.startsWith('%PDF-')).toBe(true);
   return pdf;

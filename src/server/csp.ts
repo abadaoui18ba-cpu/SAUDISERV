@@ -32,8 +32,9 @@ export function newNonce(): string {
 /**
  * The printed documents (PDF), which the browser's own viewer shows: they run no script, so they
  * get no page policy. Their routes: src/app/(shop)/invoices/[number], src/app/(shop)/orders/[number]/
- * tag, sheet and receipt, and src/app/r/[token]/[document] (with the shop's logo next to them).
+ * tag, sheet and receipt, src/app/(shop)/stock/labels, and src/app/r/[token]/[document] (with the shop's
+ * logo next to them). A new one is added here (tests/static/printed.test.ts).
  */
-const PRINTED = /^\/(?:invoices\/[^/]+|orders\/[^/]+\/(?:tag|sheet|receipt)|r\/[^/]+\/[^/]+)$/;
+const PRINTED = /^\/(?:invoices\/[^/]+|orders\/[^/]+\/(?:tag|sheet|receipt)|stock\/labels|r\/[^/]+\/[^/]+)$/;
 
 export const isPrintedDocument = (pathname: string) => PRINTED.test(pathname);
