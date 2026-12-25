@@ -293,12 +293,10 @@ const TPL = [
   { id: 'ready', n: ['طلبك ينتظرك', 'Your order is waiting'], seg: 'ready', text: ['{name}، طلبك جاهز في {shop} منذ 3 أيام. نسعد بزيارتك، أو نوصله لك.', '{name}, your order has been ready at {shop} for 3 days. Come by, or we can deliver it.'], cta: ['اطلب التوصيل', 'Ask for delivery'] },
 ];
 const tpl = (id) => TPL.find((x) => x.id === id);
-const WA_RATE = 0.21;
-const WA_RATE_SERVICE = 0.04;
 /* campaigns already sent */
 const CAMP = [
-  { id: 'k2', n: ['شتوي هذا العام', 'This year’s winter cloth'], seg: 'winter', d: -9, sent: 81, got: 79, read: 64, tap: 31, orders: 14, sales: 9870, cost: 98.9, stop: 1 },
-  { id: 'k1', n: ['العودة للمدارس', 'Back to school'], seg: 'kids', d: -128, sent: 109, got: 104, read: 88, tap: 47, orders: 39, sales: 13260, cost: 26.3, stop: 2 },
+  { id: 'k2', n: ['شتوي هذا العام', 'This year’s winter cloth'], seg: 'winter', d: -9, sent: 81, got: 79, read: 64, tap: 31, orders: 14, sales: 9870, cost: 28.35, stop: 1 },
+  { id: 'k1', n: ['العودة للمدارس', 'Back to school'], seg: 'kids', d: -128, sent: 109, got: 104, read: 88, tap: 47, orders: 39, sales: 13260, cost: 38.15, stop: 2 },
 ];
 /* messages Khayt sends by itself once the owner switches them on */
 const AUTO = [

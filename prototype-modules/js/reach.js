@@ -80,21 +80,21 @@ ACT.campNew = ({ seg: sg }) => { const g = sg || 'eid'; S.camp = { seg: g, tpl: 
 ACT.campSeg = () => { S.camp.seg = val('cp-seg'); const x = TPL.find((y) => y.seg === S.camp.seg); if (x) S.camp.tpl = x.id; S.fresh = true; return true; };
 ACT.campTpl = () => { S.camp.tpl = val('cp-tpl'); S.fresh = true; return true; };
 SHEETS.camp = () => {
-  const c = S.camp || (S.camp = { seg: 'eid', tpl: 'eid' }), g = seg0(c.seg), x = tpl(c.tpl), rate = g.service ? WA_RATE_SERVICE : WA_RATE, cost = g.ok * rate, quiet = quietNow() && !g.service;
+  const c = S.camp || (S.camp = { seg: 'eid', tpl: 'eid' }), g = seg0(c.seg), x = tpl(c.tpl), rate = g.service ? 0 : waSell(), cost = g.ok * rate, quiet = quietNow() && !g.service;
   const person = SEG_PEOPLE[c.seg][0], msg = fill(P(x.text), t(person[0], person[1]).split(' (')[0].split(' ')[0]);
   return {
     title: t('حملة جديدة', 'New campaign'), sub: t('رسالة واتساب من رقم المحل', 'A WhatsApp message from the shop’s number'), wide: true,
     body: `<div class="grid2"><div class="col"><div class="form">${field(t('إلى', 'To'), select('cp-seg', SEGS.map((s) => [s.id, `${P(s.n)} (${num(s.ok)})`]), c.seg, 'campSeg'))}${field(t('الرسالة', 'Message'), select('cp-tpl', TPL.map((s) => [s.id, P(s.n)]), c.tpl, 'campTpl'))}</div>` +
-      dl([[t('في المجموعة', 'In the group'), num(g.n2)], [t('لم يوافقوا على العروض', 'Did not agree to offers'), g.service ? '—' : signed(-1, num(g.n2 - g.ok))], [t('تصلهم الرسالة', 'Will get the message'), `<b>${num(g.ok)}</b>`], [t(`سعر الرسالة (${g.service ? t('خدمة', 'service') : t('تسويق', 'marketing')})`, `Price a message (${g.service ? 'service' : 'marketing'})`), money(rate, 2)], [t('كلفة الحملة تقريباً', 'Campaign cost, about'), money(cost, 2), 'total']]) +
+      dl([[t('في المجموعة', 'In the group'), num(g.n2)], [t('لم يوافقوا على العروض', 'Did not agree to offers'), g.service ? '—' : signed(-1, num(g.n2 - g.ok))], [t('تصلهم الرسالة', 'Will get the message'), `<b>${num(g.ok)}</b>`], [t(`سعر الرسالة (${g.service ? t('خدمة', 'service') : t('تسويق', 'marketing')})`, `Price a message (${g.service ? 'service' : 'marketing'})`), money(rate, 2)], [t('كلفة الحملة', 'Campaign cost'), money(cost, 2), 'total'], g.service ? null : [t('رصيدك', 'Your credit'), `<span class="${MSG.credit < g.ok ? 'bad' : ''}">${t(`${num(MSG.credit)} رسالة`, `${num(MSG.credit)} messages`)}</span>`]]) +
       (quiet ? note('late', t('الوقت الآن خارج ساعات الإرسال', 'It is outside sending hours now'), t('الرسائل الدعائية لا تُرسل بين 10 مساءً و8 صباحاً. سترسل الحملة غداً 8:00 صباحاً.', 'Promotional messages are not sent between 10 pm and 8 am. The campaign will go tomorrow at 8:00 am.')) : `<p class="muted small">${t('الرسائل الدعائية لا تُرسل بين 10 مساءً و8 صباحاً، ولا في وقت صلاة الجمعة.', 'Promotional messages are not sent between 10 pm and 8 am, nor during Friday prayer.')}</p>`) +
-      `<p class="muted small">${t('السعر تقديري من أسعار واتساب المنشورة للسعودية، ويُراجع عند ربط المزوّد. نص الرسالة يعتمده واتساب مرة قبل أول استخدام.', 'The price is an estimate from WhatsApp’s published Saudi rates, checked again when a provider is connected. WhatsApp approves the wording once before first use.')}</p></div>` +
+      `<p class="muted small">${t('تُخصم من رصيد الحملات. رسالة الخدمة ضمن الباقة. نص الرسالة يعتمده واتساب مرة قبل أول استخدام.', 'Taken from the campaign credit. A service message is in the plan. WhatsApp approves the wording once before first use.')}</p></div>` +
       `<div class="col"><div class="wa-wall"><div class="wa-msg" dir="${S.lang === 'ar' ? 'rtl' : 'ltr'}"><b>${P(SHOP.n)}</b><br>${esc(msg)}<span class="wa-btn">${P(x.cta)}</span>${g.service ? '' : `<span class="wa-btn">${t('إيقاف الرسائل', 'Stop messages')}</span>`}<time>${quiet ? '08:00' : fmtT(new Date())}</time></div></div><p class="muted small">${t(`كما تصل ${t(person[0], person[1])}. الاسم يتغير لكل عميل.`, `As ${person[1]} gets it. The name changes for each customer.`)}</p></div></div>`,
     foot: btn(t('إلغاء', 'Cancel'), 'close') + btn(quiet ? t(`جدولها لـ 8:00 صباحاً`, 'Schedule for 8:00 am') : t(`أرسل إلى ${num(g.ok)}`, `Send to ${num(g.ok)}`), 'campSend', {}, 'pri', 'send'),
   };
 };
 ACT.campSend = () => {
   const c = S.camp, g = seg0(c.seg), x = tpl(c.tpl), quiet = quietNow() && !g.service;
-  CAMP.unshift({ id: 'k' + (CAMP.length + 1), n: x.n, seg: c.seg, d: quiet ? 1 : 0, sent: g.ok, cost: Math.round(g.ok * (g.service ? WA_RATE_SERVICE : WA_RATE) * 100) / 100, fresh: true, wait: quiet });
+  CAMP.unshift({ id: 'k' + (CAMP.length + 1), n: x.n, seg: c.seg, d: quiet ? 1 : 0, sent: g.ok, cost: Math.round(g.ok * (g.service ? 0 : waSell()) * 100) / 100, fresh: true, wait: quiet });
   S.sheet = null; S.camp = null; S.tab.reach = 'camps'; S.fresh = true;
   toast(quiet ? t('جُدولت الحملة لـ 8:00 صباحاً', 'Campaign scheduled for 8:00 am') : t(`في المنتج تخرج الآن ${num(g.ok)} رسالة. هذا نموذج: لم يُرسل شيء.`, `In the product ${num(g.ok)} messages go out now. This is a prototype: nothing was sent.`));
 };

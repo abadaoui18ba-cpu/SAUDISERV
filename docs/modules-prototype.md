@@ -26,6 +26,8 @@ The owner approved the three plans and their split on 25 December 2026; the pric
 
 A fifth layer (`js/more4.js`) adds a live order ("Try a live order"): one order from the front desk to handover, whose five steps really change the other sections' figures (cloth held and cut, the invoice, the cash, the piece pay, the month's profit). It also adds the record of who did what, and makes each role's limits hold inside the pages: the workshop lead sees no amounts, in a message to a supplier or a form's field either, the front desk sees no suppliers' prices and only the expenses paid in cash, and a button a role may not use is not drawn.
 
+Message costs (`js/more5.js`): "What messages cost" on the Plans page works out what a shop's WhatsApp messages cost Khayt on each plan, with every rate and assumption in a field to change. Proposals the owner has not approved yet: 500, 1,200 and 3,000 order messages a month included in the three plans; campaign messages sold as credit at SAR 0.35 each, VAT included; the link built directly with Meta, with one Khayt number for order messages on Starter and Growth and the shop's own number on Pro. The orders a month and the messages an order takes are assumptions. The shop's side is "Message credit" under Customers and marketing: buying credit is an expense in the accounts, and a campaign larger than the credit is refused.
+
 ## What is true and what is not
 
 - Every figure, name, price and identifier is invented. The shop is the demo shop, Al Noor Tailoring.
