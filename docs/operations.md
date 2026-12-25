@@ -309,6 +309,26 @@ the app's log (`[email] not sent through resend`):
   plan at https://resend.com, under Settings, Billing.
 - `API key is invalid`, or a domain that isn't verified: run `set-email.sh` again with a key that works.
 
+## E-invoicing
+
+ZATCA's integration phase (decisions 393 to 402). Off until the server is set up for it: nothing of it shows in any shop.
+
+**Turning it on**: in the server's terminal, as root:
+
+```bash
+bash /srv/khayt/deploy/set-zatca.sh
+```
+
+It asks for the environment: `simulation` (a rehearsal, with a shop's real registration, for invoices that don't count) or `production` (the real one). It makes the secret that seals the showrooms' stamping keys (`EINV_KEY_SECRET`) the first time, and never replaces it. **Keep a copy of `/srv/khayt/.env` with the backups**: a database restored without that secret can't stamp, and every showroom has to be connected again. From production it goes neither back nor off, as the shops' invoices must reach ZATCA. Start with `simulation`, and with one shop.
+
+**In a shop**: the owner switches it on in Setup, Sections, then connects each showroom in E-invoicing with a code from the Fatoora portal (fatoora.zatca.gov.sa), which works once and for an hour. The server has to reach `gw-fatoora.zatca.gov.sa`.
+
+**When ZATCA doesn't answer**, the worker tries again by itself, and looks every hour for what was left behind. The invoices wait on the shop's E-invoicing page, and the shop goes on selling. The worker has to run: a person's invoice must be reported within 24 hours.
+
+**Restoring a backup** brings a showroom's counter back to an earlier value, while ZATCA has seen the later ones. Khayt has no answer to that of its own yet: ask ZATCA's support how the showroom should go on before it issues another invoice.
+
+**Trying it on a computer**: `ZATCA_ENV=sandbox` with any code of 6 digits goes to ZATCA's sandbox. With `ZATCA_URL` it goes to the stand-in of the tests: `pnpm exec tsx --conditions=react-server tests/support/zatca-server.ts 4010`, whose code is 123456.
+
 ## The Hijri months
 
 The dashboard's Ramadan and Eid notices (decision 196) read `hijri_months`: the first day of each

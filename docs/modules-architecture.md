@@ -1,6 +1,6 @@
 # The business sections as modules
 
-How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation is built in the app (decisions 385 to 392); the six sections are not, and each is the owner's decision.
+How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392) and e-invoicing (393 to 402) are built in the app; the other five are not, and each is the owner's decision.
 
 ## The rules
 
@@ -15,7 +15,7 @@ How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`
 
 | Off | The others |
 | --- | --- |
-| E-invoicing | Invoices are issued and kept as not sent. By law a shop registered for VAT must have it once its date has come. |
+| E-invoicing | Invoices are issued as before, and not sent. By law a shop registered for VAT must have it once its date has come. |
 | Stock | Orders are taken without checking the cloth; cost comes from the order's metres and the listed price; receiving goods records only the invoice. On return it asks for a count. |
 | Purchasing | Stock takes rolls in directly; the owner types the quarter's suppliers' invoices for the VAT return. |
 | Accounts | Payroll and purchasing don't check a balance. Money movements wait, and enter the accounts when they are switched on. |
@@ -38,13 +38,17 @@ How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`
 | Part | Where |
 | --- | --- |
 | The six names, what a plan gives, which events each takes, whose events wait | `src/domain/modules/index.ts` |
-| The modules that are built (none yet), each by its port | `src/server/modules/registry.ts` |
+| The modules that are built (e-invoicing), each by its port | `src/server/modules/registry.ts` |
 | Is it on; switching; asking another module | `src/server/modules/gate.ts`: `moduleStates()`, `assertModule()`, `switchModule()`, `portOf()` |
 | Pages | `requireModule()` in `src/server/viewer.ts` |
 | Saying what happened | `emit()` in `src/server/modules/events.ts` |
 | Handing it over, in the worker | `src/server/modules/delivery.ts` |
+| Work of a module's own outside a transaction, such as calling ZATCA | a port's `work()`, asked for with `queueWork()`, run by `doWork()`; `sweep()` finds each hour what was lost |
+| What a module adds to the base's screens | a port's `papers()` (an invoice's printed copy), `attention()` (the dashboard's suggestions) |
+| The owner's switches | Setup, Sections: `/settings/sections` |
+| E-invoicing | `src/domain/modules/einv`, `src/server/modules/einv`, `/e-invoicing`; tables `einv_units`, `einv_invoices`, `einv_documents`, `einv_answers` |
 | Tables | `tenant_modules`, `shop_events`, `event_takes`; `packs.modules`, `tenants.pack_modules` |
-| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none) |
+| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none), `tests/db/einv.db.test.ts` |
 
 The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece.stage_done`, `payment.recorded`, `invoice.issued`. An order was cut is `piece.stage_done` at the stage `cut`; money in and out are both `payment.recorded`, by the sign of the amount. A short count and goods arriving come with the modules that say them.
 
@@ -54,5 +58,5 @@ The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece
 2. `src/server/modules/<name>/port.ts` exports its port: `take()` for the events it takes, and what other modules may ask. Add it to `PORTS`.
 3. Every page and action starts with `requireModule('<name>')` beside its permission check, and every service with `assertModule(tx, '<name>')`.
 4. The menu, links and dashboard show it only when `moduleStates()` says it is running.
-5. With the first module: the owner's switches in Setup, and the plan's modules in the console's plan form.
+5. With the first module that isn't in every plan: the plan's modules in the console's plan form (e-invoicing is in every plan, `EVERY_PLAN`).
 6. Run its flow with every other module off, and with every one on.
