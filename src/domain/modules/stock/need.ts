@@ -2,7 +2,7 @@
  * How much cloth a piece takes (decision 407): one figure a garment, and less for shorter ones where the
  * shop wants it. All typed by the shop: Khayt has no figure of its own.
  */
-import { PIECE_MAX_CM } from './amounts';
+import { PIECE_MAX_CM } from '../../amounts';
 
 /** Up to this length of the thobe, a piece takes so much. */
 export interface NeedStep {

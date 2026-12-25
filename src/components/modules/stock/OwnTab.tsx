@@ -3,11 +3,11 @@ import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Note } from '@/components/ui/Note';
+import { Rows } from '@/components/ui/Rows';
 import { orderNumber } from '@/domain/order';
 import { formatDate, formatMetres } from '@/i18n/format';
 import { ownCloths, type OwnCloth } from '@/server/modules/stock/order-cloth';
 import type { Viewer } from '@/server/permissions';
-import { Rows } from './Rows';
 import type { StockT, TabProps } from './text';
 
 /** The cloths customers brought, and what went back to them. */

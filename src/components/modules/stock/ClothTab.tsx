@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { Note } from '@/components/ui/Note';
+import { Rows } from '@/components/ui/Rows';
 import { riyadhDay } from '@/domain/calendar';
 import { keepsStock } from '@/domain/modules/stock/access';
 import { orderNumber } from '@/domain/order';
@@ -15,7 +16,6 @@ import { isolate, localName } from '@/i18n/text';
 import type { ClothList, ClothRow } from '@/server/modules/stock/cloths';
 import { clothList } from '@/server/modules/stock/cloths';
 import type { Viewer } from '@/server/permissions';
-import { Rows } from './Rows';
 import { ClothChip, ClothName, clothNames, type StockT, type TabProps } from './text';
 
 const SHOWN_SHORT = 3;

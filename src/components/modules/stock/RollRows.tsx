@@ -3,12 +3,12 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import { useActionForm } from '@/components/forms/ActionForm';
+import { FieldError, INPUT } from '@/components/forms/CellField';
 import { Button, iconButtonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import { metresInput } from '@/domain/modules/stock/amounts';
+import { metresInput } from '@/domain/amounts';
 import { ROLLS_A_CUT, type FromRoll } from '@/domain/modules/stock/said';
 import { formatMetres } from '@/i18n/format';
-import { FieldError, INPUT } from './CellField';
 
 export interface RollChoice {
   number: number;

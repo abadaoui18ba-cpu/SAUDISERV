@@ -2,7 +2,7 @@ import 'server-only';
 import { riyadhDay, type Day } from '@/domain/calendar';
 import { CLOTHS, COLOURS, isCustomColour, parsePrice, PATTERNS } from '@/domain/catalog';
 import { seesCosts } from '@/domain/modules/stock/access';
-import { isLengthUnit, metresInput, parseLength, parseMetres, ROLL_MAX_CM } from '@/domain/modules/stock/amounts';
+import { isLengthUnit, metresInput, parseLength, parseMetres, ROLL_MAX_CM } from '@/domain/amounts';
 import { CLOTH_NAME_MAX, CLOTH_TEXT_MAX, isOffReason, LOT_MAX, ROLLS_AT_ONCE, type OffReason, type StudioCloth } from '@/domain/modules/stock/cloth';
 import { makesInOneLot, type CutPlan } from '@/domain/modules/stock/plan';
 import { weeksLeft } from '@/domain/modules/stock/pace';

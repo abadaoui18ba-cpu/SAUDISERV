@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Chip, type ChipTone } from '@/components/ui/Chip';
 import { colourName } from '@/components/studio/text';
 import { colourHex } from '@/domain/catalog';
-import type { SupplyUnit } from '@/domain/modules/stock/amounts';
+import type { SupplyUnit } from '@/domain/amounts';
 import type { StudioCloth } from '@/domain/modules/stock/cloth';
 import type { ClothState } from '@/domain/modules/stock/standing';
 import { isolate, localName } from '@/i18n/text';

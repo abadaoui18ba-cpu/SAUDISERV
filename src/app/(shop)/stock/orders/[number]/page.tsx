@@ -19,7 +19,7 @@ import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { riyadhDay } from '@/domain/calendar';
 import { choosesCloth, keepsStock } from '@/domain/modules/stock/access';
-import { metresInput } from '@/domain/modules/stock/amounts';
+import { metresInput } from '@/domain/amounts';
 import type { FromRoll } from '@/domain/modules/stock/said';
 import { orderNumber } from '@/domain/order';
 import { canOpen } from '@/domain/roles';

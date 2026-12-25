@@ -3,10 +3,10 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useId, useState } from 'react';
 import { useActionForm } from '@/components/forms/ActionForm';
+import { FieldError, INPUT } from '@/components/forms/CellField';
 import { TextField } from '@/components/forms/fields';
 import { OWN_CLOTH_MAX } from '@/domain/order';
 import { formatMetres } from '@/i18n/format';
-import { FieldError, INPUT } from './CellField';
 
 export interface SourceValue {
   /** A cloth of the shop's by its id, "own", "none", or empty while nobody said */

@@ -4,12 +4,12 @@ import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { Note } from '@/components/ui/Note';
+import { Rows } from '@/components/ui/Rows';
 import type { Pace } from '@/domain/modules/stock/pace';
 import { formatMetres, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { paceList } from '@/server/modules/stock/history';
 import type { Viewer } from '@/server/permissions';
-import { Rows } from './Rows';
 import { ClothName, clothNames, type TabProps } from './text';
 
 const TONE = { new: 'info', fast: 'good', usual: 'idle', slow: 'late', still: 'bad' } as const satisfies Record<Pace, string>;

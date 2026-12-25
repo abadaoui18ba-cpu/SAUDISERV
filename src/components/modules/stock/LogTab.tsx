@@ -3,14 +3,14 @@ import type { ReactNode } from 'react';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip, type ChipTone } from '@/components/ui/Chip';
+import { Rows } from '@/components/ui/Rows';
 import { SegLinks } from '@/components/ui/SegLinks';
-import type { SupplyUnit } from '@/domain/modules/stock/amounts';
+import type { SupplyUnit } from '@/domain/amounts';
 import { orderNumber } from '@/domain/order';
 import { formatDateTime, formatMetres } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import { stockLog, type LogEntry } from '@/server/modules/stock/history';
 import type { Viewer } from '@/server/permissions';
-import { Rows } from './Rows';
 import { quantityText, type StockT, type TabProps } from './text';
 
 const TONE: Record<string, ChipTone> = { in: 'good', cut: 'info', back: 'idle', count: 'late', off: 'bad' };

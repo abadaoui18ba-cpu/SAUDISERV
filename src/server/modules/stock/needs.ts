@@ -1,5 +1,5 @@
 import 'server-only';
-import { metresInput, parseMetres, PIECE_MAX_CM } from '@/domain/modules/stock/amounts';
+import { metresInput, parseMetres, PIECE_MAX_CM } from '@/domain/amounts';
 import { NEED_STEPS_MAX, orderedSteps, parseSteps, type NeedStep } from '@/domain/modules/stock/need';
 import { toLatinDigits } from '@/domain/phone';
 import type { GarmentKind } from '@/domain/order';

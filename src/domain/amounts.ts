@@ -3,7 +3,7 @@
  * thousandths of their unit, so that nothing is ever rounded away. Typed as a shop writes them: Arabic
  * or Latin digits, with a point or a comma before the decimals.
  */
-import { toLatinDigits } from '../../phone';
+import { toLatinDigits } from './phone';
 
 /** How a roll's length may be typed. Everything is shown in metres. */
 export const LENGTH_UNITS = ['m', 'yd'] as const;

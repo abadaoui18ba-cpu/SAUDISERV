@@ -1,5 +1,5 @@
 import 'server-only';
-import { parseMetres, ROLL_MAX_CM } from '@/domain/modules/stock/amounts';
+import { parseMetres, ROLL_MAX_CM } from '@/domain/amounts';
 import { measuredSince, movesOf, putRight, type Length, type Part } from '@/domain/modules/stock/counted';
 import { planStands } from '@/domain/modules/stock/plan';
 import { joined, readSaid, ROLLS_A_CUT, type FromRoll } from '@/domain/modules/stock/said';

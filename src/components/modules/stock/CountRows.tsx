@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CellField } from './CellField';
+import { CellField } from '@/components/forms/CellField';
 
 /** What a count asks for: each thing with what is written of it, and an empty field for what is there. */
 export function CountRows({ heads, rows }: { heads: { name: string; written: string; counted: string }; rows: { key: string; name: ReactNode; written: string; field: string; label: string; /** What the page showed, sent back so that a change meanwhile is noticed */ shown: number }[] }) {

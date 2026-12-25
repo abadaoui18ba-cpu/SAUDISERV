@@ -1,5 +1,5 @@
 import 'server-only';
-import { parseMetres, PIECE_MAX_CM, ROLL_MAX_CM } from '@/domain/modules/stock/amounts';
+import { parseMetres, PIECE_MAX_CM, ROLL_MAX_CM } from '@/domain/amounts';
 import { matchesOf, sourceOf } from '@/domain/modules/stock/cloth';
 import { measuredSince } from '@/domain/modules/stock/counted';
 import { pieceCm } from '@/domain/modules/stock/need';

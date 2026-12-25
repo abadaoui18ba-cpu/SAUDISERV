@@ -1,5 +1,5 @@
 import 'server-only';
-import { isSupplyUnit, parseQuantity, quantityInput, QUANTITY_MAX, type SupplyUnit } from '@/domain/modules/stock/amounts';
+import { isSupplyUnit, parseQuantity, quantityInput, QUANTITY_MAX, type SupplyUnit } from '@/domain/amounts';
 import { CLOTH_NAME_MAX } from '@/domain/modules/stock/cloth';
 import { enoughFor } from '@/domain/modules/stock/pace';
 import { audit } from '../../audit';

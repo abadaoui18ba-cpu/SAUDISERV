@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useId } from 'react';
 import { useActionForm } from '@/components/forms/ActionForm';
-import { FieldError, INPUT } from './CellField';
+import { FieldError, INPUT } from '@/components/forms/CellField';
 
 /** What shorter customers take: up to such a length of the thobe, so many metres. Two fields a row, `upTo:<garment>:0` and `takes:<garment>:0`. */
 export function StepFields({ garmentId, steps, rows }: { garmentId: string; steps: readonly { upTo: string; metres: string }[]; rows: number }) {

@@ -4,7 +4,7 @@
  * prices and what a thobe takes. A real shop types its own.
  */
 import type { StudioCloth } from '../../src/domain/modules/stock/cloth';
-import type { SupplyUnit } from '../../src/domain/modules/stock/amounts';
+import type { SupplyUnit } from '../../src/domain/amounts';
 import type { Prisma } from '../../src/generated/prisma/client';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

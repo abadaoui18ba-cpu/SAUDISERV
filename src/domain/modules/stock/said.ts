@@ -3,7 +3,7 @@
  * carries what their card showed, so that what they saw is what is recorded.
  */
 import { QUANTITY_MAX } from '../../order';
-import { ROLL_MAX_CM } from './amounts';
+import { ROLL_MAX_CM } from '../../amounts';
 
 /** So much from a roll, by the shop's number for it. */
 export interface FromRoll {

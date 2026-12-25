@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import type { FormState } from '@/components/forms/state';
 import { choosesCloth, keepsStock } from '@/domain/modules/stock/access';
-import { parseMetres } from '@/domain/modules/stock/amounts';
+import { parseMetres } from '@/domain/amounts';
 import { CLOTH_NAME_MAX, CLOTH_TEXT_MAX, LOT_MAX, ROLLS_AT_ONCE } from '@/domain/modules/stock/cloth';
 import { NEED_STEPS_MAX } from '@/domain/modules/stock/need';
 import { readSaid, ROLLS_A_CUT, type FromRoll } from '@/domain/modules/stock/said';

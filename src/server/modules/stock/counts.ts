@@ -1,6 +1,6 @@
 import 'server-only';
 import { riyadhDay } from '@/domain/calendar';
-import { parseMetres, parseQuantity, ROLL_MAX_CM, QUANTITY_MAX, isSupplyUnit } from '@/domain/modules/stock/amounts';
+import { parseMetres, parseQuantity, ROLL_MAX_CM, QUANTITY_MAX, isSupplyUnit } from '@/domain/amounts';
 import type { StudioCloth } from '@/domain/modules/stock/cloth';
 import { clothCountedAt } from '@/domain/modules/stock/counted';
 import type { Prisma } from '@/generated/prisma/client';

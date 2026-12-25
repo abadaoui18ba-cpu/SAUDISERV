@@ -10,7 +10,7 @@ import { Card } from '@/components/ui/Card';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { keepsStock } from '@/domain/modules/stock/access';
-import type { SupplyUnit } from '@/domain/modules/stock/amounts';
+import type { SupplyUnit } from '@/domain/amounts';
 import { localName } from '@/i18n/text';
 import { supplyFields } from '@/server/modules/stock/supplies';
 import { requireModule } from '@/server/viewer';

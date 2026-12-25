@@ -2,7 +2,7 @@ import { getTranslations } from 'next-intl/server';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { CheckboxField, RadioCards, SubmitButton, TextField } from '@/components/forms/fields';
 import type { FormAction } from '@/components/forms/state';
-import { SUPPLY_UNITS } from '@/domain/modules/stock/amounts';
+import { SUPPLY_UNITS } from '@/domain/amounts';
 import { CLOTH_NAME_MAX } from '@/domain/modules/stock/cloth';
 import type { SupplyInput } from '@/server/modules/stock/supplies';
 

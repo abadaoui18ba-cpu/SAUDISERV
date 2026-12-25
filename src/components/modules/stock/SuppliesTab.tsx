@@ -4,10 +4,10 @@ import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
+import { Rows } from '@/components/ui/Rows';
 import { localName } from '@/i18n/text';
 import { supplyList } from '@/server/modules/stock/supplies';
 import type { Viewer } from '@/server/permissions';
-import { Rows } from './Rows';
 import { quantityText, type TabProps } from './text';
 
 const TONE = { none: 'bad', low: 'late', enough: 'good' } as const;
