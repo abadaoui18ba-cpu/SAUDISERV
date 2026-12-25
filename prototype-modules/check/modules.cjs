@@ -7,6 +7,8 @@ const { chromium } = require('playwright'); const path = require('path');
     html(v, tb) { S.view = v; S.tab = tb ? { [v]: tb } : {}; return pageBody(); },
     snap(skip) { const o = {}; for (const [v, tb] of T.pages()) if (v !== skip && !(v === 'plans' && tb === 'mods')) o[v + '/' + tb] = T.html(v, tb); o.digest = JSON.stringify(SHEETS.digest()); o.find = JSON.stringify(findIndex()); return o; },
   }; };
+  /* the clock stands still: some pages show the time, and a minute passing is not a leak */
+  await p.clock.setFixedTime(new Date());
   await p.goto(url); await p.evaluate(lib);
   const bad = await p.evaluate(async ([plan, lang]) => { const out = new Set(), M = Object.keys(MODS); S.lang = lang; S.plan = plan;
     for (let c = 0; c < 64; c++) { S.off = Object.fromEntries(M.filter((m, i) => c & (1 << i)).map((m) => [m, true])); const name = 'off[' + Object.keys(S.off) + ']';
