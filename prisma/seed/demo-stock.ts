@@ -130,7 +130,7 @@ export async function seedStock(tx: Prisma.TransactionClient, tenantId: string, 
   const rollIds = new Map<string, string>();
   for (const [i, r] of rolls.entries()) {
     const row = await tx.stockRoll.create({
-      data: { tenantId, clothId: clothIds.get(r.cloth.key) ?? '', number: i + 1, lot: r.lot, lengthCm: CM(r.metres), price: Math.round(r.cloth.cost * r.metres) * 100, createdAt: at(r.daysAgo) },
+      data: { tenantId, clothId: clothIds.get(r.cloth.key) ?? '', number: i + 1, lot: r.lot, lengthCm: CM(r.metres), price: Math.round(r.cloth.cost * r.metres) * 100, countedAt: r.counted ? at(r.counted.daysAgo) : null, createdAt: at(r.daysAgo) },
     });
     // The first roll of a lot is the one the demo's cuts come from.
     if (!rollIds.has(`${r.cloth.key} ${r.lot}`)) rollIds.set(`${r.cloth.key} ${r.lot}`, row.id);

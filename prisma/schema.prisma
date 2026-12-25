@@ -1909,19 +1909,21 @@ model StockCloth {
 /// A roll of a cloth. What is left on it is the sum of its movements: a trigger of the migration keeps
 /// it so, and refuses any other change (decision 406).
 model StockRoll {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
-  clothId   String   @map("cloth_id") @db.Uuid
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  clothId   String    @map("cloth_id") @db.Uuid
   /// The shop's own number for it, on its label: 1, 2, 3…
   number    Int
   /// The dye lot, as written on it
   lot       String?
   /// How long it was when it came in
-  lengthCm  Int      @map("length_cm")
-  leftCm    Int      @default(0) @map("left_cm")
+  lengthCm  Int       @map("length_cm")
+  leftCm    Int       @default(0) @map("left_cm")
   /// What the shop paid for the whole roll, halalas; only the owner sees it (decision 416)
   price     Int?
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// When it was last measured: what was cut before that is in what was found (decision 427)
+  countedAt DateTime? @map("counted_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   cloth  StockCloth  @relation(fields: [tenantId, clothId], references: [tenantId, id], onDelete: NoAction)
@@ -1935,23 +1937,25 @@ model StockRoll {
 
 /// What the stock knows of an order's piece (decision 408). A piece without a row follows its design.
 model StockItem {
-  tenantId String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
-  itemId   String    @map("item_id") @db.Uuid
+  tenantId  String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  itemId    String    @map("item_id") @db.Uuid
   /// "cloth" of the shop's list, the customer's "own", "none" of the list; null while nobody said
-  source   String?
-  clothId  String?   @map("cloth_id") @db.Uuid
+  source    String?
+  clothId   String?   @map("cloth_id") @db.Uuid
   /// What one piece takes, typed for this order; null follows the shop's figure for the garment
-  pieceCm  Int?      @map("piece_cm")
+  pieceCm   Int?      @map("piece_cm")
   /// The customer's own cloth (decision 413): what it is, how much came and when; what went back to them
-  ownWhat  String?   @map("own_what")
-  ownCm    Int?      @map("own_cm")
-  ownAt    DateTime? @map("own_at") @db.Timestamptz(3)
-  backCm   Int?      @map("back_cm")
-  backAt   DateTime? @map("back_at") @db.Timestamptz(3)
-  /// When its cut was recorded
-  cutAt    DateTime? @map("cut_at") @db.Timestamptz(3)
+  ownWhat   String?   @map("own_what")
+  ownCm     Int?      @map("own_cm")
+  ownAt     DateTime? @map("own_at") @db.Timestamptz(3)
+  backCm    Int?      @map("back_cm")
+  backAt    DateTime? @map("back_at") @db.Timestamptz(3)
+  /// When it was cut; null until its cut is recorded
+  cutAt     DateTime? @map("cut_at") @db.Timestamptz(3)
   /// It was cut, and Khayt couldn't tell from which roll: someone has to say (decision 411)
-  unsaid   Boolean   @default(false)
+  unsaid    Boolean   @default(false)
+  /// Nobody has to say it any more: counts took the cut in, or it was from no roll of the stock's (decision 428)
+  settledAt DateTime? @map("settled_at") @db.Timestamptz(3)
 
   tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   item   OrderItem   @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
@@ -1965,19 +1969,22 @@ model StockItem {
 /// Cloth in or out of a roll (decision 406): "in", "cut", "back" (a cut taken back), "count" (a count's
 /// difference), "off" (written off). Append-only.
 model StockMove {
-  id       String   @id @default(uuid(7)) @db.Uuid
-  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
-  rollId   String   @map("roll_id") @db.Uuid
+  id       String    @id @default(uuid(7)) @db.Uuid
+  tenantId String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  rollId   String    @map("roll_id") @db.Uuid
   kind     String
   /// More than nothing in, less than nothing out
   cm       Int
   /// The order's piece it was cut for
-  itemId   String?  @map("item_id") @db.Uuid
+  itemId   String?   @map("item_id") @db.Uuid
   /// Why it was written off: "offcut", "damaged", "returned", "mistake"
   reason   String?
   /// Who did it
-  staffId  String?  @map("staff_id") @db.Uuid
-  at       DateTime @default(now()) @db.Timestamptz(3)
+  staffId  String?   @map("staff_id") @db.Uuid
+  /// When it was written
+  at       DateTime  @default(now()) @db.Timestamptz(3)
+  /// When the cloth was cut, when that was earlier: a cut told later, or what is taken back of one
+  cutAt    DateTime? @map("cut_at") @db.Timestamptz(3)
 
   tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   roll   StockRoll  @relation(fields: [tenantId, rollId], references: [tenantId, id], onDelete: NoAction)
