@@ -28,8 +28,29 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Reaching Khayt from the dashboard, on WhatsApp and by email (the owner's request) | Done; on the live site at its next update, once the number and the address are typed there |
 | Seven free days instead of three (the owner's request) | Done; on the live site at its next update |
 | A knowledge center and search engines (the owner's request) | Done; on the live site once merged into `main` and the server updated |
+| The foundation of the business modules (the owner's request) | Done; nothing of it shows in a shop; on the live site once merged into `main` and the server updated |
 
 The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
+
+## The foundation of the business modules
+
+The owner's request (25 December 2026). Decisions 385 to 392; how it works is in docs/modules-architecture.md.
+
+**Works**
+- **Nothing changes for a shop**: none of the six sections is built, and nothing of them shows.
+- **Each section can be switched on or off by itself**, by the owner, when the plan gives it. The server checks it on every page and in every service.
+- **What happens in a shop is written down** (orders, finished stages, payments, invoices), for the sections to take. The worker hands each one over once, and what the accounts and e-invoicing need waits for them.
+- **A test fails when a section reaches into another**, or when Khayt itself comes to need one.
+
+**Checked**
+- Lint and typecheck clean; unit tests: 53 files, 736 tests; database tests: 30 files, 440 tests, 22 of them new; browser tests: 160 (6 skipped), on a computer and a phone, against a production build.
+- An order from the counter to the handover with every section on, with none, and with each one alone; two jobs at once for one event; a section that fails; a section switched off and on again.
+- The database update on the demo shop's data.
+- The real worker, with the new jobs.
+
+**Not checked yet**
+- With a real section: the tests use sections made for them.
+- The update from the live version, which CI tries on a machine of its own once this is on GitHub.
 
 ## The knowledge center and search engines
 
@@ -619,4 +640,4 @@ To try the demo shop: sign in with `DEMO_OWNER_MOBILE` (0500000001 in `.env.exam
 
 ## After release 1: a prototype of the business modules
 
-`prototype-modules/` proposes six sections (e-invoicing, accounts, stock, purchasing, people and pay, customers and marketing) as a clickable prototype, with its research in `docs/modules-research.md` and its notes and open decisions in `docs/modules-prototype.md`. Nothing of it is built in the app, and the owner decides whether and in what order it is.
+`prototype-modules/` proposes six sections (e-invoicing, accounts, stock, purchasing, people and pay, customers and marketing) as a clickable prototype, with its research in `docs/modules-research.md` and its notes and open decisions in `docs/modules-prototype.md`. The foundation they stand on is built in the app; of the sections themselves nothing is, and the owner decides whether and in what order they are.

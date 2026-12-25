@@ -1,6 +1,6 @@
 # The business sections as modules
 
-How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The part about the app is a proposal: nothing of it is built, and building it is the owner's decision.
+How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation is built in the app (decisions 385 to 392); the six sections are not, and each is the owner's decision.
 
 ## The rules
 
@@ -33,15 +33,26 @@ How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`
 | The count came up short | accounts | kept until it is on |
 | Goods arrived | stock | stock asks for a count later |
 
-## Where the app stands
+## In the app
 
-- Ready: the domain rules are separate from the server and the pages; every shop's data goes through `withTenant()`; there is a job queue; plans exist.
-- Missing: a plan counts branches, people and tablets only, and holds no list of modules; there is no record of events for other parts to take.
+| Part | Where |
+| --- | --- |
+| The six names, what a plan gives, which events each takes, whose events wait | `src/domain/modules/index.ts` |
+| The modules that are built (none yet), each by its port | `src/server/modules/registry.ts` |
+| Is it on; switching; asking another module | `src/server/modules/gate.ts`: `moduleStates()`, `assertModule()`, `switchModule()`, `portOf()` |
+| Pages | `requireModule()` in `src/server/viewer.ts` |
+| Saying what happened | `emit()` in `src/server/modules/events.ts` |
+| Handing it over, in the worker | `src/server/modules/delivery.ts` |
+| Tables | `tenant_modules`, `shop_events`, `event_takes`; `packs.modules`, `tenants.pack_modules` |
+| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none) |
 
-## Proposal for the app
+The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece.stage_done`, `payment.recorded`, `invoice.issued`. An order was cut is `piece.stage_done` at the stage `cut`; money in and out are both `payment.recorded`, by the sign of the amount. A short count and goods arriving come with the modules that say them.
 
-- A `tenant_modules` table (shop, module, on since, off since), and the modules a plan holds on `packs`. One `requireModule()` on the server, in every page, action and job of a module, beside the permission check.
-- One folder for each module in `src/domain` and `src/server`, exporting its port from one file. A test, like the one for logical CSS, fails when a module imports anything else from another, or when the base imports a module.
-- An `events` table (tenant-owned, append-only, ids only), written in the same transaction as the change. The worker hands each event to the modules that are on, once each; what waits for the accounts stays until they are on.
-- Money is only ever recorded by the accounts from events, so switching a module on or off can't count an amount twice.
-- The tests run the order's journey with everything on, everything off, and each module alone.
+## Adding a module
+
+1. Its rules in `src/domain/modules/<name>/`, its services in `src/server/modules/<name>/`, its screens in `src/components/modules/<name>/`. Its tables are tenant tables like any other (CLAUDE.md).
+2. `src/server/modules/<name>/port.ts` exports its port: `take()` for the events it takes, and what other modules may ask. Add it to `PORTS`.
+3. Every page and action starts with `requireModule('<name>')` beside its permission check, and every service with `assertModule(tx, '<name>')`.
+4. The menu, links and dashboard show it only when `moduleStates()` says it is running.
+5. With the first module: the owner's switches in Setup, and the plan's modules in the console's plan form.
+6. Run its flow with every other module off, and with every one on.
