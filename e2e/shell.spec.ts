@@ -67,7 +67,9 @@ test.describe('signed in as the demo owner', () => {
       await page.goto('/dashboard');
       const menu = page.getByRole('navigation', { name: 'الأقسام' });
       await expect(menu).toBeVisible();
-      await expect(menu.getByRole('link')).toHaveCount(9);
+      // The nine of every shop, and the stock, which the demo shop has switched on.
+      await expect(menu.getByRole('link')).toHaveCount(10);
+      await expect(menu.getByRole('link', { name: 'المخزون' })).toHaveAttribute('href', '/stock');
       await expect(menu.getByRole('link', { name: 'لوحة المتابعة' })).toHaveAttribute('aria-current', 'page');
       await expect(page.getByRole('navigation', { name: 'أقسام التطبيق' })).toBeHidden();
 
