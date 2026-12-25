@@ -1,4 +1,5 @@
 import 'server-only';
+import { modulesIn } from '@/domain/modules';
 import { chooseNumbers, itemsOver, packPrice, type ExtraItem, type Pack, type PackInput, type PackItem, type PackLimits } from '@/domain/packs';
 import { addedDays, canAddDays, EXTRA_DAYS, paidTime, REFERENCE_MAX, referenceKey, shopAccess, type Period, type SubscriptionSettings } from '@/domain/subscription';
 import type { Admin } from '../admins';
@@ -7,6 +8,7 @@ import { db } from '../db';
 import { isUuid } from '../ids';
 import { lockPlan, shopCounts } from '../limits';
 import { LOCK } from '../locks';
+import { plannedModules } from '../modules/gate';
 import { saveOnce, type SavedBefore, type Send } from '../once';
 import { packById, packNamesIn } from '../subscription';
 import type { TenantDb } from '../tenant';
@@ -284,19 +286,25 @@ const packRow = (pack: PackInput) => ({
   extraPointOfSaleYear: pack.extras.pointsOfSale.year,
   extraWorkshopMonth: pack.extras.workshops.month,
   extraWorkshopYear: pack.extras.workshops.year,
+  modules: [...pack.modules],
   shown: pack.shown,
 });
 
 /**
  * A plan made (id null) or changed, as typed (checked by the action): what it gives from then on
- * (decision 314). Shops on it keep what they paid for until their next payment.
+ * (decision 314). Shops on it keep what they paid for until their next payment. Its sections are
+ * those a plan may give (decision 420); one that this Khayt doesn't offer stays as the plan has it.
  */
 export async function savePack(admin: Admin, id: string | null, pack: PackInput): Promise<{ ok: true; id: string } | { ok: false; reason: 'notFound' }> {
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
   return db().$transaction(async (tx) => {
-    if (id !== null && !(await tx.pack.findUnique({ where: { id }, select: { id: true } }))) return { ok: false, reason: 'notFound' } as const;
-    const row = id === null ? await tx.pack.create({ data: packRow(pack), select: { id: true } }) : await tx.pack.update({ where: { id }, data: packRow(pack), select: { id: true } });
-    await recordAdmin(tx, admin, id === null ? 'plan.create' : 'plan.update', { details: { id: row.id, ...pack } });
+    const before = id === null ? null : await tx.pack.findUnique({ where: { id }, select: { modules: true } });
+    if (id !== null && !before) return { ok: false, reason: 'notFound' } as const;
+    const offered: readonly string[] = plannedModules();
+    const modules = modulesIn([...pack.modules.filter((m) => offered.includes(m)), ...(before?.modules ?? []).filter((m) => !offered.includes(m))]);
+    const data = packRow({ ...pack, modules });
+    const row = id === null ? await tx.pack.create({ data, select: { id: true } }) : await tx.pack.update({ where: { id }, data, select: { id: true } });
+    await recordAdmin(tx, admin, id === null ? 'plan.create' : 'plan.update', { details: { id: row.id, ...pack, modules } });
     return { ok: true, id: row.id } as const;
   });
 }

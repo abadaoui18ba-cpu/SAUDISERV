@@ -1,14 +1,28 @@
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { Chip } from '@/components/ui/Chip';
+import type { ModuleName } from '@/domain/modules';
 import { PACK_ITEMS, type PackCounts, type PackItem, type PackLimits } from '@/domain/packs';
-import { isFull, usedText } from './packText';
+import { isFull, sectionNames, usedText } from './packText';
 
 /**
  * How much of a plan a shop has open (decisions 317 and 318), item by item: "2 of 3", or "2, no
- * limit", with a word where it is full. Setup shows it, and the owner's subscription page.
+ * limit", with a word where it is full; and the sections it gives (decision 420). Setup shows it, and
+ * the owner's subscription page.
  */
-export async function PlanUseList({ limits, counts, items = PACK_ITEMS, label }: { limits: PackLimits; counts: PackCounts; items?: readonly PackItem[]; label?: string }) {
-  const t = await getTranslations('packs');
+export async function PlanUseList({
+  limits,
+  counts,
+  sections,
+  items = PACK_ITEMS,
+  label,
+}: {
+  limits: PackLimits;
+  counts: PackCounts;
+  sections: readonly ModuleName[];
+  items?: readonly PackItem[];
+  label?: string;
+}) {
+  const [t, name, locale] = await Promise.all([getTranslations('packs'), getTranslations('activity.modules'), getLocale()]);
   return (
     <dl aria-label={label} className="m-0 grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] gap-x-4 gap-y-2.5 text-[14.5px]">
       {items.map((item) => (
@@ -20,6 +34,12 @@ export async function PlanUseList({ limits, counts, items = PACK_ITEMS, label }:
           </dd>
         </div>
       ))}
+      {sections.length ? (
+        <div className="flex min-w-0 flex-col">
+          <dt className="text-[12.5px] text-muted">{t('sections')}</dt>
+          <dd className="m-0 font-semibold">{sectionNames(name, sections, locale)}</dd>
+        </div>
+      ) : null}
     </dl>
   );
 }

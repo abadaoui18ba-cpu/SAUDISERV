@@ -75,6 +75,12 @@ test('a new shop sets its stock up; an order holds its cloth, the workshop table
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('المخزون');
   await expect(line(page, 'اكتب كم متراً يأخذ الثوب')).toBeVisible();
   await expectNoSidewaysScroll(page);
+  // The Team page says who keeps it: the owner and the cutter.
+  await page.goto('/settings/team');
+  const roles = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'المخزون' }) });
+  await expect(roles.getByRole('row').filter({ hasText: 'قصّاص' }).getByRole('cell').last()).toContainText('نعم');
+  await expect(roles.getByRole('row').filter({ hasText: 'الاستقبال' }).getByRole('cell').last()).toContainText('لا');
+  await page.goto('/stock');
 
   // Nothing in the catalog takes cloth yet: the thobe's price comes first.
   await page.getByRole('link', { name: 'اكتبه' }).click();

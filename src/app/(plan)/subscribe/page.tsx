@@ -127,7 +127,7 @@ export default async function SubscribePage({ searchParams }: { searchParams: Pr
               <h2 id="your-plan" className="m-0 text-[15px] font-bold">
                 {t('setup.yourPlan', { plan: localName(locale, current.nameAr, current.nameEn) })}
               </h2>
-              <PlanUseList limits={use.paid} counts={use.counts} />
+              <PlanUseList limits={use.paid} counts={use.counts} sections={use.sections.paid} />
             </section>
           ) : null}
         </div>
@@ -139,6 +139,7 @@ export default async function SubscribePage({ searchParams }: { searchParams: Pr
             open={access.open}
             packs={packs}
             counts={use?.counts ?? { pointsOfSale: 0, workshops: 0, team: 0, tablets: 0 }}
+            using={use?.sections.using ?? []}
             current={current?.id ?? null}
             wanted={wanted ?? null}
           />

@@ -18,6 +18,8 @@ import type { Admin } from '../admins';
 import { audit } from '../audit';
 import { db } from '../db';
 import { isUuid } from '../ids';
+import type { PlanUse } from '../limits';
+import { shopSections } from '../modules/gate';
 import { withTenant } from '../tenant';
 import { recordAdmin } from './record';
 
@@ -220,6 +222,8 @@ export interface ShopDetail {
   /** Why Khayt's team paused it, while it is paused (only the console shows it) */
   pausedReason: string | null;
   branchNames: { nameAr: string; nameEn: string | null; active: boolean }[];
+  /** The sections it paid for, and those its owner has switched on, beside those of every plan (decision 420) */
+  sections: PlanUse['sections'];
   team: ShopMember[];
   notes: ShopNote[];
 }
@@ -230,7 +234,8 @@ export async function shopDetail(shopId: string): Promise<ShopDetail | null> {
   const [shop] = await figures(shopId);
   if (!shop) return null;
   const inside = await withTenant(shopId, async (tx) => {
-    const facts = await tx.tenant.findUnique({ where: { id: shopId }, select: { crNumber: true, vatNumber: true, noVat: true, suspendedReason: true } });
+    const facts = await tx.tenant.findUnique({ where: { id: shopId }, select: { crNumber: true, vatNumber: true, noVat: true, suspendedReason: true, packModules: true } });
+    const sections = await shopSections(tx, facts?.packModules ?? []);
     const branches = await tx.branch.findMany({ select: { nameAr: true, nameEn: true, active: true }, orderBy: [{ active: 'desc' }, { createdAt: 'asc' }] });
     const team = await tx.staff.findMany({
       select: {
@@ -245,7 +250,7 @@ export async function shopDetail(shopId: string): Promise<ShopDetail | null> {
       },
       orderBy: [{ active: 'desc' }, { createdAt: 'asc' }],
     });
-    return { facts, branches, team };
+    return { facts, sections, branches, team };
   });
   const notes = await db().adminNote.findMany({
     where: { shopId },
@@ -259,6 +264,7 @@ export async function shopDetail(shopId: string): Promise<ShopDetail | null> {
     noVat: inside.facts?.noVat ?? false,
     pausedReason: shop.suspendedAt ? (inside.facts?.suspendedReason ?? null) : null,
     branchNames: inside.branches,
+    sections: inside.sections,
     team: inside.team.map((m) => ({
       id: m.id,
       nameAr: m.nameAr,

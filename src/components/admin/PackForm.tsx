@@ -1,9 +1,12 @@
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { CheckboxField, SubmitButton, TextField } from '@/components/forms/fields';
+import { sectionNames } from '@/components/subscription/packText';
 import { priceInput } from '@/domain/catalog';
+import { EVERY_PLAN } from '@/domain/modules';
 import { EXTRA_ITEMS, extraField, PACK_ITEMS, PACK_LINE_MAX, PACK_NAME_MAX, type Pack } from '@/domain/packs';
 import { PERIODS } from '@/domain/subscription';
+import { builtPort, plannedModules } from '@/server/modules/gate';
 import { savePackAction } from '@/app/admin/actions';
 import { FormGroup } from './FormGroup';
 
@@ -11,12 +14,14 @@ const price = (halalas: number | null | undefined) => (halalas === null || halal
 const number = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n));
 
 /**
- * The console's plan form (decisions 312 and 313): its names, its prices, what it covers, and a
- * flexible plan's extras. Empty prices are on request, empty numbers no limit; the server checks
- * all of it again (src/domain/packs.ts checkPack).
+ * The console's plan form (decisions 312, 313 and 420): its names, its prices, what it covers, a
+ * flexible plan's extras, and the sections it gives. Empty prices are on request, empty numbers no
+ * limit; the server checks all of it again (src/domain/packs.ts checkPack).
  */
 export async function PackForm({ pack }: { pack: Pack | null }) {
-  const t = await getTranslations('admin.packs.form');
+  const [t, name, about, locale] = await Promise.all([getTranslations('admin.packs.form'), getTranslations('activity.modules'), getTranslations('sections.about'), getLocale()]);
+  const sections = plannedModules();
+  const every = EVERY_PLAN.filter((m) => builtPort(m));
   return (
     <ActionForm action={savePackAction.bind(null, pack?.id ?? null)} className="flex flex-col gap-5">
       <FormGroup title={t('names')} lead={t('namesLead')}>
@@ -65,6 +70,13 @@ export async function PackForm({ pack }: { pack: Pack | null }) {
           }),
         )}
       </FormGroup>
+      {sections.length ? (
+        <FormGroup title={t('sections')} lead={[t('sectionsLead'), every.length ? t('sectionsEvery', { names: sectionNames(name, every, locale) }) : null].filter(Boolean).join(' ')}>
+          {sections.map((m) => (
+            <CheckboxField key={m} name={`section-${m}`} label={name(m)} hint={about(m)} defaultChecked={pack?.modules.includes(m) ?? false} />
+          ))}
+        </FormGroup>
+      ) : null}
       <CheckboxField name="shown" label={t('shown')} hint={t('shownHint')} defaultChecked={pack?.shown ?? true} />
       <div className="flex flex-col gap-2">
         <FormMessage />

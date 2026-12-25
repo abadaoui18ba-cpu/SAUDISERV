@@ -275,11 +275,14 @@ test('a plan, the bank account and the contact typed in the console are what a l
     // What can't be right is refused, field by field, and what was typed comes back.
     await field('شهر').fill('0');
     await field('كل نقطة بيع إضافية، شهرياً').fill('39');
+    // The sections it gives: the stock; e-invoicing is in every plan.
+    await page.getByRole('checkbox', { name: 'المخزون' }).check();
     await page.getByRole('button', { name: 'أنشئ الباقة' }).click();
     await expect(page.getByText('اكتب الاسم بالعربية.')).toBeVisible();
     await expect(page.getByText('سعر بالريال أكبر من صفر، أو اتركه فارغاً.')).toBeVisible();
     await expect(page.getByText('اكتب العدد المشمول أولاً: الإضافة فوقه.')).toBeVisible();
     await expect(field('كل نقطة بيع إضافية، شهرياً')).toHaveValue('39');
+    await expect(page.getByRole('checkbox', { name: 'المخزون' })).toBeChecked();
     await expectNoSidewaysScroll(page);
     // Typed as people type them: Arabic digits too. What is left empty has no limit.
     const planName = `المرنة ${owner.account.email.slice(4, 16)}`;
@@ -299,6 +302,8 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await expect(page.getByText('مرنة', { exact: true })).toBeVisible();
     await expect(field('شهر')).toHaveValue('149');
     await expect(field('أجهزة الورشة')).toHaveValue('');
+    await expect(page.getByRole('checkbox', { name: 'المخزون' })).toBeChecked();
+    const planPage = page.url();
     await expectNoSidewaysScroll(page);
     // The list of plans says what it covers.
     await sections.getByRole('link', { name: 'الاشتراك', exact: true }).click();
@@ -307,6 +312,7 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await expect(row).toContainText('ورشة واحدة');
     await expect(row).toContainText('10 أشخاص في الفريق');
     await expect(row).toContainText('أجهزة ورشة بلا حد');
+    await expect(row).toContainText('الأقسام: المخزون');
     await expect(row).toContainText('1,490 ر.س سنوياً');
 
     // The bank account and the contact: every field is optional, what is left empty doesn't show.
@@ -409,6 +415,7 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await steps.getByRole('link', { name: planName }).click();
     await expect(owner.page).toHaveURL(/\/subscribe\?plan=[0-9a-f-]{36}$/);
     await expect(steps.getByRole('link', { name: planName })).toContainText('السعر يشمل ما لديك مفتوحاً: نقطتي بيع.');
+    await expect(steps.getByRole('link', { name: planName })).toContainText('الأقسام: المخزون');
     await expect(steps.getByText('188 ر.س', { exact: true })).toBeVisible();
     await expect(steps.getByText('1,880 ر.س', { exact: true })).toBeVisible();
     await expect(steps.getByText('وفّر 376 ر.س')).toBeVisible();
@@ -435,6 +442,21 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await expectNoSidewaysScroll(owner.page);
     await owner.page.getByRole('button', { name: 'العربية' }).click();
     await expect(steps.getByText('188 ر.س', { exact: true })).toBeVisible();
+
+    // The shop uses the stock: a plan that doesn't have it says so, here and to Khayt's team.
+    await asOwner((c) => c.query(`INSERT INTO tenant_modules (id, tenant_id, module, on_at) VALUES (gen_random_uuid(), $1, 'stock', now())`, [owner.shopId]));
+    await page.goto(planPage);
+    await page.getByRole('checkbox', { name: 'المخزون' }).uncheck();
+    await page.getByRole('button', { name: 'احفظ الباقة' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'حُفظت الباقة.' })).toBeVisible();
+    await expect(page.getByRole('checkbox', { name: 'المخزون' })).not.toBeChecked();
+    await owner.page.reload();
+    await expect(steps.getByRole('link', { name: planName })).toContainText('محلك يستخدم المخزون، وهذا ليس في هذه الباقة. يبقى كل ما سجلته محفوظاً.');
+    await page.goto(`/admin/shops/${owner.shopId}`);
+    const theirPlan = page.getByRole('region', { name: 'الاشتراك' });
+    await expect(theirPlan.getByRole('definition').filter({ hasText: /^المخزون$/ })).toBeVisible();
+    await theirPlan.getByRole('region', { name: 'تأكيد دفعة' }).getByRole('radio', { name: planName }).check();
+    await expect(theirPlan.getByText('يستخدم المحل المخزون، وهذا ليس في هذه الباقة.')).toBeVisible();
 
     // The same page on the owner's phone: the steps under the ticket, nothing wider than the screen.
     const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

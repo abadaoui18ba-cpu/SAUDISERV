@@ -99,7 +99,7 @@ export default async function AdminShopPage({ params, searchParams }: { params: 
         <Kpi label={t('shop.teamCount')} value={countText(shop.team)} sub={t('shop.joined', { count: countText(shop.joined) })} />
       </KpiList>
 
-      <ShopPlanCard shop={shop} packs={packs} now={now} />
+      <ShopPlanCard shop={shop} sections={detail.sections} packs={packs} now={now} />
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,460px),1fr))] items-start gap-4">
         <Card title={t('shop.facts')} titleId="admin-shop-facts">

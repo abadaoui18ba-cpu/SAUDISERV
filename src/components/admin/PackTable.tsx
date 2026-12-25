@@ -1,7 +1,7 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { countText } from '@/components/leads/text';
-import { coverLines, periodPriceLines } from '@/components/subscription/packText';
+import { coverLines, periodPriceLines, sectionNames } from '@/components/subscription/packText';
 import { Chip } from '@/components/ui/Chip';
 import { isFlexible, type Pack } from '@/domain/packs';
 import { localName } from '@/i18n/text';
@@ -11,7 +11,7 @@ import { localName } from '@/i18n/text';
  * its page, with its prices, what it covers, and the shops on it, which open the shops list on it.
  */
 export async function PackTable({ packs, shops, label }: { packs: Pack[]; shops: Map<string, { all: number; paying: number }>; label: string }) {
-  const [t, tp, locale] = await Promise.all([getTranslations('admin.packs'), getTranslations('packs'), getLocale()]);
+  const [t, tp, name, locale] = await Promise.all([getTranslations('admin.packs'), getTranslations('packs'), getTranslations('activity.modules'), getLocale()]);
   return (
     <div role="region" aria-label={label} tabIndex={0} className="-mx-4 -mb-4 overflow-x-auto border-t border-line">
       <table className="k-table">
@@ -25,7 +25,6 @@ export async function PackTable({ packs, shops, label }: { packs: Pack[]; shops:
         </thead>
         <tbody>
           {packs.map((p) => {
-            const name = localName(locale, p.nameAr, p.nameEn);
             const line = locale === 'en' ? (p.lineEn ?? p.lineAr) : (p.lineAr ?? p.lineEn);
             const on = shops.get(p.id) ?? { all: 0, paying: 0 };
             const price = periodPriceLines(tp, p.prices, locale);
@@ -33,7 +32,7 @@ export async function PackTable({ packs, shops, label }: { packs: Pack[]; shops:
               <tr key={p.id} className={p.retired ? 'text-muted' : undefined}>
                 <th scope="row" className="min-w-[180px]">
                   <Link href={`/admin/subscription/plans/${p.id}`} prefetch={false} className="font-bold text-info underline underline-offset-[3px]">
-                    <bdi>{name}</bdi>
+                    <bdi>{localName(locale, p.nameAr, p.nameEn)}</bdi>
                   </Link>
                   {line ? <span className="mt-0.5 block text-[12.5px] font-normal text-muted">{line}</span> : null}
                   {p.retired || !p.shown || isFlexible(p) ? (
@@ -62,6 +61,7 @@ export async function PackTable({ packs, shops, label }: { packs: Pack[]; shops:
                     {coverLines(tp, p, locale).map((text) => (
                       <li key={text}>{text}</li>
                     ))}
+                    {p.modules.length ? <li>{tp('withSections', { names: sectionNames(name, p.modules, locale) })}</li> : null}
                   </ul>
                 </td>
                 <td className="whitespace-nowrap">

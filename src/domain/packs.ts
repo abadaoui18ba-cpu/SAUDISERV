@@ -4,7 +4,7 @@
  * its paid time runs. Pure rules: src/server/subscription.ts, src/server/admin/subscription.ts and
  * the branch, team and tablet services apply them.
  */
-import type { ModuleName } from './modules';
+import { EVERY_PLAN, modulesIn, type ModuleName } from './modules';
 import { toLatinDigits } from './phone';
 import { PERIODS, planPriceOf, shopAccess, type Period, type ShopPlan } from './subscription';
 
@@ -49,7 +49,7 @@ export interface Pack {
   limits: PackLimits;
   /** The price of each extra point of sale and workshop; both empty: none sold */
   extras: Record<ExtraItem, PeriodPrices>;
-  /** The modules it gives (src/domain/modules) */
+  /** The sections it gives beside those of every plan (src/domain/modules, decision 420) */
   modules: readonly ModuleName[];
   /** On the shops' subscription page; otherwise for Khayt's team to give */
   shown: boolean;
@@ -169,13 +169,25 @@ export function shopPrice(pack: Pick<Pack, 'prices' | 'limits' | 'extras'>, coun
   };
 }
 
+/** The sections a shop has switched on that a plan doesn't give: on it, they would stop (decision 421). */
+export function leftOut(pack: Pick<Pack, 'modules'>, using: readonly ModuleName[]): ModuleName[] {
+  return using.filter((m) => !EVERY_PLAN.includes(m) && !pack.modules.includes(m));
+}
+
 /**
- * The plan the owner's subscription page starts on (decision 318): the one the owner chose, else
- * the shop's own, else the first that fits; each only while it fits the shop. Null when none does.
+ * The plan the owner's subscription page starts on (decisions 318 and 421): the one the owner chose,
+ * else the shop's own, else the first that fits and gives every section the shop uses, else the first
+ * that fits; each only while it fits the shop. Null when none does.
  */
-export function startingPack<P extends Pick<Pack, 'id' | 'limits' | 'extras'>>(packs: P[], counts: PackCounts, wanted: string | null, current: string | null): P | null {
+export function startingPack<P extends Pick<Pack, 'id' | 'limits' | 'extras' | 'modules'>>(
+  packs: P[],
+  counts: PackCounts,
+  wanted: string | null,
+  current: string | null,
+  using: readonly ModuleName[] = [],
+): P | null {
   const fitting = packs.filter((p) => packFits(p, counts));
-  return fitting.find((p) => p.id === wanted) ?? fitting.find((p) => p.id === current) ?? fitting[0] ?? null;
+  return fitting.find((p) => p.id === wanted) ?? fitting.find((p) => p.id === current) ?? fitting.find((p) => !leftOut(p, using).length) ?? fitting[0] ?? null;
 }
 
 /** Whether one more of an item fits: always without limits in force or without a number for it. */
@@ -253,16 +265,16 @@ export function extraField(item: ExtraItem, period: Period): PackField {
 export type PackProblem = 'empty' | 'tooLong' | 'price' | 'number' | 'extraWithoutNumber';
 
 /** A plan as the form gives it, before it is kept. */
-export type PackInput = Omit<Pack, 'id' | 'retired' | 'modules'>;
+export type PackInput = Omit<Pack, 'id' | 'retired'>;
 
 export type PackCheck = { ok: true; pack: PackInput } | { ok: false; problems: Partial<Record<PackField, { problem: PackProblem; min?: number; max?: number }>> };
 
 /**
  * The console's plan form, checked (decisions 312 and 313): an Arabic name, and what else is typed
  * right. A number left empty is no limit; a price left empty is on request; an extra's price needs
- * the item to have a number.
+ * the item to have a number. `modules`: the sections ticked; a name Khayt doesn't know is left out.
  */
-export function checkPack(typed: Record<PackField, string>, shown: boolean): PackCheck {
+export function checkPack(typed: Record<PackField, string>, shown: boolean, modules: readonly string[] = []): PackCheck {
   const problems: Partial<Record<PackField, { problem: PackProblem; min?: number; max?: number }>> = {};
   const text = (field: 'nameAr' | 'nameEn' | 'lineAr' | 'lineEn', max: number, required = false): string | null => {
     const value = typed[field].trim().replace(/\s+/g, ' ');
@@ -301,6 +313,7 @@ export function checkPack(typed: Record<PackField, string>, shown: boolean): Pac
     prices: { month: price('monthPrice'), year: price('yearPrice') },
     limits,
     extras: { pointsOfSale: extra('pointsOfSale'), workshops: extra('workshops') },
+    modules: modulesIn(modules),
     shown,
   };
   return Object.keys(problems).length ? { ok: false, problems } : { ok: true, pack };

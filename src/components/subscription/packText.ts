@@ -1,4 +1,5 @@
 import type { getTranslations } from 'next-intl/server';
+import type { ModuleName } from '@/domain/modules';
 import { PERIODS } from '@/domain/subscription';
 import { isExtraItem, PACK_ITEMS, sellsExtra, type Pack, type PackCounts, type PackItem, type PackLimits, type PeriodPrices } from '@/domain/packs';
 import { formatMoney } from '@/i18n/format';
@@ -41,6 +42,14 @@ export function itemText(t: PackT, pack: Pick<Pack, 'limits' | 'extras'>, item: 
 /** Every item of a plan, in order. */
 export function coverLines(t: PackT, pack: Pick<Pack, 'limits' | 'extras'>, locale: string): string[] {
   return PACK_ITEMS.map((item) => itemText(t, pack, item, locale));
+}
+
+/** The sections' names, as getTranslations('activity.modules') gives them. */
+export type SectionT = Awaited<ReturnType<typeof getTranslations<'activity.modules'>>>;
+
+/** Sections by name, in a sentence: "Stock and Accounts". */
+export function sectionNames(name: SectionT, modules: readonly ModuleName[], locale: string): string {
+  return new Intl.ListFormat(locale, { type: 'conjunction' }).format(modules.map((m) => name(m)));
 }
 
 /** How much of an item is open against its number: "2 of 3", or "2, no limit". */

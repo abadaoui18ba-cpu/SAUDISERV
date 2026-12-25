@@ -7,6 +7,7 @@ import {
   extrasIn,
   isFlexible,
   itemsOver,
+  leftOut,
   limitsFor,
   limitsInForce,
   limitsWith,
@@ -163,6 +164,7 @@ describe('the console’s plan form', () => {
         prices: { month: null, year: null },
         limits: NO_LIMITS,
         extras: { pointsOfSale: { month: null, year: null }, workshops: { month: null, year: null } },
+        modules: [],
         shown: false,
       },
     });
@@ -183,7 +185,7 @@ describe('the console’s plan form', () => {
       [extraField('pointsOfSale', 'month')]: '49',
       [extraField('pointsOfSale', 'year')]: '490',
     };
-    const checked = checkPack(typed, true);
+    const checked = checkPack(typed, true, ['stock', 'nothing of Khayt’s']);
     expect(checked).toEqual({
       ok: true,
       pack: {
@@ -194,6 +196,7 @@ describe('the console’s plan form', () => {
         prices: { month: 19_900, year: 199_000 },
         limits: { pointsOfSale: 1, workshops: 1, team: 10, tablets: 0 },
         extras: { pointsOfSale: { month: 4_900, year: 49_000 }, workshops: { month: null, year: null } },
+        modules: ['stock'],
         shown: true,
       },
     });
@@ -249,5 +252,19 @@ describe('the owner’s subscription page', () => {
     expect(startingPack([small, pro, big], shop, 'small', null)?.id).toBe('pro');
     expect(startingPack([small, pro, big], shop, 'gone', 'small')?.id).toBe('pro');
     expect(startingPack([small], shop, null, null)).toBeNull();
+  });
+
+  it('starts on the first that gives the sections the shop uses, when nobody chose', () => {
+    const pro = pack({ id: 'pro' });
+    const stock = pack({ id: 'stock', modules: ['stock'] });
+    const shop = counts({ pointsOfSale: 1, team: 2 });
+    // E-invoicing is in every plan: a plan never leaves it out.
+    expect(leftOut(pro, ['einv', 'stock'])).toEqual(['stock']);
+    expect(leftOut(stock, ['einv', 'stock'])).toEqual([]);
+    expect(startingPack([pro, stock], shop, null, null, ['einv'])?.id).toBe('pro');
+    expect(startingPack([pro, stock], shop, null, null, ['stock'])?.id).toBe('stock');
+    expect(startingPack([pro, stock], shop, 'pro', null, ['stock'])?.id).toBe('pro');
+    expect(startingPack([pro, stock], shop, null, 'pro', ['stock'])?.id).toBe('pro');
+    expect(startingPack([pro], shop, null, null, ['stock'])?.id).toBe('pro');
   });
 });

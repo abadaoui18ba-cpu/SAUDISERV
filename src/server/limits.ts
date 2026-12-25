@@ -1,5 +1,7 @@
 import 'server-only';
+import type { ModuleName } from '@/domain/modules';
 import { limitsInForce, type PackCounts, type PackItem, type PackLimits } from '@/domain/packs';
+import { shopSections } from './modules/gate';
 import type { Viewer } from './viewer';
 import { withTenant, type TenantDb } from './tenant';
 
@@ -42,6 +44,7 @@ const SHOP_PLAN = {
   packWorkshops: true,
   packTeam: true,
   packTablets: true,
+  packModules: true,
 } as const;
 
 /** The limits in force for the shop of this transaction (decision 317): null during its free days, for the demo shop, or without paid time. */
@@ -73,12 +76,14 @@ export interface PlanUse {
   /** What the shop paid for, in force or not (the subscription page compares the plans with it) */
   paid: PackLimits;
   counts: PackCounts;
+  /** The sections it paid for, and those its owner has switched on, beside those of every plan (decision 420) */
+  sections: { paid: ModuleName[]; using: ModuleName[] };
 }
 
 export async function planUse(viewer: Pick<Viewer, 'tenantId'>, now: Date = new Date()): Promise<PlanUse> {
   return withTenant(viewer.tenantId, async (tx) => {
     const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: SHOP_PLAN });
     const paid = paidLimits(shop);
-    return { packId: shop.packId, limits: limitsInForce(shop, paid, now), paid, counts: await shopCounts(tx, now) };
+    return { packId: shop.packId, limits: limitsInForce(shop, paid, now), paid, counts: await shopCounts(tx, now), sections: await shopSections(tx, shop.packModules) };
   });
 }

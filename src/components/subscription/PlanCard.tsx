@@ -35,7 +35,7 @@ export async function PlanCard() {
       {access.state === 'paid' && pack && use ? (
         <div className="flex flex-col gap-2.5 rounded-xl border border-line bg-bg px-4 py-3">
           <p className="m-0 font-semibold">{t('plan', { plan: localName(locale, pack.nameAr, pack.nameEn) })}</p>
-          <PlanUseList limits={use.paid} counts={use.counts} />
+          <PlanUseList limits={use.paid} counts={use.counts} sections={use.sections.paid} />
         </div>
       ) : null}
       {seat.role === 'owner' && access.state !== 'demo' ? (

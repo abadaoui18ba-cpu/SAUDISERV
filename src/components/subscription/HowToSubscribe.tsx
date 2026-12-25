@@ -5,13 +5,14 @@ import { buttonClass } from '@/components/ui/Button';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { WhatsAppMark } from '@/components/ui/WhatsAppMark';
-import { EXTRA_ITEMS, itemsOver, shopPrice, startingPack, type Pack, type PackCounts } from '@/domain/packs';
+import type { ModuleName } from '@/domain/modules';
+import { EXTRA_ITEMS, itemsOver, leftOut, shopPrice, startingPack, type Pack, type PackCounts } from '@/domain/packs';
 import { whatsappUrl } from '@/domain/phone';
 import { ibanGroups, PERIODS, type SubscriptionSettings } from '@/domain/subscription';
 import { formatMoney } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import { CopyText } from './CopyText';
-import { coverLines } from './packText';
+import { coverLines, sectionNames } from './packText';
 
 /** Where a shop sends its receipt and its questions (src/server/subscription.ts contactOf). */
 export interface Contact {
@@ -50,6 +51,7 @@ export async function HowToSubscribe({
   open,
   packs,
   counts,
+  using,
   current,
   wanted,
 }: {
@@ -60,13 +62,15 @@ export async function HowToSubscribe({
   /** The plans the shop may choose: those shown, and its own while it is given */
   packs: Pack[];
   counts: PackCounts;
+  /** The sections it has switched on */
+  using: ModuleName[];
   /** The shop's plan */
   current: string | null;
   /** The plan the owner chose on this page (?plan=) */
   wanted: string | null;
 }) {
-  const [t, tp, locale] = await Promise.all([getTranslations('subscription.how'), getTranslations('packs'), getLocale()]);
-  const chosen = startingPack(packs, counts, wanted, current);
+  const [t, tp, name, locale] = await Promise.all([getTranslations('subscription.how'), getTranslations('packs'), getTranslations('activity.modules'), getLocale()]);
+  const chosen = startingPack(packs, counts, wanted, current, using);
   const priced = chosen ? shopPrice(chosen, counts) : null;
   const plan = chosen ? localName(locale, chosen.nameAr, chosen.nameEn) : null;
   const amounts = priced
@@ -110,7 +114,7 @@ export async function HowToSubscribe({
                   const price = shopPrice(pack, counts);
                   const over = itemsOver(price.limits, counts);
                   const extra = EXTRA_ITEMS.filter((item) => price.extras[item] > 0);
-                  const name = localName(locale, pack.nameAr, pack.nameEn);
+                  const lost = leftOut(pack, using);
                   const line = locale === 'en' ? (pack.lineEn ?? pack.lineAr) : (pack.lineAr ?? pack.lineEn);
                   const isChosen = pack.id === chosen?.id;
                   const body = (
@@ -124,7 +128,7 @@ export async function HowToSubscribe({
                       <span className="flex min-w-0 flex-1 flex-col gap-1">
                         <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                           <span className="flex flex-wrap items-center gap-1.5">
-                            <bdi className="text-[16px] font-bold">{name}</bdi>
+                            <bdi className="text-[16px] font-bold">{localName(locale, pack.nameAr, pack.nameEn)}</bdi>
                             {pack.id === current ? <Chip tone="good">{t('yours')}</Chip> : null}
                             {isChosen ? <span className="sr-only">{t('chosen')}</span> : null}
                           </span>
@@ -144,8 +148,12 @@ export async function HowToSubscribe({
                         </span>
                         {line ? <span className="text-[13.5px] text-muted">{line}</span> : null}
                         <span className="text-[13px] text-muted">{coverLines(tp, pack, locale).join(' · ')}</span>
+                        {pack.modules.length ? <span className="text-[13px] text-muted">{tp('withSections', { names: sectionNames(name, pack.modules, locale) })}</span> : null}
                         {extra.length && !over.length && (price.month !== null || price.year !== null) ? (
                           <span className="text-[13px] font-semibold">{t('forShop', { items: list(extra.map((item) => tp(`count.${item}`, { count: counts[item] }))) })}</span>
+                        ) : null}
+                        {lost.length && !over.length ? (
+                          <span className="text-[13px] font-semibold">{t('leavesOut', { names: sectionNames(name, lost, locale) })}</span>
                         ) : null}
                         {over.length ? (
                           <span className="text-[13px] font-semibold text-bad">{t('fitsNot', { items: list(over.map((item) => tp(`count.${item}`, { count: counts[item] }))) })}</span>

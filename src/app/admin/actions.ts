@@ -7,6 +7,7 @@ import { countText } from '@/components/leads/text';
 import { formatDate, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { NOTE_MAX, REASON_MAX } from '@/domain/admin';
+import { MODULES } from '@/domain/modules';
 import { checkPack, EXTRA_ITEMS, PACK_FIELDS, type ExtraItem, type PackField } from '@/domain/packs';
 import { toLatinDigits } from '@/domain/phone';
 import { BANK_TEXT_MAX, checkSettings, EXTRA_DAYS, isPeriod, REFERENCE_MAX, SETTINGS_FIELDS, type SettingsField } from '@/domain/subscription';
@@ -243,7 +244,8 @@ export async function savePackAction(id: string | null, _: FormState, data: Form
   const admin = await requireAdmin();
   const values = Object.fromEntries(PACK_FIELDS.map((field) => [field, typed(data, field)])) as Record<PackField, string>;
   const shown = data.get('shown') === 'on';
-  const checked = checkPack(values, shown);
+  const sections = MODULES.filter((m) => data.get(`section-${m}`) === 'on');
+  const checked = checkPack(values, shown, sections);
   if (!checked.ok) {
     const t = await getTranslations('admin.packs.errors');
     const errors = Object.fromEntries(
@@ -252,7 +254,7 @@ export async function savePackAction(id: string | null, _: FormState, data: Form
         p.problem === 'tooLong' ? t('tooLong', { max: countText(p.max ?? 0) }) : p.problem === 'number' ? t('number', { min: p.min ?? 0, max: countText(p.max ?? 0) }) : t(p.problem),
       ]),
     );
-    return { status: 'error', errors, values: { ...values, shown: shown ? 'on' : '' } };
+    return { status: 'error', errors, values: { ...values, shown: shown ? 'on' : '', ...Object.fromEntries(sections.map((m) => [`section-${m}`, 'on'])) } };
   }
   const result = await savePack(admin, id, checked.pack);
   if (!result.ok) return { status: 'error', message: (await getTranslations('admin.packs.errors'))('notFound'), values };

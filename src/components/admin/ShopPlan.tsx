@@ -1,17 +1,17 @@
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
-import { eitherPrice, periodPriceLines, usedText } from '@/components/subscription/packText';
+import { eitherPrice, periodPriceLines, sectionNames, usedText } from '@/components/subscription/packText';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { RadioCards, SubmitButton, TextField } from '@/components/forms/fields';
 import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { planState } from '@/domain/admin';
-import { EXTRA_ITEMS, PACK_ITEMS, packFits, type Pack } from '@/domain/packs';
+import { EXTRA_ITEMS, leftOut, PACK_ITEMS, startingPack, type Pack } from '@/domain/packs';
 import { canAddDays, EXTRA_DAYS, paidTime, PERIODS, shopAccess } from '@/domain/subscription';
 import { formatDate, formatDateTimeYear } from '@/i18n/format';
 import { localName } from '@/i18n/text';
-import type { AdminShop } from '@/server/admin/shops';
+import type { AdminShop, ShopDetail } from '@/server/admin/shops';
 import { addFreeDaysAction, changePlanAction, confirmPaymentAction } from '@/app/admin/actions';
 import { PlanPicker, type PickerPack } from './PlanPicker';
 import { PLAN_TONE } from './text';
@@ -21,10 +21,10 @@ import { TransferReference } from './TransferReference';
  * A shop's subscription in the console (decisions 297, 298, 303, 315, 316 and 319): where it stands
  * and until when, its plan and how much of it is open; confirming the payment its transfer
  * brought, on a plan and its numbers; changing its plan while paid time runs; and free days while
- * none runs. Khayt's demo shop has none of it.
+ * none runs; and the sections it paid for and those it uses (decision 420). Khayt's demo shop has none of it.
  */
-export async function ShopPlanCard({ shop, packs, now }: { shop: AdminShop; packs: Pack[]; now: Date }) {
-  const [t, tp, locale, messages] = await Promise.all([getTranslations('admin'), getTranslations('packs'), getLocale(), getMessages()]);
+export async function ShopPlanCard({ shop, sections, packs, now }: { shop: AdminShop; sections: ShopDetail['sections']; packs: Pack[]; now: Date }) {
+  const [t, tp, name, locale, messages] = await Promise.all([getTranslations('admin'), getTranslations('packs'), getTranslations('activity.modules'), getLocale(), getMessages()]);
   const state = planState(shop, now);
   if (!state) {
     return (
@@ -35,6 +35,7 @@ export async function ShopPlanCard({ shop, packs, now }: { shop: AdminShop; pack
   }
   const current = packs.find((p) => p.id === shop.packId) ?? null;
   const given = packs.filter((p) => !p.retired);
+  const names = (list: Pack['modules']) => (list.length ? sectionNames(name, list, locale) : null);
   const picker: PickerPack[] = given.map((p) => ({
     id: p.id,
     prices: p.prices,
@@ -43,9 +44,11 @@ export async function ShopPlanCard({ shop, packs, now }: { shop: AdminShop; pack
     name: localName(locale, p.nameAr, p.nameEn),
     priceLines: periodPriceLines(tp, p.prices, locale).length ? periodPriceLines(tp, p.prices, locale) : [tp('onRequest')],
     extraText: Object.fromEntries(EXTRA_ITEMS.map((item) => [item, eitherPrice(tp, p.extras[item], locale)])),
+    sections: p.modules.length ? tp('withSections', { names: sectionNames(name, p.modules, locale) }) : null,
+    leavesOut: names(leftOut(p, sections.using)),
   }));
-  // The plan to start from: the shop's own while it is given; otherwise the first that fits it.
-  const start = (current && !current.retired ? current : (given.find((p) => packFits(p, shop.counts)) ?? given[0]))?.id ?? null;
+  // The plan to start from: the shop's own while it is given; else the owner's page's (decision 421), or the first when none fits.
+  const start = (startingPack(given, shop.counts, null, current?.id ?? null, sections.using) ?? given[0])?.id ?? null;
   const paid = shopAccess(shop, now).state === 'paid';
   const noPlans = (
     <p className="m-0 rounded-[10px] bg-surface-2 px-3 py-2 text-[13.5px]">
@@ -80,7 +83,13 @@ export async function ShopPlanCard({ shop, packs, now }: { shop: AdminShop; pack
             },
           ]}
         />
-        <DefinitionList items={PACK_ITEMS.map((item) => ({ key: item, term: tp(`items.${item}`), value: usedText(tp, shop.paid, shop.counts, item) }))} />
+        <DefinitionList
+          items={[
+            ...PACK_ITEMS.map((item) => ({ key: item, term: tp(`items.${item}`), value: usedText(tp, shop.paid, shop.counts, item) })),
+            { key: 'sections', term: t('shop.plan.sections'), value: names(sections.paid) ?? t('shop.plan.noSections') },
+            { key: 'using', term: t('shop.plan.using'), value: names(sections.using) ?? t('shop.plan.noSections') },
+          ]}
+        />
       </div>
       {/* The plan picker works out the price in the browser, with the plans' words. */}
       <NextIntlClientProvider

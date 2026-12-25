@@ -11,10 +11,11 @@ import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { roomFor } from '@/domain/packs';
 import { DEVICE_NAME_MAX } from '@/domain/production';
-import { can, hasDailyCapacity, RELEASE_1_PERMISSIONS, ROLES } from '@/domain/roles';
+import { can, hasDailyCapacity, ROLES, shownPermissions } from '@/domain/roles';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import { planUse } from '@/server/limits';
+import { openModules } from '@/server/modules/gate';
 import { listTeam, type Access } from '@/server/team';
 import { requireSection } from '@/server/viewer';
 import { currentDevice, listDevices } from '@/server/workshop';
@@ -30,9 +31,10 @@ const ACCESS_LABEL = { joined: 'joined', invited: 'invited', none: 'notInvited' 
 /** Team and roles: the people of the shop, the workshop tablets, then what each role may do. */
 export default async function TeamPage() {
   const viewer = await requireSection('settings');
-  const [t, locale, team, device, use] = await Promise.all([getTranslations(), getLocale(), listTeam(viewer), currentDevice(), planUse(viewer)]);
+  const [t, locale, team, device, use, sections] = await Promise.all([getTranslations(), getLocale(), listTeam(viewer), currentDevice(), planUse(viewer), openModules(viewer)]);
   const devices = await listDevices(viewer, device?.id ?? null);
   const tabletLimit = use.limits?.tablets ?? null;
+  const permissions = shownPermissions(sections.includes('stock'));
 
   return (
     <>
@@ -165,7 +167,7 @@ export default async function TeamPage() {
             <thead>
               <tr>
                 <th scope="col">{t('team.role')}</th>
-                {RELEASE_1_PERMISSIONS.map((p) => (
+                {permissions.map((p) => (
                   <th key={p} scope="col" className="c">
                     {t(`perms.${p}`)}
                   </th>
@@ -176,7 +178,7 @@ export default async function TeamPage() {
               {ROLES.map((role) => (
                 <tr key={role}>
                   <th scope="row">{t(`roles.${role}`)}</th>
-                  {RELEASE_1_PERMISSIONS.map((p) =>
+                  {permissions.map((p) =>
                     can(role, p) ? (
                       <td key={p} className="c text-good">
                         <Icon name="check" size={16} className="inline-block" />

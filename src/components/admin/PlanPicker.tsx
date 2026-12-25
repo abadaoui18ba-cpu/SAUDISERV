@@ -8,13 +8,23 @@ import { EXTRA_ITEMS, itemsOver, limitsWith, packPrice, sellsExtra, type ExtraIt
 import { toLatinDigits } from '@/domain/phone';
 import { formatMoney } from '@/i18n/format';
 
-/** A plan as the picker shows it: the rules' plan, its name in the page's language, and its prices and extras in words. */
-export type PickerPack = Pick<Pack, 'id' | 'prices' | 'limits' | 'extras'> & { name: string; priceLines: string[]; extraText: Partial<Record<ExtraItem, string>> };
+/**
+ * A plan as the picker shows it: the rules' plan, its name in the page's language, its prices, extras and
+ * sections in words, and the sections the shop uses that it doesn't give.
+ */
+export type PickerPack = Pick<Pack, 'id' | 'prices' | 'limits' | 'extras'> & {
+  name: string;
+  priceLines: string[];
+  extraText: Partial<Record<ExtraItem, string>>;
+  sections: string | null;
+  leavesOut: string | null;
+};
 
 /**
  * The plan and the numbers of a payment or a plan change in the console (decisions 315 and 316):
  * the plans given now, and for a flexible one, how many points of sale and workshops; then what
- * the shop pays for them, and whether it has more open than they cover. The server works it all
+ * the shop pays for them, and whether it has more open than they cover, or uses a section they don't
+ * give. The server works it all
  * out again: this only shows Khayt's admin what the choice makes.
  */
 export function PlanPicker({ packs, defaultPackId, counts }: { packs: PickerPack[]; defaultPackId: string | null; counts: PackCounts }) {
@@ -78,6 +88,7 @@ export function PlanPicker({ packs, defaultPackId, counts }: { packs: PickerPack
                     {line}
                   </span>
                 ))}
+                {p.sections ? <span className="text-[12.5px] text-muted">{p.sections}</span> : null}
               </span>
             </label>
           ))}
@@ -130,6 +141,7 @@ export function PlanPicker({ packs, defaultPackId, counts }: { packs: PickerPack
           {t('over', { items: new Intl.ListFormat(locale, { type: 'conjunction' }).format(over.map((item) => tp(`count.${item}`, { count: counts[item] }))) })}
         </p>
       ) : null}
+      {pack?.leavesOut ? <p className="m-0 text-[13px] font-semibold">{t('leavesOut', { names: pack.leavesOut })}</p> : null}
     </div>
   );
 }

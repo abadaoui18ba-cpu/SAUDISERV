@@ -34,6 +34,11 @@ export default async function SectionsPage() {
               <span className="text-muted">{t(`sections.about.${name}`)}</span>
             </span>
             {state.running && MODULE_HOME[name] ? <ButtonLink href={MODULE_HOME[name].href}>{t('sections.open')}</ButtonLink> : null}
+            {!state.inPlan ? (
+              <ButtonLink href="/subscribe" variant="secondary">
+                {t('subscription.setup.change')}
+              </ButtonLink>
+            ) : null}
             {state.on || state.inPlan ? (
               <ActionForm action={switchModuleAction.bind(null, name, !state.on)} className="flex flex-col gap-2">
                 <SubmitButton variant={state.on ? 'secondary' : 'primary'} label={`${t(state.on ? 'sections.turnOff' : 'sections.turnOn')}: ${t(`activity.modules.${name}`)}`}>

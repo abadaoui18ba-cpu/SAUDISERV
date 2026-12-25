@@ -1,6 +1,6 @@
 import 'server-only';
 import { cache } from 'react';
-import { MODULES, moduleState, opensModule, planModules, type ModuleName, type ModuleState } from '@/domain/modules';
+import { EVERY_PLAN, MODULES, moduleState, opensModule, planModules, type ModuleName, type ModuleState } from '@/domain/modules';
 import { audit } from '../audit';
 import { assertCanManageShop, type Viewer } from '../permissions';
 import { withTenant, type TenantDb } from '../tenant';
@@ -83,6 +83,18 @@ export async function shopModules(viewer: Viewer): Promise<{ module: ModuleName;
   assertCanManageShop(viewer);
   const states = await withTenant(viewer.tenantId, (tx) => moduleStates(tx));
   return MODULES.filter((m) => states[m].built).map((m) => ({ module: m, state: states[m] }));
+}
+
+/** The sections a plan of Khayt's may give or leave out (decision 420): built, and not in every plan. */
+export function plannedModules(ports: Ports = PORTS): ModuleName[] {
+  return MODULES.filter((m) => !EVERY_PLAN.includes(m) && builtPort(m, ports) !== null);
+}
+
+/** Of those, what the shop of this transaction paid for (its row says), and what its owner has switched on. */
+export async function shopSections(tx: TenantDb, packModules: readonly string[], ports: Ports = PORTS): Promise<{ paid: ModuleName[]; using: ModuleName[] }> {
+  const planned = plannedModules(ports);
+  const on = planned.length ? await tx.tenantModule.findMany({ where: { offAt: null, module: { in: planned } }, select: { module: true } }) : [];
+  return { paid: planned.filter((m) => packModules.includes(m)), using: planned.filter((m) => on.some((o) => o.module === m)) };
 }
 
 /** What the modules that work in the shop ask of its owner. */

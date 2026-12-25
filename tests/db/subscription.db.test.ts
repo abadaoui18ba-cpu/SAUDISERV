@@ -14,7 +14,7 @@ import { NO_LIMITS, type PackInput } from '@/domain/packs';
 import { NO_SETTINGS, REFERENCE_MAX, TRIAL_DAYS, type SubscriptionSettings } from '@/domain/subscription';
 import { adminEvents } from '@/server/admin/activity';
 import { missingNeeds } from '@/server/admin/needs';
-import { allShops, listShops, shopsPerPack } from '@/server/admin/shops';
+import { allShops, listShops, shopDetail, shopsPerPack } from '@/server/admin/shops';
 import { addFreeDays, changePlan, confirmPayment, retirePack, saveContact, savePack, saveSubscriptionSettings, type PlanChoice } from '@/server/admin/subscription';
 import type { Admin } from '@/server/admins';
 import { newToken, tokenHash } from '@/server/auth/crypto';
@@ -108,6 +108,7 @@ function packInput(over: Partial<PackInput> = {}): PackInput {
     prices: { month: 19_900, year: 199_000 },
     limits: NO_LIMITS,
     extras: { pointsOfSale: { month: null, year: null }, workshops: { month: null, year: null } },
+    modules: [],
     shown: true,
     ...over,
   };
@@ -283,9 +284,9 @@ describe('a payment Khayt’s team confirms', () => {
     await signedInBrowser(owner.userId, shopId);
     const pack = await newPack(admin, {});
     await db().pack.update({ where: { id: pack }, data: { modules: ['books', 'later'] } });
-    // Saving the plan's form leaves its modules as they are.
-    const { id: _id, retired: _retired, modules: _modules, ...form } = (await packById(pack))!;
-    expect(await savePack(admin, pack, form)).toMatchObject({ ok: true });
+    // Its form doesn't show a section that isn't built, so saving it leaves that one as it is.
+    const { id: _id, retired: _retired, ...form } = (await packById(pack))!;
+    expect(await savePack(admin, pack, { ...form, modules: [] })).toMatchObject({ ok: true });
     expect(await confirmPayment(admin, shopId, 'month', { packId: pack, numbers: {} }, '')).toMatchObject({ ok: true });
     expect(await withTenant(shopId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: shopId }, select: { packModules: true } }))).toEqual({ packModules: ['books'] });
 
@@ -301,6 +302,42 @@ describe('a payment Khayt’s team confirms', () => {
     } finally {
       delete PORTS.books;
     }
+  });
+
+  it('gives the stock with the plans that have it; on one without it, it stops and keeps what it holds', async () => {
+    const admin = await newAdmin();
+    const owner = await confirmedPerson();
+    const shopId = await newShop(owner, 'محل بمخزون');
+    const viewer = await viewerOf(owner, shopId);
+    await signedInBrowser(owner.userId, shopId);
+    // What the form sends is what the plan has, but for a section that isn't built: no plan can be given it.
+    const withStock = await newPack(admin, { modules: ['stock', 'team'] });
+    const without = await newPack(admin, {});
+    expect((await packById(withStock))?.modules).toEqual(['stock']);
+    expect((await db().adminEvent.findFirstOrThrow({ where: { action: 'plan.create' }, orderBy: [{ at: 'desc' }, { id: 'desc' }], skip: 1 })).details).toMatchObject({ id: withStock, modules: ['stock'] });
+
+    // During the free days the shop has it whatever it chooses later, and Khayt's team sees who uses it.
+    expect(await switchModule(viewer, 'stock', true)).toEqual({ ok: true });
+    expect(await requireModule('stock')).toMatchObject({ tenantId: shopId });
+    expect((await planUse(viewer)).sections).toEqual({ paid: [], using: ['stock'] });
+    expect((await shopDetail(shopId))?.sections).toEqual({ paid: [], using: ['stock'] });
+
+    expect(await confirmPayment(admin, shopId, 'month', { packId: withStock, numbers: {} }, '')).toMatchObject({ ok: true });
+    await setPlan(shopId, { started: -10 * DAY, ends: -7 * DAY, paid: 20 * DAY });
+    expect(await requireModule('stock')).toMatchObject({ tenantId: shopId });
+    expect((await planUse(viewer)).sections).toEqual({ paid: ['stock'], using: ['stock'] });
+
+    // The plan loses it: this shop has what it paid for, until its next payment.
+    const { id: _id, retired: _retired, ...form } = (await packById(withStock))!;
+    expect(await savePack(admin, withStock, { ...form, modules: [] })).toMatchObject({ ok: true });
+    expect(await requireModule('stock')).toMatchObject({ tenantId: shopId });
+
+    expect(await changePlan(admin, shopId, { packId: without, numbers: {} }, '')).toMatchObject({ ok: true });
+    await expect(requireModule('stock')).rejects.toThrow('404');
+    expect((await shopDetail(shopId))?.sections).toEqual({ paid: [], using: ['stock'] });
+    // Its owner may switch it off, and not on again on this plan.
+    expect(await switchModule(viewer, 'stock', false)).toEqual({ ok: true });
+    expect(await switchModule(viewer, 'stock', true)).toEqual({ ok: false, reason: 'notInPlan' });
   });
 
   it('opens a locked shop for a month from today on its plan, with the price and the transfer’s reference in Khayt’s record', async () => {
