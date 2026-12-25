@@ -22,6 +22,8 @@ A third layer (`js/more2.js`) adds: the deposit and its invoice, two ways, side 
 
 Plans (`js/plans.js`, the "Plans" page): a proposal of three plans, Starter, Growth and Pro, saying which section and which page of it each holds, with first prices and limits that nobody measured against the market. E-invoicing and the customer's page are in every plan; stock, purchasing and accounts come together in Growth; attendance, payroll and marketing in Pro. The page previews the prototype as a shop on a plan: what the plan does not hold shows with a lock that says which plan has it. It also shows one order's journey through the sections, and the decisions waiting for the owner. The same file adds the search over every section (the `/` key), the "connected to this section" links under each page, and the browser's back button.
 
+The owner approved the three plans and their split on 25 December 2026; the prices stay first figures until shops are asked. A fourth layer (`js/more3.js`) adds: previewing as another person of the shop (accountant, front desk, workshop lead: each sees only his sections and pages, and the accountant changes nothing), from the name at the foot of the menu; the shop's own subscription page (what it uses of its plan, moving up by bank transfer that Khayt's team confirms, moving down refused while the shop uses more than the smaller plan covers); and a new shop's first week, step by step.
+
 ## What is true and what is not
 
 - Every figure, name, price and identifier is invented. The shop is the demo shop, Al Noor Tailoring.
