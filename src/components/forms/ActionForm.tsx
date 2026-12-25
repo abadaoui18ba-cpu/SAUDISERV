@@ -48,6 +48,8 @@ export function ActionForm({
 
   // React resets a form after its action; remounting the fields with what the server sent back
   // makes that reset land on the typed values (a select's default option does not update otherwise).
+  // So a select is given its choice as `defaultValue`, never as `value`, which that reset would
+  // undo on the screen while the form still held it (tests/static/forms.test.ts).
   const fields = JSON.stringify(state.values ?? null);
 
   const remember = (form: HTMLFormElement) => {

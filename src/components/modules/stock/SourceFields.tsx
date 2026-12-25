@@ -30,7 +30,7 @@ export function SourceFields({ cloths, value, usualCm }: { cloths: { id: string;
         <label htmlFor={id} className="text-xs font-semibold text-muted">
           {t('from')}
         </label>
-        <select id={id} name="cloth" value={from} onChange={(e) => setFrom(e.currentTarget.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} className={`${INPUT} cursor-pointer`}>
+        <select id={id} name="cloth" defaultValue={from} onChange={(e) => setFrom(e.currentTarget.value)} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} className={`${INPUT} cursor-pointer`}>
           {value.from ? null : <option value="">{t('choose')}</option>}
           {cloths.length ? (
             <optgroup label={t('cloths')}>

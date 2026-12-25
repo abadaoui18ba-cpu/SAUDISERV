@@ -54,7 +54,7 @@ export function RollRows({ rolls, initial }: { rolls: readonly RollChoice[]; ini
               <select
                 id={`${id}-roll-${row.key}`}
                 name={`roll:${i}`}
-                value={row.roll}
+                defaultValue={row.roll}
                 onChange={(e) => set(row.key, { roll: e.currentTarget.value })}
                 aria-invalid={errors.roll ? true : undefined}
                 aria-describedby={errors.roll ? `${id}-roll-error-${row.key}` : undefined}

@@ -248,7 +248,7 @@ function Fields({ today, settings, workload, vat, piece, cloth, addOns, forWhom,
               </Field>
               <Field label={t('take.form.method')} name="method" error={errors.method} className="w-[190px]">
                 {(field) => (
-                  <select {...field} name="method" value={method} onChange={(e) => setMethod(e.currentTarget.value)} className={`${INPUT} cursor-pointer`}>
+                  <select {...field} name="method" defaultValue={method} onChange={(e) => setMethod(e.currentTarget.value)} className={`${INPUT} cursor-pointer`}>
                     {PAYMENT_METHODS.map((m) => (
                       <option key={m} value={m}>
                         {t(`methods.${m}`)}
@@ -409,7 +409,7 @@ function ClothFields({ offer, quantity }: { offer: ClothOffer; quantity: number 
     <div className="flex flex-wrap items-start gap-3">
       <Field label={t('label')} name="cloth" error={errors.cloth} hint={hint && short ? <b className="font-semibold text-late">{hint}</b> : hint} className="w-full max-w-[420px]">
         {(field) => (
-          <select {...field} name="cloth" value={from} onChange={(e) => setFrom(e.currentTarget.value)} className={`${INPUT} cursor-pointer`}>
+          <select {...field} name="cloth" defaultValue={from} onChange={(e) => setFrom(e.currentTarget.value)} className={`${INPUT} cursor-pointer`}>
             {offer.first ? null : <option value="">{t('choose')}</option>}
             {fitting.length ? <optgroup label={t('fits')}>{fitting.map(option)}</optgroup> : null}
             {fitting.length && others.length ? <optgroup label={t('others')}>{others.map(option)}</optgroup> : others.map(option)}

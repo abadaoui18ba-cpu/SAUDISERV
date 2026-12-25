@@ -56,7 +56,7 @@ export function TakeInFields({ cloths, clothId, costs }: { cloths: { id: string;
           <label htmlFor={`${id}-cloth`} className="text-xs font-semibold text-muted">
             {t('cloth')}
           </label>
-          <select id={`${id}-cloth`} name="cloth" value={cloth} onChange={(e) => chooseCloth(e.currentTarget.value)} aria-invalid={clothError ? true : undefined} aria-describedby={clothError ? `${id}-cloth-error` : undefined} className={`${INPUT} cursor-pointer`}>
+          <select id={`${id}-cloth`} name="cloth" defaultValue={cloth} onChange={(e) => chooseCloth(e.currentTarget.value)} aria-invalid={clothError ? true : undefined} aria-describedby={clothError ? `${id}-cloth-error` : undefined} className={`${INPUT} cursor-pointer`}>
             <option value="">{t('chooseCloth')}</option>
             {cloths.map((c) => (
               <option key={c.id} value={c.id}>

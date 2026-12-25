@@ -197,6 +197,12 @@ test.describe('in the demo shop', () => {
     await expect(form.getByLabel('العربون، ر.س')).not.toHaveValue('');
     await form.getByLabel('طريقة الدفع').selectOption({ label: 'بطاقة (مدى)' });
     await expectNoSidewaysScroll(page);
+    // A form sent back for a mistake keeps everything else as it was chosen, the way he pays too.
+    await form.getByLabel('الكمية').fill('0');
+    await form.getByRole('button', { name: 'إنشاء الطلب' }).click();
+    await expect(form.getByLabel('الكمية')).toBeFocused();
+    await expect(form.getByLabel('طريقة الدفع')).toHaveValue('mada');
+    await form.getByLabel('الكمية').fill('2');
     await form.getByRole('button', { name: 'إنشاء الطلب' }).click();
 
     await expect(page).toHaveURL(/\/orders\/\d+\?done=created$/);
