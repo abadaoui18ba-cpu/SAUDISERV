@@ -1,7 +1,7 @@
 /* every combination of the six sections, on each plan */
 const { chromium } = require('playwright'); const path = require('path');
 (async () => { const [root, plan, lang] = [process.argv[2], Number(process.argv[3]), process.argv[4]]; const b = await chromium.launch(); const p = await b.newPage({ viewport: { width: 1360, height: 900 } }); const errs = new Set(); p.on('pageerror', (e) => errs.add('PAGEERR ' + e.message));
-  const url = 'file://' + path.join(root, 'index.html');
+  const url = 'file://' + path.resolve(root, 'index.html');
   const lib = () => { window.T = {
     pages() { const out = []; for (const v of Object.keys(VIEWS)) { if (switchedOff(v)) { out.push([v, null]); continue; } S.view = v; S.tab = {}; TABSEEN[v] = null; pageBody(); const tabs = TABSEEN[v]; out.push(...(tabs ? tabs.map((x) => [v, x[0]]) : [[v, null]])); } return out; },
     html(v, tb) { S.view = v; S.tab = tb ? { [v]: tb } : {}; return pageBody(); },

@@ -34,7 +34,7 @@ What follows from those decisions (`js/more6.js`):
 - **Credit** opens once Khayt's team confirms the transfer, as the subscription does.
 - **Khayt's side**: seven shops' income, message cost and what is left, who may be leaving, who has outgrown a plan, what a rise in Meta's rates does, and a sum for any number of shops. Every shop there except the demo one is invented for this page, and none is a customer.
 
-Modularity (`js/modules.js`, asked for by the owner on 25 December 2026): the six sections are separate modules. Each can be switched off alone from the Plans page ("Switch sections on and off") and the rest carries on. How it works, and how to build it in the app: `docs/modules-architecture.md`. The check is `node prototype-modules/check/modules.js prototype-modules <plan 0|1|2> <ar|en>`: it draws every page in all 64 combinations, takes an order from start to finish in each, and then changes a closed section's figures to see that no other page notices.
+Modularity (`js/modules.js`, asked for by the owner on 25 December 2026): the six sections are separate modules. Each can be switched off alone from the Plans page ("Switch sections on and off") and the rest carries on. How it works, and how to build it in the app: `docs/modules-architecture.md`. The check is `node prototype-modules/check/modules.cjs prototype-modules <plan 0|1|2> <ar|en>`: it draws every page in all 64 combinations, takes an order from start to finish in each, and then changes a closed section's figures to see that no other page notices.
 
 ## What is true and what is not
 
