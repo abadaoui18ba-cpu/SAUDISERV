@@ -3,7 +3,7 @@
  * A prototype: pages are strings, drawn again after each action. The product is built otherwise (CLAUDE.md).
  * All figures are invented sample data for the demo shop "Al Noor Tailoring".
  */
-const S = { lang: 'ar', theme: null, view: 'home', tab: {}, sheet: null, menu: false, fresh: true };
+const S = { lang: 'ar', theme: null, view: 'home', tab: {}, sheet: null, menu: false, fresh: true, plan: 2 };
 
 /** Arabic first, English second. */
 const t = (ar, en) => (S.lang === 'ar' ? ar : en);
@@ -48,6 +48,9 @@ const vatIn = (total) => Math.round((total * 15 * 100) / 115) / 100;
 
 /* ---------- line icons, the app's own set plus those the new sections need ---------- */
 const IC = {
+  lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
+  plans: 'M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4',
   home: 'M3 12l9-8 9 8M5 10v10h14V10',
   einv: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3',
   stock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM21 12h-6',
@@ -124,7 +127,8 @@ const title = (h, sub, acts) => `<div class="title"><div><h1>${h}</h1>${sub ? `<
 function seg(view, tabs0) {
   const tabs = [...tabs0, ...(EXTRA[view] || []).map((x) => [x.id, P(x.label), x.badge ? x.badge() : 0])];
   const cur = S.tab[view] || tabs[0][0];
-  return `<div class="seg" role="tablist">${tabs.map(([id, label, n]) => `<button type="button" role="tab" aria-selected="${cur === id}" data-act="tab" data-view="${view}" data-tab="${id}">${label}${n ? ` <span class="badge late">${n}</span>` : ''}</button>`).join('')}</div>`;
+  TABSEEN[view] = tabs;
+  return `<div class="seg" role="tablist">${tabs.map(([id, label, n]) => { const lk = locked(view, id); return `<button type="button" role="tab" aria-selected="${cur === id}" data-act="tab" data-view="${view}" data-tab="${id}"${lk ? ' class="lk"' : ''}>${lk ? icon('lock', 14) : ''}${label}${n && !lk ? ` <span class="badge late">${n}</span>` : ''}</button>`; }).join('')}</div>${MARK}`;
 }
 const curTab = (view, first) => S.tab[view] || first;
 const field = (label, control, hint) => `<label class="field"><span>${label}</span>${control}${hint ? `<small>${hint}</small>` : ''}</label>`;
@@ -162,6 +166,9 @@ const fakeUuid = (seed) => { const x = fakeHex(seed, 32); return `${x.slice(0, 8
 
 /* ---------- pages, sheets and actions register themselves here ---------- */
 const VIEWS = {};
+/* the tabs each section drew last, and where its tabs end: what follows is the tab's own content */
+const TABSEEN = {};
+const MARK = '<!--tab-->';
 /* tabs a later file adds to a section: EXTRA[view] = [{ id, label: [ar, en], fn, badge }] */
 const EXTRA = {};
 const addTab = (view, id, label, fn, badge) => { (EXTRA[view] = EXTRA[view] || []).push({ id, label, fn, badge }); };
@@ -173,7 +180,7 @@ const NAV = [
   { g: ['المال', 'Money'], v: ['einv', 'books'] },
   { g: ['القماش واللوازم', 'Cloth and supplies'], v: ['stock', 'buy'] },
   { g: ['الناس', 'People'], v: ['team', 'reach'] },
-  { g: ['عن النموذج', 'About this prototype'], v: ['about'] },
+  { g: ['خيط', 'Khayt'], v: ['plans', 'about'] },
 ];
 const TABS_B = ['home', 'stock', 'books', 'team'];
 
@@ -194,12 +201,13 @@ function go(view, tab) {
   S.menu = false;
   S.fresh = true;
   const hash = '#' + view + (S.tab[view] ? '-' + S.tab[view] : '');
-  if (location.hash !== hash) { try { history.replaceState(null, '', hash); } catch (e) { location.hash = hash; } }
+  if (location.hash !== hash) { try { history.pushState(null, '', hash); } catch (e) { location.hash = hash; } }
+  S.anim = 'page';
   render();
   const pg = document.querySelector('.page');
   if (pg) pg.scrollTop = 0;
 }
-function openSheet(k, data) { S.sheet = Object.assign({ k }, data || {}); S.fresh = true; render(); const f = document.querySelector('.sheet input:not([type=checkbox]), .sheet select, .sheet textarea'); if (f && window.innerWidth > 900) f.focus(); }
+function openSheet(k, data) { S.anim = S.sheet ? null : 'sheet'; S.sheet = Object.assign({ k }, data || {}); S.fresh = true; render(); const f = document.querySelector('.sheet input:not([type=checkbox]), .sheet select, .sheet textarea'); if (f && window.innerWidth > 900) f.focus(); }
 function closeSheet() { S.sheet = null; S.fresh = true; render(); }
 
 ACT.go = (d) => { go(d.view, d.tab); return false; };
@@ -215,8 +223,8 @@ ACT.menu = () => { S.menu = !S.menu; };
 ACT.copy = (d) => { try { navigator.clipboard.writeText(d.text).then(() => toast(t('تم النسخ', 'Copied')), () => toast(t('تعذّر النسخ من هذه الصفحة', 'This page could not copy'))); } catch (e) { toast(t('تعذّر النسخ من هذه الصفحة', 'This page could not copy')); } return false; };
 
 function shell() {
-  const v = VIEWS[S.view];
-  const nav = NAV.map((g) => `<div class="navg">${P(g.g)}</div>${g.v.map((id) => { const x = VIEWS[id]; if (!x) return ''; const n = x.badge ? x.badge() : 0; return `<button type="button" class="navl" data-act="go" data-view="${id}"${S.view === id ? ' aria-current="page"' : ''}>${icon(id)}<span class="nl">${P(x.name)}</span>${n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('')}`).join('');
+  const an = S.anim; S.anim = null;
+  const nav = NAV.map((g) => `<div class="navg">${P(g.g)}</div>${g.v.map((id) => { const x = VIEWS[id]; if (!x) return ''; const lk = !viewOpen(id), n = !lk && x.badge ? x.badge() : 0; return `<button type="button" class="navl${lk ? ' lk' : ''}" data-act="go" data-view="${id}"${S.view === id ? ' aria-current="page"' : ''}>${icon(id)}<span class="nl">${P(x.name)}</span>${lk ? `<span class="lkc">${icon('lock', 13)}${P(PLANS[TIER[id]].n)}</span>` : n ? `<span class="badge">${n}</span>` : ''}</button>`; }).join('')}`).join('');
   const sheet = S.sheet && SHEETS[S.sheet.k] ? SHEETS[S.sheet.k](S.sheet) : null;
   return `<aside class="side${S.menu ? ' open' : ''}">
     <a class="logo" href="#home" data-act="go" data-view="home" aria-label="Khayt"><img class="lt" src="brand/khayt-wordmark.svg" alt="Khayt"><img class="dk" src="brand/khayt-wordmark-reversed.svg" alt="Khayt"></a>
@@ -228,13 +236,15 @@ function shell() {
       <span class="shop">${t('النور للخياطة', 'Al Noor Tailoring')}</span>
       <span class="shop-chip">${chip('', t('محل تجريبي · بيانات نموذجية', 'Demo shop · sample data'))}</span>
       <span class="sp"></span>
+      <button type="button" class="find" data-act="sheet" data-k="find">${icon('search', 16)}<span>${t('ابحث في كل الأقسام', 'Search every section')}</span><kbd>/</kbd></button>
+      <button type="button" class="btn sm plan-b" data-act="go" data-view="plans" title="${t('الباقة التي تعاين بها النموذج', 'The plan you are previewing')}">${icon('plans', 15)}<span class="pl-l">${t('الباقة: ', 'Plan: ')}</span>${P(PLANS[S.plan].n)}</button>
       <button type="button" class="btn sm" data-act="lang">${S.lang === 'ar' ? 'English' : 'العربية'}</button>
       <button type="button" class="ib" data-act="theme" aria-label="${t('الوضع الفاتح أو الداكن', 'Light or dark')}">${icon('sun')}</button>
     </header>
-    <main class="page" id="page"><div class="wrap">${v.render()}</div></main>
+    <main class="page" id="page"><div class="wrap${an === 'page' ? ' enter' : ''}">${pageBody()}</div></main>
   </div>
   <nav class="tabs-b" aria-label="${t('الأقسام', 'Sections')}">${TABS_B.map((id) => `<button type="button" data-act="go" data-view="${id}"${S.view === id && !S.menu ? ' aria-current="page"' : ''}>${icon(id, 22)}<span>${P(VIEWS[id].short || VIEWS[id].name)}</span></button>`).join('')}<button type="button" data-act="menu"${S.menu ? ' aria-current="page"' : ''}>${icon('more', 22)}<span>${t('المزيد', 'More')}</span></button></nav>
-  ${sheet ? `<div class="scrim${sheet.center ? ' center' : ''}" data-act="close" data-scrim="1"><div class="sheet${sheet.wide ? ' wide' : ''}" role="dialog" aria-modal="true" aria-label="${esc(sheet.title.replace(/<[^>]+>/g, ''))}"><header><div class="grow"><h2>${sheet.title}</h2>${sheet.sub ? `<p>${sheet.sub}</p>` : ''}</div><button type="button" class="ib" data-act="close" aria-label="${t('إغلاق', 'Close')}">${icon('x')}</button></header><div class="sb">${sheet.body}</div>${sheet.foot ? `<footer>${sheet.foot}</footer>` : ''}</div></div>` : ''}`;
+  ${sheet ? `<div class="scrim${sheet.center ? ' center' : ''}" data-act="close" data-scrim="1"><div class="sheet${sheet.wide ? ' wide' : ''}${an === 'sheet' ? ' enter' : ''}" role="dialog" aria-modal="true" aria-label="${esc(sheet.title.replace(/<[^>]+>/g, ''))}"><header><div class="grow"><h2>${sheet.title}</h2>${sheet.sub ? `<p>${sheet.sub}</p>` : ''}</div><button type="button" class="ib" data-act="close" aria-label="${t('إغلاق', 'Close')}">${icon('x')}</button></header><div class="sb">${sheet.body}</div>${sheet.foot ? `<footer>${sheet.foot}</footer>` : ''}</div></div>` : ''}`;
 }
 
 /** Draws the page again. What is typed in a field with an id stays, unless a page or sheet has just opened. */
@@ -243,6 +253,7 @@ function render() {
   const keep = {};
   if (!S.fresh) app.querySelectorAll('input[id],select[id],textarea[id]').forEach((e) => { keep[e.id] = e.type === 'checkbox' ? e.checked : e.value; });
   const pg = document.getElementById('page'), sb = app.querySelector('.sheet .sb');
+  const sg = app.querySelector('.seg'), sx = sg ? sg.scrollLeft : 0, paged = S.anim === 'page';
   const y = pg ? pg.scrollTop : 0, sy = sb ? sb.scrollTop : 0, focus = document.activeElement && document.activeElement.id;
   document.documentElement.lang = S.lang;
   document.documentElement.dir = S.lang === 'ar' ? 'rtl' : 'ltr';
@@ -255,8 +266,10 @@ function render() {
     if (sb2) sb2.scrollTop = sy;
     if (focus) { const f = document.getElementById(focus); if (f) f.focus(); }
   }
+  const sg2 = app.querySelector('.seg');
+  if (sg2) { if (paged) { const on = sg2.querySelector('[aria-selected="true"]'); if (on) sg2.scrollLeft = on.offsetLeft - (sg2.clientWidth - on.offsetWidth) / 2; } else sg2.scrollLeft = sx; }
   S.fresh = false;
-  try { window.claude?.hot?.snapshot?.(() => ({ lang: S.lang, theme: S.theme })); } catch (e) { /* the viewer may not offer it */ }
+  try { window.claude?.hot?.snapshot?.(() => ({ lang: S.lang, theme: S.theme, plan: S.plan })); } catch (e) { /* the viewer may not offer it */ }
 }
 
 document.addEventListener('click', (ev) => {
@@ -271,6 +284,7 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape' && S.sheet) closeSheet();
+  if ((ev.key === '/' || ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k')) && !ev.target.matches('input,textarea,select')) { ev.preventDefault(); openSheet('find'); }
   if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.matches('tr[data-act]')) { ev.preventDefault(); ev.target.click(); }
 });
 /** A field with data-on="name" calls ACT.name as it changes, without drawing the page again unless it returns true. */
@@ -287,6 +301,7 @@ window.addEventListener('hashchange', () => {
 function boot(saved) {
   if (saved && saved.lang) S.lang = saved.lang;
   if (saved && saved.theme) S.theme = saved.theme;
+  if (saved && [0, 1, 2].includes(saved.plan)) S.plan = saved.plan;
   const [view, tab] = location.hash.replace('#', '').split('-');
   if (VIEWS[view]) { S.view = view; if (tab) S.tab[view] = tab; }
   render();

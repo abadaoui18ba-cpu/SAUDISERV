@@ -1814,3 +1814,331 @@ td .att i {
   block-size: 16px;
   border-radius: 3px;
 }
+
+/* ---------- plans, locks, connections, search ---------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+.wrap.enter,
+.sheet.enter {
+  animation: rise 0.22s ease-out;
+}
+.btn,
+.navl,
+.seg button,
+.opt,
+.kpi,
+.rel-b,
+.hit {
+  transition: background-color 0.15s, border-color 0.15s, box-shadow 0.15s, color 0.15s;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+tr[data-act]:focus-visible {
+  outline: 2px solid var(--tape);
+  outline-offset: 2px;
+}
+.top {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 5;
+}
+.top .shop {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-inline-size: 0;
+}
+.find {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: 500;
+  cursor: pointer;
+}
+.find:hover {
+  border-color: var(--tape);
+}
+.find kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+}
+.plan-b svg {
+  color: var(--tape);
+}
+.navl.lk {
+  color: var(--muted);
+}
+.lkc {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.seg button.lk {
+  opacity: 0.75;
+}
+.seg {
+  scroll-behavior: smooth;
+}
+.lockp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 36px 20px;
+  border: 1px dashed var(--tape);
+  border-radius: var(--r);
+  background: var(--surface);
+  text-align: center;
+}
+.lockp > p {
+  max-inline-size: 560px;
+}
+.lock-i {
+  display: grid;
+  place-items: center;
+  inline-size: 56px;
+  block-size: 56px;
+  border-radius: 50%;
+  background: var(--surface2);
+  color: var(--tape-text);
+}
+.lockp h2 {
+  font-size: 20px;
+}
+.ticks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0;
+  padding: 0;
+  list-style: none;
+  text-align: start;
+}
+.ticks li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  line-height: 1.5;
+}
+.ticks svg {
+  flex: none;
+  margin-block-start: 3px;
+  color: var(--good);
+}
+.row.center {
+  justify-content: center;
+}
+.rel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 10px;
+  margin-block-start: 8px;
+  padding-block-start: 16px;
+  border-block-start: 1px dashed var(--line);
+}
+.rel-h {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.rel-b {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 220px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: start;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.rel-b:hover {
+  border-color: var(--tape);
+}
+.rel-b b {
+  display: block;
+  color: var(--ink);
+  font-size: 13.5px;
+}
+.rel-b svg {
+  flex: none;
+  color: var(--tape-text);
+}
+.rel-b.lk {
+  border-style: dashed;
+}
+.plans {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.plan.on {
+  border-color: var(--tape);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tape) 18%, transparent);
+}
+.plan header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.plan h2 {
+  font-size: 22px;
+}
+.plan .pr {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.plan .pr b {
+  font-size: 38px;
+  line-height: 1;
+}
+.plan .pr span {
+  color: var(--muted);
+  font-weight: 600;
+}
+.lims {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lims span {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.plan .plus {
+  font-weight: 700;
+  font-size: 13.5px;
+}
+.plan .ticks {
+  flex: 1;
+  font-size: 13.5px;
+}
+.plan .now {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-block-size: 40px;
+  border-radius: 999px;
+  background: var(--good-bg);
+  color: var(--good);
+  font-weight: 700;
+}
+td.c,
+th.c {
+  text-align: center;
+}
+.yes {
+  color: var(--good);
+}
+tr.grp td {
+  background: var(--surface2);
+}
+tr.grp svg {
+  vertical-align: -3px;
+}
+.tl.jr li > b {
+  display: block;
+}
+.tl.jr .row {
+  margin-block-start: 6px;
+}
+.find-q {
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  font: inherit;
+  font-size: 16px;
+}
+.hits {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-block-start: 12px;
+}
+.hit {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 48px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.hit:hover,
+.hit:focus-visible {
+  background: var(--surface2);
+}
+.hit small {
+  display: block;
+  color: var(--muted);
+}
+.hit svg {
+  flex: none;
+  color: var(--tape-text);
+}
+@media (max-width: 900px) {
+  .plans {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .find {
+    inline-size: 44px;
+    block-size: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .find span,
+  .find kbd,
+  .plan-b .pl-l {
+    display: none;
+  }
+}

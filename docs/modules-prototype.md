@@ -20,6 +20,8 @@ A second layer adds a tab to each section (`js/more.js`): readiness for ZATCA; p
 
 A third layer (`js/more2.js`) adds: the deposit and its invoice, two ways, side by side (the question of decision 136, for a tax adviser); the two showrooms' profit and the month's break-even; fast and slow cloth; comparing suppliers' quotes and making the purchase order from the chosen one; the week's shifts, Ramadan and overtime included; families and occasions; and, on the About page, a proposal of who sees what.
 
+Plans (`js/plans.js`, the "Plans" page): a proposal of three plans, Starter, Growth and Pro, saying which section and which page of it each holds, with first prices and limits that nobody measured against the market. E-invoicing and the customer's page are in every plan; stock, purchasing and accounts come together in Growth; attendance, payroll and marketing in Pro. The page previews the prototype as a shop on a plan: what the plan does not hold shows with a lock that says which plan has it. It also shows one order's journey through the sections, and the decisions waiting for the owner. The same file adds the search over every section (the `/` key), the "connected to this section" links under each page, and the browser's back button.
+
 ## What is true and what is not
 
 - Every figure, name, price and identifier is invented. The shop is the demo shop, Al Noor Tailoring.
