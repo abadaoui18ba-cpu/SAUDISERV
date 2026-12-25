@@ -46,7 +46,7 @@ The owner's request (25 December 2026), the first of the six sections. Decisions
 - **The record**: each invoice's documents, fingerprints and answers, and its XML to download.
 
 **Checked**
-- Lint and typecheck clean; unit tests: 55 files, 757 tests; database tests: 31 files, 455 tests, 15 of them new; browser tests: 162 (6 skipped), 2 of them new, on a computer and a phone, against a production build and the real worker.
+- Lint and typecheck clean; unit tests: 55 files, 757 tests; database tests: 31 files, 456 tests, 16 of them new; browser tests: 162 (6 skipped), 2 of them new, on a computer and a phone, against a production build and the real worker.
 - The invoices of a busy counter stamped at once: no counter value twice, and no break in the chain. Two workers at once: each invoice sent once.
 - ZATCA silent, refusing an invoice, refusing the code; a certificate that ended.
 - The canonical form and the fingerprint against libxml2, and the certificate request against OpenSSL.

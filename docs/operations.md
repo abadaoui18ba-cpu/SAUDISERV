@@ -325,6 +325,8 @@ It asks for the environment: `simulation` (a rehearsal, with a shop's real regis
 
 **When ZATCA doesn't answer**, the worker tries again by itself, and looks every hour for what was left behind. The invoices wait on the shop's E-invoicing page, and the shop goes on selling. The worker has to run: a person's invoice must be reported within 24 hours.
 
+**Going back a version** (`deploy/previous.sh`) to one from before e-invoicing: the invoices issued with it have no stamp. Update again the same day: the worker finds them within the hour, stamps them and sends them, and a person's is due within 24 hours. A showroom has to have been connected before they were issued, and it looks 30 days back.
+
 **Restoring a backup** brings a showroom's counter back to an earlier value, while ZATCA has seen the later ones. Khayt has no answer to that of its own yet: ask ZATCA's support how the showroom should go on before it issues another invoice.
 
 **Trying it on a computer**: `ZATCA_ENV=sandbox` with any code of 6 digits goes to ZATCA's sandbox, which only takes a shop whose VAT number is 399999999900003. With `ZATCA_URL` it goes to the stand-in of the tests: `pnpm exec tsx --conditions=react-server tests/support/zatca-server.ts 4010`, whose code is 123456.

@@ -127,7 +127,7 @@ export async function doWork(job: WorkJob, ports: Ports = PORTS): Promise<void> 
   if (left) await (await jobQueue()).send(WORK_QUEUE, job, { startAfter: left.again });
 }
 
-/** Every hour, in every shop: a module queues again the work whose job was lost (ModulePort.sweep). */
+/** Every hour, in every shop: a module looks for what was left behind (ModulePort.sweep). */
 export async function sweepAll(ports: Ports = PORTS): Promise<void> {
   const sweeps = MODULES.flatMap((m): { name: ModuleName; sweep: NonNullable<ModulePort['sweep']> }[] => {
     const sweep = builtPort(m, ports)?.sweep;

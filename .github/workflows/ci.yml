@@ -244,6 +244,30 @@ jobs:
           set_email ''
           if asks_for_an_address; then exit 1; fi
           kill "$resend"
+      - name: E-invoicing is turned on for the rehearsal, off, and on for real, with the same secret
+        run: |
+          set_zatca() { printf '%s\n' "$1" | sudo bash /srv/khayt/deploy/set-zatca.sh; }
+          setting() { sudo sed -n "s/^$1=//p" /srv/khayt/.env; }
+          # given <environment> <secret>: the app and the worker both run with them, and work.
+          given() {
+            for one in app worker; do
+              test "$(cd /srv/khayt && sudo docker compose exec -T "$one" sh -c 'echo "$ZATCA_ENV $EINV_KEY_SECRET"' < /dev/null)" = "$1 $2"
+            done
+            healthy
+          }
+          if set_zatca sandbox; then exit 1; fi
+          test -z "$(setting ZATCA_ENV)$(setting EINV_KEY_SECRET)"
+          set_zatca simulation
+          secret=$(setting EINV_KEY_SECRET)
+          test "${#secret}" = 64
+          given simulation "$secret"
+          test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
+          set_zatca off
+          given '' ''
+          set_zatca production
+          given production "$secret"
+          for back in simulation off; do if set_zatca "$back"; then exit 1; fi; done
+          given production "$secret"
       - name: Update it while people use the site
         run: |
           forms() { docker run --rm --entrypoint cat khayt-app:latest .next/server/server-reference-manifest.json | jq -S '.node | keys'; }

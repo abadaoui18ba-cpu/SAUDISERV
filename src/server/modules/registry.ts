@@ -51,7 +51,7 @@ export interface ModulePort {
    * back after that many seconds. It goes on when the module is switched off or the shop is locked.
    */
   work?: (tenantId: string, id: string) => Promise<{ again: number } | null>;
-  /** Every hour, in every shop: queues again the work whose job was lost. */
+  /** Every hour, in every shop: takes what no event brought, and queues again the work whose job was lost. */
   sweep?: (tenantId: string) => Promise<void>;
   /** What the owner should look at, for the dashboard's suggestions (messages `dashboard.suggestions.modules`). */
   attention?: (tx: TenantDb, now: Date) => Promise<ModuleAlert[]>;

@@ -13,7 +13,7 @@ import { saveDirectGarment } from '@/server/catalog';
 import { taxDocument } from '@/server/documents/tax-documents';
 import { invoiceDocument } from '@/server/invoices';
 import { deliverEvent } from '@/server/modules/delivery';
-import { attention, einvDetail, einvList, einvOverview, einvXml, fixInvoice, noteInvoice, sendWaiting } from '@/server/modules/einv/documents';
+import { attention, einvDetail, einvList, einvOverview, einvXml, fixInvoice, noteInvoice, sendWaiting, sweepUnits } from '@/server/modules/einv/documents';
 import { connectUnit, connectView } from '@/server/modules/einv/units';
 import { ModuleOffError, switchModule } from '@/server/modules/gate';
 import { cancelOrder, createOrder, getOrder } from '@/server/orders';
@@ -206,6 +206,29 @@ describe('an invoice of a person', () => {
     await withTenant(shop.tenantId, (tx) => noteInvoice(tx, invoiceId, new Date()));
     expect(await einvDetail(shop.owner, number)).toBeNull();
     expect((await invoiceDocument(shop.reception, number))!.uncleared).toBe(false);
+  });
+
+  it('that no event brought is found within the hour: the server ran an earlier version for a while', async () => {
+    const shop = await newShop('نسخة سابقة', false);
+    const before = await sell(shop);
+    expect(await switchModule(shop.owner, 'einv', true)).toEqual({ ok: true });
+    expect(await connectUnit(shop.owner, shop.branchId, { otp: OTP, address: ADDRESS })).toEqual({ ok: true, renewed: false });
+    const missed = [await sell(shop), await sell(shop, await company(shop))];
+    await asOwner(async (c) => {
+      await c.query("SELECT set_config('app.tenant_id', $1, false)", [shop.tenantId]);
+      await c.query("DELETE FROM shop_events WHERE tenant_id = $1 AND kind = 'invoice.issued'", [shop.tenantId]);
+    });
+    expect(await work(shop)).toBeNull();
+    expect(await einvDetail(shop.owner, missed[0]!.number)).toBeNull();
+
+    await sweepUnits(shop.tenantId);
+    await sweepUnits(shop.tenantId);
+    expect((await chain(shop)).map((d) => d.counter)).toEqual([1]);
+    expect(await work(shop)).toBeNull();
+    expect((await detail(shop, missed[0]!.number)).state).toBe('reported');
+    expect(await detail(shop, missed[1]!.number)).toMatchObject({ state: 'held', code: 'BUYER' });
+    // The one from before the connection stays as it was.
+    expect(await einvDetail(shop.owner, before.number)).toBeNull();
   });
 
   it('stamped by many at once, never shares a number or breaks the chain', async () => {

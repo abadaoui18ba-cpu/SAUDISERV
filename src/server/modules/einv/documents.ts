@@ -236,10 +236,32 @@ async function waiting(tenantId: string, unitId: string, after: number) {
   });
 }
 
-/** Every hour: a unit whose job was lost gets another. */
-export async function sweepUnits(tenantId: string): Promise<void> {
+/** An invoice that no event brought is looked for this many days back. */
+const MISSED_DAYS = 30;
+
+/**
+ * Every hour: an invoice that no event brought is taken (the server may have run a version from before
+ * this module for a while, by deploy/previous.sh), and a unit whose job was lost gets another.
+ */
+export async function sweepUnits(tenantId: string, now = new Date()): Promise<void> {
+  const { environment } = settings();
+  const missed = await withTenant(tenantId, async (tx) => {
+    const units = await tx.einvUnit.findMany({ where: { environment }, select: { branchId: true, connectedAt: true } });
+    if (!units.length || !(await moduleRunning(tx, 'einv', now))) return [];
+    return tx.invoice.findMany({
+      where: {
+        einv: null,
+        issuedAt: { gte: new Date(now.getTime() - MISSED_DAYS * 86_400_000) },
+        OR: units.map((u) => ({ branchId: u.branchId, issuedAt: { gte: u.connectedAt } })),
+      },
+      orderBy: [{ issuedAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+  });
+  // Each in a transaction of its own: a long one would keep the showroom's counter from the shop.
+  for (const { id } of missed) await withTenant(tenantId, (tx) => noteInvoice(tx, id, now));
   await withTenant(tenantId, async (tx) => {
-    const units = await tx.einvInvoice.findMany({ where: { state: 'waiting', unit: { environment: settings().environment } }, distinct: ['unitId'], select: { unitId: true } });
+    const units = await tx.einvInvoice.findMany({ where: { state: 'waiting', unit: { environment } }, distinct: ['unitId'], select: { unitId: true } });
     for (const { unitId } of units) await queueWork(tx, 'einv', unitId);
   });
 }
