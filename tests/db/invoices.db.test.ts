@@ -160,6 +160,7 @@ describe('tax invoices (rule 10)', () => {
         reason: null,
         credits: null,
         creditedBy: null,
+        einv: null,
       },
     ]);
     const number = o.invoices[0]?.number ?? '';
@@ -223,7 +224,7 @@ describe('tax invoices (rule 10)', () => {
     expect(view?.invoiceGaps).toBeNull();
     expect(view?.invoices.map((i) => [i.number, i.type, i.kind])).toEqual([[`INV-${issued.ok ? issued.number : 0}`, 'invoice', 'standard']]);
     const doc = await invoiceDocument(owner, view?.invoices[0]?.number ?? '');
-    expect(doc?.buyer).toEqual({ name: 'شركة الاختبار', vatNumber: '310000000000003', address: COMPANY_ADDRESS, poNumber: 'PO-77' });
+    expect(doc?.buyer).toEqual({ name: 'شركة الاختبار', vatNumber: '310000000000003', address: COMPANY_ADDRESS, poNumber: 'PO-77', crNumber: null, national: null });
     // Issued now, not when the order was taken.
     expect(doc?.issuedAt.getTime()).toBeGreaterThan(o.createdAt.getTime());
   });

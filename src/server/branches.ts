@@ -4,7 +4,7 @@ import { audit } from './audit';
 import { isUuid } from './ids';
 import { overLimit, type PlanLimit } from './limits';
 import { saveOnce, type SavedBefore, type Send } from './once';
-import { withTenant } from './tenant';
+import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
 export type BranchKind = 'showroom' | 'workshop';
@@ -105,4 +105,13 @@ export async function saveBranch(viewer: Viewer, id: string | null, input: Branc
     await audit(tx, { actorId: viewer.staffId, action: 'branch.updated', entity: 'branch', entityId: id, before, after: { ...input } });
     return { ok: true, id };
   });
+}
+
+/** Writes a branch's address in the transaction of a service that asked for it in parts (e-invoicing's connection). */
+export async function setBranchAddress(tx: TenantDb, viewer: Viewer, id: string, address: string): Promise<void> {
+  assertCanManageShop(viewer);
+  const before = await tx.branch.findUniqueOrThrow({ where: { id }, select: { nameAr: true, nameEn: true, kind: true, phone: true, address: true, active: true } });
+  if (before.address === address) return;
+  await tx.branch.update({ where: { id }, data: { address } });
+  await audit(tx, { actorId: viewer.staffId, action: 'branch.updated', entity: 'branch', entityId: id, before, after: { ...before, address } });
 }

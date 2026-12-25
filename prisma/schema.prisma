@@ -95,6 +95,10 @@ model Tenant {
   modules           TenantModule[]
   shopEvents        ShopEvent[]
   eventTakes        EventTake[]
+  einvUnits         EinvUnit[]
+  einvInvoices      EinvInvoice[]
+  einvDocuments     EinvDocument[]
+  einvAnswers       EinvAnswer[]
   pageViews         PageView[]
   adminNotes        AdminNote[]
   adminEvents       AdminEvent[]
@@ -130,6 +134,7 @@ model Branch {
   payments   Payment[]
   cashCloses CashClose[]
   invoices   Invoice[]
+  einvUnits  EinvUnit[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -317,6 +322,10 @@ model Customer {
   poNumber           String?         @map("po_number")
   /// The company's address, which its tax invoices carry
   address            String?
+  /// The same in parts (src/domain/address.ts), and its commercial registration number when it isn't
+  /// registered for VAT: e-invoicing asks for them
+  nationalAddress    Json?           @map("national_address")
+  crNumber           String?         @map("cr_number")
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
   /// Deleted at the customer's request while the shop keeps their orders and invoices: the
@@ -1023,6 +1032,7 @@ model Invoice {
   invoice     Invoice?  @relation("CreditNote", fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: NoAction)
   creditNotes Invoice[] @relation("CreditNote")
   staff       Staff     @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  einv        EinvInvoice?
 
   @@unique([tenantId, id])
   @@unique([tenantId, type, number])
@@ -1719,4 +1729,128 @@ model HijriMonth {
   @@id([year, month])
   @@unique([startsOn])
   @@map("hijri_months")
+}
+
+/// The module "einv" (docs/modules-architecture.md): a showroom connected to ZATCA's Fatoora
+/// platform. One for a showroom in each of ZATCA's environments; its certificate is renewed, its
+/// counter is never set back. Never deleted.
+model EinvUnit {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  branchId     String    @map("branch_id") @db.Uuid
+  /// sandbox, simulation or production (ENVIRONMENTS)
+  environment  String
+  /// What ZATCA knows it by: 1-Khayt|2-1.0|3-<its id>
+  serial       String
+  /// The shop and the showroom as its certificate has them: { name, vatNumber, crNumber, address }
+  seller       Json
+  /// The stamping key and ZATCA's secret, sealed (src/server/modules/einv/crypto.ts)
+  keySealed    String    @map("key_sealed")
+  secretSealed String    @map("secret_sealed")
+  /// ZATCA's certificate, as it came
+  certificate  String
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  /// Invoices issued from here on are stamped and sent
+  connectedAt  DateTime  @map("connected_at") @db.Timestamptz(3)
+  renewedAt    DateTime? @map("renewed_at") @db.Timestamptz(3)
+  /// Its last document: the counter's value and the fingerprint
+  counter      Int       @default(0)
+  lastHash     String?   @map("last_hash")
+  /// A job of the worker is sending its documents until then
+  sendingUntil DateTime? @map("sending_until") @db.Timestamptz(3)
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch    Branch         @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  invoices  EinvInvoice[]
+  documents EinvDocument[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, branchId, environment])
+  @@map("einv_units")
+}
+
+/// Where an invoice or credit note stands with ZATCA (EINV_STATES). Never deleted.
+model EinvInvoice {
+  tenantId   String      @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  invoiceId  String      @map("invoice_id") @db.Uuid
+  unitId     String      @map("unit_id") @db.Uuid
+  kind       InvoiceKind
+  issuedAt   DateTime    @map("issued_at") @db.Timestamptz(3)
+  state      String
+  /// Why it is held, or the first code of ZATCA's last answer
+  code       String?
+  /// What ZATCA said last: [{ code, message }]
+  messages   Json        @default("[]")
+  /// The document of it that counts now; none while it is held before its first
+  documentId String?     @map("document_id") @db.Uuid
+  counter    Int?
+  /// Sent this many times without an answer
+  tries      Int         @default(0)
+  sentAt     DateTime?   @map("sent_at") @db.Timestamptz(3)
+  /// When ZATCA took it
+  acceptedAt DateTime?   @map("accepted_at") @db.Timestamptz(3)
+
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice   Invoice        @relation(fields: [tenantId, invoiceId], references: [tenantId, id], onDelete: NoAction)
+  unit      EinvUnit       @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: NoAction)
+  documents EinvDocument[]
+
+  @@id([tenantId, invoiceId])
+  @@index([tenantId, state])
+  @@index([tenantId, unitId, counter])
+  @@map("einv_invoices")
+}
+
+/// A stamped document, as it was sent: an invoice that ZATCA refused has another one after it was
+/// put right. Append-only.
+model EinvDocument {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  tenantId     String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  invoiceId    String   @map("invoice_id") @db.Uuid
+  unitId       String   @map("unit_id") @db.Uuid
+  /// ZATCA's name for the document (KSA-1)
+  uuid         String   @db.Uuid
+  /// The unit's counter (KSA-16), and the fingerprints: its own and the one before it (KSA-13)
+  counter      Int
+  hash         String
+  previousHash String   @map("previous_hash")
+  xml          String
+  qr           String
+  /// The seller's address and the company as the document says them, for its printed copy
+  sellerLine   String   @map("seller_line")
+  buyer        Json?
+  stampedAt    DateTime @map("stamped_at") @db.Timestamptz(3)
+
+  tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice EinvInvoice  @relation(fields: [tenantId, invoiceId], references: [tenantId, invoiceId], onDelete: NoAction)
+  unit    EinvUnit     @relation(fields: [tenantId, unitId], references: [tenantId, id], onDelete: NoAction)
+  answers EinvAnswer[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId, counter])
+  @@index([tenantId, invoiceId])
+  @@map("einv_documents")
+}
+
+/// What ZATCA answered about a document. Append-only.
+model EinvAnswer {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  documentId String   @map("document_id") @db.Uuid
+  at         DateTime @db.Timestamptz(3)
+  /// The HTTP status
+  status     Int
+  accepted   Boolean
+  /// [{ code, message }], errors then warnings
+  messages   Json     @default("[]")
+  /// The document ZATCA cleared and stamped, which is then the legal invoice, and the QR code in it
+  clearedXml String?  @map("cleared_xml")
+  qr         String?
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  document EinvDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, documentId])
+  @@map("einv_answers")
 }

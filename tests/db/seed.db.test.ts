@@ -182,8 +182,8 @@ describe('demo orders', () => {
     }
     // The school's orders get tax invoices with its name and address; everyone else a simplified one.
     expect(shop.invoices.filter((i) => i.kind === 'standard').map((i) => [i.order.number, i.buyer])).toEqual([
-      [1044, { name: 'مدارس الروابي', vatNumber: null, address: 'حي الملقا، الرياض', poNumber: null }],
-      [1048, { name: 'مدارس الروابي', vatNumber: null, address: 'حي الملقا، الرياض', poNumber: null }],
+      [1044, { name: 'مدارس الروابي', vatNumber: null, address: 'حي الملقا، الرياض', poNumber: null, national: null }],
+      [1048, { name: 'مدارس الروابي', vatNumber: null, address: 'حي الملقا، الرياض', poNumber: null, national: null }],
     ]);
     expect(shop.invoices.filter((i) => i.kind === 'simplified').every((i) => i.buyer === null)).toBe(true);
   });

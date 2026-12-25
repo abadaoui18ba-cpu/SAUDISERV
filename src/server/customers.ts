@@ -1,5 +1,6 @@
 import 'server-only';
-import type { Language, Prisma } from '@/generated/prisma/client';
+import { addressLine, type NationalAddress } from '@/domain/address';
+import { Prisma, type Language } from '@/generated/prisma/client';
 import { contactRules, mobileTail, type Channel, type Relation } from '@/domain/customer';
 import {
   changedMeasures,
@@ -375,9 +376,11 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
 
     const changed = CUSTOMER_FIELDS.filter((f) => existing[f] !== data[f]);
     if (!changed.length) return { ok: true, id };
+    // The address in parts says the same as the line: another line, and it is asked for again.
+    const parts = changed.includes('address') || !input.isCompany ? { nationalAddress: Prisma.DbNull, ...(input.isCompany ? {} : { crNumber: null }) } : {};
     const who = { staffId: viewer.staffId, now };
     const closed = existing.mobile && data.mobile !== existing.mobile ? await closeLinksSentTo(tx, id, existing.mobile, who) : null;
-    await tx.customer.update({ where: { id }, data: { ...data, ...consent } });
+    await tx.customer.update({ where: { id }, data: { ...data, ...consent, ...parts } });
     await audit(tx, { actorId: viewer.staffId, action: 'customer.updated', entity: 'customer', entityId: id, after: { changed } });
     // Messages waiting for a customer who can no longer get them, or stopped offers, don't go.
     if (!data.mobile && existing.mobile) await stopCustomerMessages(tx, id, null, 'noMobile');
@@ -395,6 +398,14 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
     const moved = { orders: await tellNewNumber(tx, viewer.tenantId, closed.orderIds, who), byHand: await shopSendsByHand(tx), designs: closed.designIds.length };
     return { ok: true, id, moved };
   });
+}
+
+/** What a company's tax invoice needs in the integration phase, in the transaction of the service that asked for it. */
+export async function setCompanyDetails(tx: TenantDb, viewer: Viewer, id: string, details: { vatNumber: string | null; crNumber: string | null; address: NationalAddress }): Promise<void> {
+  assertCustomers(viewer);
+  const { vatNumber, crNumber, address } = details;
+  await tx.customer.update({ where: { id }, data: { vatNumber, crNumber, nationalAddress: { ...address }, address: addressLine(address) } });
+  await audit(tx, { actorId: viewer.staffId, action: 'customer.updated', entity: 'customer', entityId: id, after: { changed: ['vatNumber', 'address'] } });
 }
 
 /* ---------- profiles ---------- */

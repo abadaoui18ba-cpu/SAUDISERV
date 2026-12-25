@@ -40,9 +40,13 @@ export interface MessageJob {
 export const EVENT_QUEUE = 'modules.event';
 /** Everything that waits for a module, when it is switched on. */
 export const CATCH_UP_QUEUE = 'modules.catch-up';
+/** A module's own work outside a transaction (ModulePort.work), such as sending an invoice to ZATCA. */
+export const WORK_QUEUE = 'modules.work';
 /** A job that failed every time is looked for again at night (catchUpAll). */
 export const EVENT_QUEUE_OPTIONS = { notify: true, retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 60 } as const;
 export const CATCH_UP_QUEUE_OPTIONS = { notify: true, retryLimit: 2, retryDelay: 60, expireInSeconds: 3600 } as const;
+
+export const WORK_QUEUE_OPTIONS = { notify: true, retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 900 } as const;
 
 export interface EventJob {
   tenantId: string;
@@ -52,6 +56,13 @@ export interface EventJob {
 export interface CatchUpJob {
   tenantId: string;
   module: string;
+}
+
+export interface WorkJob {
+  tenantId: string;
+  module: string;
+  /** The module's own */
+  id: string;
 }
 
 const globalForQueue = globalThis as typeof globalThis & { __khaytJobQueue?: Promise<PgBoss> };
@@ -83,6 +94,7 @@ async function startSender(): Promise<PgBoss> {
   await boss.createQueue(MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS);
   await boss.createQueue(EVENT_QUEUE, EVENT_QUEUE_OPTIONS);
   await boss.createQueue(CATCH_UP_QUEUE, CATCH_UP_QUEUE_OPTIONS);
+  await boss.createQueue(WORK_QUEUE, WORK_QUEUE_OPTIONS);
   return boss;
 }
 

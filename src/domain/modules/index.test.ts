@@ -11,15 +11,15 @@ describe('the modules a plan gives', () => {
     expect(planModules({ ...shop, isDemo: true }, [], NOW)).toEqual(MODULES);
   });
 
-  it('gives those paid for while the paid time runs, and none once locked', () => {
+  it('gives those paid for while the paid time runs, with e-invoicing in every plan, and none once locked', () => {
     expect(planModules({ ...shop, paidUntil: day(20) }, ['stock', 'einv'], NOW)).toEqual(['einv', 'stock']);
-    expect(planModules({ ...shop, paidUntil: day(20) }, [], NOW)).toEqual([]);
+    expect(planModules({ ...shop, paidUntil: day(20) }, [], NOW)).toEqual(['einv']);
     expect(planModules({ ...shop, paidUntil: day(9) }, ['stock'], NOW)).toEqual([]);
     expect(planModules(shop, ['stock'], NOW)).toEqual([]);
   });
 
   it('gives those paid for only, when the paid time starts before the free days end', () => {
-    expect(planModules({ ...shop, trialEndsAt: day(11), paidUntil: day(40) }, ['books'], NOW)).toEqual(['books']);
+    expect(planModules({ ...shop, trialEndsAt: day(11), paidUntil: day(40) }, ['books'], NOW)).toEqual(['einv', 'books']);
   });
 
   it('leaves out names it does not know', () => {

@@ -155,7 +155,13 @@ function demoMark(demo: boolean): Html | null {
   return demo ? html`<p class="demo">${bi('demo')}</p>` : null;
 }
 
-async function qrImage(doc: InvoiceDocumentData): Promise<Html> {
+/** A company's invoice that ZATCA hasn't cleared isn't a tax invoice yet: it says so, and has no QR code. */
+function unclearedMark(doc: InvoiceDocumentData): Html | null {
+  return doc.uncleared ? html`<p class="demo">${bi('uncleared')}</p>` : null;
+}
+
+async function qrImage(doc: InvoiceDocumentData): Promise<Html | null> {
+  if (doc.uncleared) return null;
   return html`<img class="qr" alt="" src="${await qrDataUrl(doc.qr)}">`;
 }
 
@@ -181,6 +187,7 @@ async function a4Document(doc: InvoiceDocumentData): Promise<string> {
   const buyer = doc.buyer;
   const body = html`<main class="doc">
 ${demoMark(doc.demo)}
+${unclearedMark(doc)}
 <div class="top">
 <div>
 <h1 class="title">${bi(titleKey(doc))}</h1>
@@ -239,7 +246,7 @@ export async function receiptDocument(order: OrderView, shop: { nameAr: string; 
 ${shop.nameEn && shop.nameEn !== shop.nameAr ? html`<p lang="en"><bdi dir="ltr">${shop.nameEn}</bdi></p>` : null}
 <p>${order.branch.nameAr}${order.branch.nameEn ? html` · <bdi dir="ltr">${order.branch.nameEn}</bdi>` : null}</p></header>
 <p class="title">${bi('receipt')}</p>
-${invoice ? html`<p class="center">${AR('invoiceRef', { number: invoice.number })} · <bdi dir="ltr" lang="en">${EN('invoiceRef', { number: invoice.number })}</bdi></p>` : html`<p class="center">${biLine('notInvoice')}</p>`}`;
+${invoice && !invoice.uncleared ? html`<p class="center">${AR('invoiceRef', { number: invoice.number })} · <bdi dir="ltr" lang="en">${EN('invoiceRef', { number: invoice.number })}</bdi></p>` : html`<p class="center">${biLine('notInvoice')}</p>`}`;
 
   const lines = simplified
     ? rollLines(simplified.lines)

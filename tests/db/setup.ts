@@ -10,6 +10,8 @@ for (const name of ['DATABASE_URL', 'DATABASE_OWNER_URL']) {
 
 // Messages go through the queue to the development outbox; a test of a shop that sends them itself sets "hand".
 process.env.SMS_DRIVER = 'dev';
+// E-invoicing is off, whatever .env says: its own test starts a stand-in for ZATCA.
+for (const name of ['ZATCA_ENV', 'EINV_KEY_SECRET', 'ZATCA_URL']) delete process.env[name];
 
 // Services that queue a message start the app's queue client: stop it, so the test file can end.
 afterAll(async () => {

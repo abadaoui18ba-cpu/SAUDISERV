@@ -20,6 +20,8 @@ import { canDesign, canManageShop, canOpen } from '@/domain/roles';
 import { designsToMeasure, designsWaiting, unanswered, type DesignListItem } from './designs';
 import { owedInvoices, type OwedInvoices } from './invoices';
 import { messagesToSend, shopSendsByHand, type HandMessage } from './messages';
+import { moduleAlerts } from './modules/gate';
+import type { ModuleAlert } from './modules/registry';
 import { fittingsOn, openOrders, showrooms, type BranchOption, type FittingCard, type OrderListItem } from './orders';
 import { upcomingRamadan } from './seasons';
 import { chargesVat } from './shops';
@@ -64,6 +66,8 @@ export interface Dashboard {
   vat: boolean;
   /** The orders that owe a tax invoice and have none, for those who open finance (decision 351) */
   owedInvoices: OwedInvoices | null;
+  /** What the sections that work in the shop ask of the owner */
+  modules: ModuleAlert[];
   /** Messages that failed in the last days, for the owner */
   failedMessages: number | null;
   /** The messages waiting for the shop to send them itself, the most pressing first; null while a provider sends them (decision 342) */
@@ -105,8 +109,9 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
     const failedMessages = canManageShop(viewer.role)
       ? await tx.outboundMessage.count({ where: { status: 'failed', updatedAt: { gte: new Date(now.getTime() - FAILED_MESSAGE_DAYS * 86_400_000) } } })
       : null;
+    const modules = canManageShop(viewer.role) ? await moduleAlerts(tx, now) : [];
     const toSend = (await shopSendsByHand(tx)) ? await messagesToSend(tx, now) : null;
-    return { orders, fittings, branches, designs, sales, vat: await chargesVat(tx), owed, failedMessages, toSend };
+    return { orders, fittings, branches, designs, sales, vat: await chargesVat(tx), owed, failedMessages, modules, toSend };
   });
   return {
     today,
@@ -121,6 +126,7 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
     vat: data.vat,
     owedInvoices: data.owed,
     failedMessages: data.failedMessages,
+    modules: data.modules,
     toSend: data.toSend,
     ramadan: await upcomingRamadan(today),
   };

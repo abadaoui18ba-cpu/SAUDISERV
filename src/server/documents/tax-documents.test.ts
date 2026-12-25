@@ -22,6 +22,7 @@ function invoice(over: Partial<InvoiceDocumentData> = {}): InvoiceDocumentData {
     reason: null,
     credits: null,
     order: { id: 'o1', number: 1049 },
+    uncleared: false,
     demo: false,
     ...over,
   };

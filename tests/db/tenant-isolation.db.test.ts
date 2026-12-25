@@ -53,6 +53,10 @@ describe('scoped layer: shop A cannot read shop B', () => {
         tx.tenantModule.findMany(),
         tx.shopEvent.findMany(),
         tx.eventTake.findMany(),
+        tx.einvUnit.findMany(),
+        tx.einvInvoice.findMany(),
+        tx.einvDocument.findMany(),
+        tx.einvAnswer.findMany(),
       ]);
       expect(lists[0].map((t) => t.id)).toEqual([a.tenantId]);
       for (const rows of lists.slice(1)) {

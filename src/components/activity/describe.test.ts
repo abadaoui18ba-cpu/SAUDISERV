@@ -167,6 +167,9 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'shop.trial_extended': entry('shop.trial_extended', 'tenant', IDS.tenant, { until: '2026-12-31T22:30:00.000Z' }, undefined, null),
   'module.on': entry('module.on', 'tenant', IDS.tenant, { module: 'stock' }),
   'module.off': entry('module.off', 'tenant', IDS.tenant, { module: 'books' }),
+  'einv.connected': entry('einv.connected', 'branch', IDS.branch, { environment: 'production', expiresAt: '2031-12-31T00:00:00.000Z' }),
+  'einv.renewed': entry('einv.renewed', 'branch', IDS.branch, { environment: 'production', expiresAt: '2031-12-31T00:00:00.000Z' }),
+  'einv.sentAgain': entry('einv.sentAgain', 'invoice', null, { number: 'INV-12' }),
   'branch.created': entry('branch.created', 'branch', IDS.branch, { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: null, address: null, active: true }),
   'branch.updated': entry(
     'branch.updated',

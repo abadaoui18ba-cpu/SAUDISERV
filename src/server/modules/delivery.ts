@@ -3,8 +3,9 @@ import { isEventKind, isFor, isModule, MODULES, TAKES, takersOf, type ModuleName
 import type { Prisma } from '@/generated/prisma/client';
 import { db } from '../db';
 import { withTenant } from '../tenant';
-import { moduleRunning } from './gate';
-import { PORTS, type Ports } from './registry';
+import { jobQueue, WORK_QUEUE, type WorkJob } from '../queue';
+import { builtPort, moduleRunning } from './gate';
+import { PORTS, type ModulePort, type Ports } from './registry';
 
 /*
  * The worker's part of the events (decision 389): it hands each one to the modules that take it and
@@ -47,7 +48,7 @@ export async function deliverEvent(tenantId: string, eventId: string, now: Date 
   const took: ModuleName[] = [];
   const failures: unknown[] = [];
   for (const name of takersOf(kind)) {
-    if (!ports[name]) continue;
+    if (!builtPort(name, ports)) continue;
     try {
       if (await handTo(tenantId, name, eventId, now, ports)) took.push(name);
     } catch (err) {
@@ -60,7 +61,7 @@ export async function deliverEvent(tenantId: string, eventId: string, now: Date 
 
 /** Hands a module every event of the shop that waits for it, the oldest first. */
 export async function catchUp(tenantId: string, name: string, now: Date = new Date(), ports: Ports = PORTS): Promise<{ taken: number; failed: number }> {
-  if (!isModule(name) || !ports[name]?.take) return { taken: 0, failed: 0 };
+  if (!isModule(name) || !builtPort(name, ports)?.take) return { taken: 0, failed: 0 };
   const { kinds, waits } = TAKES[name];
   const failed: string[] = [];
   let taken = 0;
@@ -94,14 +95,17 @@ export async function catchUp(tenantId: string, name: string, now: Date = new Da
   return { taken, failed: failed.length };
 }
 
+/** The app role sees one shop at a time: this function gives the shops' ids (migration "retention"). */
+async function shopIds(): Promise<string[]> {
+  return (await db().$queryRaw<{ id: string }[]>`SELECT app_shop_ids() AS id`).map((s) => s.id);
+}
+
 /** Every night, in every shop: what a job that was lost, or that failed too often, left behind (also after a restore, whose backup holds no jobs). */
 export async function catchUpAll(now: Date = new Date(), ports: Ports = PORTS): Promise<{ taken: number; failed: number }> {
   const total = { taken: 0, failed: 0 };
-  const built = MODULES.filter((m) => ports[m]);
+  const built = MODULES.filter((m) => builtPort(m, ports));
   if (!built.length) return total;
-  // The app role sees one shop at a time: this function gives the shops' ids (migration "retention").
-  const shops = await db().$queryRaw<{ id: string }[]>`SELECT app_shop_ids() AS id`;
-  for (const { id } of shops) {
+  for (const id of await shopIds()) {
     for (const name of built) {
       try {
         const run = await catchUp(id, name, now, ports);
@@ -115,4 +119,24 @@ export async function catchUpAll(now: Date = new Date(), ports: Ports = PORTS): 
     }
   }
   return total;
+}
+
+/** Does a module's own work (ModulePort.work), and queues it again when it isn't over. */
+export async function doWork(job: WorkJob, ports: Ports = PORTS): Promise<void> {
+  const left = isModule(job.module) ? await builtPort(job.module, ports)?.work?.(job.tenantId, job.id) : null;
+  if (left) await (await jobQueue()).send(WORK_QUEUE, job, { startAfter: left.again });
+}
+
+/** Every hour, in every shop: a module queues again the work whose job was lost (ModulePort.sweep). */
+export async function sweepAll(ports: Ports = PORTS): Promise<void> {
+  const sweeps = MODULES.flatMap((m): { name: ModuleName; sweep: NonNullable<ModulePort['sweep']> }[] => {
+    const sweep = builtPort(m, ports)?.sweep;
+    return sweep ? [{ name: m, sweep }] : [];
+  });
+  if (!sweeps.length) return;
+  for (const id of await shopIds()) {
+    for (const { name, sweep } of sweeps) {
+      await sweep(id).catch((err: unknown) => console.error('[modules]', name, 'could not sweep shop', id, err));
+    }
+  }
 }

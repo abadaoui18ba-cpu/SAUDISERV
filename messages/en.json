@@ -346,7 +346,8 @@
       "branches": "Branches and rules",
       "shop": "Shop details",
       "messages": "Customer messages",
-      "activity": "Activity log"
+      "activity": "Activity log",
+      "sections": "Sections"
     }
   },
   "team": {
@@ -1742,6 +1743,13 @@
           "free": "Nothing is charged on this order, so it has no invoice.",
           "invoiced": "This order already has its invoice.",
           "notOwed": "This order needs no tax invoice."
+        },
+        "einv": {
+          "held": "Held",
+          "waiting": "Waiting to be sent",
+          "reported": "Reported",
+          "cleared": "Cleared",
+          "refused": "Refused"
         }
       },
       "receipt": {
@@ -2177,7 +2185,8 @@
       "leave": "Leave them without one",
       "left": "{count, plural, one {# order from before {date} was left without a tax invoice.} other {# orders from before {date} were left without a tax invoice.}}",
       "askAgain": "List them again"
-    }
+    },
+    "einv": "E-invoicing"
   },
   "invoiceDocument": {
     "simplified": "Simplified Tax Invoice",
@@ -2224,7 +2233,8 @@
     "keep": "Keep this receipt: it collects your order.",
     "invoiceRef": "Tax invoice {number}",
     "thanks": "Thank you",
-    "demo": "Demo shop: invented data, not a real tax invoice"
+    "demo": "Demo shop: invented data, not a real tax invoice",
+    "uncleared": "Not cleared by ZATCA yet: not a tax invoice, don’t hand it over"
   },
   "receiptLink": {
     "title": "Your receipt",
@@ -2682,7 +2692,29 @@
         "title": "{days, plural, one {Eid al-Fitr is tomorrow} other {Eid al-Fitr is in # days}}",
         "body": "Promise only what the workshop can finish before Eid, and keep customers told of their dates."
       },
-      "offer": "Write an offer"
+      "offer": "Write an offer",
+      "modules": {
+        "einvExpired": {
+          "title": "An e-invoicing certificate has ended",
+          "body": "The showroom’s invoices are held until you renew it.",
+          "action": "Renew"
+        },
+        "einvNeeds": {
+          "title": "{count, plural, one {# invoice needs you before ZATCA takes it} other {# invoices need you before ZATCA takes them}}",
+          "body": "Held for missing details, or refused.",
+          "action": "Open e-invoicing"
+        },
+        "einvRenew": {
+          "title": "An e-invoicing certificate ends soon",
+          "body": "Renew it before it ends, so no invoice is held.",
+          "action": "Renew"
+        },
+        "einvConnect": {
+          "title": "Connect your showroom to ZATCA",
+          "body": "Its invoices aren’t sent to ZATCA until it is connected.",
+          "action": "Connect"
+        }
+      }
     },
     "pipeline": {
       "title": "Workshop pipeline, pieces per stage",
@@ -2888,7 +2920,12 @@
       "marketing": {
         "sent": "Offer {offer} sent to {count, plural, one {# customer} other {# customers}}"
       },
-      "other": "{action}"
+      "other": "{action}",
+      "einv": {
+        "connected": "{branch} connected to ZATCA",
+        "renewed": "{branch}’s connection to ZATCA renewed",
+        "sentAgain": "{number} sent to ZATCA again"
+      }
     },
     "details": {
       "changed": "Changed: {fields}",
@@ -4340,5 +4377,267 @@
     "short": "The short answer",
     "contents": "In this article",
     "faq": "Common questions"
+  },
+  "einv": {
+    "title": "E-invoicing",
+    "lead": "Every invoice is stamped and sent to ZATCA. Here you see what was accepted and what needs you.",
+    "tabs": {
+      "label": "E-invoicing sections",
+      "now": "State",
+      "list": "Invoices",
+      "showrooms": "Connecting showrooms",
+      "rules": "The rules"
+    },
+    "trial": {
+      "sandbox": "A trial: invoices go to ZATCA’s sandbox, not to the real Fatoora platform.",
+      "simulation": "A rehearsal: invoices go to ZATCA’s simulation, not to the real Fatoora platform."
+    },
+    "now": {
+      "unconnected": "{count, plural, one {One showroom is not connected yet} other {# showrooms are not connected yet}}",
+      "unconnectedBody": "Its invoices are printed as before, but not sent to ZATCA.",
+      "connect": "Connect showrooms",
+      "figures": "Invoice figures",
+      "accepted": "Accepted by ZATCA",
+      "acceptedSub": "reported or cleared",
+      "needs": "Need you",
+      "needsSub": "held or refused",
+      "waiting": "Waiting to be sent",
+      "waitingSub": "the oldest since {date}",
+      "waitingNone": "nothing waiting",
+      "todo": "What needs you",
+      "open": "Open it",
+      "latest": "Latest invoices",
+      "all": "All invoices",
+      "late": "Simplified invoices have waited more than 24 hours. Khayt goes on trying by itself."
+    },
+    "list": {
+      "title": "Invoices and notes",
+      "label": "Which invoices",
+      "filters": {
+        "all": "All",
+        "needs": "Need you",
+        "waiting": "Waiting",
+        "companies": "To businesses",
+        "notes": "Credit notes"
+      },
+      "none": "No invoices here.",
+      "invoice": "Invoice",
+      "customer": "Customer",
+      "total": "Total",
+      "issued": "Issued",
+      "state": "ZATCA",
+      "deleted": "Deleted customer",
+      "newer": "Newer",
+      "older": "Older",
+      "pages": "Pages"
+    },
+    "kinds": {
+      "simplified": "Simplified tax invoice",
+      "standard": "Tax invoice",
+      "credit": "Credit note"
+    },
+    "states": {
+      "held": "Held",
+      "waiting": "Waiting to be sent",
+      "reported": "Reported",
+      "cleared": "Cleared",
+      "refused": "Refused"
+    },
+    "held": {
+      "BUYER": "The company’s details are missing",
+      "CERTIFICATE": "The showroom’s certificate has ended"
+    },
+    "heldBody": {
+      "BUYER": "A company’s tax invoice needs its VAT or commercial registration number, and its whole national address.",
+      "CERTIFICATE": "Renew the showroom’s connection: the held invoices are then stamped and sent by themselves."
+    },
+    "codes": {
+      "crNumber": {
+        "title": "The shop’s registration number isn’t accepted",
+        "body": "Check it in the shop’s details, then renew the showroom’s connection."
+      },
+      "sellerAddress": {
+        "title": "The showroom’s address is incomplete or wrong",
+        "body": "Renew the showroom’s connection with its right national address."
+      },
+      "sellerVat": {
+        "title": "The shop’s VAT number isn’t accepted",
+        "body": "Check it in the shop’s details, then renew the showroom’s connection."
+      },
+      "buyerName": {
+        "title": "The company’s name is missing",
+        "body": "Add it in the customer’s file, then send it again."
+      },
+      "buyerVat": {
+        "title": "The company’s number isn’t accepted",
+        "body": "Check the VAT or registration number with the company."
+      },
+      "buyerAddress": {
+        "title": "The company’s address is incomplete",
+        "body": "A tax invoice needs the whole national address."
+      },
+      "late": {
+        "title": "Reported after more than 24 hours",
+        "body": "The invoice is accepted. For your information only."
+      },
+      "duplicate": {
+        "title": "ZATCA had it already",
+        "body": "Nothing is needed from you."
+      },
+      "offline": {
+        "title": "ZATCA didn’t answer",
+        "body": "Khayt tries again by itself."
+      },
+      "busy": {
+        "title": "ZATCA’s platform is busy",
+        "body": "Khayt tries again by itself."
+      },
+      "credentials": {
+        "title": "ZATCA didn’t accept the showroom’s certificate",
+        "body": "Renew the showroom’s connection. What waits is sent after that."
+      }
+    },
+    "detail": {
+      "back": "All invoices",
+      "state": "State",
+      "order": "Order",
+      "showroom": "Showroom",
+      "sent": "Last sent",
+      "accepted": "Accepted",
+      "tries": "Tries without an answer",
+      "pdf": "Open the invoice",
+      "xml": "Download the XML",
+      "noHandOver": "Don’t hand this invoice to the customer before ZATCA clears it.",
+      "says": "What ZATCA said",
+      "record": "Technical record",
+      "recordLead": "Everything stamped stays as it was. A corrected invoice gets a new document with the same number.",
+      "counter": "Its counter value",
+      "uuid": "Identifier",
+      "hash": "Fingerprint",
+      "previous": "The one before",
+      "stamped": "Stamped",
+      "answer": "ZATCA’s answer",
+      "yes": "Accepted",
+      "no": "Refused",
+      "noAnswer": "No answer yet"
+    },
+    "fix": {
+      "title": "Put it right and send it",
+      "company": "Details of {name}",
+      "saved": "They are saved in the customer’s file, so you aren’t asked again.",
+      "vatNumber": "VAT number",
+      "crNumber": "Commercial registration number",
+      "either": "One of the two is enough.",
+      "send": "Send it",
+      "again": "Send it again",
+      "againBody": "Put right why it was refused first, then send it. It is stamped again with the same number.",
+      "sent": "Stamped, and on its way to ZATCA.",
+      "queued": "Saved.",
+      "errors": {
+        "vatNumber": "A VAT number has 15 digits, and starts and ends with 3.",
+        "crNumber": "A commercial registration number has 10 digits.",
+        "number": "Type the VAT number or the commercial registration number.",
+        "notFound": "This invoice wasn’t found.",
+        "notNeeded": "This invoice was sent or accepted already."
+      }
+    },
+    "address": {
+      "title": "National address",
+      "now": "Written now: {address}",
+      "building": "Building number",
+      "street": "Street",
+      "district": "District",
+      "city": "City",
+      "postalCode": "Postal code",
+      "errors": {
+        "building": "A building number has 4 digits.",
+        "street": "Type the street.",
+        "district": "Type the district.",
+        "city": "Type the city.",
+        "postalCode": "A postal code has 5 digits."
+      }
+    },
+    "units": {
+      "title": "Showrooms",
+      "lead": "Each showroom is connected on its own, with its own certificate and counter.",
+      "none": "No showrooms yet.",
+      "states": {
+        "notConnected": "Not connected",
+        "connected": "Connected",
+        "renewSoon": "Renew soon",
+        "expired": "Certificate ended"
+      },
+      "since": "Connected since {date}, certificate until {until}",
+      "stamped": "{count, plural, =0 {No invoices stamped yet} one {# invoice stamped} other {# invoices stamped}}",
+      "connect": "Connect it",
+      "renew": "Renew the certificate"
+    },
+    "connect": {
+      "title": "Connect {branch}",
+      "renewTitle": "Renew {branch}",
+      "back": "Showrooms",
+      "done": "The showroom is connected. Every invoice it issues from now on is stamped and sent.",
+      "renewed": "The certificate is renewed. The counter and the chain go on as they were.",
+      "seller": "The business",
+      "sellerLead": "This is what the certificate and every invoice say. It must match your registration with ZATCA.",
+      "name": "Name",
+      "edit": "Edit the shop’s details",
+      "gaps": {
+        "vatNumber": "Add the shop’s VAT number.",
+        "crNumber": "Add the commercial registration number (10 digits)."
+      },
+      "notVat": "Only shops registered for VAT are connected.",
+      "demo": "This is a demo shop: it can’t be connected to Fatoora.",
+      "code": "The address, then the code",
+      "steps": {
+        "one": "Sign in to the Fatoora portal with the business’s ZATCA account.",
+        "two": "Choose to onboard a new unit, and ask for one code. To renew, choose to renew the certificate.",
+        "three": "Type the code here within an hour."
+      },
+      "otp": "Code (6 digits)",
+      "submit": "Connect the showroom",
+      "submitRenew": "Renew the certificate",
+      "wait": "It usually takes less than a minute: Khayt first sends ZATCA six sample invoices.",
+      "after": "Once a showroom is connected, e-invoicing can’t be switched off for this shop.",
+      "errors": {
+        "notFound": "This showroom wasn’t found.",
+        "badOtp": "The code has 6 digits.",
+        "otpRefused": "ZATCA didn’t accept the code: its hour may be over, or it was used. Ask for a new one.",
+        "offline": "ZATCA didn’t answer. Nothing was saved: ask for a new code and try again in a while.",
+        "refused": "ZATCA refused the connection ({codes}). Check the shop’s details, and ask for a new code."
+      }
+    },
+    "rules": {
+      "title": "How it works",
+      "one": "A person’s simplified invoice is stamped, printed and handed over at once, and reported to ZATCA within 24 hours.",
+      "two": "A company’s tax invoice is cleared by ZATCA first, then handed over.",
+      "three": "An issued invoice is never changed or deleted. A credit note cancels it.",
+      "four": "Each invoice carries its number in the showroom’s counter and the fingerprint of the one before, so the chain never breaks.",
+      "five": "If the internet or the platform is down, selling goes on, and Khayt sends what waits once it is back."
+    },
+    "codeOther": "Refused by ZATCA ({code})"
+  },
+  "sections": {
+    "title": "Khayt’s sections",
+    "lead": "Switch on what your shop needs. Switching a section off deletes nothing in it.",
+    "on": "On",
+    "off": "Off",
+    "notInPlan": "Not in your plan",
+    "turnOn": "Switch on",
+    "turnOff": "Switch off",
+    "open": "Open",
+    "about": {
+      "einv": "Connects the shop’s invoices to ZATCA (the integration phase). In every plan.",
+      "stock": "Fabrics and materials, and what is used of them.",
+      "buy": "Purchases and suppliers.",
+      "books": "The shop’s accounts.",
+      "team": "People and their pay.",
+      "reach": "Customers and marketing."
+    },
+    "errors": {
+      "notBuilt": "This section isn’t available.",
+      "notInPlan": "This section isn’t in your plan.",
+      "inUse": "It can’t be switched off: a showroom is connected to ZATCA, and its invoices must reach it."
+    }
   }
 }

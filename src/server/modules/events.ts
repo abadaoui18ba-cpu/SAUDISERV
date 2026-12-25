@@ -1,7 +1,7 @@
 import 'server-only';
 import { fromPrisma } from 'pg-boss';
 import { takersOf, type EventKind, type ModuleName } from '@/domain/modules';
-import { CATCH_UP_QUEUE, EVENT_QUEUE, jobQueue, type CatchUpJob, type EventJob } from '../queue';
+import { CATCH_UP_QUEUE, EVENT_QUEUE, jobQueue, WORK_QUEUE, type CatchUpJob, type EventJob, type WorkJob } from '../queue';
 import { currentTenantId, type TenantDb } from '../tenant';
 
 /*
@@ -27,4 +27,12 @@ export async function emit(tx: TenantDb, kind: EventKind, entityId: string, at: 
 export async function queueCatchUp(tx: TenantDb, tenantId: string, module: ModuleName): Promise<void> {
   const boss = await jobQueue();
   await boss.send(CATCH_UP_QUEUE, { tenantId, module } satisfies CatchUpJob, { db: fromPrisma(tx) });
+}
+
+/** Queues work that a module's port does in the worker (ModulePort.work), in the transaction that makes it. */
+export async function queueWork(tx: TenantDb, module: ModuleName, id: string): Promise<void> {
+  const tenantId = currentTenantId();
+  if (!tenantId) throw new Error('queueWork() called outside withTenant()');
+  const boss = await jobQueue();
+  await boss.send(WORK_QUEUE, { tenantId, module, id } satisfies WorkJob, { db: fromPrisma(tx) });
 }

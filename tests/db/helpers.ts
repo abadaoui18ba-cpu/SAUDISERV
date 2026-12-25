@@ -177,6 +177,18 @@ export async function createShop(label: string): Promise<TestShop> {
     await tx.tenantModule.create({ data: { module: 'test' } });
     const event = await tx.shopEvent.create({ data: { kind: 'order.taken', entityId: order.id } });
     await tx.eventTake.create({ data: { eventId: event.id, module: 'test' } });
+    // Connected in ZATCA's real environment, which no test works with: the e-invoicing tests connect units of their own.
+    const unit = await tx.einvUnit.create({
+      data: {
+        branchId: branch.id, environment: 'production', serial: `1-Khayt|2-1.0|3-${randomUUID()}`, seller: {}, keySealed: 'x', secretSealed: 'x', certificate: 'x',
+        expiresAt: new Date(Date.now() + 365 * 86_400_000), connectedAt: new Date(), counter: 1, lastHash: 'x',
+      },
+    });
+    await tx.einvInvoice.create({ data: { invoiceId: invoice.id, unitId: unit.id, kind: 'simplified', issuedAt: invoice.issuedAt, state: 'reported', counter: 1 } });
+    const document = await tx.einvDocument.create({
+      data: { invoiceId: invoice.id, unitId: unit.id, uuid: randomUUID(), counter: 1, hash: 'x', previousHash: 'x', xml: '<x/>', qr: 'x', sellerLine: 'x', stampedAt: new Date() },
+    });
+    await tx.einvAnswer.create({ data: { documentId: document.id, at: new Date(), status: 200, accepted: true } });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {

@@ -20,14 +20,17 @@ export function modulesIn(names: readonly string[]): ModuleName[] {
   return MODULES.filter((m) => names.includes(m));
 }
 
+/** In every plan, whatever it lists: the law asks for e-invoicing, so no shop loses it by its plan (decision 393). */
+export const EVERY_PLAN: readonly ModuleName[] = ['einv'];
+
 /**
  * The modules a shop's plan gives it: every one during its free days and in Khayt's demo shop, those
- * it paid for while its paid time runs, none once it is locked.
+ * it paid for (and those of every plan) while its paid time runs, none once it is locked.
  */
 export function planModules(shop: ShopPlan, paid: readonly string[], now: Date): ModuleName[] {
   const { state } = shopAccess(shop, now);
   if (state === 'demo' || state === 'trial') return [...MODULES];
-  return state === 'paid' ? modulesIn(paid) : [];
+  return state === 'paid' ? modulesIn([...EVERY_PLAN, ...paid]) : [];
 }
 
 /** A stretch of time the shop had a module switched on; `offAt` is null while it still is. */

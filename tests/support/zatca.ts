@@ -52,7 +52,8 @@ export function hashedAgain(xml: string): string {
   return sha256(bare).toString('base64');
 }
 
-export async function startZatca(): Promise<FakeZatca> {
+/** Starts it on a free port, or on the one given. */
+export async function startZatca(port = 0): Promise<FakeZatca> {
   const authority = generateKeyPairSync('ec', { namedCurve: 'secp256k1' });
   const units = new Map<string, Unit>();
   const requests = new Map<string, Buffer>();
@@ -147,7 +148,7 @@ export async function startZatca(): Promise<FakeZatca> {
       return reply(errors.length ? 400 : 200, { validationResults, reportingStatus: errors.length ? 'NOT_REPORTED' : 'REPORTED' });
     });
   });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
   return Object.assign(fake, {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/e-invoicing`,
     close: () => new Promise<void>((done) => server.close(() => done())),

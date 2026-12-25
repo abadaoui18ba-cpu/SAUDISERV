@@ -12,7 +12,7 @@ import { deleteExpiredAuthData } from '@/server/auth/cleanup';
 import { settleForHand } from '@/server/by-hand';
 import { env } from '@/server/env';
 import { beat } from '@/server/health';
-import { catchUp, catchUpAll, deliverEvent } from '@/server/modules/delivery';
+import { catchUp, catchUpAll, deliverEvent, doWork, sweepAll } from '@/server/modules/delivery';
 import {
   CATCH_UP_QUEUE,
   CATCH_UP_QUEUE_OPTIONS,
@@ -21,9 +21,12 @@ import {
   MESSAGE_QUEUE,
   MESSAGE_QUEUE_OPTIONS,
   QUEUE_SCHEMA,
+  WORK_QUEUE,
+  WORK_QUEUE_OPTIONS,
   type CatchUpJob,
   type EventJob,
   type MessageJob,
+  type WorkJob,
 } from '@/server/queue';
 import { applyRetention } from '@/server/retention';
 import { dispatchMessage, MessageBusyError } from '@/server/sending';
@@ -36,6 +39,9 @@ const RETENTION = { queue: 'retention', cron: '47 3 * * *', tz: 'Asia/Riyadh' } 
 
 /** Every night at 04:17 Riyadh time: what waits for a module and whose job was lost. */
 const MODULES_NIGHT = { queue: 'modules.night', cron: '17 4 * * *', tz: 'Asia/Riyadh', options: { expireInSeconds: 3 * 3600 } } as const;
+
+/** Every hour: the modules' own work whose job was lost (an invoice that ZATCA must have within a day). */
+const MODULES_HOUR = { queue: 'modules.hour', cron: '23 * * * *', tz: 'Asia/Riyadh', options: { expireInSeconds: 1800 } } as const;
 
 /** Every minute, a sign of life. A job like the others: it shows that the queue and its schedule work, not only the program. */
 const ALIVE = { queue: 'alive', cron: '* * * * *', options: { retryLimit: 0, expireInSeconds: 60, retentionSeconds: 120, deleteAfterSeconds: 3600 } } as const;
@@ -111,6 +117,21 @@ async function main() {
     const run = await catchUpAll();
     if (run.taken || run.failed) console.log('[worker] events that waited for modules', run);
   });
+
+  await boss.createQueue(WORK_QUEUE, WORK_QUEUE_OPTIONS);
+  await boss.work<WorkJob>(WORK_QUEUE, { localConcurrency: 4, batchSize: 1, burstWhenBatchFull: true, pollingIntervalSeconds: 2 }, async (jobs) => {
+    for (const job of jobs) {
+      try {
+        await doWork(job.data);
+      } catch (err) {
+        console.error('[worker] work of', job.data.module, job.data.id, err);
+        throw err;
+      }
+    }
+  });
+  await boss.createQueue(MODULES_HOUR.queue, MODULES_HOUR.options);
+  await boss.schedule(MODULES_HOUR.queue, MODULES_HOUR.cron, null, { tz: MODULES_HOUR.tz });
+  await boss.work(MODULES_HOUR.queue, async () => sweepAll());
 
   const port = env().WORKER_HEALTH_PORT;
   const health = port

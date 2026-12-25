@@ -384,6 +384,15 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       const name = isModule(after.module) ? t(`modules.${after.module}`) : '—';
       return done(t(entry.action === 'module.on' ? 'entries.module.on' : 'entries.module.off', { module: isolate(name) }), null);
     }
+    case 'einv.connected':
+    case 'einv.renewed': {
+      const known = id ? names.branches[id] : undefined;
+      return done(t(entry.action === 'einv.connected' ? 'entries.einv.connected' : 'entries.einv.renewed', { branch: known ? isolate(local(known)) : '—' }), '/e-invoicing?tab=showrooms');
+    }
+    case 'einv.sentAgain': {
+      const number = str(after.number);
+      return done(t('entries.einv.sentAgain', { number: number ? isolate(number) : '—' }), number ? `/e-invoicing/${number}` : null);
+    }
     case 'branch.created':
     case 'branch.updated': {
       const known = (id ? names.branches[id] : undefined) ?? shopName(after);

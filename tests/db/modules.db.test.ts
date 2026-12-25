@@ -1,7 +1,7 @@
 /**
  * The foundation of the business modules, as the app's database role (decisions 385 to 392): who
  * may have one, switching it on and off, what the base says happened, and handing it over once
- * each, whatever is on. The modules here are the test's own: Khayt has none built yet.
+ * each, whatever is on. The modules here are the test's own.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -97,8 +97,8 @@ const switchOn = async (shop: Shop, module: ModuleName, at = new Date()) => expe
 const later = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('Khayt today', () => {
-  it('has no module: none can be switched on, and a service of one refuses', async () => {
-    expect(PORTS).toEqual({});
+  it('has only e-invoicing, and that one only once it is set up: no other can be switched on, and a service of one refuses', async () => {
+    expect(Object.keys(PORTS)).toEqual(['einv']);
     const shop = await newShop('بلا أقسام');
     await withTenant(shop.tenantId, async (tx) => {
       for (const m of MODULES) {

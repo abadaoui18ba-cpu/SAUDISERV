@@ -2,6 +2,7 @@ import 'server-only';
 import { z } from 'zod';
 import { Prisma } from '@/generated/prisma/client';
 import { riyadhDay, riyadhMoment, type Day } from '@/domain/calendar';
+import { nationalAddressOf, type NationalAddress } from '@/domain/address';
 import { designNumber } from '@/domain/design';
 import {
   invoiceAmounts,
@@ -23,6 +24,8 @@ import { audit } from './audit';
 import { nextNumber } from './counters';
 import { lockOrder } from './locks';
 import { emit } from './modules/events';
+import { builtPort } from './modules/gate';
+import type { InvoicePaper } from './modules/registry';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
 
@@ -55,6 +58,9 @@ export interface InvoiceBuyer {
   vatNumber: string | null;
   address: string;
   poNumber: string | null;
+  /** What e-invoicing asks for as well, when the customer's file has it: since decision 396 */
+  crNumber?: string | null;
+  national?: NationalAddress | null;
 }
 
 const SELLER = z.object({
@@ -66,7 +72,14 @@ const SELLER = z.object({
   branchAr: z.string(),
   branchEn: z.string().nullable(),
 });
-const BUYER = z.object({ name: z.string(), vatNumber: z.string().nullable(), address: z.string(), poNumber: z.string().nullable() });
+const BUYER = z.object({
+  name: z.string(),
+  vatNumber: z.string().nullable(),
+  address: z.string(),
+  poNumber: z.string().nullable(),
+  crNumber: z.string().nullish(),
+  national: z.unknown().transform(nationalAddressOf),
+});
 const LINES = z.array(
   z.object({
     nameAr: z.string(),
@@ -126,7 +139,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
       branchId: true,
       tenant: { select: { nameAr: true, nameEn: true, vatNumber: true, noVat: true, invoicesFrom: true, crNumber: true } },
       branch: { select: { nameAr: true, nameEn: true, address: true } },
-      customer: { select: { name: true, isCompany: true, vatNumber: true, address: true, poNumber: true } },
+      customer: { select: { name: true, isCompany: true, vatNumber: true, address: true, poNumber: true, crNumber: true, nationalAddress: true } },
       items: {
         orderBy: { position: 'asc' },
         select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } }, design: { select: { number: true } } },
@@ -170,7 +183,16 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
     branchEn: o.branch.nameEn,
   };
   const buyer: InvoiceBuyer | null =
-    kind === 'standard' ? { name: o.customer.name, vatNumber: o.customer.vatNumber, address: o.customer.address?.trim() ?? '', poNumber: o.customer.poNumber } : null;
+    kind === 'standard'
+      ? {
+          name: o.customer.name,
+          vatNumber: o.customer.vatNumber,
+          address: o.customer.address?.trim() ?? '',
+          poNumber: o.customer.poNumber,
+          crNumber: o.customer.crNumber,
+          national: nationalAddressOf(o.customer.nationalAddress),
+        }
+      : null;
 
   const number = await nextNumber(tx, 'invoice');
   const row = await tx.invoice.create({
@@ -185,7 +207,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
       vat: amounts.vat,
       total: amounts.total,
       seller: { ...seller },
-      buyer: buyer ? { ...buyer } : Prisma.DbNull,
+      buyer: buyer ? { ...buyer, national: buyer.national ? { ...buyer.national } : null } : Prisma.DbNull,
       lines: amounts.lines.map((l) => ({ ...l })),
       qr: zatcaQr({ sellerName: seller.nameAr, vatNumber, issuedAt: now, total: amounts.total, vat: amounts.vat }),
       staffId,
@@ -402,6 +424,11 @@ export async function leaveWithoutInvoices(viewer: Viewer, leave: boolean, now =
 
 /* ---------- reading ---------- */
 
+/** What e-invoicing says about their printed copies: nothing in a shop, or a Khayt, without it. */
+async function papersOf(tx: TenantDb, ids: string[]): Promise<Map<string, InvoicePaper>> {
+  return (ids.length && (await builtPort('einv')?.papers?.(tx, ids, new Date()))) || new Map<string, InvoicePaper>();
+}
+
 /** An invoice or credit note as the order page lists it. */
 export interface InvoiceSummary {
   id: string;
@@ -417,6 +444,8 @@ export interface InvoiceSummary {
   /** A credit note: the invoice it cancels; an invoice: the credit note that cancelled it */
   credits: string | null;
   creditedBy: string | null;
+  /** Where it stands with ZATCA; null without e-invoicing */
+  einv: InvoicePaper['state'] | null;
 }
 
 export async function orderInvoices(tx: TenantDb, orderId: string): Promise<InvoiceSummary[]> {
@@ -436,11 +465,13 @@ export async function orderInvoices(tx: TenantDb, orderId: string): Promise<Invo
       creditNotes: { select: { number: true } },
     },
   });
+  const papers = await papersOf(tx, rows.map((r) => r.id));
   return rows.map(({ invoice, creditNotes, ...r }) => ({
     ...r,
     number: invoiceNumber(r.type, r.number),
     credits: invoice ? invoiceNumber('invoice', invoice.number) : null,
     creditedBy: creditNotes[0] ? invoiceNumber('credit_note', creditNotes[0].number) : null,
+    einv: papers.get(r.id)?.state ?? null,
   }));
 }
 
@@ -462,6 +493,8 @@ export interface InvoiceDocumentData {
   /** The invoice a credit note cancels */
   credits: { number: string; issuedAt: Date } | null;
   order: { id: string; number: number };
+  /** A company's invoice that ZATCA hasn't cleared: it isn't a tax invoice yet, and the customer doesn't get it */
+  uncleared: boolean;
   /** Issued by the demo shop, whose numbers are invented: the document says so */
   demo: boolean;
 }
@@ -487,20 +520,29 @@ const DOCUMENT_SELECT = {
 
 type DocumentRow = Prisma.InvoiceGetPayload<{ select: typeof DOCUMENT_SELECT }>;
 
-function documentOf(r: DocumentRow): InvoiceDocumentData {
+/** The documents as they are printed: with what ZATCA has, when the shop's invoices go there. */
+async function documentsOf(tx: TenantDb, rows: readonly DocumentRow[]): Promise<InvoiceDocumentData[]> {
+  const papers = await papersOf(tx, rows.map((r) => r.id));
+  return rows.map((r) => documentOf(r, papers.get(r.id) ?? null));
+}
+
+function documentOf(r: DocumentRow, paper: InvoicePaper | null): InvoiceDocumentData {
+  const seller = SELLER.parse(r.seller);
+  const buyer = r.buyer === null ? null : BUYER.parse(r.buyer);
   return {
     id: r.id,
     type: r.type,
     kind: r.kind,
     number: invoiceNumber(r.type, r.number),
     issuedAt: r.issuedAt,
-    seller: SELLER.parse(r.seller),
-    buyer: r.buyer === null ? null : BUYER.parse(r.buyer),
+    seller: paper?.sellerAddress ? { ...seller, address: paper.sellerAddress } : seller,
+    buyer: buyer && paper?.buyer ? { ...buyer, ...paper.buyer } : buyer,
     lines: LINES.parse(r.lines),
     net: r.net,
     vat: r.vat,
     total: r.total,
-    qr: r.qr,
+    qr: paper?.qr ?? r.qr,
+    uncleared: paper ? !paper.handOver : false,
     reason: r.reason,
     credits: r.invoice ? { number: invoiceNumber('invoice', r.invoice.number), issuedAt: r.invoice.issuedAt } : null,
     order: r.order,
@@ -515,14 +557,14 @@ export async function invoiceDocument(viewer: Viewer, typed: string): Promise<In
   if (!parsed) return null;
   return withTenant(viewer.tenantId, async (tx) => {
     const row = await tx.invoice.findUnique({ where: { tenantId_type_number: { tenantId: viewer.tenantId, type: parsed.type, number: parsed.number } }, select: DOCUMENT_SELECT });
-    return row ? documentOf(row) : null;
+    return row ? ((await documentsOf(tx, [row]))[0] ?? null) : null;
   });
 }
 
 /** The documents of an order, in the order they were issued: for its receipt link. */
 export async function orderDocuments(tx: TenantDb, orderId: string): Promise<InvoiceDocumentData[]> {
   const rows = await tx.invoice.findMany({ where: { orderId }, orderBy: [{ issuedAt: 'asc' }, { id: 'asc' }], select: DOCUMENT_SELECT });
-  return rows.map(documentOf);
+  return documentsOf(tx, rows);
 }
 
 /* ---------- Finance: the month's invoices ---------- */
@@ -676,6 +718,6 @@ export async function monthDocuments(viewer: Viewer, month: Month): Promise<Invo
   const { from, to } = monthSpan(month);
   return withTenant(viewer.tenantId, async (tx) => {
     const rows = await tx.invoice.findMany({ where: { issuedAt: { gte: from, lt: to } }, orderBy: [{ issuedAt: 'asc' }, { id: 'asc' }], select: DOCUMENT_SELECT });
-    return rows.map(documentOf);
+    return documentsOf(tx, rows);
   });
 }

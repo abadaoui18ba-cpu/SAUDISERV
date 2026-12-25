@@ -140,7 +140,8 @@ export async function openReceipt(token: string, byPerson = true): Promise<Recei
     const paid = paidOf(o.payments);
     const promisedOn = o.promisedOn.toISOString().slice(0, 10);
     const open = !o.deliveredAt && !o.cancelledAt;
-    const documents = await orderDocuments(tx, link.orderId);
+    // The customer gets no invoice that ZATCA hasn't cleared yet.
+    const documents = (await orderDocuments(tx, link.orderId)).filter((d) => !d.uncleared);
     return {
       state,
       shop,
@@ -178,7 +179,7 @@ export async function linkDocument(token: string, typed: string): Promise<Invoic
   if (!parsed || !link || receiptLinkState(link, new Date()) !== 'open') return null;
   return withTenant(link.tenantId, async (tx) => {
     const docs = await orderDocuments(tx, link.orderId);
-    return docs.find((d) => d.number === invoiceNumber(parsed.type, parsed.number)) ?? null;
+    return docs.find((d) => !d.uncleared && d.number === invoiceNumber(parsed.type, parsed.number)) ?? null;
   });
 }
 

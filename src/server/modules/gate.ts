@@ -4,7 +4,7 @@ import { audit } from '../audit';
 import { assertCanManageShop, type Viewer } from '../permissions';
 import { withTenant, type TenantDb } from '../tenant';
 import { queueCatchUp } from './events';
-import { PORTS, type ModulePort, type Ports } from './registry';
+import { PORTS, type ModuleAlert, type ModulePort, type Ports } from './registry';
 
 /*
  * Which modules work in a shop (decision 386): those that are built, that its plan gives and that
@@ -12,18 +12,24 @@ import { PORTS, type ModulePort, type Ports } from './registry';
  * assertModule() in their own transaction. `ports` is for the tests, which give modules of their own.
  */
 
+/** The module's port when it is built and this Khayt is set up for it, whatever the shop chose. */
+export function builtPort(module: ModuleName, ports: Ports = PORTS): ModulePort | null {
+  const port = ports[module];
+  return port && (port.ready?.() ?? true) ? port : null;
+}
+
 /** Every module's state in the shop of this transaction. */
 export async function moduleStates(tx: TenantDb, now: Date = new Date(), ports: Ports = PORTS): Promise<Record<ModuleName, ModuleState>> {
   const shop = await tx.tenant.findFirstOrThrow({ select: { isDemo: true, trialStartsAt: true, trialEndsAt: true, paidUntil: true, packModules: true } });
   const open = await tx.tenantModule.findMany({ where: { offAt: null }, select: { module: true } });
   const inPlan = planModules(shop, shop.packModules, now);
-  const state = (m: ModuleName) => moduleState(ports[m] !== undefined, inPlan.includes(m), open.some((o) => o.module === m));
+  const state = (m: ModuleName) => moduleState(builtPort(m, ports) !== null, inPlan.includes(m), open.some((o) => o.module === m));
   return Object.fromEntries(MODULES.map((m) => [m, state(m)])) as Record<ModuleName, ModuleState>;
 }
 
 /** Whether the module works in the shop of this transaction. One that isn't built asks the database nothing. */
 export async function moduleRunning(tx: TenantDb, module: ModuleName, now: Date = new Date(), ports: Ports = PORTS): Promise<boolean> {
-  return ports[module] !== undefined && (await moduleStates(tx, now, ports))[module].running;
+  return builtPort(module, ports) !== null && (await moduleStates(tx, now, ports))[module].running;
 }
 
 export class ModuleOffError extends Error {
@@ -43,10 +49,27 @@ export async function portOf(tx: TenantDb, module: ModuleName, now: Date = new D
   return (await moduleRunning(tx, module, now, ports)) ? (ports[module] ?? null) : null;
 }
 
-export type SwitchResult = { ok: true } | { ok: false; reason: 'notBuilt' | 'notInPlan' };
+/** The modules built in this Khayt, with their state in the shop: Setup's "Sections". */
+export async function shopModules(viewer: Viewer): Promise<{ module: ModuleName; state: ModuleState }[]> {
+  assertCanManageShop(viewer);
+  const states = await withTenant(viewer.tenantId, (tx) => moduleStates(tx));
+  return MODULES.filter((m) => states[m].built).map((m) => ({ module: m, state: states[m] }));
+}
+
+/** What the modules that work in the shop ask of its owner. */
+export async function moduleAlerts(tx: TenantDb, now: Date = new Date(), ports: Ports = PORTS): Promise<ModuleAlert[]> {
+  if (!MODULES.some((m) => builtPort(m, ports)?.attention)) return [];
+  const states = await moduleStates(tx, now, ports);
+  const alerts: ModuleAlert[] = [];
+  for (const m of MODULES) if (states[m].running) alerts.push(...((await ports[m]?.attention?.(tx, now)) ?? []));
+  return alerts;
+}
+
+export type SwitchResult = { ok: true } | { ok: false; reason: 'notBuilt' | 'notInPlan' | 'inUse' };
 
 /**
- * The owner switches a module on or off (decision 387). Off, everything it holds is kept. On, the
+ * The owner switches a module on or off (decision 387). Off, everything it holds is kept;
+ * a module may refuse to be switched off (`inUse`). On, the
  * worker hands it the events that waited for it. Switched to what it already is, nothing changes.
  */
 export async function switchModule(viewer: Viewer, module: ModuleName, on: boolean, now: Date = new Date(), ports: Ports = PORTS): Promise<SwitchResult> {
@@ -59,6 +82,7 @@ export async function switchModule(viewer: Viewer, module: ModuleName, on: boole
     // Off is always allowed: a plan that lost the module leaves it switched on.
     if (on && !state.inPlan) return { ok: false, reason: 'notInPlan' };
     if (state.on === on) return { ok: true };
+    if (!on && !((await ports[module]?.mayStop?.(tx)) ?? true)) return { ok: false, reason: 'inUse' };
     if (on) await tx.tenantModule.create({ data: { module, onAt: now } });
     else await tx.tenantModule.updateMany({ where: { module, offAt: null }, data: { offAt: now } });
     await audit(tx, { actorId: viewer.staffId, action: on ? 'module.on' : 'module.off', entity: 'tenant', entityId: viewer.tenantId, after: { module } });
