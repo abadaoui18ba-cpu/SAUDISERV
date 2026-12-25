@@ -29,7 +29,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Seven free days instead of three (the owner's request) | Done; on the live site at its next update |
 | A knowledge center and search engines (the owner's request) | Done; on the live site once merged into `main` and the server updated |
 | The foundation of the business modules (the owner's request) | Done; nothing of it shows in a shop; on the live site once merged into `main` and the server updated |
-| E-invoicing with ZATCA, the integration phase (the owner’s request) | Built; to try with ZATCA itself before any shop uses it |
+| E-invoicing with ZATCA, the integration phase (the owner’s request) | Built, and accepted by ZATCA's sandbox; off until the server is set up; to try in ZATCA's simulation with one real shop |
 
 The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
 
@@ -37,7 +37,7 @@ The live server was updated by its owner by 24 December 2026 (version c76c006). 
 
 The owner's request (25 December 2026), the first of the six sections. Decisions 393 to 402; how to turn it on is in docs/operations.md, "E-invoicing".
 
-**Works**, against a stand-in for ZATCA
+**Works**
 - **Nothing shows until the server is set up for it**, then the owner switches it on in Setup, Sections.
 - **Connecting a showroom** with the code from the Fatoora portal, and renewing its certificate.
 - **A person's invoice** is stamped with ZATCA's QR code as it is printed, and reported by the worker. **A company's** is cleared before it can be handed over.
@@ -50,9 +50,10 @@ The owner's request (25 December 2026), the first of the six sections. Decisions
 - The invoices of a busy counter stamped at once: no counter value twice, and no break in the chain. Two workers at once: each invoice sent once.
 - ZATCA silent, refusing an invoice, refusing the code; a certificate that ended.
 - The canonical form and the fingerprint against libxml2, and the certificate request against OpenSSL.
+- **On ZATCA's own developer sandbox**, with made-up invoices: each kind accepted with no warning, reported and cleared; broken ones refused (decision 402). The screens and the worker were tried with a stand-in for ZATCA (`tests/support/zatca.ts`), so that the tests don't depend on its site.
 
 **Not checked yet**
-- With ZATCA itself: its site and its sandbox couldn't be reached from the session. This comes before any real shop.
+- With a real certificate: ZATCA's simulation needs a real shop's code from the Fatoora portal. This comes before any shop uses it for real.
 - The two questions for a tax adviser (decision 402): the invoice for a deposit, and the date of supply.
 - `deploy/set-zatca.sh` on a server.
 - The knowledge center's article still says that Khayt doesn't connect to Fatoora, which is true of the live site until it is turned on there.
