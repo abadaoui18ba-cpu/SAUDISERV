@@ -264,6 +264,9 @@ export function leadFilterOf(value: unknown): LeadFilter {
 /** The pages the leads screens name, by the page they record; any other shows as recorded. */
 export const PAGE_NAMES = {
   '/': 'landing',
+  '/en': 'landingEnglish',
+  '/knowledge': 'knowledge',
+  '/en/knowledge': 'knowledgeEnglish',
   '/privacy': 'privacy',
   '/sign-in': 'signIn',
   '/sign-in/code': 'signInCode',

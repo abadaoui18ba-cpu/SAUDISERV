@@ -3505,7 +3505,10 @@
       "takeMeasure": "Phone order: measurements",
       "takeDesign": "Phone order: design",
       "takeOrder": "Phone order: order",
-      "takeDone": "Phone order: done"
+      "takeDone": "Phone order: done",
+      "landingEnglish": "Home page in English",
+      "knowledge": "Knowledge center",
+      "knowledgeEnglish": "Knowledge center in English"
     },
     "export": {
       "link": "Download the period’s pages (CSV)",
@@ -4297,5 +4300,33 @@
       "workshops": "Each workshop {price}"
     },
     "either": "{first} or {second}"
+  },
+  "knowledge": {
+    "name": "Knowledge center",
+    "meta": {
+      "title": "Knowledge center for men’s tailoring shops in Saudi Arabia and the Gulf · Khayt",
+      "description": "Practical guides on thobe measurements, running a tailoring shop and workshop, the Eid season, VAT and e-invoicing."
+    },
+    "title": "Knowledge center",
+    "lede": "Short, practical guides for owners of men’s tailoring shops.",
+    "topics": {
+      "tailoring": "Measurements and thobes",
+      "shop": "Running the shop and workshop",
+      "tax": "Tax and invoices",
+      "start": "Getting started and choosing software"
+    },
+    "updated": "Last updated: {date}",
+    "sources": "Check at the source",
+    "related": "Read next",
+    "all": "All articles",
+    "home": "Khayt",
+    "cta": {
+      "title": "Your shop on Khayt",
+      "body": "Measurements, orders, the workshop and invoices in one system.",
+      "button": "Try it free for 7 days"
+    },
+    "short": "The short answer",
+    "contents": "In this article",
+    "faq": "Common questions"
   }
 }

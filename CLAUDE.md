@@ -37,6 +37,8 @@ Every migration only adds to the database: the version before goes on running wh
 
 Forms go through `useServerAction()` (decision 333), and a service that saves something from one is wrapped in `saveOnce()` with the form's `send()` (decisions 347 and 349): pressed again after the connection dropped, it saves once. What a page must still say once its form is gone goes through `?done=`. Prices say "VAT included", and tax invoices exist, only in a shop registered for VAT (`vatStatus()`, decision 350).
 
+The knowledge center (`/knowledge`, `/en/knowledge`) is articles in `src/content/knowledge`, each in both languages: add one to `index.ts` and the sitemap, `/llms.txt` and `/llms-full.txt` have it. Each opens with a short answer and ends with common questions (decision 384). A public page with an address per language is listed in `src/i18n/urls.ts`; link to it with a plain `<a>` (decisions 381 to 383).
+
 Money is integer halalas; dates Gregorian; digits Latin in both languages; time zone Asia/Riyadh. Job data carries ids only; a handler loads what it needs inside `withTenant()`.
 
 Printed documents (order tag, workshop sheet) are HTML templates in `src/server/documents`, written with the escaping `html` tag (Next.js refuses `react-dom/server` in route handlers), and printed to PDF by `src/server/pdf.ts` with headless Chromium. Link to a PDF route with a plain `<a>`, never `next/link`, whose prefetch would make the document.
