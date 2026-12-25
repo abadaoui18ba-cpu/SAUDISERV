@@ -12,7 +12,7 @@ VIEWS.buy = {
     const tab = curTab('buy', 'orders');
     return title(t('المشتريات', 'Purchasing'), t('من طلب القماش إلى استلامه طاقةً طاقة، ثم فاتورة المورد وما عليك له.', 'From ordering cloth to receiving it roll by roll, then the supplier’s invoice and what you owe.'), btn(t('أمر شراء جديد', 'New purchase order'), 'sheet', { k: 'newpo' }, 'pri', 'plus')) +
       seg('buy', [['orders', t('أوامر الشراء', 'Purchase orders')], ['need', t('ما يلزم طلبه', 'What to order'), needList().length], ['bills', t('فواتير الموردين', 'Suppliers’ invoices'), overdueBills().length], ['sups', t('الموردون', 'Suppliers')]]) +
-      ({ orders: buyOrders, need: buyNeed, bills: buyBills, sups: buySups }[tab] || buyOrders)();
+      (extraTab('buy', tab) || { orders: buyOrders, need: buyNeed, bills: buyBills, sups: buySups }[tab] || buyOrders)();
   },
 };
 
@@ -202,7 +202,7 @@ function buySups() {
 SHEETS.sup = ({ id }) => {
   const s = sup(id);
   const lines = [];
-  BILL.filter((b) => b.sup === id).forEach((b) => { lines.push({ d: b.d, what: `${t('فاتورة', 'Invoice')} ${b.their}`, amt: b.total }); b.pays.forEach((p) => lines.push({ d: p.d, what: t('دفعة', 'Payment'), amt: -p.amt })); });
+  BILL.filter((b) => b.sup === id).forEach((b) => { lines.push({ d: b.d, what: `${t('فاتورة', 'Invoice')} ${b.their}`, amt: b.total }); b.pays.forEach((p) => lines.push({ d: p.d, what: p.how === 'return' ? t('مرتجع (إشعار مدين)', 'Return (debit note)') : t('دفعة', 'Payment'), amt: -p.amt })); });
   lines.sort((a, b) => a.d - b.d);
   let run = 0;
   return {

@@ -46,7 +46,7 @@ VIEWS.stock = {
     const tab = curTab('stock', 'cloth');
     const head = title(t('المخزون', 'Stock'), t('القماش بالطاقة وتشغيلة الصبغ، محجوز لطلباته، ومعروف كم ثوباً بقي منه.', 'Cloth by the roll and dye lot, held for its orders, with the thobes it still makes.'), btn(t('استلام بضاعة', 'Receive goods'), 'go', { view: 'buy', tab: 'orders' }, '', 'truck') + btn(t('جرد', 'Stock count'), 'tab', { view: 'stock', tab: 'count' }, 'pri'));
     const tabs = seg('stock', [['cloth', t('الأقمشة', 'Cloth')], ['cut', t('الحجز والقص', 'Held and cutting'), HOLD.filter((h) => !h.cut).length], ['acc', t('اللوازم', 'Supplies')], ['count', t('الجرد', 'Stock count')], ['own', t('قماش العميل', 'Customers’ own cloth')], ['log', t('الحركة', 'Movements')]]);
-    return head + tabs + ({ cloth: stockCloth, cut: stockCut, acc: stockAcc, count: stockCount, own: stockOwn, log: stockLog }[tab] || stockCloth)();
+    return head + tabs + (extraTab('stock', tab) || { cloth: stockCloth, cut: stockCut, acc: stockAcc, count: stockCount, own: stockOwn, log: stockLog }[tab] || stockCloth)();
   },
 };
 

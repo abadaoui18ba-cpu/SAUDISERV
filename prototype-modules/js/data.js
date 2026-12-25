@@ -29,12 +29,12 @@ const STAFF = [
   { id: 'yus', n: ['يوسف العامري', 'Yusuf Al-Amri'], role: 'owner', br: 'olaya', nat: 'sa', lang: 'ar', pay: 'owner', joined: 2600, docs: {} },
   { id: 'lay', n: ['ليلى حسن', 'Layla Hassan'], role: 'reception', br: 'olaya', nat: 'sa', lang: 'ar', pay: 'month', basic: 4500, housing: 1000, joined: 1250, idno: '1087345512', docs: {}, shift: '16:00' },
   { id: 'ham', n: ['حمد سعيد', 'Hamad Saeed'], role: 'reception', br: 'malqa', nat: 'sa', lang: 'ar', pay: 'month', basic: 4000, housing: 800, joined: 640, idno: '1093320874', docs: {}, shift: '16:00' },
-  { id: 'imr', n: ['عمران خان', 'Imran Khan'], role: 'cutter', br: 'workshop', nat: 'pk', lang: 'ur', pay: 'piece', basic: 1500, housing: 0, rate: 12, cap: 14, joined: 1980, idno: '2314500981', docs: { iqama: 164, insurance: 98, passport: 840 }, shift: '08:00' },
-  { id: 'raf', n: ['رفيق أحمد', 'Rafiq Ahmed'], role: 'tailor', br: 'workshop', nat: 'bd', lang: 'bn', pay: 'piece', basic: 800, housing: 0, rate: 45, cap: 4, joined: 1460, idno: '2298114376', docs: { iqama: 233, insurance: 98, passport: 410 }, shift: '08:00' },
-  { id: 'sal', n: ['سليم نور', 'Salim Noor'], role: 'tailor', br: 'workshop', nat: 'in', lang: 'hi', pay: 'piece', basic: 800, housing: 0, rate: 45, cap: 4, joined: 905, idno: '2356720045', docs: { iqama: 77, insurance: 98, passport: 1290 }, shift: '08:00' },
-  { id: 'ash', n: ['أشرف علي', 'Ashraf Ali'], role: 'tailor', br: 'workshop', nat: 'pk', lang: 'ur', pay: 'piece', basic: 1000, housing: 0, rate: 55, cap: 3, joined: 2210, idno: '2260931158', docs: { iqama: 12, insurance: 98, passport: 122 }, shift: '08:00' },
+  { id: 'imr', n: ['عمران خان', 'Imran Khan'], role: 'cutter', br: 'workshop', nat: 'pk', lang: 'ur', pay: 'piece', basic: 1500, housing: 0, rate: 7, cap: 20, joined: 1980, idno: '2314500981', docs: { iqama: 164, insurance: 98, passport: 840 }, shift: '08:00' },
+  { id: 'raf', n: ['رفيق أحمد', 'Rafiq Ahmed'], role: 'tailor', br: 'workshop', nat: 'bd', lang: 'bn', pay: 'piece', basic: 800, housing: 0, rate: 25, cap: 6, joined: 1460, idno: '2298114376', docs: { iqama: 233, insurance: 98, passport: 410 }, shift: '08:00' },
+  { id: 'sal', n: ['سليم نور', 'Salim Noor'], role: 'tailor', br: 'workshop', nat: 'in', lang: 'hi', pay: 'piece', basic: 800, housing: 0, rate: 25, cap: 6, joined: 905, idno: '2356720045', docs: { iqama: 77, insurance: 98, passport: 1290 }, shift: '08:00' },
+  { id: 'ash', n: ['أشرف علي', 'Ashraf Ali'], role: 'tailor', br: 'workshop', nat: 'pk', lang: 'ur', pay: 'piece', basic: 1000, housing: 0, rate: 30, cap: 5, joined: 2210, idno: '2260931158', docs: { iqama: 12, insurance: 98, passport: 122 }, shift: '08:00' },
   { id: 'far', n: ['فريد عزيز', 'Farid Aziz'], role: 'embroiderer', br: 'workshop', nat: 'eg', lang: 'ar', pay: 'piece', basic: 1200, housing: 0, rate: 30, cap: 6, joined: 730, idno: '2401187260', docs: { iqama: 301, insurance: 98, passport: 600 }, shift: '08:00' },
-  { id: 'bil', n: ['بلال رضا', 'Bilal Raza'], role: 'finisher', br: 'workshop', nat: 'pk', lang: 'ur', pay: 'piece', basic: 1200, housing: 0, rate: 10, cap: 16, joined: 388, idno: '2433905512', docs: { iqama: 41, insurance: -3, passport: 950 }, shift: '08:00' },
+  { id: 'bil', n: ['بلال رضا', 'Bilal Raza'], role: 'finisher', br: 'workshop', nat: 'pk', lang: 'ur', pay: 'piece', basic: 1200, housing: 0, rate: 6, cap: 22, joined: 388, idno: '2433905512', docs: { iqama: 41, insurance: -3, passport: 950 }, shift: '08:00' },
   { id: 'man', n: ['منصور القرني', 'Mansour Al-Qarni'], role: 'qc', br: 'workshop', nat: 'sa', lang: 'ar', pay: 'month', basic: 5000, housing: 1000, joined: 1710, idno: '1064477230', docs: {}, shift: '08:00' },
   { id: 'nas', n: ['ناصر السبيعي', 'Nasser Al-Subaie'], role: 'driver', br: 'olaya', nat: 'sa', lang: 'ar', pay: 'month', basic: 4000, housing: 500, joined: 300, idno: '1102258419', docs: {}, shift: '16:00' },
 ];
@@ -167,7 +167,7 @@ const MONTHS6 = [
   { m: -2, sales: 101300, costs: 84000 }, { m: -1, sales: 108900, costs: 88200 },
 ];
 /* this month so far (sample): sales before VAT, the cloth cut for them, thobes delivered */
-const MTD = { sales: 112400, cloth: 22800, thobes: 236 };
+const MTD = { sales: 112400, cloth: 22800, thobes: 380 };
 const monthName = (back) => { const d = new Date(D0); d.setDate(1); d.setMonth(d.getMonth() + back); return new Intl.DateTimeFormat(loc(), { month: 'short' }).format(d); };
 /* where the money sits */
 const BOX = [
@@ -180,18 +180,18 @@ const BOX = [
  * work = the piece rates paid along its stages. (Sample figures.)
  */
 const DONE = [
-  { no: 'A-1035', c: ['عبدالله الزهراني', 'Abdullah Al-Zahrani'], what: ['ثوبان، تويوبو أبيض', '2 thobes, Toyobo white'], qty: 2, price: 590, cloth: 171.2, work: 134, d: -5 },
-  { no: 'A-1033', c: ['تركي الشمري', 'Turki Al-Shammari'], what: ['ثوبان شتوي كحلي', '2 winter thobes, navy'], qty: 2, price: 720, cloth: 322, work: 134, d: -9 },
-  { no: 'A-1027', c: ['خالد الحربي', 'Khalid Al-Harbi'], what: ['ثوبان، قطن سويسري، كبك', '2 thobes, Swiss cotton, cufflink cuffs'], qty: 2, price: 890, cloth: 406, work: 154, d: -19 },
-  { no: 'A-1030', c: ['سلطان المطيري', 'Sultan Al-Mutairi'], what: ['3 ثياب، قماش العميل', '3 thobes, his own cloth'], qty: 3, price: 480, cloth: 0, work: 201, d: -7 },
-  { no: 'A-1026', c: ['مدارس الروابي', 'Al Rawabi Schools'], what: ['40 ثوباً مدرسياً، كوري أبيض', '40 school thobes, Korean white'], qty: 40, price: 6200, cloth: 1872, work: 2680, d: -14, co: true },
-  { no: 'A-1034', c: ['فهد العنزي', 'Fahad Al-Anazi'], what: ['ثوب، شيكيبو، تطريز يدوي', '1 thobe, Shikibo, hand embroidery'], qty: 1, price: 395, cloth: 97.3, work: 97, d: -6 },
+  { no: 'A-1035', c: ['عبدالله الزهراني', 'Abdullah Al-Zahrani'], what: ['ثوبان، تويوبو أبيض', '2 thobes, Toyobo white'], qty: 2, price: 590, cloth: 171.2, work: 76, d: -5 },
+  { no: 'A-1033', c: ['تركي الشمري', 'Turki Al-Shammari'], what: ['ثوبان شتوي كحلي', '2 winter thobes, navy'], qty: 2, price: 720, cloth: 322, work: 76, d: -9 },
+  { no: 'A-1027', c: ['خالد الحربي', 'Khalid Al-Harbi'], what: ['ثوبان، قطن سويسري، كبك', '2 thobes, Swiss cotton, cufflink cuffs'], qty: 2, price: 890, cloth: 406, work: 86, d: -19 },
+  { no: 'A-1030', c: ['سلطان المطيري', 'Sultan Al-Mutairi'], what: ['3 ثياب، قماش العميل', '3 thobes, his own cloth'], qty: 3, price: 480, cloth: 0, work: 114, d: -7 },
+  { no: 'A-1026', c: ['مدارس الروابي', 'Al Rawabi Schools'], what: ['40 ثوباً مدرسياً، كوري أبيض', '40 school thobes, Korean white'], qty: 40, price: 4600, cloth: 1872, work: 1520, d: -14, co: true },
+  { no: 'A-1034', c: ['فهد العنزي', 'Fahad Al-Anazi'], what: ['ثوب، شيكيبو، تطريز يدوي', '1 thobe, Shikibo, hand embroidery'], qty: 1, price: 395, cloth: 97.3, work: 68, d: -6 },
   { no: 'A-1032', c: ['ماجد الدوسري', 'Majed Al-Dossari'], what: ['تعديل طول ثوبين', 'Shortening 2 thobes'], qty: 2, price: 80, cloth: 0, work: 20, d: -8, alt: true },
-  { no: 'A-1037', c: ['نايف القحطاني', 'Naif Al-Qahtani'], what: ['4 ثياب، كوري أبيض، عرض 4 + 1', '5 thobes, Korean white, “4 + 1” offer'], qty: 5, price: 1080, cloth: 273, work: 335, d: -3 },
+  { no: 'A-1037', c: ['نايف القحطاني', 'Naif Al-Qahtani'], what: ['4 ثياب، كوري أبيض، عرض 4 + 1', '5 thobes, Korean white, “4 + 1” offer'], qty: 5, price: 1080, cloth: 273, work: 190, d: -3 },
 ];
 /* customers who took their order and still owe */
 const OWE = [
-  { no: 'A-1026', c: ['مدارس الروابي', 'Al Rawabi Schools'], amt: 6200, d: -14, co: true, terms: 30, tail: '9010' },
+  { no: 'A-1026', c: ['مدارس الروابي', 'Al Rawabi Schools'], amt: 4600, d: -14, co: true, terms: 30, tail: '9010' },
   { no: 'A-1033', c: ['تركي الشمري', 'Turki Al-Shammari'], amt: 360, d: -9, tail: '5148' },
   { no: 'A-1019', c: ['بندر الشهري', 'Bandar Al-Shehri'], amt: 295, d: -37, tail: '2261' },
   { no: 'A-0988', c: ['سعد الغامدي', 'Saad Al-Ghamdi'], amt: 140, d: -74, tail: '7705' },
@@ -225,7 +225,7 @@ const QUARTER = { sales: 322600, buys: 71800, rentEtc: 78900 };
 
 /* ---------- people: this month's work ---------- */
 /* pieces finished this month by each piece-rate worker; redo = pieces sent back by quality check (not paid twice) */
-const WORK = { imr: { n: 212, redo: 0 }, raf: { n: 78, redo: 1 }, sal: { n: 71, redo: 3 }, ash: { n: 52, redo: 0 }, far: { n: 64, redo: 1 }, bil: { n: 198, redo: 2 } };
+const WORK = { imr: { n: 384, redo: 0 }, raf: { n: 146, redo: 2 }, sal: { n: 133, redo: 6 }, ash: { n: 101, redo: 0 }, far: { n: 64, redo: 1 }, bil: { n: 372, redo: 3 } };
 /* overtime hours this month, as the attendance shows */
 const OT = { imr: 6, raf: 10, sal: 4, ash: 8, bil: 0, far: 0 };
 /* advances (سلف): what is left to repay and what is taken from each wage */
@@ -324,4 +324,4 @@ const COMPLAINTS = [
   { id: 'r3', c: ['راكان السبيعي', 'Rakan Al-Subaie'], no: 'A-1008', stars: 2, text: ['الياقة ضيقة.', 'The collar is tight.'], d: -15, who: 'ash', st: 'done', fix: ['عُدّلت مجاناً وسُلّمت', 'Altered at no charge and handed over'] },
 ];
 /* the workshop before Eid: what it can make in a day, and what is already promised (thobes) */
-const SEASON = { perDay: 22, booked: 148, lastYear: 1290, cutoff: null };
+const SEASON = { perDay: 17, booked: 148, lastYear: 990, cutoff: null };

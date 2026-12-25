@@ -121,7 +121,8 @@ const dl = (items) => `<dl class="dl">${items.filter(Boolean).map(([k, v, cls]) 
 const note = (tone, title, body, acts) => `<div class="note ${tone || ''}">${icon(tone === 'good' ? 'check' : tone === 'info' || !tone || tone === 'gold' ? 'about' : 'alert')}<div class="grow">${title ? `<b>${title}</b>` : ''}${body || ''}${acts ? `<div class="acts">${acts}</div>` : ''}</div></div>`;
 const title = (h, sub, acts) => `<div class="title"><div><h1>${h}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${acts ? `<div class="acts">${acts}</div>` : ''}</div>`;
 /** Tabs inside a page: [[id, label, badge?]]. */
-function seg(view, tabs) {
+function seg(view, tabs0) {
+  const tabs = [...tabs0, ...(EXTRA[view] || []).map((x) => [x.id, P(x.label), x.badge ? x.badge() : 0])];
   const cur = S.tab[view] || tabs[0][0];
   return `<div class="seg" role="tablist">${tabs.map(([id, label, n]) => `<button type="button" role="tab" aria-selected="${cur === id}" data-act="tab" data-view="${view}" data-tab="${id}">${label}${n ? ` <span class="badge late">${n}</span>` : ''}</button>`).join('')}</div>`;
 }
@@ -161,6 +162,10 @@ const fakeUuid = (seed) => { const x = fakeHex(seed, 32); return `${x.slice(0, 8
 
 /* ---------- pages, sheets and actions register themselves here ---------- */
 const VIEWS = {};
+/* tabs a later file adds to a section: EXTRA[view] = [{ id, label: [ar, en], fn, badge }] */
+const EXTRA = {};
+const addTab = (view, id, label, fn, badge) => { (EXTRA[view] = EXTRA[view] || []).push({ id, label, fn, badge }); };
+const extraTab = (view, tab) => ((EXTRA[view] || []).find((x) => x.id === tab) || {}).fn;
 const SHEETS = {};
 const ACT = {};
 const NAV = [

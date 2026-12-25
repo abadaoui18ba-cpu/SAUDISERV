@@ -18,7 +18,7 @@ VIEWS.home = {
       ...openComplaints().map((c) => sug('info', t(`شكوى من ${P(c.c)}`, `A complaint from ${P(c.c)}`), P(c.text), t('افتحها', 'Open it'), 'reach', 'rate')),
       ...none.map((s) => sug('late', t(`${P(s.n)} لم يسجّل حضوره`, `${P(s.n)} has not checked in`), t(`دوامه بدأ ${s.shift}.`, `His shift began at ${s.shift}.`), t('حضور اليوم', 'Today’s attendance'), 'team', 'today')),
     ];
-    return title(t(`صباح الخير يا ${P(staff('yus').n).split(' ')[0]}`, `Good morning, ${P(staff('yus').n).split(' ')[0]}`), `${fmtD(D0, 'long')} · ${hijri(D0)}`) +
+    return title(t(`صباح الخير يا ${P(staff('yus').n).split(' ')[0]}`, `Good morning, ${P(staff('yus').n).split(' ')[0]}`), `${fmtD(D0, 'long')} · ${hijri(D0)}`, btn(t('ملخص الأسبوع', 'The week in one message'), 'sheet', { k: 'digest' }, '', 'chat')) +
       kpis([
         { l: t('ربح الشهر حتى اليوم', 'Profit this month so far'), v: money(m.profit), s: t(`من مبيعات ${money(m.sales)}`, `on sales of ${money(m.sales)}`), tone: 'good', act: 'go', data: { view: 'books' } },
         { l: t('قيمة القماش في المخزون', 'Cloth in stock, at cost'), v: money(FAB.reduce((s, f) => s + fabValue(f), 0)), s: t(`${FAB.reduce((s, f) => s + f.rolls.length, 0)} طاقة`, `${FAB.reduce((s, f) => s + f.rolls.length, 0)} rolls`), act: 'go', data: { view: 'stock' } },

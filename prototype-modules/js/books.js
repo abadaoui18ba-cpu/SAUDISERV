@@ -32,7 +32,7 @@ VIEWS.books = {
     const tab = curTab('books', 'now');
     return title(t('المحاسبة', 'Accounts'), t('كم دخل وكم خرج وكم ربحت، من أرقام المحل نفسها. ومحاسبك يستلم القيود جاهزة.', 'What came in, what went out and what you earned, from the shop’s own figures. Your accountant gets the entries ready.'), btn(t('مصروف جديد', 'New expense'), 'sheet', { k: 'exp' }, 'pri', 'plus')) +
       seg('books', [['now', t('هذا الشهر', 'This month')], ['exp', t('المصروفات', 'Expenses')], ['orders', t('ربح الطلبات', 'Profit by order')], ['owe', t('ما لك عند العملاء', 'Owed to you'), OWE.filter((o) => -o.d > (o.terms || 30)).length], ['vat', t('الإقرار الضريبي', 'VAT return')], ['boxes', t('الصندوق والبنك', 'Cash and bank')], ['acct', t('للمحاسب', 'For the accountant')]]) +
-      ({ now: booksNow, exp: booksExp, orders: booksOrders, owe: booksOwe, vat: booksVat, boxes: booksBoxes, acct: booksAcct }[tab] || booksNow)();
+      (extraTab('books', tab) || { now: booksNow, exp: booksExp, orders: booksOrders, owe: booksOwe, vat: booksVat, boxes: booksBoxes, acct: booksAcct }[tab] || booksNow)();
   },
 };
 

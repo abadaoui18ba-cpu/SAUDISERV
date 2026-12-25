@@ -16,6 +16,8 @@ Open `prototype-modules/index.html` in a browser (no build, no server). Arabic f
 | People and pay | Today's attendance, the worker's phone (zone, his language, the phone's own lock), payroll from pieces, advances, leave, papers that expire | The worker's phone in Urdu; approve the payroll |
 | Customers and marketing | The Eid plan from the workshop's capacity, groups of customers from the shop's data, a WhatsApp campaign with consent and sending hours, offers, loyalty, ratings | Change the last Eid order day; make a campaign |
 
+A second layer adds a tab to each section (`js/more.js`): readiness for ZATCA; pricing a thobe from its cost, the cash ahead over 45 days and the daily cash close; offcuts, cloth used a thobe and the roll label; the suppliers' record and returns; the production line with its bottleneck and a what-if before Eid, the worker's requests from his phone and the final settlement; the customer's private page under the shop's name and logo, with reorder, loyalty and a gift link; and the week in one WhatsApp message to the owner.
+
 ## What is true and what is not
 
 - Every figure, name, price and identifier is invented. The shop is the demo shop, Al Noor Tailoring.

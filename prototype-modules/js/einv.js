@@ -27,7 +27,7 @@ VIEWS.einv = {
     const tab = curTab('einv', 'now');
     return title(t('الفوترة الإلكترونية', 'E-invoicing'), t('مرحلة الربط والتكامل مع منصة فاتورة: كل فاتورة تُختم وتُرسل لهيئة الزكاة والضريبة والجمارك، وترى هنا ما قُبل وما يحتاجك.', 'The integration phase with the Fatoora platform: every invoice is stamped and sent to ZATCA, and here you see what was accepted and what needs you.'), btn(t('أصدر فاتورة تجريبية', 'Issue a sample invoice'), 'invNew', {}, '', 'plus')) +
       seg('einv', [['now', t('الحالة', 'State')], ['list', t('الفواتير', 'Invoices'), invBad().length], ['units', t('ربط المعارض', 'Connecting showrooms'), unitsOff().length], ['rules', t('القواعد', 'The rules')]]) +
-      ({ now: einvNow, list: einvList, units: einvUnits, rules: einvRules }[tab] || einvNow)();
+      (extraTab('einv', tab) || { now: einvNow, list: einvList, units: einvUnits, rules: einvRules }[tab] || einvNow)();
   },
 };
 
