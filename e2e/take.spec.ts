@@ -84,6 +84,8 @@ test.describe('in the demo shop', () => {
     // Step 4: the approved design, half of it paid now unless the customer pays otherwise (rule 5).
     await expect(page).toHaveURL(/\/order\?design=[0-9a-f-]{36}$/);
     await expect(page.getByRole('region', { name: /كحلي/ })).toContainText('التصميم المعتمد');
+    // The demo shop's stock is on, and one cloth of its list is the design's: the order is made from it.
+    await expect(page.getByLabel('القماش').getByRole('option', { selected: true })).toHaveText(/^تويوبو ياباني كحلي · المتاح /);
     await expect(page.getByRole('group', { name: 'العربون الآن' }).getByRole('radio', { name: '50%' })).toBeChecked();
     const deposit = await page.getByLabel('العربون، ر.س').inputValue();
     expect(Number(deposit)).toBeGreaterThan(0);

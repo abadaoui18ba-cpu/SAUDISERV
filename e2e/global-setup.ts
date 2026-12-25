@@ -63,6 +63,21 @@ export default async function globalSetup(): Promise<void> {
     await c.query(`DELETE FROM invoices WHERE tenant_id = $1 AND order_id IN (${orders})`, [DEMO_TENANT_ID, prefix]);
     // Their messages, some of which name an order without its link (a ready message).
     await c.query(`DELETE FROM outbound_messages WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
+    // What was cut for them goes back on its roll or its shelf, then both movements are forgotten: the
+    // demo shop has the cloth and the supplies it was seeded with, and a log without the tests.
+    const pieces = `SELECT id FROM order_items WHERE tenant_id = $1 AND order_id IN (${orders})`;
+    for (const { table, of, amount } of [
+      { table: 'stock_moves', of: 'roll_id', amount: 'cm' },
+      { table: 'stock_supply_moves', of: 'supply_id', amount: 'quantity' },
+    ]) {
+      await c.query(
+        `INSERT INTO ${table} (id, tenant_id, ${of}, kind, ${amount}, item_id)
+         SELECT gen_random_uuid(), tenant_id, ${of}, 'back', -sum(${amount}), item_id FROM ${table}
+          WHERE tenant_id = $1 AND item_id IN (${pieces}) GROUP BY tenant_id, ${of}, item_id HAVING sum(${amount}) < 0`,
+        [DEMO_TENANT_ID, prefix],
+      );
+      await c.query(`DELETE FROM ${table} WHERE tenant_id = $1 AND item_id IN (${pieces})`, [DEMO_TENANT_ID, prefix]);
+    }
     await c.query(`UPDATE orders SET rework_of_id = NULL WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM orders WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM access_logs WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);

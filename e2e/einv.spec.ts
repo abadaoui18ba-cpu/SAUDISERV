@@ -63,8 +63,9 @@ test('the owner connects a showroom to ZATCA; a person’s invoice is reported, 
   expect((await page.goto('/e-invoicing'))?.status()).toBe(404);
   await page.goto('/settings/sections');
   await expectNoSidewaysScroll(page);
-  await page.getByRole('button', { name: 'شغّله' }).click();
-  await page.getByRole('link', { name: 'افتحه' }).click();
+  const section = page.getByRole('listitem').filter({ hasText: 'الفوترة الإلكترونية' });
+  await section.getByRole('button', { name: 'شغّله' }).click();
+  await section.getByRole('link', { name: 'افتحه' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('الفوترة الإلكترونية');
   await expect(page.getByText('معرض واحد لم يُربط بعد')).toBeVisible();
   await expect(page.getByText('بيئة تجريبية')).toBeVisible();

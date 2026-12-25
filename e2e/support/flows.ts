@@ -29,7 +29,7 @@ export async function signInAsColleague(
   baseURL: string | undefined,
   info: TestInfo,
   shopId: string,
-  person: { name: string; role: 'reception' | 'driver' },
+  person: { name: string; role: 'reception' | 'driver' | 'cutter' },
 ): Promise<void> {
   const email = testEmail(info.workerIndex);
   await newEmailAccountSession({ name: person.name, email, password: `زرار-${info.workerIndex}-kh2026` });

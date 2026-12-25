@@ -1860,7 +1860,13 @@
       "doneBy": "Done by",
       "date": "Date",
       "printed": "Printed on {date} by {name}",
-      "receipt": "Receipt"
+      "receipt": "Receipt",
+      "cloth": {
+        "own": "From the customer’s own cloth: {what}, {metres}.",
+        "ownUnsaid": "From the customer’s own cloth.",
+        "none": "None of the shop’s cloths.",
+        "ask": "Not chosen yet. Ask before cutting."
+      }
     }
   },
   "fittings": {
@@ -5174,7 +5180,10 @@
       "stepsHint": "If your shop cuts less for shorter customers: chosen by the thobe length in the customer’s measurements.",
       "empty": "No cloth is held for a garment left empty.",
       "save": "Save",
-      "saved": "What each garment takes is saved."
+      "saved": "What each garment takes is saved.",
+      "noGarments": "The catalog has nothing to cut for yet. Type the thobe’s price first, then say here what one takes.",
+      "noGarmentsAsk": "The catalog has nothing to cut for yet. The owner adds it in Setup, under Catalog and prices.",
+      "catalog": "Type the thobe’s price"
     },
     "labelDoc": {
       "title": "Roll labels",

@@ -3,8 +3,9 @@ import { specLines } from '@/components/studio/spec-lines';
 import { designNumber } from '@/domain/design';
 import { fromMm, MEASURES } from '@/domain/measurements';
 import { orderNumber } from '@/domain/order';
-import { formatDate, formatDateTime, formatDay } from '@/i18n/format';
+import { formatDate, formatDateTime, formatDay, formatMetres } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
+import type { PieceCloth } from '../modules/registry';
 import type { OrderItemView, OrderView } from '../orders';
 import { html, type Html } from './html';
 import { fittingText, forWhom, itemName, takenText } from './order-tag';
@@ -82,6 +83,18 @@ ${addOns.length ? html`<div><dt>${t('page.addOns')}</dt><dd>${addOns.join(' · '
 </section>`;
 }
 
+/**
+ * What it is cut from, where the shop keeps its stock: with only this paper, nobody cuts another
+ * cloth. The rolls aren't on it, since they can change until the cut: the cutter's screen has them.
+ */
+function clothBox(c: PieceCloth, ctx: DocumentContext): Html {
+  const { t, locale } = ctx;
+  const metres = (cm: number) => isolate(formatMetres(cm, locale));
+  const known = c.cloth ? [isolate(localName(locale, c.cloth.nameAr, c.cloth.nameEn)), c.cm === null ? null : metres(c.cm)].filter(Boolean).join(' · ') : null;
+  const said = c.state === 'own' ? (c.own ? t('print.cloth.own', { what: isolate(c.own.what), metres: metres(c.own.cm) }) : t('print.cloth.ownUnsaid')) : c.state === 'none' ? t('print.cloth.none') : null;
+  return html`<section class="box${said || !known ? ' note' : ''}"><h2>${t('page.cloth.term')}</h2><p>${said ?? known ?? t('print.cloth.ask')}</p></section>`;
+}
+
 function measurements(item: OrderItemView, ctx: DocumentContext): Html {
   const { t, tcu, locale, unit } = ctx;
   const m = item.measurements;
@@ -144,7 +157,8 @@ ${picture ? html`<figure><img src="${picture}" alt=""><figcaption>${t('print.pic
 ${what(item, ctx)}
 </div>
 ${measurements(item, ctx)}
-${item.note || order.customer.notes ? html`<div class="notes">
+${item.cloth || item.note || order.customer.notes ? html`<div class="notes">
+${item.cloth ? clothBox(item.cloth, ctx) : null}
 ${item.note ? html`<section class="box note"><h2>${t('page.note')}</h2><p class="pre"><bdi>${item.note}</bdi></p></section>` : null}
 ${order.customer.notes ? html`<section class="box"><h2>${ctx.tcu('page.notes')}</h2><p class="pre"><bdi>${order.customer.notes}</bdi></p></section>` : null}
 </div>` : null}

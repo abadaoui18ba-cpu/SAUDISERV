@@ -379,6 +379,7 @@ export function SubmitButton({
   className,
   name,
   value,
+  label,
 }: {
   children: ReactNode;
   variant?: ButtonVariant;
@@ -386,10 +387,12 @@ export function SubmitButton({
   className?: string;
   name?: string;
   value?: string;
+  /** Read out in place of its text, in a list where every row has such a button */
+  label?: string;
 }) {
   const { pending } = useActionForm();
   return (
-    <button type="submit" name={name} value={value} disabled={pending} aria-busy={pending || undefined} className={buttonClass(variant, size, className)}>
+    <button type="submit" name={name} value={value} aria-label={label} disabled={pending} aria-busy={pending || undefined} className={buttonClass(variant, size, className)}>
       {children}
     </button>
   );
