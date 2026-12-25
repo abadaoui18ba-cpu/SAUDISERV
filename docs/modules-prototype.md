@@ -18,6 +18,8 @@ Open `prototype-modules/index.html` in a browser (no build, no server). Arabic f
 
 A second layer adds a tab to each section (`js/more.js`): readiness for ZATCA; pricing a thobe from its cost, the cash ahead over 45 days and the daily cash close; offcuts, cloth used a thobe and the roll label; the suppliers' record and returns; the production line with its bottleneck and a what-if before Eid, the worker's requests from his phone and the final settlement; the customer's private page under the shop's name and logo, with reorder, loyalty and a gift link; and the week in one WhatsApp message to the owner.
 
+A third layer (`js/more2.js`) adds: the deposit and its invoice, two ways, side by side (the question of decision 136, for a tax adviser); the two showrooms' profit and the month's break-even; fast and slow cloth; comparing suppliers' quotes and making the purchase order from the chosen one; the week's shifts, Ramadan and overtime included; families and occasions; and, on the About page, a proposal of who sees what.
+
 ## What is true and what is not
 
 - Every figure, name, price and identifier is invented. The shop is the demo shop, Al Noor Tailoring.
