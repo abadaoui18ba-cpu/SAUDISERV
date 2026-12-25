@@ -23,6 +23,7 @@ export const DOCUMENT: XmlDocument = {
   uuid: '8e6000cf-1a98-4174-b3e7-b5d5954bc10d',
   date: '2027-01-20',
   time: '14:05:09',
+  supplied: '2027-01-20',
   code: '388',
   kind: 'standard',
   counter: 1,

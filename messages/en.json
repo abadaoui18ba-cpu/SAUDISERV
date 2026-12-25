@@ -2199,6 +2199,7 @@
     "noteNumber": "Credit note No.",
     "issued": "Issue date",
     "time": "Time",
+    "supplied": "Supply date",
     "order": "Order",
     "vatNumber": "VAT No.",
     "crNumber": "CR No.",
@@ -4472,6 +4473,10 @@
         "title": "The company’s number isn’t accepted",
         "body": "Check the VAT or registration number with the company."
       },
+      "sameVat": {
+        "title": "The company has the shop’s own VAT number",
+        "body": "Type the company’s own number, then send it again."
+      },
       "buyerAddress": {
         "title": "The company’s address is incomplete",
         "body": "A tax invoice needs the whole national address."
@@ -4516,6 +4521,7 @@
       "hash": "Fingerprint",
       "previous": "The one before",
       "stamped": "Stamped",
+      "dated": "The invoice’s date",
       "answer": "ZATCA’s answer",
       "yes": "Accepted",
       "no": "Refused",
@@ -4525,6 +4531,7 @@
       "title": "Put it right and send it",
       "company": "Details of {name}",
       "saved": "They are saved in the customer’s file, so you aren’t asked again.",
+      "dated": "The company’s invoice then carries the date it is sent on, and the first date as the date of supply.",
       "vatNumber": "VAT number",
       "crNumber": "Commercial registration number",
       "either": "One of the two is enough.",
@@ -4584,6 +4591,7 @@
       "edit": "Edit the shop’s details",
       "gaps": {
         "vatNumber": "Add the shop’s VAT number.",
+        "vatGroup": "This is the VAT number of a VAT group. Khayt doesn’t connect groups to ZATCA yet: write to our team.",
         "crNumber": "Add the commercial registration number (10 digits)."
       },
       "notVat": "Only shops registered for VAT are connected.",
@@ -4591,7 +4599,7 @@
       "code": "The address, then the code",
       "steps": {
         "one": "Sign in to the Fatoora portal with the business’s ZATCA account.",
-        "two": "Choose to onboard a new unit, and ask for one code. To renew, choose to renew the certificate.",
+        "two": "Choose to onboard a new unit, and ask for one code. Choose the same when you renew.",
         "three": "Type the code here within an hour."
       },
       "otp": "Code (6 digits)",

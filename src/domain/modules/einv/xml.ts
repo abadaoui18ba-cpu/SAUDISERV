@@ -39,6 +39,8 @@ export interface XmlDocument {
   /** Riyadh: 2027-01-20 and 14:05:09 */
   date: string;
   time: string;
+  /** The day of the supply; for a note, that of the invoice it is about */
+  supplied: string;
   code: DocumentCode;
   kind: InvoiceKind;
   /** The unit's counter: 1 for its first document, never set back */
@@ -76,11 +78,14 @@ const amount = (name: string, halalas: number) => cbc(name, sar(halalas), ' curr
 const VAT_SCHEME = cac('TaxScheme', cbc('ID', 'VAT'));
 const PERCENT = `${VAT_PERCENT}.00`;
 
+/** What a registration number is to ZATCA: the unified number, which starts with 7, has a label of its own (BR-KSA-08, 14). */
+const numberScheme = (n: string) => (n.startsWith('7') ? '700' : 'CRN');
+
 function party(p: { name: string; vatNumber: string | null; crNumber: string | null; address: NationalAddress }): string {
   const a = p.address;
   return cac(
     'Party',
-    p.crNumber ? cac('PartyIdentification', cbc('ID', xmlText(p.crNumber), ' schemeID="CRN"')) : '',
+    p.crNumber ? cac('PartyIdentification', cbc('ID', xmlText(p.crNumber), ` schemeID="${numberScheme(p.crNumber)}"`)) : '',
     cac(
       'PostalAddress',
       cbc('StreetName', xmlText(a.street)),
@@ -146,8 +151,8 @@ export function invoiceXml(d: XmlDocument): XmlParts {
   const after = [
     cac('AccountingSupplierParty', party(d.seller)),
     cac('AccountingCustomerParty', d.buyer ? party(d.buyer) : ''),
-    // A tax invoice says when it was supplied (BR-KSA-15): Khayt issues it that day.
-    d.kind === 'standard' ? cac('Delivery', cbc('ActualDeliveryDate', d.date)) : '',
+    // A tax invoice says when it was supplied (BR-KSA-15).
+    d.kind === 'standard' ? cac('Delivery', cbc('ActualDeliveryDate', d.supplied)) : '',
     // Only a note needs this part: its reason is written there (BR-KSA-17). 1: no way of paying is named.
     d.original ? cac('PaymentMeans', cbc('PaymentMeansCode', '1'), cbc('InstructionNote', xmlText(d.original.reason))) : '',
     // The VAT twice, as the standard asks: in the accounting currency, then with its breakdown.

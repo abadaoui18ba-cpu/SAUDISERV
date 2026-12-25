@@ -482,6 +482,8 @@ export interface InvoiceDocumentData {
   kind: InvoiceKind;
   number: string;
   issuedAt: Date;
+  /** The day of the supply, where the invoice was issued on another */
+  suppliedAt: Date | null;
   seller: InvoiceSeller;
   buyer: InvoiceBuyer | null;
   lines: InvoiceLine[];
@@ -513,7 +515,7 @@ const DOCUMENT_SELECT = {
   total: true,
   qr: true,
   reason: true,
-  invoice: { select: { number: true, issuedAt: true } },
+  invoice: { select: { id: true, number: true, issuedAt: true } },
   order: { select: { id: true, number: true } },
   tenant: { select: { isDemo: true } },
 } as const satisfies Prisma.InvoiceSelect;
@@ -522,11 +524,12 @@ type DocumentRow = Prisma.InvoiceGetPayload<{ select: typeof DOCUMENT_SELECT }>;
 
 /** The documents as they are printed: with what ZATCA has, when the shop's invoices go there. */
 async function documentsOf(tx: TenantDb, rows: readonly DocumentRow[]): Promise<InvoiceDocumentData[]> {
-  const papers = await papersOf(tx, rows.map((r) => r.id));
-  return rows.map((r) => documentOf(r, papers.get(r.id) ?? null));
+  const papers = await papersOf(tx, rows.flatMap((r) => (r.invoice ? [r.invoice.id, r.id] : [r.id])));
+  return rows.map((r) => documentOf(r, papers.get(r.id) ?? null, (r.invoice && papers.get(r.invoice.id)) ?? null));
 }
 
-function documentOf(r: DocumentRow, paper: InvoicePaper | null): InvoiceDocumentData {
+/** `credited`: what e-invoicing says about the invoice that a credit note cancels. */
+function documentOf(r: DocumentRow, paper: InvoicePaper | null, credited: InvoicePaper | null): InvoiceDocumentData {
   const seller = SELLER.parse(r.seller);
   const buyer = r.buyer === null ? null : BUYER.parse(r.buyer);
   return {
@@ -534,7 +537,8 @@ function documentOf(r: DocumentRow, paper: InvoicePaper | null): InvoiceDocument
     type: r.type,
     kind: r.kind,
     number: invoiceNumber(r.type, r.number),
-    issuedAt: r.issuedAt,
+    issuedAt: paper?.issuedAt ?? r.issuedAt,
+    suppliedAt: paper?.issuedAt && r.type === 'invoice' ? r.issuedAt : null,
     seller: paper?.sellerAddress ? { ...seller, address: paper.sellerAddress } : seller,
     buyer: buyer && paper?.buyer ? { ...buyer, ...paper.buyer } : buyer,
     lines: LINES.parse(r.lines),
@@ -544,7 +548,7 @@ function documentOf(r: DocumentRow, paper: InvoicePaper | null): InvoiceDocument
     qr: paper?.qr ?? r.qr,
     uncleared: paper ? !paper.handOver : false,
     reason: r.reason,
-    credits: r.invoice ? { number: invoiceNumber('invoice', r.invoice.number), issuedAt: r.invoice.issuedAt } : null,
+    credits: r.invoice ? { number: invoiceNumber('invoice', r.invoice.number), issuedAt: credited?.issuedAt ?? r.invoice.issuedAt } : null,
     order: r.order,
     demo: r.tenant.isDemo,
   };

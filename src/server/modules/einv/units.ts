@@ -139,8 +139,10 @@ const SAMPLES: readonly { kind: InvoiceKind; code: DocumentCode }[] = [
 
 /** The samples: made up, sent only to be checked, and outside the unit's counter and chain. */
 function sampleDocument(seller: XmlSeller, sample: (typeof SAMPLES)[number], i: number, previousHash: string, now: Date): XmlDocument {
+  const stamp = riyadhStamp(now);
   return {
-    ...riyadhStamp(now),
+    ...stamp,
+    supplied: stamp.date,
     number: `SAMPLE-${i + 1}`,
     uuid: randomUUID(),
     code: sample.code,
@@ -148,7 +150,7 @@ function sampleDocument(seller: XmlSeller, sample: (typeof SAMPLES)[number], i: 
     counter: i + 1,
     previousHash,
     seller,
-    buyer: sample.kind === 'standard' ? { name: 'شركة تجريبية', vatNumber: '399999999900003', crNumber: null, address: seller.address } : null,
+    buyer: sample.kind === 'standard' ? { name: 'شركة تجريبية', vatNumber: '399999999800003', crNumber: null, address: seller.address } : null,
     original: sample.code === '388' ? null : { number: 'SAMPLE-0', reason: 'فحص الربط' },
     lines: [{ nameAr: 'ثوب', quantity: 1, net: 10000 }],
     net: 10000,

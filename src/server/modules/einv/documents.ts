@@ -45,7 +45,7 @@ const INVOICE = {
   total: true,
   buyer: true,
   lines: true,
-  invoice: { select: { number: true } },
+  invoice: { select: { number: true, issuedAt: true } },
   order: { select: { customer: { select: { id: true, name: true, deletedAt: true, vatNumber: true, crNumber: true, nationalAddress: true } } } },
 } as const satisfies Prisma.InvoiceSelect;
 type InvoiceRow = Prisma.InvoiceGetPayload<{ select: typeof INVOICE }>;
@@ -68,9 +68,12 @@ function buyerOf(invoice: InvoiceRow, corrected: boolean): Buyer | null {
   return { name: c.name, vatNumber: c.vatNumber, crNumber: c.crNumber, address: nationalAddressOf(c.nationalAddress) };
 }
 
+/** Why an invoice is stamped: it was just issued, it is held no more, or ZATCA refused its last document. */
+type Why = 'issued' | 'unheld' | 'corrected';
+
 /** Puts an invoice on the unit's chain, stamped, and queues it; or holds it, saying why. The unit is locked. */
-async function stamp(tx: TenantDb, unit: UnitRow, invoice: InvoiceRow, corrected: boolean, now: Date): Promise<UnitRow> {
-  const buyer = buyerOf(invoice, corrected);
+async function stamp(tx: TenantDb, unit: UnitRow, invoice: InvoiceRow, why: Why, now: Date): Promise<UnitRow> {
+  const buyer = buyerOf(invoice, why === 'corrected');
   const held: HeldCode | null = unit.expiresAt <= now ? 'CERTIFICATE' : buyerGaps(invoice.kind, buyer).length ? 'BUYER' : null;
   if (held) {
     await tx.einvInvoice.updateMany({ where: { invoiceId: invoice.id }, data: { state: 'held', code: held, messages: [] } });
@@ -80,10 +83,14 @@ async function stamp(tx: TenantDb, unit: UnitRow, invoice: InvoiceRow, corrected
   const previousHash = unit.lastHash ?? FIRST_PREVIOUS_HASH;
   const seller = sellerOf(unit);
   const uuid = randomUUID();
+  // A company's invoice isn't one before ZATCA takes it: held or refused, it is issued the day it is stamped
+  // again. A person's was theirs at once, and keeps its date (Detailed Technical Guidelines, section 7).
+  const issuedAt = why !== 'issued' && invoice.kind === 'standard' ? now : null;
   const xmlBuyer: XmlBuyer | null = buyer?.address ? { name: buyer.name, vatNumber: buyer.vatNumber, crNumber: buyer.crNumber, address: buyer.address } : null;
   const stamped = stampDocument(
     {
-      ...riyadhStamp(invoice.issuedAt),
+      ...riyadhStamp(issuedAt ?? invoice.issuedAt),
+      supplied: riyadhStamp((invoice.invoice ?? invoice).issuedAt).date,
       number: invoiceNumber(invoice.type, invoice.number),
       uuid,
       code: documentCode(invoice.type),
@@ -114,6 +121,7 @@ async function stamp(tx: TenantDb, unit: UnitRow, invoice: InvoiceRow, corrected
       qr: stamped.qr,
       sellerLine: addressLine(seller.address),
       buyer: xmlBuyer ? { name: xmlBuyer.name, vatNumber: xmlBuyer.vatNumber, address: addressLine(xmlBuyer.address) } : Prisma.DbNull,
+      issuedAt,
       stampedAt: now,
     },
     select: { id: true },
@@ -137,7 +145,7 @@ export async function noteInvoice(tx: TenantDb, invoiceId: string, now: Date): P
   if (!unit || invoice.issuedAt < unit.connectedAt) return;
   if (await tx.einvInvoice.findFirst({ where: { invoiceId }, select: { state: true } })) return;
   await tx.einvInvoice.create({ data: { invoiceId, unitId: unit.id, kind: invoice.kind, issuedAt: invoice.issuedAt, state: 'held' } });
-  await stamp(tx, unit, invoice, false, now);
+  await stamp(tx, unit, invoice, 'issued', now);
   await queueWork(tx, 'einv', unit.id);
 }
 
@@ -154,7 +162,7 @@ export async function stampHeld(tx: TenantDb, which: { unitId?: string; code: He
       unit = await lockUnit(tx, { id: row.unitId });
       if (unit) await queueWork(tx, 'einv', unit.id);
     }
-    if (unit) unit = await stamp(tx, unit, row.invoice, false, now);
+    if (unit) unit = await stamp(tx, unit, row.invoice, 'unheld', now);
   }
 }
 
@@ -183,8 +191,7 @@ export async function sendWaiting(tenantId: string, unitId: string): Promise<{ a
       const next = await waiting(tenantId, unitId, past);
       if (!next) break;
       const { row, document, credentials } = next;
-      const kind = row.kind === 'standard' ? 'clearance' : 'reporting';
-      const { status, verdict, clearedXml } = await sendDocument(environment, kind, document, credentials);
+      const { status, by, verdict, clearedXml } = await sendDocument(environment, row.kind === 'standard' ? 'clearance' : 'reporting', document, credentials);
       const now = new Date();
       if (verdict.outcome === 'again') {
         const tries = row.tries + 1;
@@ -196,7 +203,7 @@ export async function sendWaiting(tenantId: string, unitId: string): Promise<{ a
       }
       const accepted = verdict.outcome === 'accepted';
       const messages = asMessages(accepted ? verdict.warnings : [...verdict.errors, ...verdict.warnings]);
-      const state: EinvState = !accepted ? 'refused' : kind === 'clearance' ? 'cleared' : 'reported';
+      const state: EinvState = !accepted ? 'refused' : by === 'clearance' ? 'cleared' : 'reported';
       await withTenant(tenantId, async (tx) => {
         await tx.einvAnswer.create({ data: { documentId: document.id, at: now, status, accepted, messages, clearedXml, qr: clearedXml && qrInXml(clearedXml) } });
         await tx.einvInvoice.updateMany({
@@ -254,7 +261,7 @@ export async function papersOf(tx: TenantDb, ids: readonly string[], now: Date):
   }
   const documents = await tx.einvDocument.findMany({
     where: { id: { in: rows.flatMap((r) => r.documentId ?? []) } },
-    select: { id: true, qr: true, sellerLine: true, buyer: true, answers: { where: { accepted: true }, select: { qr: true }, take: 1 } },
+    select: { id: true, qr: true, sellerLine: true, buyer: true, issuedAt: true, answers: { where: { accepted: true }, select: { qr: true }, take: 1 } },
   });
   return new Map(
     rows.map((r): [string, InvoicePaper] => {
@@ -266,6 +273,7 @@ export async function papersOf(tx: TenantDb, ids: readonly string[], now: Date):
         {
           state,
           handOver,
+          issuedAt: document?.issuedAt ?? null,
           qr: (handOver && (document?.answers[0]?.qr ?? document?.qr)) || null,
           sellerAddress: document?.sellerLine ?? null,
           buyer: (document?.buyer as InvoicePaper['buyer'] | undefined) ?? null,
@@ -405,7 +413,7 @@ export interface EinvDetail extends EinvRow {
   acceptedAt: Date | null;
   /** A company's: what its file says now, and what it misses */
   buyer: { customerId: string | null; name: string; vatNumber: string | null; crNumber: string | null; address: NationalAddress | null; addressText: string | null; missing: ReturnType<typeof buyerGaps> } | null;
-  documents: { id: string; uuid: string; counter: number; hash: string; previousHash: string; stampedAt: Date; answers: { at: Date; accepted: boolean; messages: ZatcaMessage[] }[] }[];
+  documents: { id: string; uuid: string; counter: number; hash: string; previousHash: string; issuedAt: Date | null; stampedAt: Date; answers: { at: Date; accepted: boolean; messages: ZatcaMessage[] }[] }[];
 }
 
 async function findByNumber(tx: TenantDb, typed: string): Promise<{ row: Prisma.EinvInvoiceGetPayload<{ select: typeof ROW }>; invoice: InvoiceRow } | null> {
@@ -426,7 +434,7 @@ export async function einvDetail(viewer: Viewer, typed: string, now = new Date()
     const documents = await tx.einvDocument.findMany({
       where: { invoiceId: found.invoice.id },
       orderBy: { counter: 'desc' },
-      select: { id: true, uuid: true, counter: true, hash: true, previousHash: true, stampedAt: true, answers: { orderBy: { at: 'asc' }, select: { at: true, accepted: true, messages: true } } },
+      select: { id: true, uuid: true, counter: true, hash: true, previousHash: true, issuedAt: true, stampedAt: true, answers: { orderBy: { at: 'asc' }, select: { at: true, accepted: true, messages: true } } },
     });
     const c = found.invoice.order.customer;
     const buyer = buyerOf(found.invoice, found.row.state === 'refused' || found.row.state === 'held');
@@ -450,8 +458,8 @@ export async function einvXml(viewer: Viewer, typed: string, now = new Date()): 
     if (!found || !mayHandOver(found.row.invoice.kind, stateOf(found.row.state))) return null;
     const current = await tx.einvInvoice.findFirstOrThrow({ where: { invoiceId: found.invoice.id }, select: { documentId: true, unit: { select: { seller: true } } } });
     if (!current.documentId) return null;
-    const document = await tx.einvDocument.findFirstOrThrow({ where: { id: current.documentId }, select: { xml: true, answers: { where: { accepted: true }, select: { clearedXml: true } } } });
-    return { number: invoiceNumber(found.invoice.type, found.invoice.number), vatNumber: sellerOf(current.unit).vatNumber, issuedAt: found.invoice.issuedAt, xml: document.answers[0]?.clearedXml ?? document.xml };
+    const document = await tx.einvDocument.findFirstOrThrow({ where: { id: current.documentId }, select: { xml: true, issuedAt: true, answers: { where: { accepted: true }, select: { clearedXml: true } } } });
+    return { number: invoiceNumber(found.invoice.type, found.invoice.number), vatNumber: sellerOf(current.unit).vatNumber, issuedAt: document.issuedAt ?? found.invoice.issuedAt, xml: document.answers[0]?.clearedXml ?? document.xml };
   });
 }
 
@@ -496,7 +504,7 @@ export async function fixInvoice(viewer: Viewer, typed: string, company: Company
       await setCompanyDetails(tx, viewer, customer.id, { vatNumber, crNumber, address });
     }
     const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: found.invoice.id }, select: INVOICE });
-    await stamp(tx, unit, invoice, true, now);
+    await stamp(tx, unit, invoice, 'corrected', now);
     await queueWork(tx, 'einv', unit.id);
     await audit(tx, { actorId: viewer.staffId, action: 'einv.sentAgain', entity: 'invoice', entityId: invoice.id, after: { number: invoiceNumber(invoice.type, invoice.number) } });
     await stampHeld(tx, { code: 'BUYER', customerId: customer.id }, now);

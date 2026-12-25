@@ -6,6 +6,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { addDays, riyadhDay } from '@/domain/calendar';
+import { riyadhStamp } from '@/domain/invoice';
 import { itemPrice } from '@/domain/order';
 import type { Role } from '@/domain/roles';
 import { saveDirectGarment } from '@/server/catalog';
@@ -275,7 +276,88 @@ describe('an invoice of a company', () => {
   });
 });
 
+describe('the dates of a company’s invoice', () => {
+  /** Two days ago: the invoice, and its showroom connected the day before. */
+  async function backdate(shop: Shop, invoiceId: string): Promise<Date> {
+    const at = new Date(Date.now() - 2 * 86_400_000);
+    await withTenant(shop.tenantId, (tx) => tx.einvUnit.updateMany({ where: { environment: 'sandbox' }, data: { connectedAt: new Date(at.getTime() - 86_400_000) } }));
+    await asOwner(async (c) => {
+      await c.query("SELECT set_config('app.tenant_id', $1, false)", [shop.tenantId]);
+      expect((await c.query('UPDATE invoices SET issued_at = $1 WHERE id = $2', [at, invoiceId])).rowCount).toBe(1);
+    });
+    return at;
+  }
+  const today = () => riyadhStamp(new Date()).date;
+
+  it('held at first: it is issued the day it is stamped, and says when the supply was', async () => {
+    const shop = await newShop('تاريخ');
+    const sold = await sell(shop, await company(shop));
+    const at = await backdate(shop, sold.invoiceId);
+    await work(shop);
+    expect(await fixInvoice(shop.owner, sold.number, COMPANY)).toEqual({ ok: true });
+    expect(await work(shop)).toBeNull();
+    const { xml, issuedAt } = (await einvXml(shop.owner, sold.number))!;
+    expect(xml).toContain(`<cbc:IssueDate>${today()}</cbc:IssueDate>`);
+    expect(xml).toContain(`<cbc:ActualDeliveryDate>${riyadhStamp(at).date}</cbc:ActualDeliveryDate>`);
+    // The printed copy and the file's name say the same.
+    expect(riyadhStamp(issuedAt).date).toBe(today());
+    const paper = (await invoiceDocument(shop.reception, sold.number))!;
+    expect(paper).toMatchObject({ issuedAt, suppliedAt: at });
+    expect((await taxDocument(paper)).source).toContain('Supply date');
+
+    // Its credit note has a date of its own, and the invoice's supply.
+    expect(await cancelOrder(shop.owner, sold.orderId, { reason: 'ألغت الشركة', refund: { amount: 10_000, method: 'cash' } })).toMatchObject({ ok: true });
+    expect(await work(shop)).toBeNull();
+    const [note] = (await einvList(shop.owner, 'notes', 1)).rows;
+    expect(note).toMatchObject({ kind: 'standard', state: 'cleared' });
+    const noteXml = (await einvXml(shop.owner, note!.number))!.xml;
+    expect(noteXml).toContain(`<cbc:IssueDate>${today()}</cbc:IssueDate>`);
+    expect(noteXml).toContain(`<cbc:ActualDeliveryDate>${riyadhStamp(at).date}</cbc:ActualDeliveryDate>`);
+    expect(await invoiceDocument(shop.reception, note!.number)).toMatchObject({ suppliedAt: null, credits: { number: sold.number, issuedAt } });
+  });
+
+  it('a person’s keeps its date, whatever happens to it', async () => {
+    const shop = await newShop('تاريخ فرد');
+    const sold = await sell(shop);
+    const at = await backdate(shop, sold.invoiceId);
+    zatca.answer = () => ({ status: 400, body: { validationResults: { errorMessages: [{ code: 'BR-KSA-08', message: 'no' }], warningMessages: [], status: 'ERROR' } } });
+    await work(shop);
+    zatca.answer = null;
+    expect(await fixInvoice(shop.owner, sold.number, null)).toEqual({ ok: true });
+    expect(await work(shop)).toBeNull();
+    const { xml, issuedAt } = (await einvXml(shop.owner, sold.number))!;
+    expect(xml).toContain(`<cbc:IssueDate>${riyadhStamp(at).date}</cbc:IssueDate>`);
+    expect(issuedAt).toEqual(at);
+    expect(await invoiceDocument(shop.reception, sold.number)).toMatchObject({ issuedAt: at, suppliedAt: null });
+  });
+});
+
 describe('what ZATCA answers', () => {
+  it('that clearance is off: a company’s invoice is reported instead, and can be handed over', async () => {
+    const shop = await newShop('بلا اعتماد');
+    const buyer = await company(shop);
+    const first = await sell(shop, buyer);
+    await work(shop);
+    expect(await fixInvoice(shop.owner, first.number, COMPANY)).toEqual({ ok: true });
+    const before = zatca.received.length;
+    zatca.clearance = false;
+    try {
+      expect(await work(shop)).toBeNull();
+    } finally {
+      zatca.clearance = true;
+    }
+    expect(zatca.received.slice(before).map((r) => r.path)).toEqual(['/invoices/clearance/single', '/invoices/reporting/single']);
+    expect(await detail(shop, first.number)).toMatchObject({ state: 'reported', code: null });
+    const paper = (await invoiceDocument(shop.reception, first.number))!;
+    expect(paper.uncleared).toBe(false);
+    // ZATCA stamps nothing then: the QR code is the showroom's own.
+    expect((await einvXml(shop.owner, first.number))!.xml).toContain(paper.qr);
+    // Switched on again, the next one is cleared.
+    const second = await sell(shop, buyer);
+    expect(await work(shop)).toBeNull();
+    expect((await detail(shop, second.number)).state).toBe('cleared');
+  });
+
   it('refuses an invoice: it is put right with a new document and the same number', async () => {
     const shop = await newShop('رفض');
     const { number } = await sell(shop);

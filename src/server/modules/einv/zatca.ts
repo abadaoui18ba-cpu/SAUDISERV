@@ -35,7 +35,7 @@ async function call(environment: Environment, path: string, body: unknown, optio
   let res: Response;
   let text: string;
   try {
-    // 303 is an answer of ZATCA's own (clearance is switched off), not a place to go to.
+    // 303 is an answer of ZATCA's own (clearance is switched off), not a place to follow.
     res = await fetch(`${base}/${DOOR[environment]}${path}`, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'manual', signal: AbortSignal.timeout(TIMEOUT_MS) });
     text = await res.text();
   } catch {
@@ -73,12 +73,23 @@ export interface SentDocument {
 }
 
 const PATHS = { compliance: '/compliance/invoices', reporting: '/invoices/reporting/single', clearance: '/invoices/clearance/single' } as const;
+type Way = keyof typeof PATHS;
 
-/** Sends a document: a sample, a simplified invoice to report, or a tax invoice to clear. */
-export async function sendDocument(environment: Environment, kind: keyof typeof PATHS, document: SentDocument, as: Credentials): Promise<{ status: number; verdict: Verdict; clearedXml: string | null }> {
+/**
+ * Sends a document: a sample, a simplified invoice to report, or a tax invoice to clear. While ZATCA has
+ * clearance switched off it answers 303, and a tax invoice is reported instead (Detailed Technical
+ * Guidelines, 4.3.2): `by` is the way it went.
+ */
+export async function sendDocument(environment: Environment, way: Way, document: SentDocument, as: Credentials): Promise<{ status: number; by: Way; verdict: Verdict; clearedXml: string | null }> {
   const body = { invoiceHash: document.hash, uuid: document.uuid, invoice: Buffer.from(document.xml, 'utf8').toString('base64') };
-  const answer = await call(environment, PATHS[kind], body, { as, headers: kind === 'compliance' ? {} : { 'clearance-status': '1' } });
-  const verdict = readAnswer(kind, answer.status, answer.body);
-  const cleared = kind === 'clearance' && verdict.outcome === 'accepted' ? (answer.body as { clearedInvoice: string }).clearedInvoice : null;
-  return { status: answer.status, verdict, clearedXml: cleared && Buffer.from(cleared, 'base64').toString('utf8') };
+  const send = (to: Way, clearanceOn: boolean) => call(environment, PATHS[to], body, { as, headers: to === 'compliance' ? {} : { 'clearance-status': clearanceOn ? '1' : '0' } });
+  let by = way;
+  let answer = await send(by, true);
+  if (by === 'clearance' && answer.status === 303) {
+    by = 'reporting';
+    answer = await send(by, false);
+  }
+  const verdict = readAnswer(by, answer.status, answer.body);
+  const cleared = by === 'clearance' && verdict.outcome === 'accepted' ? (answer.body as { clearedInvoice: string }).clearedInvoice : null;
+  return { status: answer.status, by, verdict, clearedXml: cleared && Buffer.from(cleared, 'base64').toString('utf8') };
 }

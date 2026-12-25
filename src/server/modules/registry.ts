@@ -17,6 +17,8 @@ export interface InvoicePaper {
   state: 'held' | 'waiting' | 'reported' | 'cleared' | 'refused';
   /** False: it isn't a legal invoice yet, and the customer doesn't get it */
   handOver: boolean;
+  /** When the legal document was issued, where that isn't the invoice's own date: put right later, say; null leaves it */
+  issuedAt: Date | null;
   /** In place of the base's QR code; null leaves it */
   qr: string | null;
   /** The seller's address and the company, where the legal document says them otherwise */

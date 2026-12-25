@@ -34,6 +34,8 @@ export interface FakeZatca {
   received: Received[];
   /** When set, answers the documents in its place; back to null, it checks them again */
   answer: null | ((path: string, xml: string) => { status: number; body: unknown } | 'drop' | null);
+  /** False: ZATCA has switched clearance off, and takes a tax invoice by reporting instead */
+  clearance: boolean;
   /** Days a new certificate lasts */
   days: number;
   close(): Promise<void>;
@@ -81,7 +83,7 @@ export async function startZatca(port = 0): Promise<FakeZatca> {
     return { requestID: serial, dispositionMessage: 'ISSUED', binarySecurityToken: token, secret };
   };
 
-  const problems = (path: string, sent: { invoiceHash: string; uuid: string }, xml: string, unit: Unit): string[] => {
+  const problems = (path: string, sent: { invoiceHash: string; uuid: string }, xml: string, unit: Unit, clearanceOn: boolean): string[] => {
     const found: string[] = [];
     const hash = hashedAgain(xml);
     const standard = /<cbc:InvoiceTypeCode name="01/.test(xml);
@@ -90,7 +92,8 @@ export async function startZatca(port = 0): Promise<FakeZatca> {
     const key = { key: unit.key, format: 'der', type: 'spki' } as const;
     if (!verify('sha256', Buffer.from(hash, 'base64'), key, Buffer.from(value(xml, 'ds:SignatureValue'), 'base64'))) found.push('invalid-signature');
     if (path === '/invoices/clearance/single' && !standard) found.push('BR-KSA-06');
-    if (path === '/invoices/reporting/single' && standard) found.push('BR-KSA-06');
+    if (path === '/invoices/reporting/single' && standard && clearanceOn) found.push('XML-INVOICE-ERROR');
+    if (standard && !/<cac:Delivery><cbc:ActualDeliveryDate>\d{4}-\d\d-\d\d</.test(xml)) found.push('BR-KSA-15');
     if (/<cbc:InvoiceTypeCode[^>]*>38[13]</.test(xml) && !(xml.includes('<cac:BillingReference>') && value(xml, 'cbc:InstructionNote'))) found.push('BR-KSA-17');
     if (standard && !/<cac:AccountingCustomerParty><cac:Party>.*<cbc:PostalZone>\d{5}</s.test(xml)) found.push('BR-KSA-63');
     if (path !== '/compliance/invoices') {
@@ -101,7 +104,7 @@ export async function startZatca(port = 0): Promise<FakeZatca> {
     return found;
   };
 
-  const fake: Omit<FakeZatca, 'url' | 'close'> = { received: [], answer: null, days: 365 };
+  const fake: Omit<FakeZatca, 'url' | 'close'> = { received: [], answer: null, clearance: true, days: 365 };
   const server: Server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
@@ -135,7 +138,9 @@ export async function startZatca(port = 0): Promise<FakeZatca> {
       if (planned === 'drop') return void req.socket.destroy();
       fake.received.push({ path, uuid: body.uuid!, hash: body.invoiceHash!, xml });
       if (planned) return reply(planned.status, planned.body);
-      const errors = problems(path, body as { invoiceHash: string; uuid: string }, xml, unit).map((code) => ({ type: 'ERROR', code, message: `Refused: ${code}`, status: 'ERROR' }));
+      if (path === '/invoices/clearance/single' && !fake.clearance) return reply(303, { message: 'Clearance is deactivated. Please use the /invoices/reporting/single endpoint instead.' });
+      const clearanceOn = fake.clearance || req.headers['clearance-status'] !== '0';
+      const errors = problems(path, body as { invoiceHash: string; uuid: string }, xml, unit, clearanceOn).map((code) => ({ type: 'ERROR', code, message: `Refused: ${code}`, status: 'ERROR' }));
       const validationResults = { infoMessages: [], warningMessages: [], errorMessages: errors, status: errors.length ? 'ERROR' : 'PASS' };
       if (!errors.length && path !== '/compliance/invoices') {
         unit.counter = Number(value(reference(xml, 'ICV'), 'cbc:UUID'));

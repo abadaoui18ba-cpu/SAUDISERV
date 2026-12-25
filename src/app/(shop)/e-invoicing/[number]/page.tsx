@@ -111,6 +111,7 @@ export default async function EinvInvoicePage({ params, searchParams }: Props) {
                 <p className="m-0">
                   <b>{t('fix.company', { name: isolate(buyer.name) })}</b>
                   <span className="block text-muted">{t('fix.saved')}</span>
+                  <span className="block text-muted">{t('fix.dated')}</span>
                 </p>
                 <div className="grid gap-4 wide:grid-cols-2">
                   <TextField name="vatNumber" label={t('fix.vatNumber')} inputMode="numeric" dir="ltr" maxLength={19} defaultValue={buyer.vatNumber} hint={t('fix.either')} />
@@ -136,6 +137,7 @@ export default async function EinvInvoicePage({ params, searchParams }: Props) {
               items={[
                 { key: 'counter', term: t('detail.counter'), value: d.counter },
                 { key: 'stamped', term: t('detail.stamped'), value: formatDateTime(d.stampedAt, locale) },
+                ...(d.issuedAt ? [{ key: 'dated', term: t('detail.dated'), value: formatDateTime(d.issuedAt, locale) }] : []),
                 {
                   key: 'answer',
                   term: t('detail.answer'),

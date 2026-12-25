@@ -20,12 +20,16 @@ const CR_NUMBER = /^\d{10}$/;
 export const isVatNumber = (n: string | null): n is string => n !== null && VAT_NUMBER.test(n);
 export const isCrNumber = (n: string | null): n is string => n !== null && CR_NUMBER.test(n);
 
-/** What a showroom needs before it can be connected. Its address is asked for in the same form. */
-export type UnitGap = 'vatNumber' | 'crNumber';
+/** A VAT group's number, by its 11th digit: ZATCA wants the member's own number in the request, which Khayt doesn't handle. */
+const isGroupNumber = (n: string) => n[10] === '1';
+
+/** What keeps a showroom from being connected. Its address is asked for in the same form. */
+export type UnitGap = 'vatNumber' | 'vatGroup' | 'crNumber';
 
 export function unitGaps(shop: { vatNumber: string | null; crNumber: string | null }): UnitGap[] {
   const gaps: UnitGap[] = [];
   if (!isVatNumber(shop.vatNumber)) gaps.push('vatNumber');
+  else if (isGroupNumber(shop.vatNumber)) gaps.push('vatGroup');
   if (!isCrNumber(shop.crNumber)) gaps.push('crNumber');
   return gaps;
 }
@@ -46,8 +50,8 @@ export function buyerGaps(kind: InvoiceKind, buyer: { vatNumber: string | null; 
 
 /**
  * Where an invoice stands with ZATCA. `held`: a company's details are missing, nothing was sent;
- * `waiting`: stamped, on its way; `reported`: a simplified one it has; `cleared`: a tax invoice it
- * approved; `refused`: it has to be put right and sent again.
+ * `waiting`: stamped, on its way; `reported`: a simplified one it has, or a tax invoice it took while
+ * clearance was off; `cleared`: a tax invoice it approved; `refused`: it has to be put right and sent again.
  */
 export const EINV_STATES = ['held', 'waiting', 'reported', 'cleared', 'refused'] as const;
 export type EinvState = (typeof EINV_STATES)[number];
@@ -56,9 +60,9 @@ export function isEinvState(value: unknown): value is EinvState {
   return typeof value === 'string' && (EINV_STATES as readonly string[]).includes(value);
 }
 
-/** A company gets its invoice only once ZATCA cleared it; a person's goes with them at once, and is reported after. */
+/** A company gets its invoice only once ZATCA has taken it; a person's goes with them at once, and is reported after. */
 export function mayHandOver(kind: InvoiceKind, state: EinvState): boolean {
-  return kind === 'simplified' || state === 'cleared';
+  return kind === 'simplified' || state === 'cleared' || state === 'reported';
 }
 
 /** One thing ZATCA said about a document. */
@@ -100,15 +104,13 @@ export function errorsIn(body: unknown): ZatcaMessage[] {
 export function readAnswer(call: 'reporting' | 'clearance' | 'compliance', status: number, body: unknown): Verdict {
   if (status === 0) return { outcome: 'again', code: 'OFFLINE' };
   if (status === 401 || status === 403) return { outcome: 'again', code: 'CREDENTIALS' };
-  if (status === 429 || status >= 500) return { outcome: 'again', code: 'BUSY' };
+  if (status === 303 || status === 429 || status >= 500) return { outcome: 'again', code: 'BUSY' };
   const warnings = messagesIn(field(field(body, 'validationResults'), 'warningMessages'));
   const errors = errorsIn(body);
   const already = status === 208 || status === 409;
   const accepted = status === 200 || status === 202 || already;
   if (call === 'clearance') {
     if (accepted && field(body, 'clearanceStatus') === 'CLEARED' && typeof field(body, 'clearedInvoice') === 'string') return { outcome: 'accepted', warnings };
-    // 303: ZATCA switched clearance off for a while, and the invoice may not be handed over yet.
-    if (status === 303) return { outcome: 'again', code: 'BUSY' };
     return { outcome: 'refused', errors: errors.length ? errors : [{ code: already ? 'DUPLICATE' : `HTTP-${status}`, message: '' }], warnings };
   }
   const said = field(body, call === 'reporting' ? 'reportingStatus' : 'validationResults');
@@ -137,6 +139,7 @@ export const EXPLAINED = {
   'BR-KSA-44': 'buyerVat',
   'BR-KSA-46': 'buyerVat',
   'BR-KSA-81': 'buyerVat',
+  'BR-CUSTOM-VALIDATION-01': 'sameVat',
   'BR-KSA-63': 'buyerAddress',
   'BR-KSA-67': 'buyerAddress',
   'BR-KSA-98': 'late',

@@ -127,6 +127,7 @@ function identity(doc: InvoiceDocumentData): Html {
   return html`${pair(bi(doc.type === 'credit_note' ? 'noteNumber' : 'number'), ltr(doc.number))}
 ${pair(bi('issued'), ltr(date))}
 ${pair(bi('time'), ltr(time))}
+${doc.suppliedAt ? pair(bi('supplied'), ltr(riyadhStamp(doc.suppliedAt).date)) : null}
 ${doc.credits ? pair(bi('original'), html`${ltr(doc.credits.number)} · ${ltr(riyadhStamp(doc.credits.issuedAt).date)}`) : null}
 ${doc.reason ? pair(bi('reason'), html`<bdi>${doc.reason}</bdi>`, true) : null}`;
 }

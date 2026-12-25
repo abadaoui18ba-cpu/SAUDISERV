@@ -1804,22 +1804,24 @@ model EinvInvoice {
 /// A stamped document, as it was sent: an invoice that ZATCA refused has another one after it was
 /// put right. Append-only.
 model EinvDocument {
-  id           String   @id @default(uuid(7)) @db.Uuid
-  tenantId     String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
-  invoiceId    String   @map("invoice_id") @db.Uuid
-  unitId       String   @map("unit_id") @db.Uuid
+  id           String    @id @default(uuid(7)) @db.Uuid
+  tenantId     String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  invoiceId    String    @map("invoice_id") @db.Uuid
+  unitId       String    @map("unit_id") @db.Uuid
   /// ZATCA's name for the document (KSA-1)
-  uuid         String   @db.Uuid
+  uuid         String    @db.Uuid
   /// The unit's counter (KSA-16), and the fingerprints: its own and the one before it (KSA-13)
   counter      Int
   hash         String
-  previousHash String   @map("previous_hash")
+  previousHash String    @map("previous_hash")
   xml          String
   qr           String
   /// The seller's address and the company as the document says them, for its printed copy
-  sellerLine   String   @map("seller_line")
+  sellerLine   String    @map("seller_line")
   buyer        Json?
-  stampedAt    DateTime @map("stamped_at") @db.Timestamptz(3)
+  /// When the document says it was issued, once that isn't the invoice's own date (decision 404)
+  issuedAt     DateTime? @map("issued_at") @db.Timestamptz(3)
+  stampedAt    DateTime  @map("stamped_at") @db.Timestamptz(3)
 
   tenant  Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   invoice EinvInvoice  @relation(fields: [tenantId, invoiceId], references: [tenantId, invoiceId], onDelete: NoAction)
