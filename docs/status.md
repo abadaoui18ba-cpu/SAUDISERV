@@ -54,9 +54,9 @@ The owner's request (25 December 2026), the first of the six sections. Decisions
 - **On ZATCA's own developer sandbox**, Khayt's services connected a made-up shop, reported, cleared, credited and renewed, without a warning; broken documents were refused. The tests in the repository use a stand-in for ZATCA (`tests/support/zatca.ts`), so that they don't depend on its site.
 
 **Not checked yet**
+- `deploy/set-zatca.sh` on the live server. CI has a test of it since 25 December 2026, on a server of its own: the rehearsal, off, then the real one, each time with the same secret.
 - With a real certificate: ZATCA's simulation needs a real shop's code from the Fatoora portal. This comes before any shop uses it for real.
 - The three questions for a tax adviser (decision 402): the invoice for a deposit, the date of supply, and keeping invoices on a server outside Saudi Arabia.
-- `deploy/set-zatca.sh` on a server.
 - The knowledge center's article still says that Khayt doesn't connect to Fatoora, which is true of the live site until it is turned on there.
 
 ## The foundation of the business modules
@@ -64,7 +64,7 @@ The owner's request (25 December 2026), the first of the six sections. Decisions
 The owner's request (25 December 2026). Decisions 385 to 392; how it works is in docs/modules-architecture.md.
 
 **Works**
-- **Nothing changes for a shop**: none of the six sections is built, and nothing of them shows.
+- **Nothing changes for a shop** until a section is built and the server is set up for it. E-invoicing is the first one built; nothing of the other five shows.
 - **Each section can be switched on or off by itself**, by the owner, when the plan gives it. The server checks it on every page and in every service.
 - **What happens in a shop is written down** (orders, finished stages, payments, invoices), for the sections to take. The worker hands each one over once, and what the accounts and e-invoicing need waits for them.
 - **A test fails when a section reaches into another**, or when Khayt itself comes to need one.
@@ -74,10 +74,7 @@ The owner's request (25 December 2026). Decisions 385 to 392; how it works is in
 - An order from the counter to the handover with every section on, with none, and with each one alone; two jobs at once for one event; a section that fails; a section switched off and on again.
 - The database update on the demo shop's data.
 - The real worker, with the new jobs.
-
-**Not checked yet**
-- With a real section: the tests use sections made for them.
-- The update from the live version, which CI tries on a machine of its own once this is on GitHub.
+- With its first real section, e-invoicing, on 25 December 2026; and the update from the live version, in CI, on a machine of its own.
 
 ## The knowledge center and search engines
 

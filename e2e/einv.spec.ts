@@ -1,5 +1,5 @@
 /**
- * E-invoicing (decisions 393 to 402), through the real screens and the real worker, with a stand-in
+ * E-invoicing (decisions 393 to 404), through the real screens and the real worker, with a stand-in
  * for ZATCA: a new shop's owner switches the section on, connects the showroom with the code, sees a
  * person's invoice reported, and completes a company's details so that its invoice is cleared.
  * In Arabic and English, on a computer and a 390 px phone.
