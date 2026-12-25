@@ -24,15 +24,15 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | The free trial and the subscription (the owner's request) | Done; live |
 | Plans and flexible subscriptions (the owner's request) | Done; live |
 | Ready for the first campaign: the whole way walked as a new shop, and made smooth (the owner's request) | Done; live |
-| The mobile number at sign-up (the owner's request) | Done; on the live site at its next update |
-| Reaching Khayt from the dashboard, on WhatsApp and by email (the owner's request) | Done; on the live site at its next update, once the number and the address are typed there |
-| Seven free days instead of three (the owner's request) | Done; on the live site at its next update |
-| A knowledge center and search engines (the owner's request) | Done; on the live site once merged into `main` and the server updated |
+| The mobile number at sign-up (the owner's request) | Done; live |
+| Reaching Khayt from the dashboard, on WhatsApp and by email (the owner's request) | Done; live |
+| Seven free days instead of three (the owner's request) | Done; live |
+| A knowledge center and search engines (the owner's request) | Done; live |
 | The foundation of the business modules (the owner's request) | Done; nothing of it shows in a shop; on the live site once merged into `main` and the server updated |
 | E-invoicing with ZATCA, the integration phase (the owner’s request) | Built, and accepted by ZATCA's sandbox; off until the server is set up; to try in ZATCA's simulation with one real shop |
 | Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done; on the live site once merged into `main` and the server updated; then tick it in the plans that should have it |
 
-The live server was updated by its owner by 24 December 2026 (version c76c006). Only its public pages have been opened from here since.
+The live server runs `main` as it was on 24 December 2026 (ef31faf, or 6dddf67, which differs only in a test): its public pages said so on 25 December. Nothing else of it has been opened from here.
 
 ## Stock
 

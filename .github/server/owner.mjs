@@ -1,7 +1,7 @@
 // The owner of a shop on a server that gets updated (ci.yml, "Server script, from the live version"):
 // before, they sign up and add a customer; after, the browser that was signed in still is, the
-// password still signs in elsewhere, the customer is there, and the shop has its 7 free days,
-// which were 3 when it signed up (decision 380).
+// password still signs in elsewhere, the customer is there, and the shop has its 7 free days
+// (decision 380).
 //   node .github/server/owner.mjs before|after <site> <file that keeps the browser's session>
 // And someone whose sign-up page was open when the server was updated: they fill it in before, and
 // press the button once <signal> is there (decision 370).
