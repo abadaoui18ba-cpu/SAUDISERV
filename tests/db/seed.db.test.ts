@@ -4,6 +4,11 @@ import { readZatcaQr } from '@/domain/invoice';
 import { normalizeSaudiMobile } from '@/domain/phone';
 import { nameKey } from '@/domain/search';
 import { PrismaClient } from '@/generated/prisma/client';
+import { clothList, clothPage } from '@/server/modules/stock/cloths';
+import { cuttingDesk } from '@/server/modules/stock/desk';
+import { orderClothPage, ownCloths } from '@/server/modules/stock/order-cloth';
+import { supplyList } from '@/server/modules/stock/supplies';
+import type { Viewer } from '@/server/permissions';
 import { withTenant } from '@/server/tenant';
 import {
   DEMO_CR_NUMBER,
@@ -22,6 +27,7 @@ import {
   demoTemplates,
   seedDemoShop,
 } from '../../prisma/seed/demo-shop';
+import { demoCloths, demoCuts, demoOwnCloth, demoSupplies } from '../../prisma/seed/demo-stock';
 
 // The number `pnpm db:seed` gives the demo owner, so running the tests keeps the demo shop's sign-in working.
 const ownerMobile = normalizeSaudiMobile(process.env.DEMO_OWNER_MOBILE ?? '') ?? '+966500000001';
@@ -225,5 +231,36 @@ describe('demo orders', () => {
     }
     // Workshop workers have the demo PIN; nobody else has one.
     expect(shop.staff.filter((s) => s.pinHash).map((s) => s.role).sort()).toEqual(['cutter', 'embroiderer', 'finisher', 'qc', 'tailor', 'tailor', 'tailor']);
+  });
+});
+
+describe('demo stock', () => {
+  it('holds the orders that wait to be cut, and leaves nothing for anybody to say', async () => {
+    const staff = await withTenant(DEMO_TENANT_ID, (tx) => tx.staff.findFirstOrThrow({ where: { role: 'owner' }, include: { tenant: true } }));
+    const owner: Viewer = {
+      userId: staff.userId ?? '', sessionId: 'test', mobile: null, email: null, tenantId: DEMO_TENANT_ID, staffId: staff.id, role: 'owner', branchId: staff.branchId,
+      nameAr: staff.nameAr, nameEn: staff.nameEn, shopNameAr: staff.tenant.nameAr, shopNameEn: staff.tenant.nameEn, isDemo: true,
+    };
+    const list = await clothList(owner);
+    expect(list).toMatchObject({ rolls: demoCloths.flatMap((c) => c.rolls).length, waiting: 3, short: [] });
+    expect(list.cloths.map((c) => c.nameEn).sort()).toEqual(demoCloths.map((c) => c.nameEn).sort());
+    // The rolls are numbered as they came, and the next one follows them.
+    const numbers = (await Promise.all(list.cloths.map((c) => clothPage(owner, c.id)))).flatMap((c) => c?.rollRows.map((r) => r.number) ?? []);
+    expect(numbers.sort((a, b) => a - b)).toEqual(Array.from({ length: list.rolls }, (_, i) => i + 1));
+    const counter = await withTenant(DEMO_TENANT_ID, (tx) => tx.counter.findUnique({ where: { tenantId_name: { tenantId: DEMO_TENANT_ID, name: 'roll' } } }));
+    expect(counter?.value).toBe(list.rolls);
+
+    const desk = await cuttingDesk(owner);
+    expect(desk.waiting.map((w) => w.number).sort()).toEqual([1031, 1043, 1045]);
+    expect(desk).toMatchObject({ ask: [], unsaid: [], unmeasured: 0 });
+    // What was cut is what the shop's own figures say such an order takes.
+    for (const cut of demoCuts) {
+      const piece = (await orderClothPage(owner, cut.order))?.pieces[0];
+      expect([cut.order, cut.metres]).toEqual([cut.order, ((piece?.pieceCm ?? 0) * (piece?.quantity ?? 0)) / 100]);
+    }
+    expect((await ownCloths(owner)).map((o) => [o.number, o.what, o.cm / 100]).sort()).toEqual(demoOwnCloth.map((o) => [o.order, o.what, o.metres]));
+    const supplies = await supplyList(owner);
+    expect(supplies.map((x) => [x.nameEn, x.leftQty / 1000]).sort()).toEqual(demoSupplies.map((x) => [x.nameEn, x.left]).sort());
+    expect(supplies.filter((x) => x.state === 'low').map((x) => x.nameEn)).toEqual(['Collar interlining']);
   });
 });
