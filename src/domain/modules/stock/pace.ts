@@ -27,9 +27,14 @@ export function paceOf(idleDays: number, share: number, everCut = true): Pace {
 export const PACE_DAYS = 56;
 export const PACE_DAYS_MIN = 14;
 
-/** Whole weeks the free cloth lasts at the pace of the last `days`; null when too little was cut, or too recently, to say. */
+/** Of the days looked back on, those the shop has had a cloth: one that came last week has no more to say about its pace. */
+export function daysKnown(first: Date, now: Date): number {
+  return Math.min(PACE_DAYS, Math.floor((now.getTime() - first.getTime()) / 86_400_000));
+}
+
+/** Whole weeks the free cloth lasts at the pace of the last `days`; null when none is free, or when too little was cut, or too recently, to say. */
 export function weeksLeft(freeCm: number, cutCm: number, days: number): number | null {
-  return days < PACE_DAYS_MIN || cutCm <= 0 ? null : Math.floor((freeCm * days) / (cutCm * 7));
+  return freeCm <= 0 || days < PACE_DAYS_MIN || cutCm <= 0 ? null : Math.floor((freeCm * days) / (cutCm * 7));
 }
 
 /** Pieces a supply is enough for, at what one takes; null when none comes off by itself. */

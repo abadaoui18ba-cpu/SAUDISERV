@@ -66,6 +66,13 @@ export function planCut(rolls: readonly RollLeft[], pieces: number, pieceCm: num
   return { cuts, fits, missing: pieces - fits, lots: from.size };
 }
 
+/** How long the plan of the moment still says where a piece was cut from: enough for a worker that stood still a day, and no more. */
+export const PLAN_STANDS_DAYS = 2;
+
+export function planStands(cutAt: Date, now: Date): boolean {
+  return now.getTime() - cutAt.getTime() <= PLAN_STANDS_DAYS * 86_400_000;
+}
+
 /** What stays on the rolls once these pieces are cut. */
 export function after(rolls: readonly RollLeft[], cuts: readonly Pick<Cut, 'id' | 'cm'>[]): RollLeft[] {
   return rolls.map((r) => ({ ...r, cm: r.cm - cuts.filter((c) => c.id === r.id).reduce((sum, c) => sum + c.cm, 0) }));

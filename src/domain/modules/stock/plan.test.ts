@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { after, makes, makesInOneLot, planCut, type RollLeft } from './plan';
+import { after, makes, makesInOneLot, planCut, planStands, type RollLeft } from './plan';
 
 const roll = (number: number, cm: number, lot: string | null = 'A'): RollLeft => ({ id: `r${number}`, number, lot, cm });
 const from = (rolls: RollLeft[], pieces: number, pieceCm: number) => planCut(rolls, pieces, pieceCm).cuts.map((c) => [c.number, c.pieces, c.cm]);
@@ -62,5 +62,14 @@ describe('what the rolls hold', () => {
   it('is less once the order is cut', () => {
     const rolls = [roll(1, 2250), roll(2, 920)];
     expect(after(rolls, planCut(rolls, 3, 400).cuts).map((r) => r.cm)).toEqual([1850, 120]);
+  });
+});
+
+describe('the plan of the moment', () => {
+  it('says where a piece was cut from for two days after its cut', () => {
+    const cutAt = new Date('2026-12-20T10:00:00Z');
+    expect(planStands(cutAt, new Date('2026-12-20T10:00:05Z'))).toBe(true);
+    expect(planStands(cutAt, new Date('2026-12-22T10:00:00Z'))).toBe(true);
+    expect(planStands(cutAt, new Date('2026-12-22T10:00:01Z'))).toBe(false);
   });
 });

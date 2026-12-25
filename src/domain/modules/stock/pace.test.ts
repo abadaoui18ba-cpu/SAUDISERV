@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { enoughFor, gapsOf, paceOf, weeksLeft } from './pace';
+import { daysKnown, enoughFor, gapsOf, paceOf, weeksLeft } from './pace';
 
 const day = (n: number) => new Date(Date.UTC(2027, 0, n));
 
@@ -14,7 +14,11 @@ describe('how fast a cloth goes', () => {
     expect(weeksLeft(4000, 8000, 56)).toBe(4);
     expect(weeksLeft(4000, 8000, 13)).toBeNull();
     expect(weeksLeft(4000, 0, 56)).toBeNull();
-    expect(weeksLeft(0, 8000, 28)).toBe(0);
+    expect(weeksLeft(300, 8000, 28)).toBe(0);
+    // Nothing free doesn't last at all: "less than a week" would be wrong.
+    expect(weeksLeft(0, 8000, 28)).toBeNull();
+    // Whole days since its first roll came, and no more than the eight weeks looked back on.
+    expect([daysKnown(day(1), day(1)), daysKnown(day(1), day(20)), daysKnown(day(1), day(300))]).toEqual([0, 19, 56]);
   });
 });
 
