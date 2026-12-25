@@ -51,20 +51,20 @@ The owner's request (25 December 2026), the second of the six sections. Decision
 
 **Left out on purpose**
 - Purchase orders and goods on the way: they come with the purchasing section.
-- What each cloth earns, and a forecast for Ramadan: the prototype's figures were invented, and nothing in a shop's own records gives them yet.
+- What each cloth earns, and a forecast for Ramadan: the prototype's figures were invented (decision 417).
 - How many metres a thobe takes: no source could be checked, so each shop types its own.
 - A price for sewing alone, when the customer brings the cloth: prices stay as they are.
 
 **Checked**
 - Lint and typecheck clean; unit tests: 66 files, 824 tests; database tests: 32 files, 488 tests, 32 of them new; browser tests: 172 (6 skipped), 4 of them new, on a computer and a phone, against a production build and the real worker.
-- **Every address of the stock with each of the eight roles**: "not found" for whoever may not open it, and no amount in anything the cutter or the front desk receives.
+- **The stock's pages with each of the eight roles**: "not found" for whoever may not open one. In what the cutter and the front desk receive, on these pages and the others they open, there is nothing of what the cloth cost.
 - Two people recording one cut at once, a form sent twice, a roll that changed while it was being counted; a stock that fails, with the order taken and the stage finished all the same.
 - The screens by eye, in Arabic and English, on a computer, a phone and the workshop tablet, the main ones in the dark theme too; the workshop sheet and the rolls' labels as they print.
-- **A very big shop**: 40 cloths, 427 rolls, 60,000 movements, 515 waiting orders. Every page took a third of a second or less.
+- **A very big shop** (the demo shop with 40 more cloths, 400 more rolls, 60,000 movements and 500 more waiting orders): its pages answered in 0.04 to 0.35 seconds, the middle of five tries. The slowest single answer, the dashboard's first, took 0.6.
 - The update from the live version, in CI, on a machine of its own.
 
 **Not checked yet**
-- By a real shop, with its own rolls and a label printer.
+- On the live server, and by a real shop: its own rolls, a label from a real label printer, its code read with a phone.
 
 **Before shops pay for it**: no plan has the stock until it is ticked in the console (Subscription, then the plan). A shop that used it in its free days would lose it on paying for a plan without it.
 
