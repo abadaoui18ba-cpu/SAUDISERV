@@ -110,7 +110,6 @@ export function DeliveryForm({ action, delivery, note }: { action: FormAction; d
   );
 }
 
-/** Cancelling, with a reason: only before cutting and when nothing was paid. */
 /**
  * Cancelling the order: the reason, and when money was paid, how all of it is given back. The
  * amount the page showed goes with the form, so a payment made meanwhile stops it.

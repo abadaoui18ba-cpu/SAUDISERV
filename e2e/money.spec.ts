@@ -116,6 +116,27 @@ test('an order and a payment sent again after the connection dropped are saved o
   expect((await savedFor(mobile)).payments).toEqual(['deposit cash 100', 'payment cash 50', 'payment cash 50', 'payment cash 25', 'correction cash -50', 'payment mada 5']);
   await expectNoSidewaysScroll(page);
 
+  // The order is called off, but a payment is recorded on another screen before the button is pressed:
+  // the cancellation stops, and comes back with the new amount and with what was typed.
+  const cancel = page.getByRole('complementary', { name: 'تعديلات' }).getByRole('region', { name: 'إلغاء الطلب' });
+  await expect(cancel.getByText(/^المبلغ المُعاد: \D*180\D*$/)).toBeVisible();
+  const screen = await page.context().newPage();
+  await screen.goto(page.url());
+  await screen.getByRole('region', { name: 'تسجيل دفعة' }).getByLabel('المبلغ').fill('20');
+  await screen.getByRole('region', { name: 'تسجيل دفعة' }).getByRole('button', { name: 'تسجيل دفعة' }).click();
+  await expect(screen.getByRole('region', { name: 'تسجيل دفعة' }).getByLabel('المبلغ')).toHaveValue('300');
+  await screen.close();
+  await cancel.getByLabel('السبب').fill('غيّر العميل رأيه.');
+  await cancel.getByLabel('طريقة الإعادة').selectOption({ label: 'بطاقة (مدى)' });
+  await cancel.getByRole('button', { name: 'إلغاء الطلب' }).click();
+  await expect(cancel.getByText('سُجّلت دفعة منذ فتح هذه الصفحة. راجع المبلغ ثم ألغِ مرة أخرى.')).toBeVisible();
+  await expect(cancel.getByText(/^المبلغ المُعاد: \D*200\D*$/)).toBeVisible();
+  await expect(cancel.getByLabel('السبب')).toHaveValue('غيّر العميل رأيه.');
+  await expect(cancel.getByLabel('طريقة الإعادة')).toHaveValue('mada');
+  await cancel.getByRole('button', { name: 'إلغاء الطلب' }).click();
+  await expect(cancel).toBeHidden();
+  expect((await savedFor(mobile)).payments.slice(-2)).toEqual(['payment cash 20', 'refund mada -200']);
+
   // The log of what the team did says so (its amounts are set apart by direction marks).
   await page.goto('/settings/activity');
   const logged = page.getByRole('listitem').filter({ hasText: /تصحيح دفعة على الطلب .*المسجّل .*50 ر\.س نقداً.*، والمستلم .*5 ر\.س ببطاقة مدى/ });

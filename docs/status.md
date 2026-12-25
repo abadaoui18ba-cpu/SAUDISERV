@@ -63,6 +63,10 @@ The owner's request (25 December 2026), the second of the six sections. Decision
 - **A very big shop** (the demo shop with 40 more cloths, 400 more rolls, 60,000 movements and 500 more waiting orders): its pages answered in 0.04 to 0.35 seconds, the middle of five tries. The slowest single answer, the dashboard's first, took 0.6.
 - The update from the live version, in CI, on a machine of its own.
 
+**Two faults of the orders found on the way, and fixed.** Both are in the live version until its next update:
+- A new order refused for one field put its deposit's payment method back to cash, so a deposit paid by card could be saved as cash, and the drawer's count come out wrong.
+- A cancellation stopped by a payment recorded meanwhile kept the old amount until the page was reloaded, and put the refund's method back to cash. The page now comes back with the new amount and what was typed.
+
 **Not checked yet**
 - On the live server, and by a real shop: its own rolls, a label from a real label printer, its code read with a phone.
 

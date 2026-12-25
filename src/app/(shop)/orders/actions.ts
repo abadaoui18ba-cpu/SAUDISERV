@@ -316,7 +316,7 @@ export async function changeDeliveryAction(orderId: string, _: FormState, formDa
   return { status: 'success', message: t('page.changes.delivery.saved') };
 }
 
-/** Cancels an order before anything is cut, when nothing was paid. */
+/** Cancels an order before anything is cut, and gives back what was paid (rule 10). */
 export async function cancelOrderAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await takesOrders();
   if (!isViewer(viewer)) return viewer;
@@ -335,6 +335,11 @@ export async function cancelOrderAction(orderId: string, _: FormState, formData:
     if (result.reason === 'reason') return form.refused();
     if (result.reason === 'notFound') return { status: 'error', message: t('page.changes.notFound') };
     if (result.reason === 'method') return { status: 'error', message: t('page.changes.cancel.method'), values: form.values() };
+    if (result.reason === 'changed') {
+      // The page comes back with the new amount; the form keeps the reason, and how the money is given back.
+      ordersChanged();
+      return { status: 'error', message: t('page.changes.cancel.changed'), values: form.values() };
+    }
     return { status: 'error', message: t(`page.changes.cancel.${result.reason}`) };
   }
   ordersChanged();
