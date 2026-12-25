@@ -2304,3 +2304,23 @@ button.side-foot:hover .small {
     padding: 10px 8px;
   }
 }
+
+/* ---------- conversations; every tab in sight on a computer ---------- */
+.wa-wall.talk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wa-wall.talk .in {
+  align-self: flex-start;
+  background: var(--surface);
+}
+.wa-wall.talk .out {
+  align-self: flex-end;
+}
+@media (min-width: 901px) {
+  .seg {
+    flex-wrap: wrap;
+    border-radius: 22px;
+  }
+}

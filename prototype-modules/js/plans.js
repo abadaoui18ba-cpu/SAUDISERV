@@ -10,8 +10,8 @@ const PLANS = [
 ];
 const yearOf = (p) => p.month * 10;
 /* the plan a section starts in, and the pages that sit in another plan than their section */
-const TIER = { home: 0, live: 0, einv: 0, plans: 0, about: 0, stock: 1, buy: 1, books: 1, team: 2, reach: 2 };
-const TAB_TIER = { 'reach-page': 0, 'reach-msgs': 0, 'reach-auto': 0, 'reach-rate': 0, 'team-people': 1, 'team-docs': 1, 'books-bep': 2, 'books-ahead': 2, 'books-acct': 2, 'buy-rfq': 2, 'buy-score': 2, 'stock-abc': 2 };
+const TIER = { home: 0, live: 0, khayt: 0, einv: 0, plans: 0, about: 0, stock: 1, buy: 1, books: 1, team: 2, reach: 2 };
+const TAB_TIER = { 'reach-page': 0, 'reach-msgs': 0, 'reach-inbox': 0, 'reach-auto': 0, 'reach-rate': 0, 'team-people': 1, 'team-docs': 1, 'books-bep': 2, 'books-ahead': 2, 'books-acct': 2, 'buy-rfq': 2, 'buy-score': 2, 'stock-abc': 2 };
 const tierOf = (view, tab) => (tab && TAB_TIER[view + '-' + tab] !== undefined ? TAB_TIER[view + '-' + tab] : TIER[view] || 0);
 const locked = (view, tab) => tierOf(view, tab) > S.plan;
 const viewOpen = (view) => (TIER[view] || 0) <= S.plan || Object.keys(TAB_TIER).some((k) => k.startsWith(view + '-') && TAB_TIER[k] <= S.plan);
@@ -134,7 +134,7 @@ VIEWS.plans = {
       [`<b>${t('خيط اليوم: العملاء، الطلبات، الورشة، الاستلام، المدفوعات', 'Khayt today: customers, orders, the workshop, pickup, payments')}</b>`, ...PLANS.map(() => [`<span class="yes">${icon('check', 18)}</span>`, 'c'])],
       ...FEAT.flatMap((f) => [[`<b>${icon(f.v, 16)} ${P(VIEWS[f.v].name)}</b>`, '', '', '', { cls: 'grp', act: 'go', data: { view: f.v } }], ...f.rows.map((r) => [P(r[0]), ...PLANS.map((p, i) => [i >= tierOf(r[1], r[2]) ? `<span class="yes">${icon('check', 18)}</span>` : `<span class="muted">—</span>`, 'c']), { act: 'go', data: { view: r[1], tab: r[2] } }])]),
       [`<b>${t('الحدود', 'Limits')}</b>`, '', '', '', { cls: 'grp' }],
-      [t('المعارض', 'Showrooms'), ...PLANS.map((p) => [String(p.lim.show), 'c'])], [t('الورش', 'Workshops'), ...PLANS.map((p) => [String(p.lim.work), 'c'])], [t('الموظفون', 'People'), ...PLANS.map((p) => [String(p.lim.people), 'c'])], [t('أجهزة الورشة', 'Workshop tablets'), ...PLANS.map((p) => [String(p.lim.tab), 'c'])], [t('رسائل الطلبات في الشهر (مقترح)', 'Order messages a month (proposed)'), ...PLANS.map((p) => [num(p.msgs), 'c'])],
+      [t('المعارض', 'Showrooms'), ...PLANS.map((p) => [String(p.lim.show), 'c'])], [t('الورش', 'Workshops'), ...PLANS.map((p) => [String(p.lim.work), 'c'])], [t('الموظفون', 'People'), ...PLANS.map((p) => [String(p.lim.people), 'c'])], [t('أجهزة الورشة', 'Workshop tablets'), ...PLANS.map((p) => [String(p.lim.tab), 'c'])], [t('رسائل الطلبات في الشهر', 'Order messages a month'), ...PLANS.map((p) => [num(p.msgs), 'c'])],
       [`<b>${t('السعر في الشهر، شامل الضريبة', 'Price a month, VAT included')}</b>`, ...PLANS.map((p) => [`<b>${money(p.month)}</b>`, 'c'])],
     ]), { sub: t('اضغط أي سطر لتفتح صفحته في النموذج.', 'Press any line to open its page in the prototype.') });
     const journey = () => card(t('ثوب واحد يمر بكل الأقسام', 'One thobe passes through every section'), `<p class="muted">${t('لمن لا يعرف المحل من الداخل: هذه رحلة طلب واحد، وأين يلمس كل قسم، وفي أي باقة يقع.', 'For someone who has not seen a shop from the inside: this is one order’s journey, where it touches each section, and which plan that falls in.')}</p><ol class="tl jr">${JOURNEY.map(([h, p, to], i) => `<li><time>${i + 1}</time><b>${P(h)}</b>${P(p)}<div class="row">${to ? `${chip('', P(VIEWS[to[0]].name))}${planChip(tierOf(to[0], to[1]))}${btn(t('افتحه', 'Open it'), 'go', { view: to[0], tab: to[1] }, 'sm')}` : `${chip('', t('خيط اليوم', 'Khayt today'))}${planChip(0)}`}</div></li>`).join('')}</ol>`, { cls: 'accent' });
@@ -145,6 +145,9 @@ VIEWS.plans = {
       [`<b>${t('الأيام السبعة المجانية', 'The 7 free days')}</b>`, t('تفتح الاحترافية كلها، ليرى المحل كل شيء ثم يختار.', 'Open all of Pro, so the shop sees everything, then chooses.'), t('تفتح الأساسية فقط: أبسط، لكن لا يرى ما يكسبه من الترقية.', 'Open Starter only: simpler, but he does not see what an upgrade gives.')],
       [`<b>${t('النزول إلى باقة أقل', 'Moving down a plan')}</b>`, t('بيانات القسم تبقى للقراءة ولا تُحذف، وتعود عند الترقية.', 'The section’s data stays, read-only, and comes back on upgrading.'), t('إخفاؤها تماماً.', 'Hiding it altogether.')],
       [`<b>${t('المحلات الحالية', 'Today’s shops')}</b>`, t('تبقى على ما دفعت له بلا تغيير (القرار 320)، وتُعرض عليها الأقسام الجديدة كترقية.', 'They keep what they paid for, unchanged (decision 320), and are offered the new sections as an upgrade.'), t('نقلها تلقائياً إلى باقة جديدة.', 'Moving them to a new plan automatically.')],
+      [`<b>${t('رسائل الطلبات المشمولة', 'Order messages included')}</b>`, t('500 و1,200 و3,000 في الشهر. اللازمة لا تتوقف، والزائد من الرصيد.', '500, 1,200 and 3,000 a month. Needed ones never stop; the excess comes off the credit.'), t('بلا حد: محل كثير الطلبات يأكل ربح باقته.', 'No limit: a busy shop eats its plan’s profit.')],
+      [`<b>${t('رسائل الحملات', 'Campaign messages')}</b>`, t('رصيد منفصل بـ 0.35 ر.س للرسالة، شامل الضريبة.', 'Separate credit at SAR 0.35 a message, VAT included.'), t('داخل الباقة: كلفتها أكثر من خمسة أضعاف رسالة الطلب.', 'Inside the plan: each costs over five times an order message.')],
+      [`<b>${t('الربط بواتساب', 'The WhatsApp link')}</b>`, t('مباشرة مع Meta. رقم واحد لخيط في الأساسية والنمو، ورقم المحل في الاحترافية.', 'Directly with Meta. One Khayt number on Starter and Growth, the shop’s own on Pro.'), t('مزوّد برسم شهري لكل محل.', 'A provider with a monthly fee for each shop.')],
     ], { plain: true }), { cls: 'accent', sub: t('اعتمدها المالك كما هي. أي سطر يتغير بكلمة منه.', 'Approved by the owner as they stand. Any line changes at a word from him.') });
     return title(t('الباقات', 'Plans'), t('أي قسم في أي باقة، ولماذا. اختر باقة لتعاين النموذج كما يراه محل عليها.', 'Which section is in which plan, and why. Pick a plan to preview the prototype as a shop on it sees it.')) +
       seg('plans', [['offer', t('الباقات الثلاث', 'The three plans')], ['matrix', t('المقارنة', 'Side by side')], ['journey', t('كيف تترابط الأقسام', 'How the sections connect')], ['msg', t('كلفة الرسائل', 'What messages cost')], ['mine', t('اشتراك المحل', 'The shop’s subscription')], ['start', t('أول أسبوع', 'The first week')], ['ask', t('ما اعتُمد', 'What was approved')]]) +
@@ -157,7 +160,7 @@ ACT.billSet = ({ k }) => { S.bill = k; };
 const fold = (s) => String(s).toLowerCase().replace(/<[^>]+>/g, '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 function findIndex() {
   const out = [], keep = S.tab;
-  ['home', 'live', 'einv', 'books', 'stock', 'buy', 'team', 'reach', 'plans', 'about'].forEach((v) => {
+  ['home', 'live', 'einv', 'books', 'stock', 'buy', 'team', 'reach', 'plans', 'khayt', 'about'].forEach((v) => {
     out.push({ l: P(VIEWS[v].name), s: t('قسم', 'Section'), ic: v, view: v });
     try { S.tab = {}; TABSEEN[v] = null; VIEWS[v].render(); } catch (e) { /* a section that cannot draw still shows as a section */ }
     (TABSEEN[v] || []).forEach(([id, label]) => out.push({ l: label, s: P(VIEWS[v].name), ic: v, view: v, tab: id }));

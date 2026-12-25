@@ -50,6 +50,7 @@ const vatIn = (total) => Math.round((total * 15 * 100) / 115) / 100;
 
 /* ---------- line icons, the app's own set plus those the new sections need ---------- */
 const IC = {
+  khayt: 'M4 20V10M10 20V4M16 20v-7M21 20H3',
   live: 'M5 4v16M5 5h11l-2 4 2 4H5',
   lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
@@ -184,7 +185,7 @@ const NAV = [
   { g: ['المال', 'Money'], v: ['einv', 'books'] },
   { g: ['القماش واللوازم', 'Cloth and supplies'], v: ['stock', 'buy'] },
   { g: ['الناس', 'People'], v: ['team', 'reach'] },
-  { g: ['خيط', 'Khayt'], v: ['plans', 'about'] },
+  { g: ['خيط', 'Khayt'], v: ['plans', 'khayt', 'about'] },
 ];
 const TABS_B = ['home', 'stock', 'books', 'team'];
 

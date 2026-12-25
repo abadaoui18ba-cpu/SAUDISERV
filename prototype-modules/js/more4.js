@@ -59,6 +59,8 @@ const LV_FIG = [
 ];
 const lvSnap = () => Object.fromEntries(LV_FIG.map(([id, , , , fn]) => [id, fn()]));
 const lvForm = () => S.lv || (S.lv = { c: 0, f: 'f1', m: '4', q: 2, dep: 0.5, price: '', at: 0, log: [] });
+/** The day n working days from today: the workshop rests on Friday. */
+function workdaysOut(n) { let d = 0; while (n > 0) { d++; if (day(d).getDay() !== 5) n--; } return d; }
 /** What the shop can say at the counter: is there cloth, what it costs, what it earns, when it is ready. */
 function lvCalc() {
   const l = lvForm(), f = fab(l.f), m = Number(l.m), q = Math.max(1, Math.min(20, Math.round(Number(l.q) || 1)));
@@ -74,7 +76,7 @@ function lvCalc() {
   const work = q * (staff('imr').rate + tailor.rate + staff('bil').rate), cloth = Math.round(m * q * f.cost * 100) / 100, sup = Math.round(accPerThobe() * q * 100) / 100;
   const direct = (cloth + sup + work) / q, fair = Math.ceil((((direct + fixedPerThobe()) / 0.75) * 1.15) / 5) * 5;
   const each = Number(l.price) > 0 ? Number(l.price) : fair, total = Math.round(each * q * 100) / 100, dep = Math.round(total * l.dep), net = total - vatIn(total);
-  const queue = HOLD.filter((h) => !h.cut).reduce((s, h) => s + h.pcs.length, 0), days = Math.ceil((queue + q) / SEASON.perDay) + 3;
+  const queue = HOLD.filter((h) => !h.cut).reduce((s, h) => s + h.pcs.length, 0), days = workdaysOut(Math.ceil((queue + q) / SEASON.perDay) + 3);
   return { l, f, m, q, plan, tailor, work, cloth, sup, fair, each, total, dep, net, margin: net - cloth - sup - work, days };
 }
 const LV_STEPS = [
@@ -113,7 +115,7 @@ ACT.lvStep = () => {
   } else {
     BOX[2].amt = Math.round((BOX[2].amt + x.total - x.dep) * 100) / 100;
     DONE.unshift({ no: l.no, c, what: [`${x.q} × ثوب، ${x.f.n[0]}`, `${x.q} × thobe, ${x.f.n[1]}`], qty: x.q, price: x.total, cloth: x.cloth, work: x.work, d: 0 });
-    MTD.sales += Math.round(x.net); MTD.cloth += Math.round(x.cloth); MTD.thobes += x.q;
+    MTD.sales += Math.round(x.net); MTD.cloth += Math.round(x.cloth + x.sup); MTD.thobes += x.q;
     BRM.olaya.sales += Math.round(x.net); BRM.olaya.thobes += x.q;
     did = t(`سُلّم ${l.no}، وربحه قبل المصاريف الثابتة ${money(x.margin)}`, `${l.no} handed over; it earned ${money(x.margin)} before fixed costs`);
     msg = t(`${P(SHOP.n)}: شكراً لك. كيف كان ثوبك؟ قيّمنا من صفحتك.`, `${P(SHOP.n)}: thank you. How is your thobe? Rate us on your page.`);
