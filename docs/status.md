@@ -35,7 +35,7 @@ The live server was updated by its owner by 24 December 2026 (version c76c006). 
 
 ## E-invoicing (ZATCA's integration phase)
 
-The owner's request (25 December 2026), the first of the six sections. Decisions 393 to 402; how to turn it on is in docs/operations.md, "E-invoicing".
+The owner's request (25 December 2026), the first of the six sections. Decisions 393 to 404; how to turn it on is in docs/operations.md, "E-invoicing".
 
 **Works**
 - **Nothing shows until the server is set up for it**, then the owner switches it on in Setup, Sections.
@@ -46,15 +46,16 @@ The owner's request (25 December 2026), the first of the six sections. Decisions
 - **The record**: each invoice's documents, fingerprints and answers, and its XML to download.
 
 **Checked**
-- Lint and typecheck clean; unit tests: 54 files, 745 tests; database tests: 31 files, 452 tests, 12 of them new; browser tests: 162 (6 skipped), 2 of them new, on a computer and a phone, against a production build and the real worker.
+- Lint and typecheck clean; unit tests: 55 files, 757 tests; database tests: 31 files, 455 tests, 15 of them new; browser tests: 162 (6 skipped), 2 of them new, on a computer and a phone, against a production build and the real worker.
 - The invoices of a busy counter stamped at once: no counter value twice, and no break in the chain. Two workers at once: each invoice sent once.
 - ZATCA silent, refusing an invoice, refusing the code; a certificate that ended.
 - The canonical form and the fingerprint against libxml2, and the certificate request against OpenSSL.
-- **On ZATCA's own developer sandbox**, with made-up invoices: each kind accepted with no warning, reported and cleared; broken ones refused (decision 402). The screens and the worker were tried with a stand-in for ZATCA (`tests/support/zatca.ts`), so that the tests don't depend on its site.
+- **ZATCA's standards and guides**, read rule by rule against the code (decision 402). It changed four things: a company's invoice while clearance is off, its date once it is put right, the date of supply on its credit note, and the label of a unified number.
+- **On ZATCA's own developer sandbox**, Khayt's services connected a made-up shop, reported, cleared, credited and renewed, without a warning; broken documents were refused. The tests in the repository use a stand-in for ZATCA (`tests/support/zatca.ts`), so that they don't depend on its site.
 
 **Not checked yet**
 - With a real certificate: ZATCA's simulation needs a real shop's code from the Fatoora portal. This comes before any shop uses it for real.
-- The two questions for a tax adviser (decision 402): the invoice for a deposit, and the date of supply.
+- The three questions for a tax adviser (decision 402): the invoice for a deposit, the date of supply, and keeping invoices on a server outside Saudi Arabia.
 - `deploy/set-zatca.sh` on a server.
 - The knowledge center's article still says that Khayt doesn't connect to Fatoora, which is true of the live site until it is turned on there.
 

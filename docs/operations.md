@@ -311,7 +311,7 @@ the app's log (`[email] not sent through resend`):
 
 ## E-invoicing
 
-ZATCA's integration phase (decisions 393 to 402). Off until the server is set up for it: nothing of it shows in any shop.
+ZATCA's integration phase (decisions 393 to 404). Off until the server is set up for it: nothing of it shows in any shop.
 
 **Turning it on**: in the server's terminal, as root:
 
@@ -327,7 +327,7 @@ It asks for the environment: `simulation` (a rehearsal, with a shop's real regis
 
 **Restoring a backup** brings a showroom's counter back to an earlier value, while ZATCA has seen the later ones. Khayt has no answer to that of its own yet: ask ZATCA's support how the showroom should go on before it issues another invoice.
 
-**Trying it on a computer**: `ZATCA_ENV=sandbox` with any code of 6 digits goes to ZATCA's sandbox. With `ZATCA_URL` it goes to the stand-in of the tests: `pnpm exec tsx --conditions=react-server tests/support/zatca-server.ts 4010`, whose code is 123456.
+**Trying it on a computer**: `ZATCA_ENV=sandbox` with any code of 6 digits goes to ZATCA's sandbox, which only takes a shop whose VAT number is 399999999900003. With `ZATCA_URL` it goes to the stand-in of the tests: `pnpm exec tsx --conditions=react-server tests/support/zatca-server.ts 4010`, whose code is 123456.
 
 ## The Hijri months
 
