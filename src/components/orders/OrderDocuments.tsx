@@ -7,6 +7,7 @@ import { Note } from '@/components/ui/Note';
 import type { InvoiceGap } from '@/domain/invoice';
 import { formatDate, formatDateTime, formatMoney } from '@/i18n/format';
 import type { OrderView } from '@/server/orders';
+import { EINV_TONE } from './einv';
 import { ButtonForm } from './OrderChanges';
 
 /** Where each missing piece of an invoice is added, for those who may add it. */
@@ -38,6 +39,7 @@ export async function InvoiceCard({ order, issue, may }: { order: OrderView; iss
                   </a>
                   <span>{i.type === 'credit_note' ? t('kinds.credit') : t(`kinds.${i.kind}`)}</span>
                   {i.creditedBy ? <Chip tone="bad">{t('cancelledBy', { number: i.creditedBy })}</Chip> : null}
+                  {i.einv ? <Chip tone={EINV_TONE[i.einv]}>{t(`einv.${i.einv}`)}</Chip> : null}
                 </span>
                 <small className="text-[12.5px] text-muted">{formatDateTime(i.issuedAt, locale)}</small>
                 {i.type === 'credit_note' ? (

@@ -303,6 +303,7 @@ export default async function DashboardPage() {
           designs: data.designs,
           failedMessages: data.failedMessages,
           owedInvoices: data.owedInvoices,
+          modules: data.modules,
           season: seasonNotice(data.today, data.ramadan),
         }}
       />

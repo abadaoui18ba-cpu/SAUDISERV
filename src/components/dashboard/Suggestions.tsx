@@ -30,6 +30,7 @@ export interface SuggestionsData {
   designs: Dashboard['designs'];
   failedMessages: number | null;
   owedInvoices: Dashboard['owedInvoices'];
+  modules: Dashboard['modules'];
   season: SeasonNotice | null;
 }
 
@@ -72,6 +73,15 @@ export async function Suggestions({ data, locale, may }: { data: SuggestionsData
       title: t('failed.title', { count: data.failedMessages }),
       body: t('failed.body', { days: FAILED_MESSAGE_DAYS }),
       action: <Action href="/settings/messages/outbox?show=failed">{t('failed.action')}</Action>,
+    });
+  }
+  for (const alert of data.modules) {
+    list.push({
+      key: alert.key,
+      tone: alert.key === 'einvExpired' || alert.key === 'einvNeeds' ? 'bad' : 'warn',
+      title: t(`modules.${alert.key}.title`, { count: alert.count }),
+      body: t(`modules.${alert.key}.body`),
+      action: <Action href={alert.href}>{t(`modules.${alert.key}.action`)}</Action>,
     });
   }
   const owed = data.owedInvoices;

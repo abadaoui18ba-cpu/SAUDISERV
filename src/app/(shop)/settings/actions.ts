@@ -7,6 +7,7 @@ import type { FormState } from '@/components/forms/state';
 import { WEEK } from '@/domain/calendar';
 import type { OptionGroup } from '@/domain/catalog';
 import { LOGO } from '@/domain/image';
+import { isModule } from '@/domain/modules';
 import { DEVICE_NAME_MAX } from '@/domain/production';
 import { can, canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
 import { PERCENT_LIMITS, PERCENT_SETTINGS, type PercentSetting } from '@/domain/settings';
@@ -30,6 +31,7 @@ import {
   type ItemProblem,
 } from '@/server/catalog';
 import { FormReader } from '@/server/form';
+import { switchModule } from '@/server/modules/gate';
 import { saveOrderSettings } from '@/server/settings';
 import { hideChecklist, removeShopLogo, setShopLogo, updateShopProfile } from '@/server/shops';
 import { getTeamMember, inviteStaff, removeAccess, saveStaff } from '@/server/team';
@@ -430,4 +432,14 @@ export async function signOutTabletAction(id: string): Promise<void> {
   const viewer = await requireViewer();
   await signOutDevice(viewer, id);
   revalidatePath('/settings/team');
+}
+
+/** Switches one of Khayt's sections on or off. */
+export async function switchModuleAction(module: string, on: boolean, _: FormState): Promise<FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer)) return viewer;
+  if (!isModule(module)) return { status: 'error', message: (await getTranslations('forms'))('invalid') };
+  const result = await switchModule(viewer, module, on);
+  if (!result.ok) return { status: 'error', message: (await getTranslations('sections.errors'))(result.reason) };
+  return saved();
 }

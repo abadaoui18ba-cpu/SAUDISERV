@@ -20,8 +20,10 @@ import { orderNumber } from '@/domain/order';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatMonth, formatTime, signedMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { hasInvoices, invoiceMonth, ordersWithoutInvoice, type InvoiceListRow, type OwedInvoicesList } from '@/server/invoices';
+import { moduleRunning } from '@/server/modules/gate';
 import { openBalances, ORDER_LIST_LIMIT, type BranchOption, type OrderListItem } from '@/server/orders';
 import { cashDrawer, type CashCloseRow, type CashDrawer } from '@/server/payments';
+import { withTenant } from '@/server/tenant';
 import { requireSection, type Viewer } from '@/server/viewer';
 import { closeDayAction, issueOwedInvoicesAction, leaveWithoutInvoicesAction } from './actions';
 
@@ -62,11 +64,12 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
   const asked = one(search.tab);
   const tab: Tab = tabs.find((x) => x === asked) ?? first;
   const branch = one(search.branch);
+  const einv = await withTenant(viewer.tenantId, (tx) => moduleRunning(tx, 'einv'));
   const [locale, t, to, ts] = await Promise.all([getLocale(), getTranslations('finance'), getTranslations('orders'), getTranslations('nav.sections')]);
 
   return (
     <>
-      <PageHeader title={ts('finance')} subtitle={t(invoices ? 'lead' : 'leadPlain')} />
+      <PageHeader title={ts('finance')} subtitle={t(invoices ? 'lead' : 'leadPlain')} actions={einv ? <ButtonLink href="/e-invoicing">{t('einv')}</ButtonLink> : null} />
       <div className="flex flex-wrap items-center gap-2.5">
         <SegLinks label={t('tabs.label')} items={tabs.map((x) => ({ key: x, href: tabHref(x, first, branch), current: x === tab, label: t(`tabs.${x}`) }))} />
       </div>
