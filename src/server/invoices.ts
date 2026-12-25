@@ -22,6 +22,7 @@ import { vatStatus, type VatStatus } from '@/domain/shop';
 import { audit } from './audit';
 import { nextNumber } from './counters';
 import { lockOrder } from './locks';
+import { emit } from './modules/events';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
 
@@ -191,6 +192,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
     },
     select: { id: true },
   });
+  await emit(tx, 'invoice.issued', row.id, now);
   await tx.orderEvent.create({ data: { orderId, at: now, kind: 'invoiced', staffId, data: { number, kind } } });
   await audit(tx, { actorId: staffId, action: 'invoice.issued', entity: 'order', entityId: orderId, after: { number: invoiceNumber('invoice', number), kind, total: amounts.total } });
   return { ok: true, id: row.id, number };
@@ -210,7 +212,7 @@ export async function creditInvoiceTx(tx: TenantDb, orderId: string, reason: str
   if (!open) return null;
   const seller = SELLER.parse(open.seller);
   const number = await nextNumber(tx, 'credit_note');
-  await tx.invoice.create({
+  const note = await tx.invoice.create({
     data: {
       type: 'credit_note',
       kind: open.kind,
@@ -229,7 +231,9 @@ export async function creditInvoiceTx(tx: TenantDb, orderId: string, reason: str
       qr: zatcaQr({ sellerName: seller.nameAr, vatNumber: seller.vatNumber, issuedAt: now, total: open.total, vat: open.vat }),
       staffId,
     },
+    select: { id: true },
   });
+  await emit(tx, 'invoice.issued', note.id, now);
   await tx.orderEvent.create({ data: { orderId, at: now, kind: 'credited', staffId, data: { number, invoice: open.number } } });
   await audit(tx, {
     actorId: staffId,

@@ -1,10 +1,12 @@
 import 'server-only';
 import { notFound, redirect } from 'next/navigation';
 import { cache } from 'react';
+import type { ModuleName } from '@/domain/modules';
 import { canOpen, canTakeOnPhone, type Section } from '@/domain/roles';
 import { shopAccess, type ShopPlan } from '@/domain/subscription';
 import { confirmFirst } from './auth/confirm-first';
 import { currentSession, type CurrentSession } from './auth/session';
+import { moduleRunning } from './modules/gate';
 import type { Viewer } from './permissions';
 import { withTenant } from './tenant';
 
@@ -111,6 +113,17 @@ export async function requireViewer(): Promise<Viewer> {
 export async function requireTaker(): Promise<Viewer> {
   const viewer = await requireViewer();
   if (!canTakeOnPhone(viewer.role)) redirect('/');
+  return viewer;
+}
+
+/**
+ * Every page of a module starts here, beside its permission check (decision 386): while the module
+ * doesn't work in the shop (not built, not in its plan, or switched off) it gets a 404, as if the
+ * page didn't exist. The module's services check it again in their transaction (assertModule()).
+ */
+export async function requireModule(module: ModuleName): Promise<Viewer> {
+  const viewer = await requireViewer();
+  if (!(await withTenant(viewer.tenantId, (tx) => moduleRunning(tx, module)))) notFound();
   return viewer;
 }
 

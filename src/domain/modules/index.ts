@@ -1,0 +1,95 @@
+/**
+ * Khayt's business sections as modules (docs/modules-architecture.md, decisions 385 to 392). The
+ * base (customers, orders, the workshop, payments, invoices, the customer's page and messages)
+ * is always there and needs none of them, and none of them needs another. Pure rules:
+ * src/server/modules applies them. A module's own rules live in a folder beside this file,
+ * src/domain/modules/<its name>.
+ */
+import { shopAccess, type ShopPlan } from '../subscription';
+
+/** E-invoicing with ZATCA, stock, purchasing, accounts, people and pay, customers and marketing. */
+export const MODULES = ['einv', 'stock', 'buy', 'books', 'team', 'reach'] as const;
+export type ModuleName = (typeof MODULES)[number];
+
+export function isModule(value: unknown): value is ModuleName {
+  return typeof value === 'string' && (MODULES as readonly string[]).includes(value);
+}
+
+/** The modules in a kept list, in Khayt's order: a name this version doesn't know is left out. */
+export function modulesIn(names: readonly string[]): ModuleName[] {
+  return MODULES.filter((m) => names.includes(m));
+}
+
+/**
+ * The modules a shop's plan gives it: every one during its free days and in Khayt's demo shop, those
+ * it paid for while its paid time runs, none once it is locked.
+ */
+export function planModules(shop: ShopPlan, paid: readonly string[], now: Date): ModuleName[] {
+  const { state } = shopAccess(shop, now);
+  if (state === 'demo' || state === 'trial') return [...MODULES];
+  return state === 'paid' ? modulesIn(paid) : [];
+}
+
+/** A stretch of time the shop had a module switched on; `offAt` is null while it still is. */
+export interface OnPeriod {
+  onAt: Date;
+  offAt: Date | null;
+}
+
+export interface ModuleState {
+  /** It exists in this version of Khayt; otherwise nothing of it is shown */
+  built: boolean;
+  /** The plan gives it */
+  inPlan: boolean;
+  /** The shop switched it on */
+  on: boolean;
+  /** It works: all three */
+  running: boolean;
+}
+
+export function moduleState(built: boolean, inPlan: boolean, on: boolean): ModuleState {
+  return { built, inPlan, on, running: built && inPlan && on };
+}
+
+/* ------------------------------------------------------------------ Events */
+
+/**
+ * What the base says happened, and which row says the rest: events carry ids only.
+ * - order.taken, order.cancelled, order.handed_over: the order
+ * - piece.stage_done: the entry of the order's timeline (its piece, stage and worker); a stage done
+ *   again after rework isn't said twice
+ * - payment.recorded: the payment (a refund or a correction is one too, with its negative amount)
+ * - invoice.issued: the tax invoice or the credit note
+ */
+export const EVENT_KINDS = ['order.taken', 'order.cancelled', 'order.handed_over', 'piece.stage_done', 'payment.recorded', 'invoice.issued'] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
+
+export function isEventKind(value: unknown): value is EventKind {
+  return typeof value === 'string' && (EVENT_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * The events each module takes, and whether those from before it was switched on are kept for it.
+ * The accounts must have every riyal and the invoices must all be sent, so theirs wait. The stock
+ * asks for a count instead, and pay starts from the day it is on.
+ */
+export const TAKES: Record<ModuleName, { kinds: readonly EventKind[]; waits: boolean }> = {
+  einv: { kinds: ['invoice.issued'], waits: true },
+  stock: { kinds: ['order.taken', 'order.cancelled', 'piece.stage_done'], waits: false },
+  buy: { kinds: [], waits: false },
+  books: { kinds: ['payment.recorded'], waits: true },
+  team: { kinds: ['piece.stage_done'], waits: false },
+  reach: { kinds: [], waits: false },
+};
+
+export function takersOf(kind: EventKind): ModuleName[] {
+  return MODULES.filter((m) => TAKES[m].kinds.includes(kind));
+}
+
+/** Whether an event is the module's to take: it takes its kind, and it had been switched on then, or its events wait. */
+export function isFor(module: ModuleName, event: { kind: EventKind; at: Date }, periods: readonly OnPeriod[]): boolean {
+  const { kinds, waits } = TAKES[module];
+  if (!kinds.includes(event.kind)) return false;
+  const t = event.at.getTime();
+  return waits || periods.some((p) => t >= p.onAt.getTime() && (p.offAt === null || t < p.offAt.getTime()));
+}

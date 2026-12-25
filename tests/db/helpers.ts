@@ -174,6 +174,9 @@ export async function createShop(label: string): Promise<TestShop> {
       },
     });
     await tx.savedSend.create({ data: { kind: `payment:${order.id}`, key: randomUUID(), print: 'print', result: { ok: true, number: order.number, balance: 14_000 } } });
+    await tx.tenantModule.create({ data: { module: 'test' } });
+    const event = await tx.shopEvent.create({ data: { kind: 'order.taken', entityId: order.id } });
+    await tx.eventTake.create({ data: { eventId: event.id, module: 'test' } });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {

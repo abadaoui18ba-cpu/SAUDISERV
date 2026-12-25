@@ -14,9 +14,9 @@ import pg from 'pg';
  * foreign key's cascade, which runs as the owner. An order's timeline and its payments stay, and
  * so does every cash close.
  */
-const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'cash_closes', 'cash_close_payments', 'invoices', 'admin_notes', 'admin_events'];
-/** Tables the app may change but never delete from: an order is cancelled, never removed; Khayt's subscription settings are emptied, not removed; a plan is retired (decision 314). */
-const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items', 'subscription_settings', 'packs'];
+const APPEND_ONLY_TABLES = ['audit_logs', 'access_logs', 'measurement_sets', 'design_events', 'design_approvals', 'order_events', 'payments', 'cash_closes', 'cash_close_payments', 'invoices', 'admin_notes', 'admin_events', 'shop_events', 'event_takes'];
+/** Tables the app may change but never delete from: an order is cancelled, never removed; Khayt's subscription settings are emptied, not removed; a plan is retired (decision 314); a module's time switched on is closed (decision 387). */
+const NO_DELETE_TABLES = ['tenants', 'orders', 'order_items', 'subscription_settings', 'packs', 'tenant_modules'];
 /**
  * Reference data the app reads and never changes: the operator corrects it as the owner. And Khayt's
  * admins, whom `pnpm admin` adds as the owner: the app can never make anyone an admin.

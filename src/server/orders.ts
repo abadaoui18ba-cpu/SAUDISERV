@@ -52,6 +52,7 @@ import { isUuid } from './ids';
 import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type InvoiceSummary, type IssueResult } from './invoices';
 import { lockOrder } from './locks';
 import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
+import { emit } from './modules/events';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { latestSets, newerForOrder } from './remeasured';
@@ -652,9 +653,11 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput, send: Se
         data: piece.source === 'design' && piece.design ? { design: piece.design.number, version: piece.design.version } : Prisma.DbNull,
       },
     });
+    await emit(tx, 'order.taken', order.id, now);
     if (input.deposit) {
       const method = input.deposit.method as PaymentMethod;
-      await tx.payment.create({ data: { orderId: order.id, branchId: input.branchId, at: now, kind: 'deposit', method, amount: input.deposit.amount, staffId: viewer.staffId } });
+      const deposit = await tx.payment.create({ data: { orderId: order.id, branchId: input.branchId, at: now, kind: 'deposit', method, amount: input.deposit.amount, staffId: viewer.staffId }, select: { id: true } });
+      await emit(tx, 'payment.recorded', deposit.id, now);
       await tx.orderEvent.create({ data: { orderId: order.id, at: now, kind: 'deposit', staffId: viewer.staffId, data: { amount: input.deposit.amount, method } } });
       await audit(tx, { actorId: viewer.staffId, action: 'payment.created', entity: 'order', entityId: order.id, after: { number, kind: 'deposit', method, amount: input.deposit.amount } });
     }
@@ -1642,7 +1645,8 @@ export async function cancelOrder(viewer: Viewer, orderId: string, input: Cancel
     if (paid > 0) {
       const method = input.refund?.method;
       if (!isPaymentMethod(method)) return { ok: false, reason: 'method' };
-      await tx.payment.create({ data: { orderId: o.id, branchId: o.branchId, at: now, kind: 'refund', method, amount: -paid, staffId: viewer.staffId } });
+      const refund = await tx.payment.create({ data: { orderId: o.id, branchId: o.branchId, at: now, kind: 'refund', method, amount: -paid, staffId: viewer.staffId }, select: { id: true } });
+      await emit(tx, 'payment.recorded', refund.id, now);
       await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'refunded', staffId: viewer.staffId, data: { amount: paid, method } } });
       await audit(tx, { actorId: viewer.staffId, action: 'payment.refunded', entity: 'order', entityId: o.id, after: { number: o.number, kind: 'refund', method, amount: -paid } });
     }
@@ -1651,6 +1655,7 @@ export async function cancelOrder(viewer: Viewer, orderId: string, input: Cancel
     await tx.fitting.updateMany({ where: { orderId: o.id, status: 'booked' }, data: { status: 'cancelled' } });
     await stopOrderMessages(tx, o.id, null);
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'cancelled', staffId: viewer.staffId, note: reason } });
+    await emit(tx, 'order.cancelled', o.id, now);
     await audit(tx, { actorId: viewer.staffId, action: 'order.cancelled', entity: 'order', entityId: o.id, after: { number: o.number, reason } });
     return { ok: true, refunded: Math.max(0, paid), creditNote: credit?.number ?? null };
   });

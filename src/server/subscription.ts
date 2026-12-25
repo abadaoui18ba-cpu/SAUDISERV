@@ -1,5 +1,6 @@
 import 'server-only';
 import { cache } from 'react';
+import { modulesIn } from '@/domain/modules';
 import { byPrice, type Pack } from '@/domain/packs';
 import { NO_SETTINGS, type SubscriptionSettings } from '@/domain/subscription';
 import type { Pack as PackRow } from '@/generated/prisma/client';
@@ -51,6 +52,7 @@ export function packOf(row: PackRow): Pack {
       pointsOfSale: { month: row.extraPointOfSaleMonth, year: row.extraPointOfSaleYear },
       workshops: { month: row.extraWorkshopMonth, year: row.extraWorkshopYear },
     },
+    modules: modulesIn(row.modules),
     shown: row.shown,
     retired: row.retiredAt !== null,
   };

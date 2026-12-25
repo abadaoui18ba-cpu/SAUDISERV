@@ -2773,7 +2773,19 @@
       "mada": "by card (mada)",
       "bank_transfer": "by bank transfer"
     },
+    "modules": {
+      "einv": "E-invoicing",
+      "stock": "Stock",
+      "buy": "Purchasing",
+      "books": "Accounts",
+      "team": "People and pay",
+      "reach": "Customers and marketing"
+    },
     "entries": {
+      "module": {
+        "on": "{module} switched on",
+        "off": "{module} switched off"
+      },
       "payment": {
         "deposit": "Deposit of {amount} {method} on order {order}",
         "payment": "Payment of {amount} {method} on order {order}",

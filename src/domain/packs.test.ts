@@ -41,6 +41,7 @@ const pack = (over: Partial<Pack> = {}): Pack => ({
   extras: { pointsOfSale: { month: null, year: null }, workshops: { month: null, year: null } },
   shown: true,
   retired: false,
+  modules: [],
   ...over,
 });
 

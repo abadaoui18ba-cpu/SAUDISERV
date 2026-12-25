@@ -25,6 +25,7 @@ import { can, canManageShop, canOpen } from '@/domain/roles';
 import { audit } from './audit';
 import { isUuid } from './ids';
 import { lockOrder } from './locks';
+import { emit } from './modules/events';
 import { showrooms, type BranchOption } from './orders';
 import { orderMessage, refreshOrderMessages, stopOrderMessages } from './messages';
 import { saveOnce, type SavedBefore, type Send } from './once';
@@ -72,7 +73,8 @@ interface PayingOrder {
  */
 async function receive(tx: TenantDb, viewer: Viewer, order: PayingOrder, payment: { method: PaymentMethod; amount: number; at: Date }): Promise<void> {
   const { method, amount, at } = payment;
-  await tx.payment.create({ data: { orderId: order.id, branchId: order.branchId, at, kind: 'payment', method, amount, staffId: viewer.staffId } });
+  const { id } = await tx.payment.create({ data: { orderId: order.id, branchId: order.branchId, at, kind: 'payment', method, amount, staffId: viewer.staffId }, select: { id: true } });
+  await emit(tx, 'payment.recorded', id, at);
   await tx.orderEvent.create({ data: { orderId: order.id, at, kind: 'paid', staffId: viewer.staffId, data: { amount, method } } });
   await audit(tx, { actorId: viewer.staffId, action: 'payment.created', entity: 'order', entityId: order.id, after: { number: order.number, kind: 'payment', method, amount } });
 }
@@ -158,8 +160,12 @@ export async function correctPayment(viewer: Viewer, orderId: string, paymentId:
 
     // At the showroom whose drawer counted it, like the payment itself.
     const entry = { orderId: o.id, branchId: p.branchId, at: now, staffId: viewer.staffId };
-    await tx.payment.create({ data: { ...entry, kind: 'correction', method: p.method, amount: -p.amount, correctsId: p.id, note: reason } });
-    if (right) await tx.payment.create({ data: { ...entry, kind: p.kind, ...right } });
+    const back = await tx.payment.create({ data: { ...entry, kind: 'correction', method: p.method, amount: -p.amount, correctsId: p.id, note: reason }, select: { id: true } });
+    await emit(tx, 'payment.recorded', back.id, now);
+    if (right) {
+      const again = await tx.payment.create({ data: { ...entry, kind: p.kind, ...right }, select: { id: true } });
+      await emit(tx, 'payment.recorded', again.id, now);
+    }
     const from = { amount: p.amount, method: p.method };
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'payment_corrected', staffId: viewer.staffId, data: { from, ...(right ? { to: right } : {}) }, note: reason } });
     await audit(tx, {
@@ -244,6 +250,7 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
       await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'fitting_cancelled', staffId: viewer.staffId, data: { at: fitting.at.toISOString() } } });
     }
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'handed_over', staffId: viewer.staffId, data: { owed: settled.owed, delivery: o.delivery } } });
+    await emit(tx, 'order.handed_over', o.id, now);
     await audit(tx, {
       actorId: viewer.staffId,
       action: 'order.handed_over',

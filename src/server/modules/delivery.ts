@@ -1,0 +1,118 @@
+import 'server-only';
+import { isEventKind, isFor, isModule, MODULES, TAKES, takersOf, type ModuleName } from '@/domain/modules';
+import type { Prisma } from '@/generated/prisma/client';
+import { db } from '../db';
+import { withTenant } from '../tenant';
+import { moduleRunning } from './gate';
+import { PORTS, type Ports } from './registry';
+
+/*
+ * The worker's part of the events (decision 389): it hands each one to the modules that take it and
+ * work in the shop, once each. An event nobody took stays, so nothing is lost while a module is off
+ * or failing: it is handed over when the module is switched on, and looked for again every night.
+ */
+
+/** Events read at once when a module catches up. */
+const BATCH = 200;
+/** A module that fails on this many events stops its catching up until the next one. */
+const FAILURES_MAX = 20;
+
+/** Hands an event to one module, in one transaction with the module's own work. True when it took it now. */
+async function handTo(tenantId: string, module: ModuleName, eventId: string, now: Date, ports: Ports): Promise<boolean> {
+  const take = ports[module]?.take;
+  if (!take) return false;
+  return withTenant(tenantId, async (tx) => {
+    if (!(await moduleRunning(tx, module, now, ports))) return false;
+    const event = await tx.shopEvent.findUnique({ where: { id: eventId }, select: { id: true, at: true, kind: true, entityId: true } });
+    if (!event || !isEventKind(event.kind)) return false;
+    const { kind } = event;
+    const periods = await tx.tenantModule.findMany({ where: { module }, select: { onAt: true, offAt: true } });
+    if (!isFor(module, { kind, at: event.at }, periods)) return false;
+    // Noted first: a second job of the same event waits here, then finds it taken (or, if this one
+    // fails, takes it itself).
+    const { count } = await tx.eventTake.createMany({ data: { eventId, module }, skipDuplicates: true });
+    if (!count) return false;
+    await take(tx, { ...event, kind });
+    return true;
+  });
+}
+
+/**
+ * Hands an event to every module that takes it. One that fails doesn't stop the others; the queue
+ * then runs the job again, and those that took it are left alone. Returns the modules that took it now.
+ */
+export async function deliverEvent(tenantId: string, eventId: string, now: Date = new Date(), ports: Ports = PORTS): Promise<ModuleName[]> {
+  const kind = await withTenant(tenantId, async (tx) => (await tx.shopEvent.findUnique({ where: { id: eventId }, select: { kind: true } }))?.kind);
+  if (!isEventKind(kind)) return [];
+  const took: ModuleName[] = [];
+  const failures: unknown[] = [];
+  for (const name of takersOf(kind)) {
+    if (!ports[name]) continue;
+    try {
+      if (await handTo(tenantId, name, eventId, now, ports)) took.push(name);
+    } catch (err) {
+      failures.push(err);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, `Event ${eventId}: ${failures.length} module(s) failed`);
+  return took;
+}
+
+/** Hands a module every event of the shop that waits for it, the oldest first. */
+export async function catchUp(tenantId: string, name: string, now: Date = new Date(), ports: Ports = PORTS): Promise<{ taken: number; failed: number }> {
+  if (!isModule(name) || !ports[name]?.take) return { taken: 0, failed: 0 };
+  const { kinds, waits } = TAKES[name];
+  const failed: string[] = [];
+  let taken = 0;
+  while (kinds.length) {
+    const ids = await withTenant(tenantId, async (tx) => {
+      if (!(await moduleRunning(tx, name, now, ports))) return [];
+      const periods = await tx.tenantModule.findMany({ where: { module: name }, select: { onAt: true, offAt: true } });
+      const during: Prisma.ShopEventWhereInput[] = periods.map((p) => ({ at: { gte: p.onAt, ...(p.offAt ? { lt: p.offAt } : {}) } }));
+      const events = await tx.shopEvent.findMany({
+        where: { kind: { in: [...kinds] }, takes: { none: { module: name } }, id: { notIn: failed }, ...(waits ? {} : { OR: during }) },
+        orderBy: [{ at: 'asc' }, { id: 'asc' }],
+        take: BATCH,
+        select: { id: true },
+      });
+      return events.map((e) => e.id);
+    });
+    if (!ids.length) break;
+    const before = taken + failed.length;
+    for (const id of ids) {
+      try {
+        if (await handTo(tenantId, name, id, now, ports)) taken += 1;
+      } catch (err) {
+        console.error('[modules]', name, 'failed on event', id, err);
+        failed.push(id);
+        if (failed.length >= FAILURES_MAX) return { taken, failed: failed.length };
+      }
+    }
+    // Nothing moved: another job is taking them, or the module was switched off meanwhile.
+    if (taken + failed.length === before) break;
+  }
+  return { taken, failed: failed.length };
+}
+
+/** Every night, in every shop: what a job that was lost, or that failed too often, left behind (also after a restore, whose backup holds no jobs). */
+export async function catchUpAll(now: Date = new Date(), ports: Ports = PORTS): Promise<{ taken: number; failed: number }> {
+  const total = { taken: 0, failed: 0 };
+  const built = MODULES.filter((m) => ports[m]);
+  if (!built.length) return total;
+  // The app role sees one shop at a time: this function gives the shops' ids (migration "retention").
+  const shops = await db().$queryRaw<{ id: string }[]>`SELECT app_shop_ids() AS id`;
+  for (const { id } of shops) {
+    for (const name of built) {
+      try {
+        const run = await catchUp(id, name, now, ports);
+        total.taken += run.taken;
+        total.failed += run.failed;
+      } catch (err) {
+        // One shop's trouble doesn't keep the others waiting.
+        console.error('[modules]', name, 'could not catch up in shop', id, err);
+        total.failed += 1;
+      }
+    }
+  }
+  return total;
+}

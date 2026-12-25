@@ -2,6 +2,7 @@ import type { ActivityEntry, ActivityNames, ShopName } from '@/domain/activity';
 import { riyadhDay } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
 import { MEASURES } from '@/domain/measurements';
+import { isModule } from '@/domain/modules';
 import { orderNumber } from '@/domain/order';
 import { isolate, localName } from '@/i18n/text';
 
@@ -377,6 +378,11 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     case 'shop.plan_changed': {
       const plan = str(after.plan);
       return done(t('entries.shop.planChanged', { plan: isolate(plan ? local({ nameAr: plan, nameEn: str(after.planEn) }) : '—') }), '/settings/shop');
+    }
+    case 'module.on':
+    case 'module.off': {
+      const name = isModule(after.module) ? t(`modules.${after.module}`) : '—';
+      return done(t(entry.action === 'module.on' ? 'entries.module.on' : 'entries.module.off', { module: isolate(name) }), null);
     }
     case 'branch.created':
     case 'branch.updated': {

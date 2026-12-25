@@ -36,6 +36,24 @@ export interface MessageJob {
   messageId: string;
 }
 
+/** Something that happened, to hand to the modules that take it (src/server/modules/delivery.ts): one job for each event that a module switched on takes. */
+export const EVENT_QUEUE = 'modules.event';
+/** Everything that waits for a module, when it is switched on. */
+export const CATCH_UP_QUEUE = 'modules.catch-up';
+/** A job that failed every time is looked for again at night (catchUpAll). */
+export const EVENT_QUEUE_OPTIONS = { notify: true, retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 60 } as const;
+export const CATCH_UP_QUEUE_OPTIONS = { notify: true, retryLimit: 2, retryDelay: 60, expireInSeconds: 3600 } as const;
+
+export interface EventJob {
+  tenantId: string;
+  eventId: string;
+}
+
+export interface CatchUpJob {
+  tenantId: string;
+  module: string;
+}
+
 const globalForQueue = globalThis as typeof globalThis & { __khaytJobQueue?: Promise<PgBoss> };
 
 /**
@@ -63,6 +81,8 @@ async function startSender(): Promise<PgBoss> {
   boss.on('error', (err) => console.error('[queue] error', err));
   await boss.start();
   await boss.createQueue(MESSAGE_QUEUE, MESSAGE_QUEUE_OPTIONS);
+  await boss.createQueue(EVENT_QUEUE, EVENT_QUEUE_OPTIONS);
+  await boss.createQueue(CATCH_UP_QUEUE, CATCH_UP_QUEUE_OPTIONS);
   return boss;
 }
 

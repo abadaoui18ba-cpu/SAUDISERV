@@ -42,6 +42,9 @@ export const TENANT_MODELS = [
   'OrderLink',
   'OutboundMessage',
   'SavedSend',
+  'TenantModule',
+  'ShopEvent',
+  'EventTake',
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**

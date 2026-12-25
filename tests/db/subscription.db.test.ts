@@ -23,11 +23,13 @@ import { listMemberships } from '@/server/auth/memberships';
 import { saveBranch } from '@/server/branches';
 import { db } from '@/server/db';
 import { planUse } from '@/server/limits';
+import { switchModule } from '@/server/modules/gate';
+import { PORTS } from '@/server/modules/registry';
 import { dispatchMessage } from '@/server/sending';
 import { listPacks, packById, subscriptionSettings } from '@/server/subscription';
 import { saveStaff } from '@/server/team';
 import { withTenant } from '@/server/tenant';
-import { currentSeat, getViewer } from '@/server/viewer';
+import { currentSeat, getViewer, requireModule } from '@/server/viewer';
 import { createDevice, deviceByToken, unlockWorker } from '@/server/workshop';
 import { asAppRole, asOwner, createShop, dropShops, type TestShop } from './helpers';
 import { testPeople, type EmailAccount } from './people';
@@ -273,6 +275,34 @@ describe('a locked shop', () => {
 });
 
 describe('a payment Khayt’s team confirms', () => {
+  it('gives the shop the modules of its plan, and a module’s pages open only while it works', async () => {
+    const admin = await newAdmin();
+    const owner = await confirmedPerson();
+    const shopId = await newShop(owner, 'محل بأقسام');
+    const viewer = await viewerOf(owner, shopId);
+    await signedInBrowser(owner.userId, shopId);
+    const pack = await newPack(admin, {});
+    await db().pack.update({ where: { id: pack }, data: { modules: ['stock', 'later'] } });
+    // Saving the plan's form leaves its modules as they are.
+    const { id: _id, retired: _retired, modules: _modules, ...form } = (await packById(pack))!;
+    expect(await savePack(admin, pack, form)).toMatchObject({ ok: true });
+    expect(await confirmPayment(admin, shopId, 'month', { packId: pack, numbers: {} }, '')).toMatchObject({ ok: true });
+    expect(await withTenant(shopId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: shopId }, select: { packModules: true } }))).toEqual({ packModules: ['stock'] });
+
+    // Not built: not found, whatever the plan says.
+    await expect(requireModule('stock')).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
+    PORTS.stock = {};
+    try {
+      await expect(requireModule('stock')).rejects.toThrow('404');
+      expect(await switchModule(viewer, 'stock', true)).toEqual({ ok: true });
+      expect(await requireModule('stock')).toMatchObject({ tenantId: shopId });
+      expect(await switchModule(viewer, 'stock', false)).toEqual({ ok: true });
+      await expect(requireModule('stock')).rejects.toThrow('404');
+    } finally {
+      delete PORTS.stock;
+    }
+  });
+
   it('opens a locked shop for a month from today on its plan, with the price and the transfer’s reference in Khayt’s record', async () => {
     const admin = await newAdmin();
     const owner = await signUp();

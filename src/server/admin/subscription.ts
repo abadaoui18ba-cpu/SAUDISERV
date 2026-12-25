@@ -117,10 +117,11 @@ const packColumns = (pack: Pack, limits: PackLimits) => ({
   packWorkshops: limits.workshops,
   packTeam: limits.team,
   packTablets: limits.tablets,
+  packModules: [...pack.modules],
 });
 
 /** The plan as Khayt's record keeps it: its name then, and the numbers given. */
-const planDetails = (pack: Pack, limits: PackLimits) => ({ id: pack.id, nameAr: pack.nameAr, nameEn: pack.nameEn, limits });
+const planDetails = (pack: Pack, limits: PackLimits) => ({ id: pack.id, nameAr: pack.nameAr, nameEn: pack.nameEn, limits, modules: pack.modules });
 
 /**
  * A payment Khayt's team confirmed (decision 315): the shop is on the plan chosen, with the
@@ -204,7 +205,7 @@ export async function changePlan(
     if (used) return used;
     const before = await tx.tenant.findUniqueOrThrow({
       where: { id: shopId },
-      select: { packId: true, packPointsOfSale: true, packWorkshops: true, packTeam: true, packTablets: true },
+      select: { packId: true, packPointsOfSale: true, packWorkshops: true, packTeam: true, packTablets: true, packModules: true },
     });
     await tx.tenant.update({ where: { id: shopId }, data: packColumns(pack, limits) });
     const was = await packNamesIn(tx, before.packId);
@@ -226,6 +227,7 @@ export async function changePlan(
           nameAr: was?.nameAr ?? null,
           nameEn: was?.nameEn ?? null,
           limits: { pointsOfSale: before.packPointsOfSale, workshops: before.packWorkshops, team: before.packTeam, tablets: before.packTablets },
+          modules: before.packModules,
         },
         plan: planDetails(pack, limits),
       },

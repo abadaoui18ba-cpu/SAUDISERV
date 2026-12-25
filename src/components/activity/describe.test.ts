@@ -165,6 +165,8 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'shop.subscribed': entry('shop.subscribed', 'tenant', IDS.tenant, { until: '2027-01-24T16:57:00.000Z', plan: 'الاحترافية', planEn: 'Pro' }, undefined, null),
   'shop.plan_changed': entry('shop.plan_changed', 'tenant', IDS.tenant, { plan: 'المؤسسات', planEn: null }, { plan: 'الاحترافية', planEn: 'Pro' }, null),
   'shop.trial_extended': entry('shop.trial_extended', 'tenant', IDS.tenant, { until: '2026-12-31T22:30:00.000Z' }, undefined, null),
+  'module.on': entry('module.on', 'tenant', IDS.tenant, { module: 'stock' }),
+  'module.off': entry('module.off', 'tenant', IDS.tenant, { module: 'books' }),
   'branch.created': entry('branch.created', 'branch', IDS.branch, { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: null, address: null, active: true }),
   'branch.updated': entry(
     'branch.updated',
@@ -368,6 +370,11 @@ describe('the team and the shop', () => {
     expect(ar('shop.plan_changed').title).toBe('تغيّرت الباقة إلى المؤسسات');
     expect(en('shop.trial_extended').title).toBe('Free days added: open until Fri 1 Jan');
     expect(ar('shop.trial_extended').title).toContain('أُضيفت أيام مجانية: المحل مفتوح حتى');
+  });
+
+  it('names the module the owner switched on or off', () => {
+    expect(en('module.on')).toMatchObject({ title: 'Stock switched on', href: null });
+    expect(ar('module.off').title).toBe('إيقاف قسم المحاسبة');
   });
 
   it('names rules, times, messages and offers', () => {

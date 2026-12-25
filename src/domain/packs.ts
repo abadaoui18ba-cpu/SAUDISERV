@@ -4,6 +4,7 @@
  * its paid time runs. Pure rules: src/server/subscription.ts, src/server/admin/subscription.ts and
  * the branch, team and tablet services apply them.
  */
+import type { ModuleName } from './modules';
 import { toLatinDigits } from './phone';
 import { PERIODS, planPriceOf, shopAccess, type Period, type ShopPlan } from './subscription';
 
@@ -48,6 +49,8 @@ export interface Pack {
   limits: PackLimits;
   /** The price of each extra point of sale and workshop; both empty: none sold */
   extras: Record<ExtraItem, PeriodPrices>;
+  /** The modules it gives (src/domain/modules) */
+  modules: readonly ModuleName[];
   /** On the shops' subscription page; otherwise for Khayt's team to give */
   shown: boolean;
   /** No longer shown nor given (decision 314) */
@@ -250,7 +253,7 @@ export function extraField(item: ExtraItem, period: Period): PackField {
 export type PackProblem = 'empty' | 'tooLong' | 'price' | 'number' | 'extraWithoutNumber';
 
 /** A plan as the form gives it, before it is kept. */
-export type PackInput = Omit<Pack, 'id' | 'retired'>;
+export type PackInput = Omit<Pack, 'id' | 'retired' | 'modules'>;
 
 export type PackCheck = { ok: true; pack: PackInput } | { ok: false; problems: Partial<Record<PackField, { problem: PackProblem; min?: number; max?: number }>> };
 

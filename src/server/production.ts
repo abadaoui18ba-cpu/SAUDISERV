@@ -37,6 +37,7 @@ import {
 import { canOpen, type Role } from '@/domain/roles';
 import { isUuid } from './ids';
 import { orderMessage, stopOrderMessages } from './messages';
+import { emit } from './modules/events';
 import { latestSets } from './remeasured';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError } from './permissions';
@@ -714,9 +715,12 @@ export async function advancePiece(actor: ProductionActor, itemId: string, from:
     const worker = isWorkStage(from) ? (piece.assignees[from] ?? null) : null;
     const before = isWorkStage(from) ? await tx.orderEvent.count({ where: { itemId, kind: { in: ['stage_done', 'stage_redone'] }, stage: from } }) : 0;
     await tx.orderItem.update({ where: { id: itemId }, data: { stage: to, problem: null } });
-    await tx.orderEvent.create({
-      data: { orderId: row.orderId, itemId, kind: before > 0 ? 'stage_redone' : 'stage_done', stage: from, workerId: worker, staffId: actor.staffId, data: { to } },
+    const now = new Date();
+    const entry = await tx.orderEvent.create({
+      data: { orderId: row.orderId, itemId, at: now, kind: before > 0 ? 'stage_redone' : 'stage_done', stage: from, workerId: worker, staffId: actor.staffId, data: { to } },
+      select: { id: true },
     });
+    if (before === 0 && isWorkStage(from)) await emit(tx, 'piece.stage_done', entry.id, now);
     await syncOrderStage(tx, actor, row.orderId);
     return { ...done(row, to), counted: before === 0 && worker !== null && worker === actor.staffId ? row.quantity : 0 };
   });

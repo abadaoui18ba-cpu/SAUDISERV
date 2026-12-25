@@ -2773,7 +2773,19 @@
       "mada": "ببطاقة مدى",
       "bank_transfer": "بتحويل بنكي"
     },
+    "modules": {
+      "einv": "الفوترة الإلكترونية",
+      "stock": "المخزون",
+      "buy": "المشتريات",
+      "books": "المحاسبة",
+      "team": "الموظفون والرواتب",
+      "reach": "العملاء والتسويق"
+    },
     "entries": {
+      "module": {
+        "on": "تشغيل قسم {module}",
+        "off": "إيقاف قسم {module}"
+      },
       "payment": {
         "deposit": "عربون {amount} {method} على الطلب {order}",
         "payment": "دفعة {amount} {method} على الطلب {order}",
