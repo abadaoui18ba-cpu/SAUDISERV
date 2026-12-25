@@ -1,7 +1,7 @@
 import 'server-only';
 import { stockTabs, seesCosts } from '@/domain/modules/stock/access';
 import { isWaste, type StudioCloth } from '@/domain/modules/stock/cloth';
-import { gapsOf, PACE_DAYS, paceOf, weeksLeft, type Pace } from '@/domain/modules/stock/pace';
+import { daysKnown, PACE_DAYS, paceOf, weeksLeft, type Pace } from '@/domain/modules/stock/pace';
 import { smallestCm } from '@/domain/modules/stock/need';
 import type { Prisma } from '@/generated/prisma/client';
 import { isUuid } from '../../ids';
@@ -9,14 +9,14 @@ import { PermissionError, type Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
 import { assertModule } from '../gate';
 import { assertKeepsStock } from './access';
-import { loadPieces, loadShelf, type Piece } from './shelf';
+import { loadShelf } from './shelf';
 
-/*
- * What the movements say (decisions 412 and 417): the log, how fast each cloth goes, the offcuts and the
- * waste, and what was cut without anybody saying from which roll.
- */
+/* What the movements say (decision 417): the log, how fast each cloth goes, the offcuts and the waste. */
 
 const DAY_MS = 86_400_000;
+
+/** What moved from then on: a cut by the day it was cut, whenever it was told. */
+export const since = (from: Date): Prisma.StockMoveWhereInput => ({ OR: [{ cutAt: { gte: from } }, { cutAt: null, at: { gte: from } }] });
 
 /* ---------- the pace ---------- */
 
@@ -26,22 +26,26 @@ export interface ClothPace {
   lastCut: Map<string, Date>;
   /** When its first roll came in */
   first: Map<string, Date>;
-  /** How many days of the time asked for the shop has a record of */
+  /** How many of the days looked back on there is a record of: of the shop's stock, and of each cloth, whose pace is by its own */
   days: number;
+  daysOf: Map<string, number>;
 }
 
-export async function paceSince(tx: TenantDb, from: Date, now: Date): Promise<ClothPace> {
+/** The last eight weeks of the shop's cuts, cloth by cloth. */
+export async function paceNow(tx: TenantDb, now: Date): Promise<ClothPace> {
+  const from = new Date(now.getTime() - PACE_DAYS * DAY_MS);
   const rows = await tx.$queryRaw<{ clothId: string; cut: number; last: Date | null; first: Date }[]>`
-    SELECT r.cloth_id AS "clothId", GREATEST(0, COALESCE(-sum(m.cm) FILTER (WHERE m.kind IN ('cut', 'back') AND m.at >= ${from}), 0))::int AS cut,
-           max(m.at) FILTER (WHERE m.kind = 'cut') AS last, min(m.at) AS first
+    SELECT r.cloth_id AS "clothId", GREATEST(0, COALESCE(-sum(m.cm) FILTER (WHERE m.kind IN ('cut', 'back') AND COALESCE(m.cut_at, m.at) >= ${from}), 0))::int AS cut,
+           max(COALESCE(m.cut_at, m.at)) FILTER (WHERE m.kind = 'cut') AS last, min(m.at) AS first
       FROM stock_moves m JOIN stock_rolls r ON r.tenant_id = m.tenant_id AND r.id = m.roll_id
      GROUP BY r.cloth_id`;
-  const start = rows.length ? Math.max(from.getTime(), Math.min(...rows.map((r) => r.first.getTime()))) : now.getTime();
+  const daysOf = new Map(rows.map((r) => [r.clothId, daysKnown(r.first, now)]));
   return {
     cutCm: new Map(rows.map((r) => [r.clothId, r.cut])),
     lastCut: new Map(rows.flatMap((r) => (r.last ? [[r.clothId, r.last]] : []))),
     first: new Map(rows.map((r) => [r.clothId, r.first])),
-    days: Math.floor((now.getTime() - start) / DAY_MS),
+    days: Math.max(0, ...daysOf.values()),
+    daysOf,
   };
 }
 
@@ -68,7 +72,7 @@ export async function paceList(viewer: Viewer, now: Date = new Date()): Promise<
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'stock', now);
     const shelf = await loadShelf(tx);
-    const pace = await paceSince(tx, new Date(now.getTime() - PACE_DAYS * DAY_MS), now);
+    const pace = await paceNow(tx, now);
     const all = [...pace.cutCm.values()].reduce((sum, cm) => sum + cm, 0);
     const rows = shelf.cloths.filter((c) => c.rolls.length).map((c): PaceRow => {
       const cutCm = pace.cutCm.get(c.id) ?? 0;
@@ -78,7 +82,7 @@ export async function paceList(viewer: Viewer, now: Date = new Date()): Promise<
       const priced = c.rolls.filter((r) => r.price !== null);
       return {
         id: c.id, nameAr: c.nameAr, nameEn: c.nameEn, studio: c.studio, leftCm: c.standing.leftCm, cutCm, share, lastCut: last, idleDays,
-        weeks: weeksLeft(c.standing.freeCm, cutCm, pace.days), pace: paceOf(idleDays, share, last !== null),
+        weeks: weeksLeft(c.standing.freeCm, cutCm, pace.daysOf.get(c.id) ?? 0), pace: paceOf(idleDays, share, last !== null),
         worth: priced.reduce((sum, r) => sum + Math.round(((r.price ?? 0) * r.cm) / r.lengthCm), 0), unpriced: c.rolls.length - priced.length,
       };
     });
@@ -125,8 +129,8 @@ export async function offcuts(viewer: Viewer, now: Date = new Date()): Promise<O
       goodFor: garments.flatMap((g) => { const need = shelf.needs.get(g.id); return need && smallestCm(need) <= r.cm ? [{ nameAr: g.nameAr, nameEn: g.nameEn }] : []; }),
       worth: costs && r.price !== null ? Math.round((r.price * r.cm) / r.lengthCm) : null,
     })));
-    const since = new Date(now.getTime() - WASTE_DAYS * DAY_MS);
-    const moves = await tx.stockMove.groupBy({ by: ['kind', 'reason'], where: { at: { gte: since }, kind: { in: ['cut', 'back', 'off'] } }, _sum: { cm: true } });
+    const from = new Date(now.getTime() - WASTE_DAYS * DAY_MS);
+    const moves = await tx.stockMove.groupBy({ by: ['kind', 'reason'], where: { ...since(from), kind: { in: ['cut', 'back', 'off'] } }, _sum: { cm: true } });
     const sum = (rowsOf: typeof moves) => rowsOf.reduce((total, m) => total - (m._sum.cm ?? 0), 0);
     return {
       rows: rows.sort((a, b) => b.cm - a.cm), measured: thobe !== null,
@@ -187,46 +191,4 @@ export async function stockLog(viewer: Viewer, of: 'cloth' | 'supplies', before:
     const page = entries.slice(0, LOG_PAGE);
     return { entries: page, more: entries.length > LOG_PAGE ? (page.at(-1)?.id ?? null) : null };
   });
-}
-
-/* ---------- cut, and nobody said from which roll ---------- */
-
-/** An order that was cut without its roll being said (decisions 411 and 412). */
-export interface Unsaid {
-  piece: Piece;
-  at: Date;
-  /** missed: the stock was switched off then; unsaid: Khayt couldn't tell from which roll */
-  why: 'unsaid' | 'missed';
-}
-
-/**
- * The orders cut without a roll, which no count has set right since: a count of the cloth measures what
- * is left after them. Of one whose cloth isn't known either, every cloth has to be counted.
- */
-export async function unsaidCuts(tx: TenantDb): Promise<Unsaid[]> {
-  const gaps = gapsOf(await tx.tenantModule.findMany({ where: { module: 'stock' }, select: { onAt: true, offAt: true } }));
-  const past: Prisma.OrderItemWhereInput = { stage: { notIn: ['new', 'cut'] }, order: { cancelledAt: null } };
-  const flagged = await tx.stockItem.findMany({ where: { unsaid: true, cutAt: null, item: { is: past } }, select: { itemId: true } });
-  const cuts = await tx.orderEvent.findMany({
-    where: {
-      kind: { in: ['stage_done', 'stage_redone'] }, stage: 'cut', item: { is: past },
-      OR: [{ itemId: { in: flagged.map((f) => f.itemId) } }, ...gaps.map((g) => ({ kind: 'stage_done' as const, at: { gte: g.from, lt: g.to } }))],
-    },
-    orderBy: { at: 'asc' },
-    select: { itemId: true, at: true },
-  });
-  const at = new Map(cuts.flatMap((c) => (c.itemId ? [[c.itemId, c.at] as const] : [])));
-  if (!at.size) return [];
-  const pieces = await loadPieces(tx, { id: { in: [...at.keys()] } });
-  const cloths = await tx.stockCloth.findMany({ where: { OR: [{ active: true }, { rolls: { some: { leftCm: { gt: 0 } } } }] }, select: { id: true, countedAt: true } });
-  const saidIds = new Set(flagged.map((f) => f.itemId));
-  return pieces.flatMap((piece): Unsaid[] => {
-    const cutAt = at.get(piece.itemId);
-    const { source } = piece;
-    if (!cutAt || piece.row?.cutAt || piece.pieceCm === null || source.kind === 'own' || source.kind === 'none') return [];
-    const counted = (c: { countedAt: Date | null }) => c.countedAt !== null && c.countedAt >= cutAt;
-    const its = source.kind === 'cloth' ? cloths.filter((c) => c.id === source.clothId) : cloths;
-    if (its.length && its.every(counted)) return [];
-    return [{ piece, at: cutAt, why: saidIds.has(piece.itemId) ? 'unsaid' : 'missed' }];
-  }).sort((a, b) => a.at.getTime() - b.at.getTime());
 }

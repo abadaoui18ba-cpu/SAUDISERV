@@ -1,9 +1,10 @@
 import 'server-only';
 import { parseMetres, PIECE_MAX_CM, ROLL_MAX_CM } from '@/domain/modules/stock/amounts';
 import { matchesOf, sourceOf } from '@/domain/modules/stock/cloth';
+import { measuredSince } from '@/domain/modules/stock/counted';
 import { pieceCm } from '@/domain/modules/stock/need';
 import { makes, makesInOneLot } from '@/domain/modules/stock/plan';
-import { writeSaid } from '@/domain/modules/stock/said';
+import { writeSaid, type FromRoll } from '@/domain/modules/stock/said';
 import { OWN_CLOTH_MAX } from '@/domain/order';
 import { audit } from '../../audit';
 import { isUuid } from '../../ids';
@@ -13,7 +14,8 @@ import { assertModule } from '../gate';
 import type { ClothChoice, ClothOffer, ClothProblem, ClothRead, PieceCloth, PieceKept, PieceToCut } from '../registry';
 import { assertChoosesCloth } from './access';
 import { cutsOf, heldPiece, saveItem, type CutRoll } from './cuts';
-import { loadPieces, loadShelf, waits, type Piece, type Shelf, type ShelfCloth } from './shelf';
+import { loadPieces, loadShelf, uncut, waits, type Piece, type Shelf, type ShelfCloth } from './shelf';
+import { cutTimes, unsaidCuts } from './unsaid';
 
 /*
  * What an order is made from (decisions 408 and 413): chosen as it is taken, changed until it is cut;
@@ -81,31 +83,39 @@ export async function readCloth(tx: TenantDb, piece: PieceToCut, choice: ClothCh
 
 export type ClothState = PieceCloth['state'];
 
-function stateOf(piece: Piece, plan: { missing: number } | undefined, cut: readonly CutRoll[]): ClothState | null {
+/** `unsaid`: somebody has to say from which roll it was cut. */
+function stateOf(piece: Piece, plan: { missing: number } | undefined, cut: readonly CutRoll[], unsaid: boolean): ClothState | null {
   if (piece.source.kind === 'own' || piece.source.kind === 'none') return piece.source.kind;
+  if (unsaid) return 'unsaid';
   if (cut.length) return 'cut';
-  // Cut before the stock could follow it, or set right since by a count: there is nothing to say.
-  if (!waits(piece)) return piece.row?.unsaid && !piece.cancelled ? 'unsaid' : null;
-  if (piece.source.kind === 'ask') return piece.pieceCm === null ? null : 'ask';
   if (piece.pieceCm === null) return null;
-  return plan?.missing ? 'short' : 'held';
+  if (waits(piece)) return piece.source.kind === 'ask' ? 'ask' : plan?.missing ? 'short' : 'held';
+  // With the cutter again, for more cloth. Any other was cut before the stock could follow it, or a count has it: there is nothing to say.
+  return piece.again && piece.stage === 'cut' && !piece.cancelled ? 'cut' : null;
+}
+
+/** Those of these pieces whose roll somebody has to say, with when they were cut. */
+async function unsaidOf(tx: TenantDb, pieces: readonly Piece[]): Promise<Map<string, Date>> {
+  const asked = await unsaidCuts(tx, pieces.filter((p) => !uncut(p) && !p.row?.cutAt).map((p) => p.itemId));
+  return new Map(asked.map((u) => [u.piece.itemId, u.at]));
 }
 
 const lotsOf = (rolls: readonly { number: number; lot: string | null }[]): number => new Set(rolls.map((r) => r.lot ?? `roll ${r.number}`)).size;
 
-function factsOf(piece: Piece, shelf: Pick<Shelf, 'cloths' | 'plans'>, cut: readonly CutRoll[]): PieceCloth | null {
+function factsOf(piece: Piece, shelf: Pick<Shelf, 'cloths' | 'plans'>, cut: readonly CutRoll[], unsaid: boolean): PieceCloth | null {
   const plan = shelf.plans.get(piece.itemId);
-  const state = stateOf(piece, plan, cut);
+  const state = stateOf(piece, plan, cut, unsaid);
   if (!state) return null;
   const clothId = cut[0]?.clothId ?? (piece.source.kind === 'cloth' ? piece.source.clothId : null);
   const cloth = shelf.cloths.find((c) => c.id === clothId) ?? null;
-  const rolls = (state === 'cut' ? cut : (plan?.cuts ?? [])).map((r) => ({ number: r.number, lot: r.lot, cm: r.cm }));
+  const wasCut = state === 'cut' || state === 'unsaid';
+  const rolls = (wasCut ? cut : (plan?.cuts ?? [])).map((r) => ({ number: r.number, lot: r.lot, cm: r.cm }));
   const rollsOf = (c: ShelfCloth) => c.rolls.map((r) => ({ number: r.number, lot: r.lot, cm: r.cm, nameAr: c.nameAr, nameEn: c.nameEn }));
   return {
     itemId: piece.itemId,
     state,
     cloth: cloth && { nameAr: cloth.nameAr, nameEn: cloth.nameEn },
-    cm: state === 'cut' ? cut.reduce((sum, r) => sum + r.cm, 0) : piece.pieceCm === null ? null : piece.pieceCm * piece.quantity,
+    cm: state === 'cut' ? cut.reduce((sum, r) => sum + r.cm, 0) || null : piece.pieceCm === null ? null : piece.pieceCm * piece.quantity,
     rolls,
     lots: lotsOf(rolls),
     missing: plan?.missing ?? 0,
@@ -123,8 +133,9 @@ export async function clothOf(tx: TenantDb, itemIds: readonly string[]): Promise
   if (!pieces.length) return new Map();
   const shelf = await loadShelf(tx);
   const cuts = await cutsOf(tx, itemIds);
+  const unsaid = await unsaidOf(tx, pieces);
   return new Map(pieces.flatMap((p) => {
-    const facts = factsOf(p, shelf, cuts.get(p.itemId) ?? []);
+    const facts = factsOf(p, shelf, cuts.get(p.itemId) ?? [], unsaid.has(p.itemId));
     return facts ? [[p.itemId, facts] as const] : [];
   }));
 }
@@ -153,13 +164,41 @@ export interface OrderPiece {
   open: boolean;
   /** Its cut was recorded before it left the cutter's table: it can be taken back */
   early: boolean;
+  /** Its first cut is recorded; when it isn't, what the facts name was cut for it later */
+  known: boolean;
+  /** It isn't recorded, and nobody has to say it any more (decision 428) */
+  settled: boolean;
+  /** The finished rolls it may have been cut from all the same: they were measured since */
+  finished: RollOn[];
+  /** What its rolls get back of its cut when that is put right: nothing of what was cut before their last measure */
+  gives: FromRoll[];
+}
+
+/** A roll that a cut may name, with its cloth. */
+export interface RollOn {
+  number: number;
+  lot: string | null;
+  cm: number;
+  clothId: string;
+  nameAr: string;
+  nameEn: string | null;
 }
 
 export interface OrderClothPage {
   pieces: OrderPiece[];
   /** The cloths it may be made from, and the rolls a cut may name */
   cloths: { id: string; nameAr: string; nameEn: string | null; freeCm: number }[];
-  rolls: { number: number; lot: string | null; cm: number; clothId: string; nameAr: string; nameEn: string | null }[];
+  rolls: RollOn[];
+}
+
+/** The rolls with nothing left that were measured since the first of these cuts: one of them may be where it was cut from, though no movement says so. */
+async function finishedSince(tx: TenantDb, cutAt: readonly Date[]): Promise<(RollOn & { countedAt: Date | null })[]> {
+  if (!cutAt.length) return [];
+  const rolls = await tx.stockRoll.findMany({
+    where: { leftCm: 0, countedAt: { gte: new Date(Math.min(...cutAt.map((d) => d.getTime()))) } }, orderBy: { number: 'asc' },
+    select: { number: true, lot: true, clothId: true, countedAt: true, cloth: { select: { nameAr: true, nameEn: true } } },
+  });
+  return rolls.map(({ cloth, ...r }) => ({ ...r, ...cloth, cm: 0 }));
 }
 
 /** An order in the stock, by its number; null when it isn't one, or takes no cloth. */
@@ -171,14 +210,25 @@ export async function orderClothPage(viewer: Viewer, number: number): Promise<Or
     if (!pieces.length) return null;
     const shelf = await loadShelf(tx);
     const cuts = await cutsOf(tx, pieces.map((p) => p.itemId));
+    const unsaid = await unsaidOf(tx, pieces);
+    const times = await cutTimes(tx, pieces.filter((p) => !uncut(p)).map((p) => p.itemId));
+    const cutAtOf = (p: Piece): Date | null => p.row?.cutAt ?? times.get(p.itemId) ?? null;
+    const finished = await finishedSince(tx, pieces.flatMap((p) => cutAtOf(p) ?? []));
+    const measured = await tx.stockRoll.findMany({ where: { id: { in: [...cuts.values()].flat().map((r) => r.rollId) } }, select: { id: true, countedAt: true } });
+    const gives = ({ number, rollId, lengths }: CutRoll): FromRoll => {
+      const countedAt = measured.find((m) => m.id === rollId)?.countedAt ?? null;
+      return { number, cm: lengths.reduce((sum, l) => (measuredSince(countedAt, l.cutAt) ? sum : sum + l.cm), 0) };
+    };
     return {
       pieces: pieces.map((p): OrderPiece => {
         const cut = cuts.get(p.itemId) ?? [];
-        const early = !!p.row?.cutAt && (p.cancelled || p.stage === 'new' || p.stage === 'cut');
+        const cutAt = cutAtOf(p);
         return {
           itemId: p.itemId, number: p.number, nameAr: p.nameAr, nameEn: p.nameEn, who: p.who, quantity: p.quantity, promisedOn: p.promisedOn, cancelled: p.cancelled,
-          facts: factsOf(p, shelf, cut), pieceCm: p.pieceCm, ownPieceCm: p.row?.pieceCm ?? null, usualCm: p.usualCm,
-          clothId: cut[0]?.clothId ?? (p.source.kind === 'cloth' ? p.source.clothId : null), open: waits(p), early: early && cut.length > 0,
+          facts: factsOf(p, shelf, cut, unsaid.has(p.itemId)), pieceCm: p.pieceCm, ownPieceCm: p.row?.pieceCm ?? null, usualCm: p.usualCm,
+          clothId: cut[0]?.clothId ?? (p.source.kind === 'cloth' ? p.source.clothId : null), open: waits(p), early: !!p.row?.cutAt && uncut(p) && cut.length > 0,
+          known: !!p.row?.cutAt, settled: !!p.row?.settledAt && !p.row.cutAt, gives: cut.map(gives),
+          finished: cutAt ? finished.filter((r) => measuredSince(r.countedAt, cutAt)).map(({ countedAt: _, ...r }) => r) : [],
         };
       }),
       cloths: shelf.cloths.filter((c) => c.active || pieces.some((p) => p.source.kind === 'cloth' && p.source.clothId === c.id)).map((c) => ({ id: c.id, nameAr: c.nameAr, nameEn: c.nameEn, freeCm: c.standing.freeCm })),
@@ -254,7 +304,7 @@ export async function ownCloths(viewer: Viewer): Promise<OwnCloth[]> {
     const list = pieces.flatMap((p): OwnCloth[] => {
       const r = p.row;
       if (!r?.ownWhat || r.ownCm === null || !r.ownAt) return [];
-      return [{ itemId: p.itemId, number: p.number, who: p.who, what: r.ownWhat, cm: r.ownCm, at: r.ownAt, cut: p.stage !== 'new' && p.stage !== 'cut', cancelled: p.cancelled, takesCm: p.pieceCm === null ? null : p.pieceCm * p.quantity, backCm: r.backCm, backAt: r.backAt }];
+      return [{ itemId: p.itemId, number: p.number, who: p.who, what: r.ownWhat, cm: r.ownCm, at: r.ownAt, cut: !uncut(p), cancelled: p.cancelled, takesCm: p.pieceCm === null ? null : p.pieceCm * p.quantity, backCm: r.backCm, backAt: r.backAt }];
     });
     return list.sort((a, b) => Number(a.backAt !== null) - Number(b.backAt !== null) || b.at.getTime() - a.at.getTime()).slice(0, 200);
   });
@@ -290,9 +340,10 @@ export async function keptAbout(tx: TenantDb, itemIds: readonly string[]): Promi
   return new Map(itemIds.flatMap((id) => {
     const row = rows.find((r) => r.itemId === id);
     const cut = cuts.get(id) ?? [];
-    if (!row && !cut.length) return [];
     const clothId = cut[0]?.clothId ?? row?.clothId;
     const own = row?.ownWhat && row.ownCm !== null && row.ownAt ? { what: row.ownWhat, metres: row.ownCm / 100, broughtAt: row.ownAt.toISOString(), givenBackMetres: row.backCm === null ? null : row.backCm / 100, givenBackAt: row.backAt?.toISOString() ?? null } : null;
+    // A row can hold no more than a note to ourselves, such as a cut that nobody has to say any more.
+    if (!clothId && !own) return [];
     return [[id, { cloth: cloths.find((c) => c.id === clothId)?.nameAr ?? null, cutMetres: cut.length ? cut.reduce((sum, r) => sum + r.cm, 0) / 100 : null, ownCloth: own }] as const];
   }));
 }

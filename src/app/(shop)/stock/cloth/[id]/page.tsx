@@ -58,7 +58,7 @@ export default async function ClothPage({ params, searchParams }: { params: Prom
                 <Icon name="edit" />
                 {t('cloth.edit')}
               </ButtonLink>
-              {c.rolls ? <ButtonLink href={`/stock/count/${c.id}`}>{t('cloth.count')}</ButtonLink> : null}
+              {c.counts ? <ButtonLink href={`/stock/count/${c.id}`}>{t('cloth.count')}</ButtonLink> : null}
               <ButtonLink href={`/stock/rolls/new?cloth=${c.id}`} variant="primary">
                 <Icon name="truck" />
                 {t('cloth.takeIn')}

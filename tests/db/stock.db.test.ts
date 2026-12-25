@@ -17,8 +17,8 @@ import { deliverEvent } from '@/server/modules/delivery';
 import { moduleAlerts, ModuleOffError, switchModule } from '@/server/modules/gate';
 import { PORTS, type ModulePort } from '@/server/modules/registry';
 import { changeRoll, clothList, clothPage, rollPage, saveCloth, takeRollsIn, writeOff, type ClothInput } from '@/server/modules/stock/cloths';
-import { countCloth, countList, countSupplies } from '@/server/modules/stock/counts';
-import { correctCut, cutMore, recordCut, takeCutBack } from '@/server/modules/stock/cuts';
+import { countCloth, countList, countPage, countSupplies } from '@/server/modules/stock/counts';
+import { correctCut, cutMore, letCutGo, recordCut, takeCutBack } from '@/server/modules/stock/cuts';
 import { cuttingDesk } from '@/server/modules/stock/desk';
 import { offcuts, paceList, stockLog } from '@/server/modules/stock/history';
 import { needList, saveNeeds } from '@/server/modules/stock/needs';
@@ -126,6 +126,15 @@ async function deliver(shop: Shop): Promise<void> {
   for (const e of events) await deliverEvent(shop.tenantId, e.id);
 }
 
+/** As if this order's cutting had been finished so many hours ago, and the worker hadn't come to it. */
+async function cutAgo(shop: Shop, o: Taken, hours: number): Promise<void> {
+  await asOwner(async (c) => {
+    await c.query("UPDATE tenant_modules SET on_at = on_at - interval '100 days' WHERE tenant_id = $1", [shop.tenantId]);
+    await c.query('UPDATE shop_events SET at = at - make_interval(hours => $2) WHERE entity_id IN (SELECT id FROM order_events WHERE item_id = $1)', [o.itemId, hours]);
+    await c.query('UPDATE order_events SET at = at - make_interval(hours => $2) WHERE item_id = $1', [o.itemId, hours]);
+  });
+}
+
 const factsOf = async (shop: Shop, o: Taken) => (await getOrder(shop.owner, String(o.number)))?.items[0]?.cloth ?? null;
 /** The supplies in use, without the one createShop() makes. */
 const suppliesOf = async (viewer: Viewer) => (await supplyList(viewer)).filter((s) => s.active);
@@ -141,7 +150,7 @@ describe('cloth and its rolls', () => {
     const id = await newCloth(shop);
     const [first = 0] = await rolls(shop, id, '٢٢٫٥ jp-2611');
     const yards = await takeRollsIn(shop.cutter, id, 'yd', [{ length: '25', lot: ' JP-2611 ', price: '900' }, { length: '30', lot: '', price: '' }]);
-    expect(yards).toEqual({ ok: true, numbers: [first + 1, first + 2], cm: 2_286 + 2_743 });
+    expect(yards).toEqual({ ok: true, clothId: id, numbers: [first + 1, first + 2], cm: 2_286 + 2_743 });
     const page = await clothPage(shop.owner, id);
     expect(page?.rollRows.map((r) => [r.number, r.lot, r.leftCm, r.makes])).toEqual([[first, 'JP-2611', 2_250, 7], [first + 1, 'JP-2611', 2_286, 7], [first + 2, null, 2_743, 9]]);
     expect(page).toMatchObject({ leftCm: 7_279, heldCm: 0, freeCm: 7_279, makes: 23, inOneLot: 14, lots: 2, state: 'enough' });
@@ -166,7 +175,11 @@ describe('cloth and its rolls', () => {
     expect(first).toMatchObject({ ok: true });
     expect(await takeRollsIn(shop.owner, id, 'm', roll, send())).toEqual(first);
     expect(await takeRollsIn(shop.owner, id, 'm', roll, send('changed since'))).toMatchObject({ ok: false, reason: 'savedBefore' });
+    // Nor under another cloth, chosen after the connection dropped.
+    const other = await newCloth(shop);
+    expect(await takeRollsIn(shop.owner, other, 'm', roll, send('another cloth'))).toMatchObject({ ok: false, reason: 'savedBefore', saved: { clothId: id } });
     expect(await clothPage(shop.owner, id)).toMatchObject({ rolls: 1, leftCm: 2_000 });
+    expect(await clothPage(shop.owner, other)).toMatchObject({ rolls: 0, counts: false });
   });
 
   it('change only by their movements, which nobody rewrites', async () => {
@@ -448,6 +461,21 @@ describe('the cut', () => {
     expect(await leftOf(shop, i)).toBe(690);
   });
 
+  it('is recorded whole from as many rolls as it takes', async () => {
+    const own = await newShop('طاقات كثيرة');
+    const cloth = await newCloth(own);
+    const numbers = await rolls(own, cloth, ...Array.from({ length: 14 }, () => '3.2'));
+    const o = await takeOrder(own, { quantity: 14 });
+    await toTable(own, o);
+    const card = await cardOf(own, o);
+    expect(card?.rolls).toHaveLength(14);
+    expect(await done(own, o, { said: card?.said })).toMatchObject({ ok: true });
+    expect(await factsOf(own, o)).toMatchObject({ state: 'cut', cm: 4_200, rolls: numbers.map((number) => ({ number, cm: 300 })) });
+    expect((await clothPage(own.owner, cloth))?.leftCm).toBe(14 * 20);
+    expect(await correctCut(own.owner, o.itemId, numbers.map((number) => ({ number, cm: 310 })))).toEqual({ ok: true, cm: 4_340 });
+    expect((await clothPage(own.owner, cloth))?.leftCm).toBe(14 * 10);
+  });
+
   it('never takes the same metres twice, however two people press at once', async () => {
     const own = await newShop('معاً');
     const cloth = await newCloth(own);
@@ -465,6 +493,12 @@ describe('the cut', () => {
     const twice = await Promise.all([1, 2].map(() => recordCut(own.owner, third.itemId, [{ number: roll, cm: 300 }])));
     expect(twice.map((r) => r.ok).sort()).toEqual([false, true]);
     expect(await leftOf(own, roll)).toBe(1_700);
+    // And put right by two at once: the last one holds, and what is left on the rolls says the same as the order.
+    const [spare = 0] = await rolls(own, cloth, '20');
+    const right = await Promise.all([310, 320].map((cm) => correctCut(own.owner, third.itemId, [{ number: spare, cm }])));
+    expect(right.map((r) => r.ok)).toEqual([true, true]);
+    const [now] = (await factsOf(own, third))?.rolls ?? [];
+    expect([await leftOf(own, roll), await leftOf(own, spare)]).toEqual([2_000, 2_000 - (now?.cm ?? 0)]);
   });
 });
 
@@ -503,17 +537,21 @@ describe('the customer’s own cloth', () => {
     const cut = await takeOrder(shop);
     expect(await recordCut(shop.owner, cut.itemId, [{ number: roll, cm: 300 }])).toEqual({ ok: true, cm: 300 });
 
+    // Of a third the stock only noted that nobody said its roll: nothing about the customer.
+    const unsaid = await takeOrder(shop);
+    await withTenant(shop.tenantId, (tx) => tx.stockItem.create({ data: { itemId: unsaid.itemId, unsaid: true } }));
     const kept = async () => (await exportCustomer(shop.owner, shop.customerId))?.orders.flatMap((o) => o.items.map((i) => i.cloth));
     const all = [
       { cloth: null, cutMetres: null, ownCloth: { what: `${what} أمس`, metres: 3.5, broughtAt: expect.any(String), givenBackMetres: 0.4, givenBackAt: expect.any(String) } },
       { cloth: 'توراي أبيض', cutMetres: 3, ownCloth: null },
+      null,
     ];
     expect(await kept()).toEqual(all);
     expect(await switchModule(shop.owner, 'stock', false)).toEqual({ ok: true });
     expect(await kept()).toEqual(all);
 
-    for (const o of [own, cut]) expect(await cancelOrder(shop.owner, o.id, { reason: 'ألغى العميل', refund: null })).toMatchObject({ ok: true });
-    expect(await deleteCustomer(shop.owner, shop.customerId)).toEqual({ ok: true, kept: 2 });
+    for (const o of [own, cut, unsaid]) expect(await cancelOrder(shop.owner, o.id, { reason: 'ألغى العميل', refund: null })).toMatchObject({ ok: true });
+    expect(await deleteCustomer(shop.owner, shop.customerId)).toEqual({ ok: true, kept: 3 });
     // Its metres stay with the order; not a word of it is left, here or in the log.
     const { rows } = await asOwner((c) => c.query<{ own_what: string; own_cm: number }>('SELECT own_what, own_cm FROM stock_items WHERE tenant_id = $1 AND source = $2', [shop.tenantId, 'own']));
     expect(rows).toEqual([{ own_what: '—', own_cm: 350 }]);
@@ -563,6 +601,53 @@ describe('a count', () => {
     expect((await clothPage(shop.owner, toray))?.leftCm).toBe(200);
   });
 
+  it('finds cloth on a roll that was finished, and says that there is none left', async () => {
+    const own = await newShop('طاقة منتهية');
+    const cloth = await newCloth(own);
+    const [a = 0, b = 0] = await rolls(own, cloth, '5 A', '4 B');
+    for (const [n, shown] of [[a, 500], [b, 400]] as const) expect(await writeOff(own.owner, n, { reason: 'mistake', all: true, metres: '', shown })).toMatchObject({ ok: true });
+    // Nothing is written as left, and nobody is asked to count it; its page can be opened all the same.
+    expect((await countList(own.owner)).map((c) => c.id)).not.toContain(cloth);
+    expect(await countPage(own.owner, cloth)).toMatchObject({ rolls: [], finished: [{ number: b, lot: 'B' }, { number: a, lot: 'A' }], atTable: 0 });
+    expect(await countPage(own.owner, randomUUID())).toBeNull();
+    expect(await countPage(own.owner, await newCloth(own))).toBeNull();
+    await expect(countPage(own.reception, cloth)).rejects.toThrow(PermissionError);
+    expect(await countCloth(own.owner, cloth, [])).toEqual({ ok: true, counted: 0, rolls: 0, differenceCm: 0 });
+    expect((await clothPage(own.owner, cloth))?.countedAt).toEqual(expect.any(Date));
+    expect(await countCloth(own.owner, cloth, [{ number: a, shown: 0, metres: '1.5' }])).toEqual({ ok: true, counted: 1, rolls: 1, differenceCm: 150 });
+    expect(await leftOf(own, a)).toBe(150);
+    expect(await countPage(own.owner, cloth)).toMatchObject({ rolls: [{ number: a, leftCm: 150 }], finished: [{ number: b }] });
+    expect(await countCloth(own.owner, cloth, [])).toEqual({ ok: false, reason: 'empty' });
+  });
+
+  it('says what is with the cutter while it is made: its cut isn’t recorded yet', async () => {
+    const own = await newShop('على الطاولة');
+    const cloth = await newCloth(own);
+    await rolls(own, cloth, '30');
+    const atTable = async () => (await countPage(own.owner, cloth))?.atTable;
+    const o = await takeOrder(own);
+    expect(await atTable()).toBe(0);
+    await toTable(own, o);
+    expect(await atTable()).toBe(1);
+    expect(await done(own, o, { said: (await cardOf(own, o))?.said })).toMatchObject({ ok: true });
+    expect(await atTable()).toBe(0);
+  });
+
+  it('of a cloth that is sold out, once a cut of it waits for a word', async () => {
+    const own = await newShop('نفد قماشه');
+    const cloth = await newCloth(own);
+    const [only = 0] = await rolls(own, cloth, '3');
+    const o = await takeOrder(own);
+    expect(await writeOff(own.owner, only, { reason: 'damaged', all: true, metres: '', shown: 300 })).toMatchObject({ ok: true });
+    await toTable(own, o);
+    expect(await done(own, o)).toMatchObject({ ok: true });
+    await deliver(own);
+    expect((await countList(own.owner)).find((c) => c.id === cloth)).toMatchObject({ rolls: [], unsaid: 1 });
+    expect(await countCloth(own.owner, cloth, [])).toMatchObject({ ok: true });
+    expect((await countList(own.owner)).map((c) => c.id)).not.toContain(cloth);
+    expect((await cuttingDesk(own.owner)).unsaid).toEqual([]);
+  });
+
   it('is asked for after the stock was off, for what was cut meanwhile', async () => {
     const own = await newShop('انقطاع');
     const cloth = await newCloth(own);
@@ -579,9 +664,193 @@ describe('a count', () => {
     await deliver(own);
     expect(await leftOf(own, roll)).toBe(1_700);
     expect((await cuttingDesk(own.owner)).unsaid).toMatchObject([{ number: meanwhile.number, why: 'missed' }]);
+    expect((await orderClothPage(own.owner, meanwhile.number))?.pieces).toMatchObject([{ facts: { state: 'unsaid', rolls: [] }, known: false }]);
     // Said, or counted: either settles it.
     expect(await countCloth(own.owner, cloth, [{ number: roll, shown: 1_700, metres: '14' }])).toMatchObject({ ok: true, differenceCm: -300 });
     expect((await cuttingDesk(own.owner)).unsaid).toEqual([]);
+    // Its page has nothing more to ask either; what somebody records of it now is in the count.
+    expect(await factsOf(own, meanwhile)).toBeNull();
+    expect(await recordCut(own.owner, meanwhile.itemId, [{ number: roll, cm: 300 }])).toEqual({ ok: true, cm: 300 });
+    expect(await leftOf(own, roll)).toBe(1_400);
+  });
+});
+
+describe('a cut told after a count', () => {
+  /** An order finished on the board, whose hand-over waits; `hours` ago. */
+  async function finished(shop: Shop, hours: number, over: Over = {}): Promise<Taken> {
+    const o = await takeOrder(shop, over);
+    await toTable(shop, o);
+    expect(await advancePiece(shop.owner, o.itemId, 'cut')).toMatchObject({ ok: true });
+    await cutAgo(shop, o, hours);
+    return o;
+  }
+  const unsaidOf = async (shop: Shop) => (await cuttingDesk(shop.owner)).unsaid.map((u) => u.number);
+
+  it('comes off no roll that was measured since, whenever it is told or put right', async () => {
+    const shop = await newShop('بعد الجرد');
+    const cloth = await newCloth(shop);
+    const [a = 0, b = 0, c = 0] = await rolls(shop, cloth, '10', '8', '6');
+    // Handed over three days late: the plan of today is no word on where it came from.
+    const o = await finished(shop, 72);
+    await deliver(shop);
+    expect([await leftOf(shop, a), await leftOf(shop, b), await leftOf(shop, c)]).toEqual([1_000, 800, 600]);
+    expect(await unsaidOf(shop)).toEqual([o.number]);
+    // Measured without the piece on it: 3 m less, which the accounts hear of.
+    expect(await countCloth(shop.owner, cloth, [{ number: a, shown: 1_000, metres: '7' }])).toMatchObject({ ok: true, counted: 1, rolls: 3, differenceCm: -300 });
+    expect(await recordCut(shop.owner, o.itemId, [{ number: a, cm: 3_000 }])).toEqual({ ok: false, reason: 'longer', roll: a, lengthCm: 1_000 });
+    expect(await recordCut(shop.owner, o.itemId, [{ number: a, cm: 300 }])).toEqual({ ok: true, cm: 300 });
+    expect(await leftOf(shop, a)).toBe(700);
+    expect(await factsOf(shop, o)).toMatchObject({ state: 'cut', cm: 300, rolls: [{ number: a, cm: 300 }] });
+    const told = await withTenant(shop.tenantId, (tx) => tx.stockMove.findMany({ where: { roll: { number: a } }, orderBy: { id: 'asc' }, select: { id: true, kind: true, cm: true, itemId: true } }));
+    expect(told.map((m) => [m.kind, m.cm, m.itemId])).toEqual([['in', 1_000, null], ['count', -300, null], ['count', 300, null], ['cut', -300, o.itemId]]);
+    const heard = await withTenant(shop.tenantId, (tx) => tx.shopEvent.findMany({ where: { kind: 'stock.adjusted' }, select: { entityId: true } }));
+    expect(heard.map((e) => e.entityId).sort()).toEqual(told.filter((m) => m.kind === 'count').map((m) => m.id).sort());
+    // It was the other roll: nobody has measured that one, so it comes off there, and the first stays as it was found.
+    expect(await correctCut(shop.owner, o.itemId, [{ number: b, cm: 310 }])).toEqual({ ok: true, cm: 310 });
+    expect([await leftOf(shop, a), await leftOf(shop, b)]).toEqual([700, 490]);
+    // A sleeve cut now comes off the measured roll like anything cut after the count.
+    expect(await cutMore(shop.owner, o.itemId, [{ number: a, cm: 60 }])).toEqual({ ok: true, cm: 60 });
+    expect(await leftOf(shop, a)).toBe(640);
+    expect(await correctCut(shop.owner, o.itemId, [{ number: b, cm: 310 }, { number: a, cm: 50 }])).toEqual({ ok: true, cm: 360 });
+    expect([await leftOf(shop, a), await leftOf(shop, b)]).toEqual([650, 490]);
+    // None of it was cut today, but for the sleeve.
+    expect((await cuttingDesk(shop.owner)).today).toMatchObject([{ number: o.number, cm: 50, rolls: [a] }]);
+    // And of a roll that has both, only what was cut since its measure moves.
+    expect(await correctCut(shop.owner, o.itemId, [{ number: a, cm: 350 }])).toEqual({ ok: true, cm: 350 });
+    expect([await leftOf(shop, a), await leftOf(shop, b)]).toEqual([650, 800]);
+    expect(await correctCut(shop.owner, o.itemId, [{ number: a, cm: 1_050 }])).toEqual({ ok: false, reason: 'short', roll: a, leftCm: 1_000 });
+  });
+
+  it('is in the count, and nobody is asked for it again, whatever comes in later', async () => {
+    const shop = await newShop('استوفاه الجرد');
+    const cloth = await newCloth(shop);
+    const [a = 0, b = 0] = await rolls(shop, cloth, '10', '8');
+    const [known, unknown] = [await finished(shop, 1), await finished(shop, 1, { spec: { colour: 'W-01' } })];
+    const count = (number: number, shown: number, metres: string) => countCloth(shop.owner, cloth, [{ number, shown, metres }]);
+    expect(await count(a, 1_000, '4')).toMatchObject({ ok: true, counted: 1, rolls: 2 });
+    // One of its rolls was measured: the plan of now may name another than the one it came off.
+    await deliver(shop);
+    expect([await leftOf(shop, a), await leftOf(shop, b)]).toEqual([400, 800]);
+    expect(await unsaidOf(shop)).toEqual([known.number, unknown.number]);
+    expect((await clothPage(shop.owner, cloth))?.countedAt).toBeNull();
+    // The other roll, in a second go: the cloth is counted. The order of no known cloth may still be from another one.
+    expect(await count(b, 800, '8')).toMatchObject({ ok: true, counted: 2, rolls: 2, differenceCm: 0 });
+    expect((await clothPage(shop.owner, cloth))?.countedAt).toEqual(expect.any(Date));
+    expect(await unsaidOf(shop)).toEqual([unknown.number]);
+    const other = (await countList(shop.owner)).find((c) => c.id !== cloth);
+    expect(other).toMatchObject({ unsaid: 1, countedAt: null });
+    expect(await countCloth(shop.owner, other?.id ?? '', (other?.rolls ?? []).map((r) => ({ number: r.number, shown: r.leftCm, metres: String(r.leftCm / 100) })))).toMatchObject({ ok: true, differenceCm: 0 });
+    expect(await unsaidOf(shop)).toEqual([]);
+    await rolls(shop, await newCloth(shop, { nameAr: 'كوري', cloth: '', colour: '', pattern: '' }), '20');
+    await rolls(shop, cloth, '20');
+    expect(await unsaidOf(shop)).toEqual([]);
+    for (const o of [known, unknown]) expect(await factsOf(shop, o)).toBeNull();
+    // Handed over only after the whole cloth was counted: it isn't asked for at all.
+    const late = await finished(shop, 0);
+    const shown = (await clothPage(shop.owner, cloth))?.rollRows ?? [];
+    expect(await countCloth(shop.owner, cloth, shown.map((r) => ({ number: r.number, shown: r.leftCm, metres: String(r.leftCm / 100) })))).toMatchObject({ ok: true, differenceCm: 0 });
+    await deliver(shop);
+    expect(await unsaidOf(shop)).toEqual([]);
+    expect(await factsOf(shop, late)).toBeNull();
+  });
+
+  it('is taken from the plan while the hand-over is only hours late', async () => {
+    const shop = await newShop('تأخر ساعات');
+    const cloth = await newCloth(shop);
+    const [a = 0] = await rolls(shop, cloth, '10');
+    const o = await finished(shop, 20);
+    await deliver(shop);
+    expect(await leftOf(shop, a)).toBe(700);
+    expect(await factsOf(shop, o)).toMatchObject({ state: 'cut', rolls: [{ number: a, cm: 300 }] });
+    // Its supplies too, unless they were counted since, or typed for the first time.
+  });
+
+  it('takes no supplies that were counted since, or typed for the first time', async () => {
+    const shop = await newShop('لوازم متأخرة');
+    const [cloth, supply] = [await newCloth(shop), { nameEn: '', unit: 'piece', perThobe: '7', min: '', active: true, first: '100' }];
+    const [a = 0] = await rolls(shop, cloth, '30');
+    const add = async (nameAr: string) => { const s = await saveSupply(shop.owner, null, { ...supply, nameAr }); return s.ok ? s.id : ''; };
+    const [snaps, thread] = [await add('طقاطق'), await add('خيط')];
+    const left = async () => Object.fromEntries((await suppliesOf(shop.owner)).map((s) => [s.nameAr, s.leftQty / 1000]));
+    await asOwner((c) => c.query("UPDATE stock_supplies SET created_at = created_at - interval '90 days' WHERE tenant_id = $1", [shop.tenantId]));
+    await finished(shop, 72);
+    expect(await countSupplies(shop.owner, [{ id: snaps, shown: 100_000, quantity: '90' }])).toMatchObject({ ok: true });
+    await add('حشوة');
+    await deliver(shop);
+    expect(await left()).toEqual({ طقاطق: 90, خيط: 93, حشوة: 100 });
+    // Recorded before it was cut, then counted, then taken back: what was counted stays as it was found.
+    const early = await takeOrder(shop);
+    expect(await recordCut(shop.owner, early.itemId, [{ number: a, cm: 300 }])).toMatchObject({ ok: true });
+    expect(await left()).toEqual({ طقاطق: 83, خيط: 86, حشوة: 93 });
+    expect(await countSupplies(shop.owner, [{ id: thread, shown: 86_000, quantity: '93' }])).toMatchObject({ ok: true });
+    expect(await countCloth(shop.owner, cloth, [{ number: a, shown: 2_700, metres: '30' }])).toMatchObject({ ok: true });
+    expect(await takeCutBack(shop.owner, early.itemId)).toEqual({ ok: true, cm: 300 });
+    expect(await left()).toEqual({ طقاطق: 90, خيط: 93, حشوة: 100 });
+    expect(await leftOf(shop, a)).toBe(3_000);
+    // And they come off when it is really cut.
+    expect(await recordCut(shop.owner, early.itemId, [{ number: a, cm: 300 }])).toMatchObject({ ok: true });
+    expect(await left()).toEqual({ طقاطق: 83, خيط: 86, حشوة: 93 });
+  });
+});
+
+describe('a piece that the quality check sent back', () => {
+  let shop: Shop;
+  let cloth: string;
+  beforeAll(async () => {
+    shop = await newShop('أعادها الفحص');
+    cloth = await newCloth(shop);
+    expect(await saveSupply(shop.owner, null, { nameAr: 'طقاطق', nameEn: '', unit: 'piece', perThobe: '7', min: '', active: true, first: '100' })).toMatchObject({ ok: true });
+  });
+  const left = async () => (await suppliesOf(shop.owner))[0]?.leftQty;
+  /** Cut without its roll being said, sewn, finished, and back on the cutter's table for a new sleeve. */
+  async function sentBack(): Promise<Taken> {
+    const o = await takeOrder(shop, { quantity: 9 });
+    await toTable(shop, o);
+    expect(await done(shop, o)).toMatchObject({ ok: true });
+    await deliver(shop);
+    for (const stage of ['sew', 'fin'] as const) expect(await advancePiece(shop.owner, o.itemId, stage)).toMatchObject({ ok: true });
+    expect(await sendBackForRework(shop.owner, o.itemId, 'cut', 'كم أقصر')).toMatchObject({ ok: true });
+    return o;
+  }
+
+  it('holds no second length, and only what is cut again comes off', async () => {
+    const [a = 0] = await rolls(shop, cloth, '10');
+    const before = await left();
+    const o = await sentBack();
+    expect(await clothPage(shop.owner, cloth)).toMatchObject({ heldCm: 0, freeCm: 1_000, orders: [] });
+    // Its first cut is still asked for: its own page has the question.
+    expect((await cuttingDesk(shop.owner)).unsaid.map((u) => u.number)).toEqual([o.number]);
+    expect((await orderClothPage(shop.owner, o.number))?.pieces).toMatchObject([{ facts: { state: 'unsaid', rolls: [] }, open: false, early: false, known: false }]);
+    expect(await cardOf(shop, o)).toMatchObject({ state: 'unsaid', rolls: [], said: '' });
+    expect(await done(shop, o, { said: `${a}:300`, roll: String(a), metres: '0.6' })).toMatchObject({ ok: true });
+    await deliver(shop);
+    expect(await leftOf(shop, a)).toBe(940);
+    expect(await left()).toBe((before ?? 0) - 63_000);
+    expect(await factsOf(shop, o)).toMatchObject({ state: 'unsaid', cloth: { nameAr: 'توراي أبيض' }, rolls: [{ number: a, cm: 60 }] });
+    // Said afterwards, of the same cloth, it is added to the sleeve; and it can't be taken back.
+    const [other = 0] = await rolls(shop, await newCloth(shop, { nameAr: 'كوري', cloth: '', colour: '', pattern: '' }), '30');
+    const [b = 0] = await rolls(shop, cloth, '30');
+    expect(await recordCut(shop.owner, o.itemId, [{ number: other, cm: 2_700 }])).toEqual({ ok: false, reason: 'roll' });
+    expect(await recordCut(shop.owner, o.itemId, [{ number: b, cm: 2_700 }])).toEqual({ ok: true, cm: 2_700 });
+    expect(await factsOf(shop, o)).toMatchObject({ state: 'cut', cm: 2_760, rolls: [{ number: a, cm: 60 }, { number: b, cm: 2_700 }] });
+    expect(await left()).toBe((before ?? 0) - 63_000);
+    expect(await takeCutBack(shop.owner, o.itemId)).toEqual({ ok: false, reason: 'started' });
+    for (const [n, shown] of [[a, 940], [b, 300]] as const) expect(await writeOff(shop.owner, n, { reason: 'mistake', all: true, metres: '', shown })).toMatchObject({ ok: true });
+  });
+
+  it('is let go when nobody can say its roll: it isn’t asked for again', async () => {
+    const o = await sentBack();
+    await expect(letCutGo(shop.reception, o.itemId)).rejects.toThrow(PermissionError);
+    expect(await letCutGo(shop.cutter, o.itemId)).toEqual({ ok: true });
+    expect(await letCutGo(shop.cutter, o.itemId)).toEqual({ ok: false, reason: 'notCut' });
+    expect((await cuttingDesk(shop.owner)).unsaid).toEqual([]);
+    expect((await alertsOf(shop)).map((a) => a.key)).not.toContain('stockSay');
+    // Back on the table, it says that it was cut, of which nobody knows the roll. More cloth can still be cut for it.
+    expect(await factsOf(shop, o)).toMatchObject({ state: 'cut', cm: null, rolls: [] });
+    const [roll = 0] = await rolls(shop, cloth, '5');
+    expect(await cutMore(shop.owner, o.itemId, [{ number: roll, cm: 60 }])).toEqual({ ok: true, cm: 60 });
+    expect(await leftOf(shop, roll)).toBe(440);
+    expect((await orderClothPage(shop.owner, o.number))?.pieces).toMatchObject([{ facts: { state: 'cut', cm: 60 }, known: false }]);
   });
 });
 
@@ -657,6 +926,11 @@ describe('the owner’s figures', () => {
     expect((await paceList(shop.owner, later)).rows.find((r) => r.id === still)).toMatchObject({ cutCm: 0, idleDays: 70, pace: 'still', weeks: null });
     const short = await offcuts(shop.owner);
     expect(short.rows).toMatchObject([{ nameAr: 'راكد', cm: 160, goodFor: [] }]);
+    // The shop's stock is older than this cloth: how long it lasts goes by the cloth's own days, not by the eight weeks.
+    await asOwner((c) => c.query("UPDATE stock_moves SET at = at - interval '60 days' WHERE roll_id IN (SELECT id FROM stock_rolls WHERE cloth_id = $1)", [still]));
+    const soon = await paceList(shop.owner, new Date(Date.now() + 21 * 86_400_000));
+    expect(soon).toMatchObject({ days: 56 });
+    expect(soon.rows.find((r) => r.id === fast)).toMatchObject({ cutCm: 900, weeks: 7 });
     await expect(paceList(shop.cutter)).rejects.toThrow(PermissionError);
     await expect(stockLog(shop.reception, 'cloth', null)).rejects.toThrow(PermissionError);
   });
@@ -676,6 +950,16 @@ describe('who may do what', () => {
     await expect(supplyList(shop.reception)).rejects.toThrow(PermissionError);
     expect(await orderClothPage(shop.reception, o.number)).toMatchObject({ pieces: [{ open: true, clothId: cloth }] });
     for (const read of [() => clothList(shop.tailor), () => clothPage(shop.tailor, cloth), () => orderClothPage(shop.tailor, o.number), () => cuttingDesk(shop.tailor)]) await expect(read()).rejects.toThrow(PermissionError);
+    // The driver opens the order, and nothing of its cloth; and only the cutter's own card has it, with the owner's.
+    const as = (role: Role): Viewer => ({ ...shop.owner, role });
+    const clothOn = async (viewer: Viewer) => (await getOrder(viewer, String(o.number)))?.items[0]?.cloth?.state;
+    expect([await clothOn(shop.owner), await clothOn(shop.reception), await clothOn(as('driver'))]).toEqual(['held', 'held', undefined]);
+    await toTable(shop, o);
+    const cardFor = async (viewer: Viewer) => (await workerQueue(viewer, shop.cutter.staffId))?.mine.find((c) => c.itemId === o.itemId);
+    expect((await cardFor(shop.owner))?.cloth).toMatchObject({ state: 'held' });
+    expect(await cardFor(as('qc'))).toMatchObject({ cloth: null });
+    expect(await advancePiece(as('qc'), o.itemId, 'cut', { said: '', roll: String(roll), metres: '1' })).toMatchObject({ ok: true });
+    expect(await leftOf(shop, roll)).toBe(1_000);
     // Another shop's is as if it weren't there.
     expect(await clothPage(other.owner, cloth)).toBeNull();
     expect(await rollPage(other.owner, roll + 1_000)).toBeNull();

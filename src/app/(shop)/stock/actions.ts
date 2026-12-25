@@ -16,7 +16,7 @@ import { isolate } from '@/i18n/text';
 import { FormReader } from '@/server/form';
 import { changeRoll, saveCloth, takeRollsIn, writeOff, type ClothInputField } from '@/server/modules/stock/cloths';
 import { countCloth, countSupplies } from '@/server/modules/stock/counts';
-import { correctCut, cutMore, recordCut, takeCutBack, type CutRefusal } from '@/server/modules/stock/cuts';
+import { correctCut, cutMore, letCutGo, recordCut, takeCutBack, type CutRefusal } from '@/server/modules/stock/cuts';
 import { saveNeeds } from '@/server/modules/stock/needs';
 import { giveBack, setCloth } from '@/server/modules/stock/order-cloth';
 import { addSupply, saveSupply } from '@/server/modules/stock/supplies';
@@ -83,7 +83,7 @@ export async function takeInAction(_: FormState, formData: FormData): Promise<Fo
   if (!form.ok) return form.refused();
   const result = await takeRollsIn(viewer, clothId, form.raw('unit'), rows, form.send());
   if (result.ok) finish(`/stock/cloth/${clothId}?in=${result.numbers.join(',')}`);
-  if (result.reason === 'savedBefore') return form.savedBefore(`/stock/cloth/${clothId}?in=${result.saved.numbers.join(',')}`);
+  if (result.reason === 'savedBefore') return form.savedBefore(`/stock/cloth/${result.saved.clothId}?in=${result.saved.numbers.join(',')}`);
   if (result.reason === 'invalid') {
     result.problems.forEach((problems, n) => {
       const i = rows[n]?.i ?? n;
@@ -136,6 +136,7 @@ export async function writeOffAction(number: number, _: FormState, formData: For
 async function refusal(result: CutRefusal, form: FormReader): Promise<FormState> {
   const [t, locale] = await Promise.all([words(), getLocale()]);
   if (result.reason === 'short') return form.refused(t('short', { number: result.roll, metres: isolate(formatMetres(result.leftCm, locale)) }));
+  if (result.reason === 'longer') return form.refused(t('longer', { number: result.roll, metres: isolate(formatMetres(result.lengthCm, locale)) }));
   return form.refused(t('cut', { reason: result.reason }));
 }
 
@@ -159,7 +160,8 @@ export async function cutAction(itemId: string, number: number, what: keyof type
   if (no) return no;
   const [form, t] = await Promise.all([FormReader.from(formData), words()]);
   const from: FromRoll[] = [];
-  for (const i of rowsOf(formData, 'roll', ROLLS_A_CUT)) {
+  // One more than a cut may have, so that too many are refused and none is left out in silence.
+  for (const i of rowsOf(formData, 'roll', ROLLS_A_CUT + 1)) {
     const roll = whole(form.raw(`roll:${i}`));
     const cm = parseMetres(form.raw(`metres:${i}`));
     if (roll < 1) form.fail(`roll:${i}`, t('chooseRoll'));
@@ -182,6 +184,18 @@ export async function undoCutAction(itemId: string, number: number, _: FormState
   const result = await takeCutBack(viewer, itemId, form.send());
   if (result.ok) finish(`/stock/orders/${number}?done=undo`);
   return result.reason === 'savedBefore' ? form.savedBefore(`/stock/orders/${number}`) : refusal(result, form);
+}
+
+/** Nobody can say from which roll it was cut: it isn't asked for any more. */
+export async function letCutGoAction(itemId: string, number: number, _: FormState, formData: FormData): Promise<FormState> {
+  const { viewer, no } = await allowed(keepsStock);
+  if (no) return no;
+  const [form, t] = await Promise.all([FormReader.from(formData), getTranslations('stock')]);
+  const result = await letCutGo(viewer, itemId, form.send());
+  if (result.ok) finish(`/stock/orders/${number}?done=letGo`);
+  if (result.reason === 'savedBefore') return form.savedBefore(`/stock/orders/${number}`);
+  revalidatePath('/', 'layout');
+  return form.refused(t(result.reason === 'notCut' ? 'orderPage.letGoDone' : 'errors.gone'));
 }
 
 export async function setClothAction(itemId: string, number: number, _: FormState, formData: FormData): Promise<FormState> {
@@ -232,6 +246,14 @@ export async function countClothAction(clothId: string, _: FormState, formData: 
     default:
       return form.refused(t(result.reason === 'empty' ? 'countEmpty' : 'gone'));
   }
+}
+
+/** Cloth found on a roll that was written as finished: a count of that roll alone, which needs its metres. */
+export async function foundAction(clothId: string, number: number, before: FormState, formData: FormData): Promise<FormState> {
+  const [form, t] = await Promise.all([FormReader.from(formData), words()]);
+  if (form.raw(`metres:${number}`).trim()) return countClothAction(clothId, before, formData);
+  form.fail(`metres:${number}`, t('metres'));
+  return form.refused();
 }
 
 export async function countSuppliesAction(_: FormState, formData: FormData): Promise<FormState> {

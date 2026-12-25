@@ -33,7 +33,7 @@ export async function CutTab({ viewer, locale, t, record, done }: TabProps & { v
     <>
       {just ? (
         <Note tone="good" icon="check">
-          <span role="status">{t('cut.recorded', { order: isolate(orderNumber(just.number)), metres: isolate(m(just.cm)) })}</span>
+          <span role="status">{t('cut.recorded', { order: isolate(orderNumber(just.number)), metres: isolate(m(just.cm)), supplies: just.supplies ? 'yes' : 'no' })}</span>
         </Note>
       ) : null}
       {desk.unmeasured ? (

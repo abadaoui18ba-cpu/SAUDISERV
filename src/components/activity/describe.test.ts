@@ -182,6 +182,7 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'stock.own_back': entry('stock.own_back', 'order', IDS.order, { number: 1042, cm: 60 }),
   'stock.cut_corrected': entry('stock.cut_corrected', 'order', IDS.order, { number: 1042, rolls: [{ number: 14, cm: 640 }] }, { rolls: [{ number: 12, cm: 320 }, { number: 13, cm: 320 }] }),
   'stock.cut_undone': entry('stock.cut_undone', 'order', IDS.order, { number: 1042 }, { rolls: [{ number: 12, cm: 640 }] }),
+  'stock.cut_let_go': entry('stock.cut_let_go', 'order', IDS.order, { number: 1042 }),
   'stock.supply_added': entry('stock.supply_added', 'stock_supply', id(122), { nameAr: 'طقاطق', nameEn: 'Snaps' }),
   'stock.supply_changed': entry('stock.supply_changed', 'stock_supply', id(122), { nameAr: 'طقاطق', nameEn: 'Snaps', changed: ['perThobe', 'min', 'active'] }),
   'stock.supplies_counted': entry('stock.supplies_counted', 'tenant', IDS.tenant, { supplies: 6, changed: 2 }),

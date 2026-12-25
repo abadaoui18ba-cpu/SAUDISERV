@@ -25,11 +25,11 @@ import { orderNumber } from '@/domain/order';
 import { canOpen } from '@/domain/roles';
 import { formatMetres } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
-import { orderClothPage, type OrderClothPage, type OrderPiece } from '@/server/modules/stock/order-cloth';
+import { orderClothPage, type OrderClothPage, type OrderPiece, type RollOn } from '@/server/modules/stock/order-cloth';
 import { requireModule } from '@/server/viewer';
-import { cutAction, giveBackAction, setClothAction, undoCutAction } from '../../actions';
+import { cutAction, giveBackAction, letCutGoAction, setClothAction, undoCutAction } from '../../actions';
 
-const DONE = ['set', 'record', 'correct', 'more', 'undo', 'give'] as const;
+const DONE = ['set', 'record', 'correct', 'more', 'undo', 'letGo', 'give'] as const;
 
 /** An order's number as this page's address has it: 1002. */
 const numberIn = (segment: string): number | null => (/^\d{1,9}$/.test(segment) ? Number(segment) : null);
@@ -81,7 +81,7 @@ export default async function OrderClothRoute({ params, searchParams }: { params
 function Facts({ piece: p, locale, t }: { piece: OrderPiece; locale: string; t: StockT }) {
   const m = (cm: number) => formatMetres(cm, locale);
   const f = p.facts;
-  if (!f) return <p className="m-0 text-muted">{t('orderPage.untold')}</p>;
+  if (!f) return <p className="m-0 text-muted">{t(p.settled ? 'orderPage.firstUnsaid' : 'orderPage.untold')}</p>;
   const own = f.own;
   return (
     <>
@@ -94,7 +94,7 @@ function Facts({ piece: p, locale, t }: { piece: OrderPiece; locale: string; t: 
             ? [
                 {
                   key: 'rolls',
-                  term: t(f.state === 'cut' ? 'orderPage.cutFrom' : 'orderPage.planned'),
+                  term: t(f.state === 'cut' || f.state === 'unsaid' ? 'orderPage.cutFrom' : 'orderPage.planned'),
                   value: f.rolls.map((r) => (
                     <span key={r.number} className="block">
                       {t('orderPage.fromRoll', { metres: isolate(m(r.cm)), number: r.number })}
@@ -107,6 +107,7 @@ function Facts({ piece: p, locale, t }: { piece: OrderPiece; locale: string; t: 
           ...(own && own.backCm !== null ? [{ key: 'back', term: t('orderPage.backTerm'), value: own.backCm ? m(own.backCm) : t('orderPage.nothingBack') }] : []),
         ]}
       />
+      {f.state === 'cut' && !p.known ? <p className="m-0 text-muted">{t('orderPage.firstUnsaid')}</p> : null}
       {f.missing ? <Note tone="bad">{t('cut.shortBody', { fits: p.quantity - f.missing, pieces: p.quantity })}</Note> : f.lots > 1 && f.state === 'held' ? <Note tone="late">{t('cut.lotsBody')}</Note> : null}
     </>
   );
@@ -118,19 +119,21 @@ function Forms({ piece: p, page, keeps, locale, t }: { piece: OrderPiece; page: 
   const own = p.facts?.own ?? null;
   const cut = state === 'cut' ? (p.facts?.rolls ?? []) : [];
   const cloths = page.cloths.map((c) => ({ id: c.id, name: localName(locale, c.nameAr, c.nameEn), freeCm: c.freeCm }));
-  const named = (rolls: OrderClothPage['rolls']): RollChoice[] => {
-    const several = new Set(rolls.map((r) => r.clothId)).size > 1;
-    return rolls.map((r) => ({ number: r.number, lot: r.lot, cm: r.cm, cloth: several ? localName(locale, r.nameAr, r.nameEn) : null }));
-  };
   // The rolls of its own cloth first: another one only when that isn't what was cut.
-  const mine = page.rolls.filter((r) => r.clothId === p.clothId);
-  const every = named([...mine, ...page.rolls.filter((r) => r.clothId !== p.clothId)]);
+  const choices = (rolls: readonly RollOn[]): RollChoice[] => {
+    const several = new Set(rolls.map((r) => r.clothId)).size > 1;
+    return rolls
+      .toSorted((a, b) => Number(b.clothId === p.clothId) - Number(a.clothId === p.clothId))
+      .map((r) => ({ number: r.number, lot: r.lot, cm: r.cm, cloth: several ? localName(locale, r.nameAr, r.nameEn) : null }));
+  };
+  const mine = p.clothId ? page.rolls.filter((r) => r.clothId === p.clothId) : page.rolls;
+  // Cut already, though nobody recorded it: also from a roll that is finished since.
+  const late = state === 'unsaid' || p.settled;
+  const toRecord = choices(late ? [...page.rolls, ...p.finished] : page.rolls);
   /** The rolls once a wrong cut has given back what it took, with those it had used up. */
-  const givenBack: RollChoice[] = [
-    ...cut.filter((c) => !page.rolls.some((r) => r.number === c.number)).map((c) => ({ number: c.number, lot: c.lot, cm: c.cm, cloth: p.facts?.cloth && every.some((r) => r.cloth) ? localName(locale, p.facts.cloth.nameAr, p.facts.cloth.nameEn) : null })),
-    ...every.map((r) => ({ ...r, cm: r.cm + (cut.find((c) => c.number === r.number)?.cm ?? 0) })),
-  ];
-  const planned: FromRoll[] = p.facts?.missing ? [] : (p.facts?.rolls ?? []);
+  const usedUp = cut.filter((c) => !page.rolls.some((r) => r.number === c.number)).map((c): RollOn => ({ number: c.number, lot: c.lot, cm: 0, clothId: p.clothId ?? '', nameAr: p.facts?.cloth?.nameAr ?? '', nameEn: p.facts?.cloth?.nameEn ?? null }));
+  const toCorrect = choices([...usedUp, ...page.rolls, ...p.finished.filter((r) => !usedUp.some((u) => u.number === r.number))]).map((r) => ({ ...r, cm: r.cm + (p.gives.find((g) => g.number === r.number)?.cm ?? 0) }));
+  const planned: FromRoll[] = late || p.facts?.missing ? [] : (p.facts?.rolls ?? []);
   const forms = [
     p.open ? (
       <Form key="set" title={t('orderPage.setTitle')} action={setClothAction.bind(null, p.itemId, p.number)} submit={t('orderPage.set')} primary={state === 'ask' || state === null}>
@@ -141,19 +144,25 @@ function Forms({ piece: p, page, keeps, locale, t }: { piece: OrderPiece; page: 
         />
       </Form>
     ) : null,
-    keeps && ((p.open && state !== 'own') || state === 'unsaid') && every.length ? (
-      <Form key="record" title={t('orderPage.recordTitle')} lead={t(p.open ? 'orderPage.recordLead' : 'orderPage.unsaidLead')} action={cutAction.bind(null, p.itemId, p.number, 'record')} submit={t('orderPage.record')} primary={state === 'unsaid'}>
-        <RollRows rolls={every} initial={planned} />
+    keeps && ((p.open && state !== 'own') || late) && toRecord.length ? (
+      <Form key="record" title={t('orderPage.recordTitle')} lead={t(late ? 'orderPage.unsaidLead' : 'orderPage.recordLead')} action={cutAction.bind(null, p.itemId, p.number, 'record')} submit={t('orderPage.record')} primary={state === 'unsaid'}>
+        <RollRows rolls={toRecord} initial={planned} />
       </Form>
+    ) : null,
+    keeps && state === 'unsaid' ? (
+      <Card key="letGo" title={t('orderPage.letGoTitle')}>
+        <p className="m-0 text-muted">{t('orderPage.letGoLead')}</p>
+        <ButtonForm action={letCutGoAction.bind(null, p.itemId, p.number)} label={t('orderPage.letGo')} />
+      </Card>
     ) : null,
     keeps && cut.length ? (
       <Form key="correct" title={t('orderPage.correctTitle')} lead={t('orderPage.correctLead')} action={cutAction.bind(null, p.itemId, p.number, 'correct')} submit={t('orderPage.correct')}>
-        <RollRows rolls={givenBack} initial={cut} />
+        <RollRows rolls={toCorrect} initial={cut} />
       </Form>
     ) : null,
-    keeps && cut.length && mine.length && !p.cancelled ? (
+    keeps && state === 'cut' && mine.length && !p.cancelled ? (
       <Form key="more" title={t('orderPage.moreTitle')} lead={t('orderPage.moreLead')} action={cutAction.bind(null, p.itemId, p.number, 'more')} submit={t('orderPage.more')}>
-        <RollRows rolls={named(mine)} initial={[]} />
+        <RollRows rolls={choices(mine)} initial={[]} />
       </Form>
     ) : null,
     keeps && p.early ? (

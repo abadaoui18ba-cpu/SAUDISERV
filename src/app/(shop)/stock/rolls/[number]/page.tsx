@@ -19,7 +19,7 @@ import { formatDateTime, formatDay, formatMetres, formatMoney } from '@/i18n/for
 import { isolate, localName } from '@/i18n/text';
 import { rollPage } from '@/server/modules/stock/cloths';
 import { requireModule } from '@/server/viewer';
-import { changeRollAction, writeOffAction } from '../../actions';
+import { changeRollAction, foundAction, writeOffAction } from '../../actions';
 
 type Search = Partial<Record<'done' | 'cm' | 'print', string | string[]>>;
 
@@ -118,7 +118,20 @@ export default async function RollPage({ params, searchParams }: { params: Promi
                   </SubmitButton>
                 </ActionForm>
               </Card>
-            ) : null}
+            ) : (
+              // A count of this roll alone.
+              <Card title={t('rollPage.foundTitle')}>
+                <p className="m-0 text-muted">{t('rollPage.foundLead')}</p>
+                <ActionForm action={foundAction.bind(null, r.clothId, r.number)} className="flex flex-col gap-3">
+                  <input type="hidden" name={`shown:${r.number}`} value={0} />
+                  <TextField name={`metres:${r.number}`} label={t('count.fieldLabel', { number: r.number })} inputMode="decimal" dir="ltr" maxLength={8} autoComplete="off" className="max-w-[240px]" />
+                  <FormMessage />
+                  <SubmitButton variant="secondary" className="self-start">
+                    {t('rollPage.found')}
+                  </SubmitButton>
+                </ActionForm>
+              </Card>
+            )}
           </div>
         ) : null}
       </div>

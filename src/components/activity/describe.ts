@@ -433,7 +433,8 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     case 'stock.order_cloth':
     case 'stock.own_back':
     case 'stock.cut_corrected':
-    case 'stock.cut_undone': {
+    case 'stock.cut_undone':
+    case 'stock.cut_let_go': {
       const o = order(num(after.number));
       const href = num(after.number) === null ? null : `/stock/orders/${num(after.number)}`;
       if (entry.action === 'stock.own_back') return done(t('entries.stock.ownBack', { order: o.text, metres: isolate(f.metres(num(after.cm) ?? 0)) }), href);
@@ -441,6 +442,7 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
         const cloth = shopName(after);
         return done(t('entries.stock.orderCloth', { order: o.text, from: cloth ? isolate(local(cloth)) : t('stock.sources', { source: str(after.source) ?? '' }) }), href);
       }
+      if (entry.action === 'stock.cut_let_go') return done(t('entries.stock.cutLetGo', { order: o.text }), href);
       const rolls = (v: unknown) => f.list((Array.isArray(v) ? v : []).map((r) => t('stock.fromRoll', { number: num(obj(r).number) ?? '—', metres: f.metres(num(obj(r).cm) ?? 0) })));
       if (entry.action === 'stock.cut_undone') return done(t('entries.stock.cutUndone', { order: o.text }), href, [rolls(before.rolls)]);
       return done(t('entries.stock.cutCorrected', { order: o.text }), href, [change(rolls(before.rolls), rolls(after.rolls))]);

@@ -14,7 +14,7 @@ import type { TenantDb } from '../../tenant';
  * the cutter's card are worked out from it. Nothing of it is stored (decision 409).
  */
 
-const ITEM_SELECT = { source: true, clothId: true, pieceCm: true, ownWhat: true, ownCm: true, ownAt: true, backCm: true, backAt: true, cutAt: true, unsaid: true } as const satisfies Prisma.StockItemSelect;
+const ITEM_SELECT = { source: true, clothId: true, pieceCm: true, ownWhat: true, ownCm: true, ownAt: true, backCm: true, backAt: true, cutAt: true, unsaid: true, settledAt: true } as const satisfies Prisma.StockItemSelect;
 
 const PIECE_SELECT = {
   id: true,
@@ -25,6 +25,7 @@ const PIECE_SELECT = {
   garmentType: { select: { kind: true, nameAr: true, nameEn: true } },
   order: { select: { id: true, number: true, promisedOn: true, cancelledAt: true, customer: { select: { name: true } }, profile: { select: { name: true, relation: true } } } },
   stockItem: { select: ITEM_SELECT },
+  events: { where: { kind: 'rework' }, take: 1, select: { id: true } },
 } as const satisfies Prisma.OrderItemSelect;
 
 type PieceRow = Prisma.OrderItemGetPayload<{ select: typeof PIECE_SELECT }>;
@@ -40,6 +41,8 @@ export interface Piece {
   promisedOn: Day;
   cancelled: boolean;
   stage: Stage;
+  /** The quality check sent it back once: it was cut before that, wherever it is now */
+  again: boolean;
   quantity: number;
   kind: GarmentKind;
   garmentTypeId: string;
@@ -122,6 +125,7 @@ function pieceOf(row: PieceRow, needs: Map<string, Need>, offered: readonly Matc
     promisedOn: dayOf(order.promisedOn),
     cancelled: order.cancelledAt !== null,
     stage: row.stage,
+    again: row.events.length > 0,
     quantity: row.quantity,
     kind: row.garmentType.kind,
     garmentTypeId: row.garmentTypeId,
@@ -157,9 +161,14 @@ export async function loadPiece(tx: TenantDb, itemId: string): Promise<Piece | n
   return (await loadPieces(tx, { id: itemId }))[0] ?? null;
 }
 
-/** Waits to be cut, and nobody recorded its cut: still on the way to the cutter's table, or on it. */
-export function waits(p: Pick<Piece, 'stage' | 'cancelled' | 'row'>): boolean {
-  return !p.cancelled && !p.row?.cutAt && (p.stage === 'new' || p.stage === 'cut');
+/** Not cut yet, as far as the workshop knows: on the way to the cutter's table, or on it for the first time. */
+export function uncut(p: Pick<Piece, 'stage' | 'again'>): boolean {
+  return !p.again && (p.stage === 'new' || p.stage === 'cut');
+}
+
+/** Waits to be cut, and nobody recorded its cut before the time. */
+export function waits(p: Pick<Piece, 'stage' | 'again' | 'cancelled' | 'row'>): boolean {
+  return uncut(p) && !p.cancelled && !p.row?.cutAt;
 }
 
 /**
@@ -172,7 +181,8 @@ export async function loadShelf(tx: TenantDb, cutting: string | null = null): Pr
   const cloths = rows.map((c) => ({ ...c, studio: studioOf(c), rolls: c.rolls.map((r): ShelfRoll => ({ id: r.id, number: r.number, lot: r.lot, cm: r.leftCm, lengthCm: r.lengthCm, price: r.price })) }));
   const offered = cloths.filter((c) => c.active);
 
-  const open: Prisma.OrderItemWhereInput = { stage: { in: ['new', 'cut'] }, order: { cancelledAt: null }, OR: [{ stockItem: { is: null } }, { stockItem: { is: { cutAt: null } } }] };
+  // The same as waits(): what the quality check sent back was cut already, and holds no second length.
+  const open: Prisma.OrderItemWhereInput = { stage: { in: ['new', 'cut'] }, order: { cancelledAt: null }, events: { none: { kind: 'rework' } }, OR: [{ stockItem: { is: null } }, { stockItem: { is: { cutAt: null } } }] };
   const items = await tx.orderItem.findMany({ where: { AND: [cutting ? { OR: [open, { id: cutting }] } : open, TAKES_CLOTH] }, select: PIECE_SELECT });
   const turn = (p: Piece) => ({ atCutting: p.stage === 'cut' || p.itemId === cutting, promisedOn: p.promisedOn, number: p.number });
   const waiting = items.map((i) => pieceOf(i, needs, offered)).sort((a, b) => byTurn(turn(a), turn(b)));

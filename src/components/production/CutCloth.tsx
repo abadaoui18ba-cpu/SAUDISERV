@@ -7,15 +7,19 @@ import { PieceInput, PieceSelect } from './forms';
 
 type T = Awaited<ReturnType<typeof getTranslations<'production'>>>;
 
+/** Back with the cutter, for more cloth: what it was cut from, as far as anybody said. */
+const cutBefore = (c: PieceCloth): boolean => c.state === 'cut' || c.state === 'unsaid';
+
 /** On the cutter's card: which roll to cut the order from, or what stands in the way (decisions 409 to 411). */
 export function CutCloth({ cloth: c, locale, t }: { cloth: PieceCloth; locale: string; t: T }) {
   const metres = (cm: number) => isolate(formatMetres(cm, locale));
   if (c.state === 'own') return <Note tone="late">{c.own ? t('cloth.own', { what: isolate(c.own.what), metres: metres(c.own.cm) }) : t('cloth.ownUnsaid')}</Note>;
   if (c.state === 'none') return <Note tone="late">{t('cloth.none')}</Note>;
   const name = c.cloth ? localName(locale, c.cloth.nameAr, c.cloth.nameEn) : null;
+  const head = !cutBefore(c) ? 'cloth.from' : c.rolls.length ? 'cloth.cutFrom' : 'cloth.before';
   return (
     <div className="flex flex-col gap-1.5">
-      <p className="m-0 text-xs font-semibold text-muted">{t(c.state === 'cut' ? 'cloth.cutFrom' : 'cloth.from')}</p>
+      <p className="m-0 text-xs font-semibold text-muted">{t(head)}</p>
       {name ? (
         <p className="m-0 font-semibold">
           <bdi>{name}</bdi>
@@ -41,7 +45,7 @@ export function CutCloth({ cloth: c, locale, t }: { cloth: PieceCloth; locale: s
 
 /** Sent with "Done": what the card showed, and the roll the cutter names when it was another one. */
 export function CutRoll({ cloth: c, locale, t }: { cloth: PieceCloth; locale: string; t: T }) {
-  const again = c.state === 'cut';
+  const again = cutBefore(c);
   const open = !again && !c.said;
   const many = new Set(c.others.map((r) => r.nameAr)).size > 1;
   const options = c.others.map((r) => ({

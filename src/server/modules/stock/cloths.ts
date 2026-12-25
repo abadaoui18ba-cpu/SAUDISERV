@@ -5,7 +5,7 @@ import { seesCosts } from '@/domain/modules/stock/access';
 import { isLengthUnit, metresInput, parseLength, parseMetres, ROLL_MAX_CM } from '@/domain/modules/stock/amounts';
 import { CLOTH_NAME_MAX, CLOTH_TEXT_MAX, isOffReason, LOT_MAX, ROLLS_AT_ONCE, type OffReason, type StudioCloth } from '@/domain/modules/stock/cloth';
 import { makesInOneLot, type CutPlan } from '@/domain/modules/stock/plan';
-import { PACE_DAYS, weeksLeft } from '@/domain/modules/stock/pace';
+import { weeksLeft } from '@/domain/modules/stock/pace';
 import { runsLow, type ClothState } from '@/domain/modules/stock/standing';
 import { audit } from '../../audit';
 import { nextNumber } from '../../counters';
@@ -16,15 +16,13 @@ import { withTenant } from '../../tenant';
 import { emit } from '../events';
 import { assertModule } from '../gate';
 import { assertChoosesCloth, assertKeepsStock } from './access';
-import { paceSince } from './history';
+import { paceNow, type ClothPace } from './history';
 import { loadShelf, lockCloth, studioOf, type Piece, type Shelf, type ShelfCloth } from './shelf';
 
 /*
  * The shop's cloths and their rolls (decisions 405, 406 and 416): the list, a cloth's page, taking rolls
  * in, and writing one off. What a roll cost goes only to the owner, whatever the page asks for.
  */
-
-const DAY_MS = 86_400_000;
 
 /** What is left of a roll at its own price, halalas; null when nobody typed one. */
 function worthOf(rolls: ShelfCloth['rolls']): { worth: number; unpriced: number } {
@@ -97,7 +95,7 @@ export async function clothList(viewer: Viewer, now: Date = new Date()): Promise
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'stock', now);
     const shelf = await loadShelf(tx);
-    const pace = await paceSince(tx, new Date(now.getTime() - PACE_DAYS * DAY_MS), now);
+    const pace = await paceNow(tx, now);
     const all = shelf.cloths.map((c) => rowOf(c, shelf, pace));
     const rolls = shelf.cloths.flatMap((c) => c.rolls);
     const { worth, unpriced } = worthOf(rolls);
@@ -121,13 +119,13 @@ export async function clothList(viewer: Viewer, now: Date = new Date()): Promise
   });
 }
 
-function rowOf(c: ShelfCloth, shelf: Shelf, pace: Awaited<ReturnType<typeof paceSince>>): ClothRow {
+function rowOf(c: ShelfCloth, shelf: Shelf, pace: ClothPace): ClothRow {
   const { standing: s } = c;
   return {
     id: c.id, nameAr: c.nameAr, nameEn: c.nameEn, origin: c.origin, supplier: c.supplier, studio: c.studio, active: c.active, minCm: c.minCm, countedAt: c.countedAt,
     rolls: c.rolls.length, leftCm: s.leftCm, heldCm: s.heldCm, freeCm: s.freeCm, makes: s.makes, state: s.state, low: runsLow(s.state, c.minCm),
     inOneLot: shelf.thobeCm === null ? null : makesInOneLot(s.free, shelf.thobeCm),
-    weeks: weeksLeft(s.freeCm, pace.cutCm.get(c.id) ?? 0, pace.days),
+    weeks: weeksLeft(s.freeCm, pace.cutCm.get(c.id) ?? 0, pace.daysOf.get(c.id) ?? 0),
   };
 }
 
@@ -150,6 +148,8 @@ const rollRow = (r: ShelfCloth['rolls'][number], thobeCm: number | null, costs: 
 
 export interface ClothPage extends ClothRow {
   rollCm: number | null;
+  /** A roll of it came once: it can be counted, whatever is written as left */
+  counts: boolean;
   rollRows: RollRow[];
   lots: number;
   orders: WaitingOrder[];
@@ -165,11 +165,12 @@ export async function clothPage(viewer: Viewer, id: string, now: Date = new Date
     const shelf = await loadShelf(tx);
     const cloth = shelf.cloths.find((c) => c.id === id);
     if (!cloth) return null;
-    const pace = await paceSince(tx, new Date(now.getTime() - PACE_DAYS * DAY_MS), now);
+    const pace = await paceNow(tx, now);
     const costs = seesCosts(viewer.role);
     return {
       ...rowOf(cloth, shelf, pace),
       rollCm: cloth.rollCm,
+      counts: cloth.rolls.length > 0 || (await tx.stockRoll.findFirst({ where: { clothId: id }, select: { id: true } })) !== null,
       rollRows: cloth.rolls.map((r) => rollRow(r, shelf.thobeCm, costs)),
       lots: new Set(cloth.rolls.map((r) => r.lot ?? `roll ${r.number}`)).size,
       orders: shelf.waiting.filter((p) => shelf.plans.has(p.itemId) && p.source.kind === 'cloth' && p.source.clothId === id).map((p) => waitingOrder(p, shelf.plans.get(p.itemId))),
@@ -310,7 +311,8 @@ export type RollField = 'length' | 'lot' | 'price';
 /** The dye lot as it is kept: one line, in capitals, so that "jp-2611" and "JP-2611" are the same lot. */
 const lotOf = (typed: string): string | null => oneLine(typed)?.toUpperCase() ?? null;
 
-type TakenIn = { ok: true; numbers: number[]; cm: number };
+/** `clothId`: whose rolls they are, also when the form names another cloth the second time it is sent. */
+type TakenIn = { ok: true; clothId: string; numbers: number[]; cm: number };
 export type TakeInResult =
   | TakenIn
   | { ok: false; reason: 'notFound' | 'empty' }
@@ -336,7 +338,7 @@ export async function takeRollsIn(viewer: Viewer, clothId: string, unit: string,
   });
   if (problems.some((p) => Object.keys(p).length)) return { ok: false, reason: 'invalid', problems };
   const now = new Date();
-  return saveOnce(viewer.tenantId, send, `stock.in:${clothId}`, async (tx): Promise<TakenIn | { ok: false; reason: 'notFound' }> => {
+  return saveOnce(viewer.tenantId, send, 'stock.in', async (tx): Promise<TakenIn | { ok: false; reason: 'notFound' }> => {
     await assertModule(tx, 'stock', now);
     if (!(await lockCloth(tx, clothId))) return { ok: false, reason: 'notFound' };
     const numbers: number[] = [];
@@ -349,7 +351,7 @@ export async function takeRollsIn(viewer: Viewer, clothId: string, unit: string,
     const cm = read.reduce((sum, r) => sum + r.cm, 0);
     const { nameAr, nameEn } = await tx.stockCloth.findUniqueOrThrow({ where: { id: clothId }, select: { nameAr: true, nameEn: true } });
     await audit(tx, { actorId: viewer.staffId, action: 'stock.rolls_in', entity: 'stock_cloth', entityId: clothId, after: { nameAr, nameEn, rolls: numbers.length, cm } });
-    return { ok: true, numbers, cm };
+    return { ok: true, clothId, numbers, cm };
   });
 }
 
