@@ -845,7 +845,8 @@ describe('branches and shop details', () => {
     expect((await setupProgress(viewer)).addressesDone).toBe(true);
     await hideChecklist(viewer);
     expect((await setupProgress(viewer)).hidden).toBe(true);
-    const log = await withTenant(tenantId, (tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'shop.updated' } }));
+    // The first of the changes above.
+    const log = await withTenant(tenantId, (tx) => tx.auditLog.findFirstOrThrow({ where: { action: 'shop.updated' }, orderBy: [{ at: 'asc' }, { id: 'asc' }] }));
     expect(log.before).toMatchObject({ crNumber: null });
     expect(log.after).toMatchObject({ crNumber: '1010123456', vatNumber: null, noVat: false });
   });
