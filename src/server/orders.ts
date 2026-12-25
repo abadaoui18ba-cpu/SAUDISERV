@@ -39,6 +39,7 @@ import {
 } from '@/domain/order';
 import { orderLinkExpiry, type InvoiceGap, type InvoiceKind } from '@/domain/invoice';
 import { isDelay } from '@/domain/messages';
+import { opensModule } from '@/domain/modules';
 import { correctionLimit, drawerDay, isCorrectable, mayCorrect, paidOf, type PaymentKind } from '@/domain/payment';
 import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot, type NewerMeasurements } from '@/domain/order-item';
 import { can, canManageShop, canOpen, delivers } from '@/domain/roles';
@@ -1360,7 +1361,8 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       ? await tx.measurementSet.findMany({ where: { id: { in: setIds } }, select: { id: true, takenBy: { select: { nameAr: true, nameEn: true } } } })
       : [];
 
-    const cloths = await askModule(tx, 'stock', (p) => p.clothOf?.(tx, o.items.map((i) => i.id)), now);
+    // A driver opens the order, and nothing of the stock.
+    const cloths = opensModule(viewer.role, 'stock') ? await askModule(tx, 'stock', (p) => p.clothOf?.(tx, o.items.map((i) => i.id)), now) : null;
 
     const items: OrderItemView[] = o.items.map((i, n) => {
       const snap = snapshots[n] ?? null;

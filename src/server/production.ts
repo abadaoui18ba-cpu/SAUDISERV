@@ -34,7 +34,7 @@ import {
   type ProductionPiece,
   type WorkStage,
 } from '@/domain/production';
-import { canOpen, type Role } from '@/domain/roles';
+import { can, canOpen, type Role } from '@/domain/roles';
 import { isUuid } from './ids';
 import { orderMessage, stopOrderMessages } from './messages';
 import { emit } from './modules/events';
@@ -583,7 +583,8 @@ export async function workerQueue(actor: ProductionActor, workerId: string): Pro
       tx,
       rows.map((r) => r.id),
     );
-    const cloths = stage === 'cut' && rows.length ? await askModule(tx, 'stock', (p) => p.clothOf?.(tx, rows.map((r) => r.id)), now) : null;
+    // Whoever assigns work may look at the cutter's screen; what it says of the cloth is for those who keep the stock.
+    const cloths = stage === 'cut' && rows.length && can(actor.role, 'stock') ? await askModule(tx, 'stock', (p) => p.clothOf?.(tx, rows.map((r) => r.id)), now) : null;
     const cards = rows.map((r): QueueCard => {
       const snap = parseItemSnapshot(r.snapshot);
       const was = snap?.measurements?.was;
@@ -719,7 +720,7 @@ export async function advancePiece(actor: ProductionActor, itemId: string, from:
     if (!canAdvance(actor, piece)) return { ok: false, reason: 'notAllowed' };
     const to = nextStage(piece);
     if (!to) return { ok: false, reason: 'notAllowed' };
-    const recorded = cut && from === 'cut' ? await askModule(tx, 'stock', (p) => p.cutterDone?.(tx, itemId, cut, actor.staffId, new Date())) : null;
+    const recorded = cut && from === 'cut' && can(actor.role, 'stock') ? await askModule(tx, 'stock', (p) => p.cutterDone?.(tx, itemId, cut, actor.staffId, new Date())) : null;
     if (recorded && !recorded.ok) return { ok: false, reason: 'roll', refusal: recorded };
     if (from === 'new' && !mayCut({ fromDesign: row.designId !== null, approved: parseItemSnapshot(row.snapshot)?.kind === 'design' })) {
       return { ok: false, reason: 'unapproved' };
