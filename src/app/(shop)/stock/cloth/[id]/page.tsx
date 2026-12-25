@@ -15,7 +15,7 @@ import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { riyadhDay } from '@/domain/calendar';
-import { keepsStock } from '@/domain/modules/stock/access';
+import { choosesCloth, keepsStock } from '@/domain/modules/stock/access';
 import { ROLLS_AT_ONCE } from '@/domain/modules/stock/cloth';
 import { orderNumber } from '@/domain/order';
 import { formatDate, formatMetres, formatMoney } from '@/i18n/format';
@@ -34,6 +34,7 @@ const figure = (value: unknown): number | null => (typeof value === 'string' && 
 /** A cloth: its rolls, what is held of it and for whom, and how long it lasts. */
 export default async function ClothPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Search> }) {
   const viewer = await requireModule('stock');
+  if (!choosesCloth(viewer.role)) notFound();
   const { id } = await params;
   const [c, search, locale, t, to, tc] = await Promise.all([clothPage(viewer, id), searchParams, getLocale(), getTranslations('stock'), getTranslations('orders'), getTranslations('catalog')]);
   if (!c) notFound();

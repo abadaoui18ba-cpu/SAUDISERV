@@ -18,7 +18,7 @@ import { Chip } from '@/components/ui/Chip';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { riyadhDay } from '@/domain/calendar';
-import { keepsStock } from '@/domain/modules/stock/access';
+import { choosesCloth, keepsStock } from '@/domain/modules/stock/access';
 import { metresInput } from '@/domain/modules/stock/amounts';
 import type { FromRoll } from '@/domain/modules/stock/said';
 import { orderNumber } from '@/domain/order';
@@ -42,6 +42,7 @@ export async function generateMetadata({ params }: { params: Promise<{ number: s
 /** An order's cloth: what each piece is made from, what was cut for it, and putting either right. */
 export default async function OrderClothRoute({ params, searchParams }: { params: Promise<{ number: string }>; searchParams: Promise<{ done?: string | string[] }> }) {
   const viewer = await requireModule('stock');
+  if (!choosesCloth(viewer.role)) notFound();
   const number = numberIn((await params).number);
   const [page, search, locale, t, to] = await Promise.all([number === null ? null : orderClothPage(viewer, number), searchParams, getLocale(), getTranslations('stock'), getTranslations('orders')]);
   const first = page?.pieces[0];

@@ -13,7 +13,7 @@ import { Card, DefinitionList } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { keepsStock, seesCosts } from '@/domain/modules/stock/access';
+import { choosesCloth, keepsStock, seesCosts } from '@/domain/modules/stock/access';
 import { LOT_MAX, OFF_REASONS } from '@/domain/modules/stock/cloth';
 import { formatDateTime, formatDay, formatMetres, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
@@ -33,6 +33,7 @@ export async function generateMetadata({ params }: { params: Promise<{ number: s
 /** A roll: what is left on it and everything that moved on it. The code on its label opens this page. */
 export default async function RollPage({ params, searchParams }: { params: Promise<{ number: string }>; searchParams: Promise<Search> }) {
   const viewer = await requireModule('stock');
+  if (!choosesCloth(viewer.role)) notFound();
   const number = numberIn((await params).number);
   const [r, search, locale, t] = await Promise.all([number ? rollPage(viewer, number) : null, searchParams, getLocale(), getTranslations('stock')]);
   if (!r) notFound();
