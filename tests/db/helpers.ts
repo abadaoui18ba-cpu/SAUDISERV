@@ -189,6 +189,14 @@ export async function createShop(label: string): Promise<TestShop> {
       data: { invoiceId: invoice.id, unitId: unit.id, uuid: randomUUID(), counter: 1, hash: 'x', previousHash: 'x', xml: '<x/>', qr: 'x', sellerLine: 'x', stampedAt: new Date() },
     });
     await tx.einvAnswer.create({ data: { documentId: document.id, at: new Date(), status: 200, accepted: true } });
+    // A cloth that no design asks for, out of the way of the stock's own tests; the order here takes none of it.
+    const cloth = await tx.stockCloth.create({ data: { nameAr: `قماش ${label}`, active: false } });
+    const roll = await tx.stockRoll.create({ data: { clothId: cloth.id, number: await nextNumber(tx, 'roll'), lengthCm: 2_000 } });
+    await tx.stockMove.create({ data: { rollId: roll.id, kind: 'in', cm: 2_000, staffId: staff.id } });
+    await tx.stockNeed.create({ data: { garmentTypeId: garment.id, cm: 300 } });
+    await tx.stockItem.create({ data: { itemId: item.id, source: 'none' } });
+    const supply = await tx.stockSupply.create({ data: { nameAr: 'أزرار', unit: 'piece', active: false } });
+    await tx.stockSupplyMove.create({ data: { supplyId: supply.id, kind: 'in', quantity: 100_000, staffId: staff.id } });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {

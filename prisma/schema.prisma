@@ -99,6 +99,13 @@ model Tenant {
   einvInvoices      EinvInvoice[]
   einvDocuments     EinvDocument[]
   einvAnswers       EinvAnswer[]
+  stockCloths       StockCloth[]
+  stockRolls        StockRoll[]
+  stockItems        StockItem[]
+  stockMoves        StockMove[]
+  stockNeeds        StockNeed[]
+  stockSupplies     StockSupply[]
+  stockSupplyMoves  StockSupplyMove[]
   pageViews         PageView[]
   adminNotes        AdminNote[]
   adminEvents       AdminEvent[]
@@ -206,6 +213,8 @@ model Staff {
   devicesSetUp    WorkshopDevice[]  @relation("DeviceSetUpBy")
   devicesUsed     WorkshopDevice[]  @relation("DeviceWorker")
   messages        OutboundMessage[]
+  stockMoves      StockMove[]
+  supplyMoves     StockSupplyMove[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -253,6 +262,7 @@ model GarmentType {
 
   tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   orderItems OrderItem[]
+  stockNeed  StockNeed?
 
   @@unique([tenantId, id])
   @@unique([tenantId, code])
@@ -770,6 +780,9 @@ model OrderItem {
   finisher    Staff?       @relation("ItemFinisher", fields: [tenantId, finisherId], references: [tenantId, id], onDelete: NoAction)
   inspector   Staff?       @relation("ItemInspector", fields: [tenantId, inspectorId], references: [tenantId, id], onDelete: NoAction)
   events      OrderEvent[]
+  stockItem   StockItem?
+  stockMoves  StockMove[]
+  supplyMoves StockSupplyMove[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, orderId, position])
@@ -1855,4 +1868,187 @@ model EinvAnswer {
   @@unique([tenantId, id])
   @@index([tenantId, documentId])
   @@map("einv_answers")
+}
+
+// ---------------------------------------------------------------------------
+// The module "stock" (docs/modules-architecture.md, decisions 405 to 419): cloth by the roll and the
+// dye lot, the cloth of each order, and supplies. Lengths are whole centimetres.
+
+/// A cloth of the shop's list. Never deleted: one it no longer buys is put away.
+model StockCloth {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  nameAr    String    @map("name_ar")
+  nameEn    String?   @map("name_en")
+  /// Where it comes from, and who sells it, as the shop writes them
+  origin    String?
+  supplier  String?
+  /// The studio's cloth it is (src/domain/catalog.ts), by which a design finds it: all three, or none
+  cloth     String?
+  colour    String?
+  pattern   String?
+  /// How long its rolls usually are
+  rollCm    Int?      @map("roll_cm")
+  /// Khayt warns once what is free of it is less than this
+  minCm     Int?      @map("min_cm")
+  /// Offered for new orders
+  active    Boolean   @default(true)
+  /// When its rolls were last measured, all of them
+  countedAt DateTime? @map("counted_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rolls  StockRoll[]
+  items  StockItem[]
+
+  @@unique([tenantId, id])
+  @@map("stock_cloths")
+}
+
+/// A roll of a cloth. What is left on it is the sum of its movements: a trigger of the migration keeps
+/// it so, and refuses any other change (decision 406).
+model StockRoll {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  clothId   String   @map("cloth_id") @db.Uuid
+  /// The shop's own number for it, on its label: 1, 2, 3…
+  number    Int
+  /// The dye lot, as written on it
+  lot       String?
+  /// How long it was when it came in
+  lengthCm  Int      @map("length_cm")
+  leftCm    Int      @default(0) @map("left_cm")
+  /// What the shop paid for the whole roll, halalas; only the owner sees it (decision 416)
+  price     Int?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  cloth  StockCloth  @relation(fields: [tenantId, clothId], references: [tenantId, id], onDelete: NoAction)
+  moves  StockMove[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, clothId])
+  @@map("stock_rolls")
+}
+
+/// What the stock knows of an order's piece (decision 408). A piece without a row follows its design.
+model StockItem {
+  tenantId String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  itemId   String    @map("item_id") @db.Uuid
+  /// "cloth" of the shop's list, the customer's "own", "none" of the list; null while nobody said
+  source   String?
+  clothId  String?   @map("cloth_id") @db.Uuid
+  /// What one piece takes, typed for this order; null follows the shop's figure for the garment
+  pieceCm  Int?      @map("piece_cm")
+  /// The customer's own cloth (decision 413): what it is, how much came and when; what went back to them
+  ownWhat  String?   @map("own_what")
+  ownCm    Int?      @map("own_cm")
+  ownAt    DateTime? @map("own_at") @db.Timestamptz(3)
+  backCm   Int?      @map("back_cm")
+  backAt   DateTime? @map("back_at") @db.Timestamptz(3)
+  /// When its cut was recorded
+  cutAt    DateTime? @map("cut_at") @db.Timestamptz(3)
+  /// It was cut, and Khayt couldn't tell from which roll: someone has to say (decision 411)
+  unsaid   Boolean   @default(false)
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  item   OrderItem   @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Cascade)
+  cloth  StockCloth? @relation(fields: [tenantId, clothId], references: [tenantId, id], onDelete: NoAction)
+
+  @@id([tenantId, itemId])
+  @@index([tenantId, clothId])
+  @@map("stock_items")
+}
+
+/// Cloth in or out of a roll (decision 406): "in", "cut", "back" (a cut taken back), "count" (a count's
+/// difference), "off" (written off). Append-only.
+model StockMove {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  rollId   String   @map("roll_id") @db.Uuid
+  kind     String
+  /// More than nothing in, less than nothing out
+  cm       Int
+  /// The order's piece it was cut for
+  itemId   String?  @map("item_id") @db.Uuid
+  /// Why it was written off: "offcut", "damaged", "returned", "mistake"
+  reason   String?
+  /// Who did it
+  staffId  String?  @map("staff_id") @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(3)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roll   StockRoll  @relation(fields: [tenantId, rollId], references: [tenantId, id], onDelete: NoAction)
+  item   OrderItem? @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff?     @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, at])
+  @@index([tenantId, rollId])
+  @@index([tenantId, itemId])
+  @@map("stock_moves")
+}
+
+/// How much cloth a garment takes, as the shop typed it (decision 407).
+model StockNeed {
+  tenantId      String @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  garmentTypeId String @map("garment_type_id") @db.Uuid
+  cm            Int
+  /// Less for shorter ones: [{ upToMm, cm }], the shortest first
+  steps         Json   @default("[]")
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  garmentType GarmentType @relation(fields: [tenantId, garmentTypeId], references: [tenantId, id], onDelete: Cascade)
+
+  @@id([tenantId, garmentTypeId])
+  @@map("stock_needs")
+}
+
+/// Buttons, interlining, thread… (decision 414). Quantities are thousandths of the unit. What is left is
+/// the sum of its movements, kept by a trigger as a roll's is.
+model StockSupply {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  nameAr    String    @map("name_ar")
+  nameEn    String?   @map("name_en")
+  /// "piece", "metre", "spool"
+  unit      String
+  /// What comes off for each thobe that is cut
+  perThobe  Int       @default(0) @map("per_thobe")
+  min       Int?
+  left      Int       @default(0)
+  active    Boolean   @default(true)
+  countedAt DateTime? @map("counted_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  moves  StockSupplyMove[]
+
+  @@unique([tenantId, id])
+  @@map("stock_supplies")
+}
+
+/// A supply in or out: "in", "cut", "back", "count". Append-only.
+model StockSupplyMove {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  supplyId String   @map("supply_id") @db.Uuid
+  kind     String
+  quantity Int
+  itemId   String?  @map("item_id") @db.Uuid
+  staffId  String?  @map("staff_id") @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(3)
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supply StockSupply @relation(fields: [tenantId, supplyId], references: [tenantId, id], onDelete: NoAction)
+  item   OrderItem?  @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff?      @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, supplyId, at])
+  @@index([tenantId, itemId])
+  @@map("stock_supply_moves")
 }

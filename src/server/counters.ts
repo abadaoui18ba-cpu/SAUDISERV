@@ -2,10 +2,10 @@ import 'server-only';
 import { FIRST_ORDER_NUMBER } from '@/domain/order';
 import type { TenantDb } from './tenant';
 
-export type CounterName = 'order' | 'invoice' | 'credit_note' | 'design';
+export type CounterName = 'order' | 'invoice' | 'credit_note' | 'design' | 'roll';
 
 /** The first number of each counter: orders start at A-1001, the others at 1. */
-const FIRST: Record<CounterName, number> = { order: FIRST_ORDER_NUMBER, invoice: 1, credit_note: 1, design: 1 };
+const FIRST: Record<CounterName, number> = { order: FIRST_ORDER_NUMBER, invoice: 1, credit_note: 1, design: 1, roll: 1 };
 
 /**
  * The next number of a per-shop counter. The row stays locked until the surrounding

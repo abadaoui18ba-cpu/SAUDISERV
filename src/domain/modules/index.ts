@@ -57,14 +57,15 @@ export function moduleState(built: boolean, inPlan: boolean, on: boolean): Modul
 /* ------------------------------------------------------------------ Events */
 
 /**
- * What the base says happened, and which row says the rest: events carry ids only.
+ * What the base, or a module, says happened, and which row says the rest: events carry ids only.
  * - order.taken, order.cancelled, order.handed_over: the order
  * - piece.stage_done: the entry of the order's timeline (its piece, stage and worker); a stage done
  *   again after rework isn't said twice
  * - payment.recorded: the payment (a refund or a correction is one too, with its negative amount)
  * - invoice.issued: the tax invoice or the credit note
+ * - stock.adjusted: the stock's movement by which a count set a roll right, or a roll was written off
  */
-export const EVENT_KINDS = ['order.taken', 'order.cancelled', 'order.handed_over', 'piece.stage_done', 'payment.recorded', 'invoice.issued'] as const;
+export const EVENT_KINDS = ['order.taken', 'order.cancelled', 'order.handed_over', 'piece.stage_done', 'payment.recorded', 'invoice.issued', 'stock.adjusted'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 export function isEventKind(value: unknown): value is EventKind {
@@ -74,13 +75,15 @@ export function isEventKind(value: unknown): value is EventKind {
 /**
  * The events each module takes, and whether those from before it was switched on are kept for it.
  * The accounts must have every riyal and the invoices must all be sent, so theirs wait. The stock
- * asks for a count instead, and pay starts from the day it is on.
+ * asks for a count instead, and pay starts from the day it is on. An order's cloth is chosen as it is
+ * taken, through the stock's port, and what is held follows from the orders themselves (decision 409):
+ * the stock takes only the cuts.
  */
 export const TAKES: Record<ModuleName, { kinds: readonly EventKind[]; waits: boolean }> = {
   einv: { kinds: ['invoice.issued'], waits: true },
-  stock: { kinds: ['order.taken', 'order.cancelled', 'piece.stage_done'], waits: false },
+  stock: { kinds: ['piece.stage_done'], waits: false },
   buy: { kinds: [], waits: false },
-  books: { kinds: ['payment.recorded'], waits: true },
+  books: { kinds: ['payment.recorded', 'stock.adjusted'], waits: true },
   team: { kinds: ['piece.stage_done'], waits: false },
   reach: { kinds: [], waits: false },
 };

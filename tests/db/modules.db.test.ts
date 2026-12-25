@@ -62,6 +62,13 @@ async function takeOrder(shop: Shop): Promise<{ id: string; itemId: string }> {
   return { id: taken.id, itemId: item.id };
 }
 
+/** An abaya taken and cut: the row of its timeline that the event "the cutting is done" names. */
+async function cutOrder(shop: Shop): Promise<string> {
+  const o = await takeOrder(shop);
+  for (const stage of ['new', 'cut'] as const) expect(await advancePiece(shop.owner, o.itemId, stage)).toMatchObject({ ok: true });
+  return (await withTenant(shop.tenantId, (tx) => tx.orderEvent.findFirstOrThrow({ where: { itemId: o.itemId, kind: 'stage_done', stage: 'cut' }, select: { id: true } }))).id;
+}
+
 const STAGES = ['new', 'cut', 'sew', 'fin', 'qc'] as const;
 
 /** An order from the counter to the customer's hands: taken, paid, made (one stage twice), handed over. */
@@ -252,9 +259,7 @@ describe('handing over', () => {
     await switchOn(shop, 'stock');
     await switchOn(shop, 'team');
     await later();
-    const o = await takeOrder(shop);
-    await advancePiece(shop.owner, o.itemId, 'new');
-    await advancePiece(shop.owner, o.itemId, 'cut');
+    await cutOrder(shop);
     const event = (await said(shop)).find((e) => e.kind === 'piece.stage_done');
     const broken: Ports = { ...ALL, stock: { take: async (tx, e) => { await ALL.stock?.take?.(tx, e); throw new Error('no cloth'); } } };
     await expect(deliverEvent(shop.tenantId, event?.id ?? '', new Date(), broken)).rejects.toThrow(AggregateError);
@@ -264,17 +269,18 @@ describe('handing over', () => {
 
     // Catching up goes on past an event that fails, and leaves it for the next time.
     const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const second = await takeOrder(shop);
-    const picky: Ports = { stock: { take: async (tx, e) => { if (e.entityId === o.id) throw new Error('this one'); await ALL.stock?.take?.(tx, e); } } };
+    await later();
+    const [first, second] = [await cutOrder(shop), await cutOrder(shop)];
+    const picky: Ports = { stock: { take: async (tx, e) => { if (e.entityId === first) throw new Error('this one'); await ALL.stock?.take?.(tx, e); } } };
     expect(await catchUp(shop.tenantId, 'stock', new Date(), picky)).toEqual({ taken: 1, failed: 1 });
     quiet.mockRestore();
-    expect((await didOf(shop, 'stock')).map((d) => d.entityId)).toContain(second.id);
+    expect((await didOf(shop, 'stock')).map((d) => d.entityId)).toContain(second);
     expect(await catchUp(shop.tenantId, 'stock', new Date(), ALL)).toEqual({ taken: 1, failed: 0 });
   });
 
   it('keeps every riyal for the accounts from before they were on, but starts the stock from its switch', async () => {
     const shop = await newShop('انتظار');
-    await takeOrder(shop);
+    await cutOrder(shop);
     await later();
     await switchOn(shop, 'books');
     await switchOn(shop, 'stock');
@@ -285,7 +291,7 @@ describe('handing over', () => {
     await later();
     for (const m of ['books', 'stock'] as const) await switchModule(shop.owner, m, false, new Date(), ALL);
     await later();
-    await takeOrder(shop);
+    await cutOrder(shop);
     for (const e of await said(shop)) expect(await deliverEvent(shop.tenantId, e.id, new Date(), ALL)).toEqual([]);
     expect(await catchUp(shop.tenantId, 'books', new Date(), ALL)).toEqual({ taken: 0, failed: 0 });
     await later();
@@ -298,7 +304,7 @@ describe('handing over', () => {
     const shop = await newShop('ضائع');
     await switchOn(shop, 'stock');
     await later();
-    await takeOrder(shop);
+    await cutOrder(shop);
     await switchModule(shop.owner, 'stock', false, new Date(), ALL);
     await later();
     await switchOn(shop, 'stock');

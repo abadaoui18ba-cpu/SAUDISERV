@@ -34,10 +34,11 @@ describe('the modules a plan gives', () => {
 });
 
 describe('the events a module takes', () => {
-  it('has a taker for each kind, except the handover, which none asks for yet', () => {
-    expect(EVENT_KINDS.filter((k) => !takersOf(k).length)).toEqual(['order.handed_over']);
+  it('has a taker for each kind, except what happens to an order itself, which none asks for yet', () => {
+    expect(EVENT_KINDS.filter((k) => !takersOf(k).length)).toEqual(['order.taken', 'order.cancelled', 'order.handed_over']);
     expect(takersOf('piece.stage_done')).toEqual(['stock', 'team']);
     expect(takersOf('payment.recorded')).toEqual(['books']);
+    expect(takersOf('stock.adjusted')).toEqual(['books']);
   });
 
   it('keeps what the accounts and e-invoicing need from before they were on, and only theirs', () => {
@@ -48,7 +49,7 @@ describe('the events a module takes', () => {
 
   it('gives the others what happened while they were on: the first moment is in, the last is out', () => {
     const periods = [{ onAt: day(2), offAt: day(4) }, { onAt: day(6), offAt: null }];
-    const taken = [1, 2, 3, 4, 5, 6, 7].filter((n) => isFor('stock', { kind: 'order.taken', at: day(n) }, periods));
+    const taken = [1, 2, 3, 4, 5, 6, 7].filter((n) => isFor('stock', { kind: 'piece.stage_done', at: day(n) }, periods));
     expect(taken).toEqual([2, 3, 6, 7]);
   });
 });
