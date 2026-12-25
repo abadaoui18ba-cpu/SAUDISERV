@@ -37,7 +37,9 @@ function daysAr(n) { return n === 1 ? 'يوم' : n === 2 ? 'يومين' : n <= 1
 
 /* ---------- numbers: Latin digits in both languages ---------- */
 const num = (n, dec = 0) => Number(n).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
-const money = (n, dec = 0) => (S.lang === 'ar' ? `${num(n, dec)} ر.س` : `SAR ${num(n, dec)}`);
+/* set by more4.js: who may not see amounts, and the record of what was done */
+let hideMoney = () => false, cashOnly = () => false, logAct = () => {};
+const money = (n, dec = 0) => (hideMoney() ? '•••' : S.lang === 'ar' ? `${num(n, dec)} ر.س` : `SAR ${num(n, dec)}`);
 const metres = (n) => `${num(n, n % 1 ? 1 : 0)} ${t('م', 'm')}`;
 const pct = (n) => `${num(n)}%`;
 /** A signed amount that keeps its sign in front in Arabic too. */
@@ -48,6 +50,7 @@ const vatIn = (total) => Math.round((total * 15 * 100) / 115) / 100;
 
 /* ---------- line icons, the app's own set plus those the new sections need ---------- */
 const IC = {
+  live: 'M5 4v16M5 5h11l-2 4 2 4H5',
   lock: 'M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-4-4',
   plans: 'M4 7l8-4 8 4-8 4zM4 12l8 4 8-4M4 17l8 4 8-4',
@@ -92,7 +95,8 @@ const icon = (name, size = 18) => `<svg viewBox="0 0 24 24" width="${size}" heig
 /* ---------- parts ---------- */
 const attrs = (data) => Object.entries(data || {}).map(([k, v]) => ` data-${k}="${esc(v)}"`).join('');
 const chip = (tone, text) => `<span class="chip ${tone || ''}">${text}</span>`;
-const btn = (label, act, data, cls = '', ic) => `<button type="button" class="btn ${cls}" data-act="${act}"${attrs(data)}>${ic ? icon(ic, 16) : ''}${label}</button>`;
+let btnOff = () => false;
+const btn = (label, act, data, cls = '', ic) => btnOff(act, data) ? '' : `<button type="button" class="btn ${cls}" data-act="${act}"${attrs(data)}>${ic ? icon(ic, 16) : ''}${label}</button>`;
 const linkb = (label, act, data) => `<button type="button" class="linkb" data-act="${act}"${attrs(data)}>${label}</button>`;
 const ltr = (s) => `<span class="ltr">${esc(s)}</span>`;
 const tape = (share, tone) => `<span class="tape"${tone ? ` data-tone="${tone}"` : ''}><i style="inline-size:${Math.max(0, Math.min(100, Math.round(share * 100)))}%"></i></span>`;
@@ -176,7 +180,7 @@ const extraTab = (view, tab) => ((EXTRA[view] || []).find((x) => x.id === tab) |
 const SHEETS = {};
 const ACT = {};
 const NAV = [
-  { g: ['المحل اليوم', 'The shop today'], v: ['home'] },
+  { g: ['المحل اليوم', 'The shop today'], v: ['home', 'live'] },
   { g: ['المال', 'Money'], v: ['einv', 'books'] },
   { g: ['القماش واللوازم', 'Cloth and supplies'], v: ['stock', 'buy'] },
   { g: ['الناس', 'People'], v: ['team', 'reach'] },
@@ -185,6 +189,7 @@ const NAV = [
 const TABS_B = ['home', 'stock', 'books', 'team'];
 
 function toast(msg) {
+  S.said = msg;
   const box = document.getElementById('toasts');
   const el = document.createElement('div');
   el.className = 'toast';
@@ -279,7 +284,9 @@ document.addEventListener('click', (ev) => {
   if (el.tagName === 'A') ev.preventDefault();
   const fn = ACT[el.dataset.act];
   if (!fn) return;
-  const out = fn(el.dataset, el, ev);
+  S.said = null;
+  const act = el.dataset.act, out = fn(el.dataset, el, ev);
+  if (out !== false) logAct(act, S.said);
   if (out !== false) render();
 });
 document.addEventListener('keydown', (ev) => {

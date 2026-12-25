@@ -10,7 +10,7 @@ const PLANS = [
 ];
 const yearOf = (p) => p.month * 10;
 /* the plan a section starts in, and the pages that sit in another plan than their section */
-const TIER = { home: 0, einv: 0, plans: 0, about: 0, stock: 1, buy: 1, books: 1, team: 2, reach: 2 };
+const TIER = { home: 0, live: 0, einv: 0, plans: 0, about: 0, stock: 1, buy: 1, books: 1, team: 2, reach: 2 };
 const TAB_TIER = { 'reach-page': 0, 'reach-auto': 0, 'reach-rate': 0, 'team-people': 1, 'team-docs': 1, 'books-bep': 2, 'books-ahead': 2, 'books-acct': 2, 'buy-rfq': 2, 'buy-score': 2, 'stock-abc': 2 };
 const tierOf = (view, tab) => (tab && TAB_TIER[view + '-' + tab] !== undefined ? TAB_TIER[view + '-' + tab] : TIER[view] || 0);
 const locked = (view, tab) => tierOf(view, tab) > S.plan;
@@ -157,7 +157,7 @@ ACT.billSet = ({ k }) => { S.bill = k; };
 const fold = (s) => String(s).toLowerCase().replace(/<[^>]+>/g, '').replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
 function findIndex() {
   const out = [], keep = S.tab;
-  ['home', 'einv', 'books', 'stock', 'buy', 'team', 'reach', 'plans', 'about'].forEach((v) => {
+  ['home', 'live', 'einv', 'books', 'stock', 'buy', 'team', 'reach', 'plans', 'about'].forEach((v) => {
     out.push({ l: P(VIEWS[v].name), s: t('قسم', 'Section'), ic: v, view: v });
     try { S.tab = {}; TABSEEN[v] = null; VIEWS[v].render(); } catch (e) { /* a section that cannot draw still shows as a section */ }
     (TABSEEN[v] || []).forEach(([id, label]) => out.push({ l: label, s: P(VIEWS[v].name), ic: v, view: v, tab: id }));

@@ -24,6 +24,8 @@ Plans (`js/plans.js`, the "Plans" page): a proposal of three plans, Starter, Gro
 
 The owner approved the three plans and their split on 25 December 2026; the prices stay first figures until shops are asked. A fourth layer (`js/more3.js`) adds: previewing as another person of the shop (accountant, front desk, workshop lead: each sees only his sections and pages, and the accountant changes nothing), from the name at the foot of the menu; the shop's own subscription page (what it uses of its plan, moving up by bank transfer that Khayt's team confirms, moving down refused while the shop uses more than the smaller plan covers); and a new shop's first week, step by step.
 
+A fifth layer (`js/more4.js`) adds a live order ("Try a live order"): one order from the front desk to handover, whose five steps really change the other sections' figures (cloth held and cut, the invoice, the cash, the piece pay, the month's profit). It also adds the record of who did what, and makes each role's limits hold inside the pages: the workshop lead sees no amounts, in a message to a supplier or a form's field either, the front desk sees no suppliers' prices and only the expenses paid in cash, and a button a role may not use is not drawn.
+
 ## What is true and what is not
 
 - Every figure, name, price and identifier is invented. The shop is the demo shop, Al Noor Tailoring.

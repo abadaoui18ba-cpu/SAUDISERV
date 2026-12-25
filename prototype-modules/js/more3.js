@@ -6,7 +6,7 @@
 const WHO = [
   { id: 'owner', n: ['المالك', 'Owner'], who: ['يوسف العامري', 'Yusuf Al-Amri'], line: ['يرى كل شيء ويعمل كل شيء', 'Sees and does everything'] },
   { id: 'acct', n: ['المحاسب', 'Accountant'], who: ['مكتب المحاسبة', 'The accounting office'], ro: true, line: ['يرى المال والمخزون والرواتب، ولا يغيّر شيئاً', 'Sees money, stock and payroll, and changes nothing'], see: { home: '*', einv: '*', books: '*', stock: '*', buy: '*', team: ['pay', 'people', 'docs'] } },
-  { id: 'desk', n: ['الاستقبال', 'Front desk'], who: ['ليلى حسن', 'Layla Hassan'], line: ['الفواتير والصندوق والعملاء، بلا أرباح ولا رواتب ولا أسعار موردين', 'Invoices, the cash box and customers; no profit, payroll or suppliers’ prices'], see: { einv: ['list', 'now'], books: ['exp', 'boxes', 'owe'], stock: ['cloth', 'cut', 'own'], reach: ['rate', 'page', 'auto', 'fam'] } },
+  { id: 'desk', n: ['الاستقبال', 'Front desk'], who: ['ليلى حسن', 'Layla Hassan'], line: ['الفواتير ومصروفات الصندوق والعملاء، بلا أرباح ولا رواتب ولا أسعار موردين', 'Invoices, cash expenses and customers; no profit, payroll or suppliers’ prices'], see: { einv: ['list', 'now'], books: ['owe', 'exp'], stock: ['cloth', 'cut', 'own'], reach: ['rate', 'page', 'auto', 'fam'] } },
   { id: 'lead', n: ['مشرف الورشة', 'Workshop lead'], who: ['عمران خان', 'Imran Khan'], line: ['القماش والقص والاستلام وحضور الورشة، بلا أي مبلغ', 'Cloth, cutting, receiving and the workshop’s attendance; no amounts'], see: { stock: ['cut', 'cloth', 'acc', 'count', 'off'], buy: ['orders', 'need'], team: ['today', 'line', 'rota'], reach: ['rate'] } },
 ];
 const who = () => WHO.find((w) => w.id === (S.who || 'owner'));

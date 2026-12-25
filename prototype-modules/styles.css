@@ -2192,3 +2192,115 @@ button.side-foot:hover .small {
     grid-template-columns: none;
   }
 }
+
+/* ---------- the live order ---------- */
+.rail {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.rail li {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.rail i {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 50%;
+  background: var(--surface2);
+  font-style: normal;
+  font-size: 12px;
+}
+.rail li.on {
+  border-color: var(--tape);
+  color: var(--ink);
+}
+.rail li.on i {
+  background: var(--tape);
+  color: var(--tape-ink);
+}
+.rail li.ok i {
+  background: var(--good-bg);
+  color: var(--good);
+}
+.moves {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mv {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 50px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.mv:hover {
+  background: var(--surface2);
+}
+.mv.hot {
+  border-color: var(--tape);
+  background: var(--surface2);
+}
+.mv svg {
+  flex: none;
+  color: var(--tape-text);
+}
+.mv small {
+  display: block;
+  color: var(--muted);
+}
+.mv small.good {
+  color: var(--good);
+}
+.mv small.late {
+  color: var(--late);
+}
+.mv-n {
+  text-align: end;
+  white-space: nowrap;
+}
+.wa-line {
+  display: flex;
+  gap: 8px;
+  margin-block-start: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface2);
+}
+.wa-line svg {
+  flex: none;
+  color: var(--wa);
+}
+.wa-line small {
+  display: block;
+}
+@media (max-width: 900px) {
+  .rail li:not(.on) span {
+    display: none;
+  }
+  .rail li:not(.on) {
+    flex: 0 0 auto;
+    padding: 10px 8px;
+  }
+}

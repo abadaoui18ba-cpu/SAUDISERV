@@ -4,7 +4,7 @@
  * reads profit here, and the accountant gets the entries for the system he already uses.
  */
 const expNet = (e) => (e.vat ? e.amt - vatIn(e.amt) : e.amt);
-const expMonth = () => EXP.filter((e) => e.d > -D0.getDate());
+const expMonth = () => EXP.filter((e) => e.d > -D0.getDate() && (!cashOnly() || e.how === 'cash'));
 const wagesMonth = () => { const p = payTotals(); return Math.round(p.gross + p.gosi); };
 function monthNow() {
   const fixed = expMonth().reduce((s, e) => s + expNet(e), 0), wages = wagesMonth();

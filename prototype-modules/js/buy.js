@@ -92,7 +92,7 @@ ACT.close = ((prev) => () => { S.poDraft = null; S.recv = null; return prev(); }
 function poMessage(p) {
   const s = sup(p.sup);
   const lines = p.lines.map((l) => (l.f ? `• ${fab(l.f).n[0]}: ${l.rolls} طاقة` : `• ${ACC.find((a) => a.id === l.a).n[0]}: ${num(l.qty)} ${ACC.find((a) => a.id === l.a).u[0]}`)).join('\n');
-  return `السلام عليكم ${s.person[0]}،\nنرجو تجهيز الطلب التالي لـ${SHOP.n[0]} (أمر شراء ${p.no}):\n${lines}\nالتسليم: الورشة، ${BR[2].addr.district[0]}، ${fmtD(day(p.eta), 'full')}.\nالإجمالي حسب آخر سعر: ${num(poTotal(p), 2)} ر.س شاملاً الضريبة. نرجو تأكيد السعر والموعد.`;
+  return `السلام عليكم ${s.person[0]}،\nنرجو تجهيز الطلب التالي لـ${SHOP.n[0]} (أمر شراء ${p.no}):\n${lines}\nالتسليم: الورشة، ${BR[2].addr.district[0]}، ${fmtD(day(p.eta), 'full')}.${hideMoney() ? '\nنرجو تأكيد الموعد.' : `\nالإجمالي حسب آخر سعر: ${num(poTotal(p), 2)} ر.س شاملاً الضريبة. نرجو تأكيد السعر والموعد.`}`;
 }
 SHEETS.po = ({ no }) => {
   const p = po(no), s = sup(p.sup), b = p.bill ? bill(p.bill) : null;
@@ -119,7 +119,7 @@ SHEETS.recv = ({ no }) => {
     body: note('info', t('لماذا طاقةً طاقة؟', 'Why roll by roll?'), t('رقم التشغيلة مكتوب على ملصق الطاقة: به يقصّ خيط الطلب الواحد من درجة لون واحدة. قِس الطاقة إن شككت في طولها: الفرق عن 22.5 م يظهر في فاتورة المورد.', 'The dye lot is on the roll’s label: with it Khayt cuts one order from one shade. Measure a roll if you doubt its length: any gap from 22.5 m shows against the supplier’s invoice.')) +
       (r.rolls.length ? `<div class="row">${field(t('التشغيلة لكل الطاقات', 'One lot for all rolls'), input('rv-lot-all', '', { dir: 'ltr', ph: 'JP-2620', on: 'recvLotAll' }), t('اكتبها مرة إن كانت الطاقات من تشغيلة واحدة.', 'Type it once when all rolls share a lot.'))}</div>` + table(['#', t('القماش', 'Cloth'), t('التشغيلة', 'Dye lot'), [t('الطول (م)', 'Length (m)'), 'n'], ['', 'n']], rows, { plain: true }) : '') +
       (r.acc.length ? table([t('الصنف', 'Item'), [t('الكمية المستلمة', 'Quantity received'), 'n']], r.acc.map((x, i) => [P(ACC.find((a) => a.id === x.a).n), [`<input class="inp sm num" dir="ltr" inputmode="numeric" id="rv-a${i}" value="${x.qty}" aria-label="${t('الكمية', 'Quantity')}">`, 'n']]), { plain: true, fit: true }) : '') +
-      `<div class="form">${field(t('رقم فاتورة المورد', 'The supplier’s invoice number'), input('rv-their', '', { dir: 'ltr', ph: 'NW-88502' }), t('من فاتورته الضريبية. ضريبتها تدخل في إقرارك.', 'From their tax invoice. Its VAT goes into your return.'))}${field(t('إجمالي فاتورته (شامل الضريبة)', 'Their invoice total (VAT included)'), input('rv-total', poTotal(p).toFixed(2), { dir: 'ltr', mode: 'decimal' }), t('إن اختلف عن أمر الشراء فسّر خيط الفرق.', 'If it differs from the purchase order, Khayt shows the gap.'))}</div>`,
+      `<div class="form">${field(t('رقم فاتورة المورد', 'The supplier’s invoice number'), input('rv-their', '', { dir: 'ltr', ph: 'NW-88502' }), t('من فاتورته الضريبية. ضريبتها تدخل في إقرارك.', 'From their tax invoice. Its VAT goes into your return.'))}${hideMoney() ? '' : field(t('إجمالي فاتورته (شامل الضريبة)', 'Their invoice total (VAT included)'), input('rv-total', poTotal(p).toFixed(2), { dir: 'ltr', mode: 'decimal' }), t('إن اختلف عن أمر الشراء فسّر خيط الفرق.', 'If it differs from the purchase order, Khayt shows the gap.'))}</div>`,
     foot: btn(t('إلغاء', 'Cancel'), 'close') + btn(t('أدخل المخزون وسجّل الفاتورة', 'Put in stock and log the invoice'), 'recvSave', { no: p.no }, 'pri', 'check'),
   };
 };
@@ -146,7 +146,7 @@ ACT.recvSave = ({ no }) => {
   BILL.unshift({ no: bno, their, sup: p.sup, po: p.no, d: 0, total, pays: [], gap: Math.round((total - poTotal(p)) * 100) / 100, shortM: Math.round(shortM * 10) / 10 });
   p.st = missing ? 'part' : 'done'; p.eta = 0; p.bill = bno;
   if (missing) p.lines.forEach((l) => { if (l.f) l.rolls = l.rolls; });
-  S.recv = null; S.sheet = { k: 'bill', no: bno }; S.fresh = true;
+  S.recv = null; S.sheet = hideMoney() ? null : { k: 'bill', no: bno }; S.fresh = true;
   toast(t(`دخل المخزون ${metres(Math.round(inM * 10) / 10)}${missing ? `، وبقيت ${missing} طاقة لم تصل` : ''}. سُجّلت فاتورة المورد.`, `${metres(Math.round(inM * 10) / 10)} went into stock${missing ? `; ${missing} roll${missing === 1 ? '' : 's'} still to come` : ''}. The supplier’s invoice is logged.`));
 };
 
