@@ -86,7 +86,7 @@ export const demoOwnCloth: { order: number; what: string; metres: number; back?:
   { order: 1039, what: 'كريب أسود', metres: 4, back: 0.5 },
 ];
 
-/** The school brings its uniforms' cloth ready from its own supplier. */
+/** The school brings its uniforms' cloth ready from its own supplier; and so do the companies. */
 export const demoNoCloth = [1044, 1048];
 
 /** Quantities in the supply's unit; `per`: what one thobe takes. `left`: what there is now; `bought`: what of it came since (demo-buy.ts). */
@@ -103,7 +103,7 @@ export const demoSupplies: { nameAr: string; nameEn: string; unit: SupplyUnit; l
 ];
 
 /** Switched on in the demo shop, with its cloths, rolls, supplies and everything that moved. `keeper`: who takes rolls in, cuts and counts. */
-export async function seedStock(tx: Prisma.TransactionClient, tenantId: string, keeper: string, now: number): Promise<void> {
+export async function seedStock(tx: Prisma.TransactionClient, tenantId: string, keeper: string, companies: readonly number[], now: number): Promise<void> {
   const at = (daysAgo: number) => new Date(now - daysAgo * DAY_MS);
   await tx.tenantModule.create({ data: { tenantId, module: 'stock', onAt: at(ON_DAYS) } });
 
@@ -140,7 +140,7 @@ export async function seedStock(tx: Prisma.TransactionClient, tenantId: string, 
   }
   await tx.counter.create({ data: { tenantId, name: 'roll', value: rolls.length } });
 
-  const numbers = [...demoCuts, ...demoOwnCloth].map((x) => x.order).concat(demoNoCloth);
+  const noCloth = [...demoNoCloth, ...companies], numbers = [...demoCuts, ...demoOwnCloth].map((x) => x.order).concat(noCloth);
   const items = await tx.orderItem.findMany({ where: { tenantId, order: { number: { in: numbers } } }, select: { id: true, quantity: true, cutterId: true, order: { select: { number: true, createdAt: true } } } });
   const itemOf = (order: number) => {
     const item = items.find((i) => i.order.number === order);
@@ -164,7 +164,7 @@ export async function seedStock(tx: Prisma.TransactionClient, tenantId: string, 
       data: { tenantId, itemId: item.id, source: 'own', ownWhat: o.what, ownCm: CM(o.metres), ownAt: item.order.createdAt, ...(o.back === undefined ? {} : { backCm: CM(o.back), backAt: at(1) }) },
     });
   }
-  await tx.stockItem.createMany({ data: demoNoCloth.map((order) => ({ tenantId, itemId: itemOf(order).id, source: 'none' })) });
+  await tx.stockItem.createMany({ data: noCloth.map((order) => ({ tenantId, itemId: itemOf(order).id, source: 'none' })) });
 
   const thousandths = (quantity: number) => Math.round(quantity * 1000);
   for (const s of demoSupplies) {

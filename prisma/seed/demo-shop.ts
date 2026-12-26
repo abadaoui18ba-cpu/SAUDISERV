@@ -8,7 +8,7 @@
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
-import { addDays, riyadhDay, riyadhMoment, riyadhTime } from '../../src/domain/calendar';
+import { addDays, type Day, firstOf, monthAfter, monthOf, riyadhDay, riyadhMoment, riyadhTime } from '../../src/domain/calendar';
 import { DEFAULT_OPTIONS, designPrice, parseSpec, type DesignOptions, type DesignPrice, type DesignSpec, type ShopCatalog } from '../../src/domain/catalog';
 import { designNumber, linkExpiry } from '../../src/domain/design';
 import { invoiceAmounts, invoiceKind, orderLinkExpiry, receiptLinkExpiry, zatcaQr } from '../../src/domain/invoice';
@@ -40,6 +40,7 @@ import type {
   ProfileRelation,
   StaffRole,
 } from '../../src/generated/prisma/client';
+import { seedBooks } from './demo-books';
 import { seedBuy } from './demo-buy';
 import { seedStock } from './demo-stock';
 import { seedTeam } from './demo-team';
@@ -292,6 +293,32 @@ export const demoCustomers: {
     ],
   },
   {
+    name: 'شركة ضيافة نجد',
+    tail: '9020',
+    branch: 'olaya',
+    sinceDays: 200,
+    vip: false,
+    marketingConsent: false,
+    channel: 'receipt',
+    notes: 'حساب شركة: زي الضيافة، والقماش من عندهم.',
+    isCompany: true,
+    address: 'حي العليا، الرياض',
+    profiles: [{ name: 'زي ضيافة وسط', relation: 'size', sets: [{ daysAgo: 190, by: 'lay', cm: [146, 46, 61, 110, 102, 108, 40, 23, 60] }] }],
+  },
+  {
+    name: 'مجموعة مطاعم الديوان',
+    tail: '9030',
+    branch: 'malqa',
+    sinceDays: 195,
+    vip: false,
+    marketingConsent: false,
+    channel: 'receipt',
+    notes: 'حساب شركة: زي الاستقبال، والقماش من عندهم.',
+    isCompany: true,
+    address: 'حي الصحافة، الرياض',
+    profiles: [{ name: 'زي استقبال وسط', relation: 'size', sets: [{ daysAgo: 190, by: 'ham', cm: [144, 45, 60, 108, 100, 106, 40, 23, 58] }] }],
+  },
+  {
     name: 'عبدالله الزهراني',
     tail: '2087',
     branch: 'olaya',
@@ -529,6 +556,8 @@ export interface DemoOrder {
   dueInDays: number;
   /** The share of the total paid as the deposit when ordered: by mada card when all of it, else cash */
   paid: number;
+  /** It paid by transfer, and what was left when it took its order is still owed */
+  owes?: boolean;
   rush?: boolean;
   fitting?: { inDays: number; time: string };
   delivery?: boolean;
@@ -657,6 +686,26 @@ export const demoOrders: DemoOrder[] = [
     note: 'الأكمام ما زالت أطول من المطلوب.',
   },
   { number: 1048, customer: '9010', profile: 1, branch: 'malqa', garment: 'uniform', quantity: 25, stage: 'new', createdDaysAgo: 0, dueInDays: 12, paid: 0 },
+];
+
+/** The first day of the demo shop's accounts (demo-books.ts): five whole months before this one. */
+export const demoSince = (today: Day): Day => firstOf(monthAfter(monthOf(today), -5));
+
+/**
+ * What two companies ordered every week or so since then: uniforms made of their own cloth. It is most of what the
+ * demo shop sells, so its accounts have months behind them. Their numbers are those that the prototype's orders
+ * leave free.
+ */
+const companyOrder = (number: number, createdDaysAgo: number, quantity: number, owes?: number): DemoOrder => {
+  const olaya = (number >> 1) % 2 === 0;
+  return {
+    number, customer: olaya ? '9020' : '9030', profile: 0, branch: olaya ? 'olaya' : 'malqa', garment: 'abaya', quantity, stage: 'done', tailor: (['raf', 'sal', 'ash'] as const)[number % 3], createdDaysAgo, dueInDays: 11 - createdDaysAgo,
+    paid: owes ?? 1, note: 'القماش من الشركة.', ...(owes !== undefined && { owes: true }),
+  };
+};
+export const demoCompanyOrders = (today: Day): DemoOrder[] => [
+  ...[70, 64, 68, 62, 74, 71, 88, 84, 92, 86, 78, 72, 66, 76, 70, 74, 68, 78, 72, 75, 80, 82, 76, 79, 84, 81].map((quantity, i) => companyOrder(1001 + i, 183 - i * 6, quantity, i === 23 ? 0.6 : undefined)).filter((o) => addDays(today, -o.createdDaysAgo) >= demoSince(today)),
+  companyOrder(1028, 24, 72), companyOrder(1030, 19, 64, 0.5), companyOrder(1032, 15, 70), companyOrder(1034, 12, 58),
 ];
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -799,9 +848,10 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
 
       await seedDesigns(tx, staffIds, now);
       await seedOrders(tx, staffIds, branchIds, now);
-      await seedStock(tx, DEMO_TENANT_ID, staffIds.get('imr') ?? '', now);
+      await seedStock(tx, DEMO_TENANT_ID, staffIds.get('imr') ?? '', demoCompanyOrders(riyadhDay(new Date(now))).map((o) => o.number), now);
       await seedBuy(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', keeper: staffIds.get('imr') ?? '', branchId: branchIds.get('workshop') ?? '' }, now);
       await seedTeam(tx, DEMO_TENANT_ID, { staff: staffIds, branches: branchIds, rates: new Map(demoStaff.map((p) => [p.key, p.pieceRate ?? 0])), branchOf: new Map(demoStaff.map((p) => [p.key, p.branch])) }, now);
+      await seedBooks(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', branches: branchIds, since: demoSince(riyadhDay(new Date(now))) }, now);
     },
     { timeout: 60_000 },
   );
@@ -945,7 +995,7 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
   // Orders taken today were taken half an hour ago; earlier ones twenty minutes after their design was approved.
   const takenAt = (daysAgo: number) => new Date(now - daysAgo * DAY_MS + (daysAgo > 0 ? 20 : -30) * 60_000);
 
-  for (const o of [...demoOrders].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
+  for (const o of [...demoOrders, ...demoCompanyOrders(today)].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
     const customer = await tx.customer.findFirstOrThrow({
       where: { tenantId: DEMO_TENANT_ID, mobile: o.customer ? demoCustomerMobile(o.customer) : null },
       select: {
@@ -1149,7 +1199,7 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
     }
     const deposit = o.paid > 0 && price.total > 0 ? (o.paid >= 1 ? price.total : Math.round((price.total * o.paid) / 100) * 100) : 0;
     if (deposit > 0) {
-      const method = o.paid >= 1 ? 'mada' : 'cash';
+      const method = o.owes ? 'bank_transfer' : o.paid >= 1 ? 'mada' : 'cash';
       await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at, kind: 'deposit', method, amount: deposit, staffId: by } });
       await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'deposit', staffId: by, data: { amount: deposit, method } } });
     }
@@ -1190,13 +1240,13 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
       handedAt = new Date(Math.min(now - 60 * 60_000, Math.max(readyAt.getTime() + 2 * 60 * 60_000, promisedAt)));
       const paid = (await tx.payment.aggregate({ where: { tenantId: DEMO_TENANT_ID, orderId: order.id }, _sum: { amount: true } }))._sum.amount ?? 0;
       const due = price.total - paid;
-      if (due > 0) {
+      if (due > 0 && !o.owes) {
         await tx.payment.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, branchId, at: handedAt, kind: 'payment', method: 'cash', amount: due, staffId: by } });
         await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: handedAt, kind: 'paid', staffId: by, data: { amount: due, method: 'cash' } } });
       }
       await tx.order.update({ where: { id: order.id }, data: { deliveredAt: handedAt, updatedAt: handedAt } });
       await tx.orderEvent.create({
-        data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: handedAt, kind: 'handed_over', staffId: by, data: { owed: 0, delivery: !!o.delivery } },
+        data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at: handedAt, kind: 'handed_over', staffId: by, data: { owed: o.owes ? due : 0, delivery: !!o.delivery } },
       });
     }
 

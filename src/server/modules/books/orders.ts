@@ -58,16 +58,16 @@ export async function ordersView(viewer: Viewer, asked: string | null, now: Date
     const ways = await waysOf(tx, now), figures = await figuresNow(tx);
     const rows = await tx.order.findMany({
       where: { deliveredAt: { gte: riyadhMoment(firstOf(month)), lt: riyadhMoment(addDays(lastOf(month), 1)) }, cancelledAt: null, total: { gt: 0 } }, orderBy: { deliveredAt: 'desc' },
-      select: { id: true, number: true, total: true, deliveredAt: true, customer: { select: { name: true } }, items: { select: { id: true, quantity: true } }, invoices: { select: { type: true, net: true } } },
+      select: { id: true, number: true, total: true, deliveredAt: true, customer: { select: { name: true } }, items: { select: { id: true, quantity: true, garmentType: { select: { kind: true } } } }, invoices: { select: { type: true, net: true } } },
     });
     const ids = rows.flatMap((o) => o.items.map((i) => i.id)), stock = await portOf(tx, 'stock', now), team = await portOf(tx, 'team', now);
     const cost = await stock?.costOf?.(tx, ids), said = await stock?.clothOf?.(tx, ids), work = await team?.workOf?.(tx, ids);
     const orders = rows.map((o): OrderMargin => {
       const pieces = o.items.reduce((s, i) => s + i.quantity, 0);
       const net = o.invoices.length ? o.invoices.reduce((s, i) => s + (i.type === 'credit_note' ? -i.net : i.net), 0) : o.total;
-      // Their own cloth cost the shop nothing; cloth that nobody named, or whose price nobody typed, isn't known.
+      // Their own cloth cost the shop nothing, and an alteration takes none; cloth that nobody named, or whose price nobody typed, isn't known.
       const states = o.items.map((i) => said?.get(i.id)?.state), own = ways.stock && states.length > 0 && states.every((s) => s === 'own');
-      const cut = o.items.map((i, at) => (states[at] === 'own' || states[at] === 'none' ? 0 : cost?.get(i.id)?.unpricedCm === 0 ? (cost.get(i.id)?.cost ?? null) : null));
+      const cut = o.items.map((i, at) => (states[at] === 'own' || states[at] === 'none' || i.garmentType.kind === 'alteration' ? 0 : cost?.get(i.id)?.unpricedCm === 0 ? (cost.get(i.id)?.cost ?? null) : null));
       const cloth = ways.stock ? (cut.some((c) => c === null) ? null : cut.reduce<number>((s, c) => s + (c ?? 0), 0)) : figures.cloth === null ? null : figures.cloth * pieces;
       const made = ways.team ? o.items.reduce((s, i) => s + (work?.get(i.id) ?? 0), 0) : figures.work === null ? null : figures.work * pieces;
       const margin = cloth === null || made === null ? null : net - cloth - made;

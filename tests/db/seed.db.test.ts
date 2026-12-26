@@ -1,10 +1,17 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { describe, expect, it } from 'vitest';
+import { monthAfter, monthOf, riyadhDay } from '@/domain/calendar';
 import { normalizeSaudiIban } from '@/domain/iban';
 import { readZatcaQr } from '@/domain/invoice';
 import { normalizeSaudiMobile } from '@/domain/phone';
 import { nameKey } from '@/domain/search';
 import { PrismaClient } from '@/generated/prisma/client';
+import { boxesView } from '@/server/modules/books/boxes';
+import { expensesView } from '@/server/modules/books/expenses';
+import { filesView } from '@/server/modules/books/files';
+import { monthView } from '@/server/modules/books/month';
+import { ordersView } from '@/server/modules/books/orders';
+import { owedView } from '@/server/modules/books/owed';
 import { billList } from '@/server/modules/buy/bills';
 import { needList } from '@/server/modules/buy/need';
 import { orderList } from '@/server/modules/buy/orders';
@@ -30,12 +37,14 @@ import {
   demoCustomers,
   demoDesigns,
   demoGarments,
+  demoCompanyOrders,
   demoOrders,
   demoPickupCode,
   demoStaff,
   demoTemplates,
   seedDemoShop,
 } from '../../prisma/seed/demo-shop';
+import { demoMonthly } from '../../prisma/seed/demo-books';
 import { demoPurchases, demoPurchaseTotal, demoSuppliers } from '../../prisma/seed/demo-buy';
 import { demoCloths, demoCuts, demoOwnCloth, demoSupplies } from '../../prisma/seed/demo-stock';
 import { demoAdvance, demoPeople } from '../../prisma/seed/demo-team';
@@ -157,7 +166,7 @@ describe('demo orders', () => {
       }),
       counter: await tx.counter.findUnique({ where: { tenantId_name: { tenantId: DEMO_TENANT_ID, name: 'order' } } }),
     }));
-    expect(orders.rows.map((o) => o.number)).toEqual(demoOrders.map((o) => o.number).sort((a, b) => a - b));
+    expect(orders.rows.map((o) => o.number)).toEqual([...demoOrders, ...demoCompanyOrders(riyadhDay(new Date()))].map((o) => o.number).sort((a, b) => a - b));
     // The next order is A-1049.
     expect(orders.counter?.value).toBe(1048);
     const by = (n: number) => orders.rows.find((o) => o.number === n);
@@ -198,10 +207,12 @@ describe('demo orders', () => {
       expect([qr?.get(1), qr?.get(2)]).toEqual(['النور للخياطة', DEMO_VAT_NUMBER]);
     }
     // The school's orders get tax invoices with its name and address; everyone else a simplified one.
-    expect(shop.invoices.filter((i) => i.kind === 'standard').map((i) => [i.order.number, i.buyer])).toEqual([
+    const companies = demoCompanyOrders(riyadhDay(new Date())).map((o) => o.number), standard = shop.invoices.filter((i) => i.kind === 'standard');
+    expect(standard.filter((i) => !companies.includes(i.order.number)).map((i) => [i.order.number, i.buyer])).toEqual([
       [1044, { name: 'مدارس الروابي', vatNumber: null, address: 'حي الملقا، الرياض', poNumber: null, national: null }],
       [1048, { name: 'مدارس الروابي', vatNumber: null, address: 'حي الملقا، الرياض', poNumber: null, national: null }],
     ]);
+    expect(standard).toHaveLength(companies.length + 2);
     expect(shop.invoices.filter((i) => i.kind === 'simplified').every((i) => i.buyer === null)).toBe(true);
   });
 
@@ -330,5 +341,34 @@ describe('demo people', () => {
     expect(last?.sums.net).toBe(last?.approved?.slips.reduce((sum, s) => sum + s.net, 0));
     expect(month).toMatchObject({ unfiled: 0 });
     expect(month?.draft?.lines).toHaveLength(demoPeople.length);
+  });
+});
+
+describe('demo accounts', () => {
+  it('have five whole months behind them, each with a profit, and say what the other sections say', async () => {
+    const owner = await demoOwner(), today = riyadhDay(new Date()), view = await monthView(owner, null), before = await monthView(owner, monthAfter(monthOf(today), -1));
+    expect(before.chart.map((m) => m.month)).toEqual([-5, -4, -3, -2, -1].map((n) => monthAfter(monthOf(today), n)));
+    for (const m of before.chart) expect([m.month, m.sales > 0, m.profit > 0]).toEqual([m.month, true, true]);
+    expect(before.costs.map((c) => c.key)).toEqual(expect.arrayContaining(['wages', 'rent', 'power']));
+    expect(view.ways).toEqual({ vat: true, team: true, buy: true, stock: true });
+    expect(view.unpricedCm).toBe(0);
+
+    // Its drawers, its suppliers and its wages: the ledger has them as their own pages do.
+    const boxes = await boxesView(owner);
+    for (const d of boxes.drawers) {
+      const said = await withTenant(DEMO_TENANT_ID, (tx) => tx.booksLine.aggregate({ where: { account: 'cash', branchId: d.id }, _sum: { amount: true } }));
+      expect([d.nameEn, said._sum.amount]).toEqual([d.nameEn, d.held]);
+    }
+    expect(boxes.owes).toMatchObject({ suppliers: (await billList(owner, null)).owed, wages: 0 });
+    expect(boxes.bank).toBeGreaterThan(0);
+    expect(boxes.ahead?.rows.length).toBeGreaterThan(5);
+    expect((await filesView(owner, null)).accounts.reduce((s, a) => s + a.balance, 0)).toBe(0);
+
+    // One of what comes every month waits to be recorded, two companies owe, and each order says what it earned.
+    if (today.slice(8) > '12') expect((await expensesView(owner, null)).again.map((a) => a.what)).toEqual(demoMonthly.filter((m) => m.waits).map((m) => m.what));
+    expect((await owedView(owner)).orders.map((o) => [o.number, o.reminded?.times ?? 0, o.company])).toEqual([[1024, 1, true], [1030, 0, true]]);
+    const orders = await ordersView(owner, before.month);
+    expect(orders.orders.length).toBeGreaterThan(3);
+    expect(orders.sum.known).toBe(orders.orders.length);
   });
 });
