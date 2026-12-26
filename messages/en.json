@@ -6808,7 +6808,12 @@
       "roomProfit": "Its profit",
       "roomsWhat": "What belongs to no showroom, such as the cloth and the workshop, is shared by the pieces each one sold.",
       "empty": "Nothing in this month yet. Sales come here by themselves; you record the rent and the expenses.",
-      "stands": "What is owed"
+      "stands": "What is owed",
+      "salesWait": "they wait until you say if you are registered for VAT",
+      "unsaid": "{count, plural, one {# order isn’t in the sales yet.} other {# orders aren’t in the sales yet.}} Is the shop registered for VAT? Add its VAT number, or say that it isn’t registered.",
+      "sayIt": "Open the shop’s details",
+      "wagesOver": "This month’s wages aren’t approved yet: Khayt counts them as it works them out.",
+      "approveThem": "Approve them"
     },
     "expenses": {
       "total": "Expenses this month",
@@ -6865,7 +6870,8 @@
       "monthly": "It comes every month",
       "monthlyHint": "Khayt proposes it each month at the same amount, and you confirm it.",
       "settling": "A payment to ZATCA or for the insurance pays what was counted before, so it isn’t a cost twice.",
-      "save": "Save the expense"
+      "save": "Save the expense",
+      "quarter": "The quarter it pays"
     },
     "orders": {
       "average": "Kept of the price, on average",
@@ -6949,7 +6955,7 @@
       "spent": "Expenses with a tax invoice",
       "sum": "Total",
       "before": "Before you file",
-      "checkInvoices": "{count, plural, one {# order waits for its tax invoice: issue it first.} other {# orders wait for their tax invoices: issue them first.}}",
+      "checkInvoices": "{count, plural, one {# order waits for its tax invoice: it counts in the quarter its invoice is issued in.} other {# orders wait for their tax invoices: each counts in the quarter its invoice is issued in.}}",
       "checkAll": "Every order has its invoice.",
       "checkExpenses": "An expense without a tax invoice adds no VAT here.",
       "checkOutside": "Wages and government fees are outside the return.",
@@ -7131,13 +7137,13 @@
       "balancesWhat": "The account numbers are Khayt’s: your accountant matches them once with their own chart.",
       "balancesEmpty": "Nothing moved up to the end of this month.",
       "close": "Close {month}",
-      "closeWhat": "Once your accountant has the file. The month’s figures don’t change after that: what is put right in it is written on the day it is put right, as accountants do. The months before it close with it.",
+      "closeWhat": "Close it, then send its file to your accountant. The month’s figures don’t change after that: what is put right in it is written on the day it is put right, as accountants do. The months before it close with it.",
       "closeWages": "This month’s wages aren’t approved yet: approve them first, or they count in the month after.",
-      "closeInvoices": "Some orders wait for their tax invoices: issue them first, or they count on the day they are issued.",
+      "closeInvoices": "Some orders wait for their tax invoices: each counts in the month its invoice is issued in.",
       "closed": "{month} is closed: its figures don’t change.",
       "closedTo": "Last month closed: {month}",
       "reopen": "Open {month} again",
-      "reopenWhat": "If it was closed by mistake, or before your accountant had the file.",
+      "reopenWhat": "If you closed it by mistake. When you close it again, send your accountant its new file.",
       "runs": "{month} isn’t over: it can be closed after its last day.",
       "csv": {
         "day": "Date",
@@ -7148,7 +7154,8 @@
         "credit": "Credit",
         "note": "Note",
         "branch": "Branch"
-      }
+      },
+      "clothWaits": "The cloth cut in this month, {amount}, isn’t in the file yet: it is written when you close the month."
     },
     "sources": {
       "order": "Order {ref}",
@@ -7190,13 +7197,14 @@
       "boxGone": "That drawer is gone. Choose another.",
       "day": "Type the day.",
       "dayFuture": "That day hasn’t come yet.",
-      "dayOld": "That is too long ago: a year at most.",
+      "dayOld": "That is too long ago: two years at most.",
       "right": "Type what the bank or the cash holds.",
       "balance": "Type an amount in riyals, such as 12,400.",
       "why": "Say what the difference is.",
       "gone": "This changed a moment ago. See how it stands now.",
       "notOver": "That month isn’t over yet.",
-      "closed": "That month is closed already."
+      "closed": "That month is closed already.",
+      "quarter": "Choose the quarter it pays."
     }
   },
   "reach": {

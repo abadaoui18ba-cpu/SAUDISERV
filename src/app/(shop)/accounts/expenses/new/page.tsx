@@ -7,6 +7,7 @@ import { BackLink } from '@/components/ui/BackLink';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { runsBooks } from '@/domain/modules/books/access';
+import { quarterKey } from '@/domain/modules/books/vat';
 import { expenseForm } from '@/server/modules/books/expenses';
 import { vatView } from '@/server/modules/books/vat';
 import { requireModule } from '@/server/viewer';
@@ -23,7 +24,7 @@ export default async function NewExpensePage({ searchParams }: { searchParams: P
   const [search, t] = await Promise.all([searchParams, getTranslations('books')]);
   const form = await expenseForm(viewer, typeof search.like === 'string' ? search.like : null), quarter = typeof search.vat === 'string' ? await vatView(viewer, search.vat) : null;
   const start: ExpenseStart = quarter
-    ? { what: t('vat.what', { quarter: t('vat.quarter', { n: quarter.quarter.n, year: quarter.quarter.year }) }), kind: 'vat', amount: quarter.figures.due > 0 ? String(quarter.figures.due / 100) : '', from: 'bank_transfer' }
+    ? { what: t('vat.what', { quarter: t('vat.quarter', { n: quarter.quarter.n, year: quarter.quarter.year }) }), kind: 'vat', amount: quarter.figures.due > 0 ? String(quarter.figures.due / 100) : '', from: 'bank_transfer', quarter: quarterKey(quarter.quarter) }
     : form.start;
   return (
     <>
@@ -32,7 +33,7 @@ export default async function NewExpensePage({ searchParams }: { searchParams: P
       <Card className="max-w-[720px]">
         <ActionForm action={expenseAction}>
           {form.start.seriesOf ? <input type="hidden" name="series" value={form.start.seriesOf} /> : null}
-          <ExpenseFields kinds={form.kinds} settling={form.settling} drawers={form.drawers} branches={form.branches} registered={form.registered} today={form.today} start={start} />
+          <ExpenseFields kinds={form.kinds} settling={form.settling} drawers={form.drawers} branches={form.branches} registered={form.registered} quarters={form.quarters} today={form.today} start={start} />
         </ActionForm>
       </Card>
     </>

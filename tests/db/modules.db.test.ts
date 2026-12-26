@@ -319,6 +319,26 @@ describe('handing over', () => {
     expect(await catchUp(shop.tenantId, 'stock', new Date(), ALL)).toEqual({ taken: 1, failed: 0 });
   });
 
+  it('has all that waits taken at once, where it makes no difference which event it is', async () => {
+    const shop = await newShop('دفعة واحدة');
+    for (let i = 0; i < 3; i += 1) await takeOrder(shop);
+    await switchOn(shop, 'books');
+    const payments = (await said(shop)).filter((e) => e.kind === 'payment.recorded'), told: string[] = [];
+    let broken = true;
+    const ports: Ports = { books: { atOnce: ['payment.recorded'], take: async (_, e) => { if (broken) throw new Error('not now'); told.push(e.entityId); } } };
+    // One that fails takes none of them, and none is handed over by itself meanwhile.
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await catchUp(shop.tenantId, 'books', new Date(), ports)).toEqual({ taken: 0, failed: 1 });
+    quiet.mockRestore();
+    expect(await takesOf(shop)).toEqual([]);
+    broken = false;
+    expect(await catchUp(shop.tenantId, 'books', new Date(), ports)).toEqual({ taken: 3, failed: 0 });
+    expect(told).toEqual([payments.at(-1)?.entityId]);
+    expect((await takesOf(shop)).map((t) => t.eventId).sort()).toEqual(payments.map((e) => e.id).sort());
+    expect(await catchUp(shop.tenantId, 'books', new Date(), ports)).toEqual({ taken: 0, failed: 0 });
+    expect(told).toHaveLength(1);
+  });
+
   it('leaves an event with a module that has no use for it yet', async () => {
     const shop = await newShop('بلا عمل');
     await switchOn(shop, 'books');

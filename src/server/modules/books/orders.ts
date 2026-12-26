@@ -1,7 +1,10 @@
 import 'server-only';
 import { addDays, firstOf, isMonth, lastOf, monthAfter, monthOf, riyadhDay, riyadhMoment, type Day, type Month } from '@/domain/calendar';
+import { owesInvoice } from '@/domain/invoice';
 import { share } from '@/domain/modules/books/month';
+import { vatIncluded } from '@/domain/order';
 import { readAmount } from '@/domain/payout';
+import { vatStatus } from '@/domain/shop';
 import { audit } from '../../audit';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
@@ -55,16 +58,18 @@ export async function figuresNow(tx: TenantDb): Promise<Figures> {
 export async function ordersView(viewer: Viewer, asked: string | null, now: Date = new Date()): Promise<OrdersView> {
   return withBooks(viewer, now, async (tx, today) => {
     const current = monthOf(today), oldest = monthAfter(current, -24), month = asked && isMonth(asked) && asked <= current && asked >= oldest ? asked : current;
-    const ways = await waysOf(tx, now), figures = await figuresNow(tx);
+    const ways = await waysOf(tx, now), figures = await figuresNow(tx), shop = await tx.tenant.findFirstOrThrow({ select: { vatNumber: true, noVat: true, invoicesFrom: true } }), vat = vatStatus(shop);
     const rows = await tx.order.findMany({
       where: { deliveredAt: { gte: riyadhMoment(firstOf(month)), lt: riyadhMoment(addDays(lastOf(month), 1)) }, cancelledAt: null, total: { gt: 0 } }, orderBy: { deliveredAt: 'desc' },
-      select: { id: true, number: true, total: true, deliveredAt: true, customer: { select: { name: true } }, items: { select: { id: true, quantity: true, garmentType: { select: { kind: true } } } }, invoices: { select: { type: true, net: true } } },
+      select: { id: true, number: true, total: true, createdAt: true, deliveredAt: true, customer: { select: { name: true } }, items: { select: { id: true, quantity: true, garmentType: { select: { kind: true } } } }, invoices: { select: { type: true, net: true } } },
     });
     const ids = rows.flatMap((o) => o.items.map((i) => i.id)), stock = await portOf(tx, 'stock', now), team = await portOf(tx, 'team', now);
     const cost = await stock?.costOf?.(tx, ids), said = await stock?.clothOf?.(tx, ids), work = await team?.workOf?.(tx, ids);
     const orders = rows.map((o): OrderMargin => {
       const pieces = o.items.reduce((s, i) => s + i.quantity, 0);
-      const net = o.invoices.length ? o.invoices.reduce((s, i) => s + (i.type === 'credit_note' ? -i.net : i.net), 0) : o.total;
+      // One that waits for its invoice has its VAT in its price already; one from before the shop was registered has none.
+      const waits = vat === 'registered' && owesInvoice({ total: o.total, cancelled: false, takenAt: o.createdAt }, { vat, invoicesFrom: shop.invoicesFrom });
+      const net = o.invoices.length ? o.invoices.reduce((s, i) => s + (i.type === 'credit_note' ? -i.net : i.net), 0) : waits ? o.total - vatIncluded(o.total) : o.total;
       // Their own cloth cost the shop nothing, and an alteration takes none; cloth that nobody named, or whose price nobody typed, isn't known.
       const states = o.items.map((i) => said?.get(i.id)?.state), own = ways.stock && states.length > 0 && states.every((s) => s === 'own');
       const cut = o.items.map((i, at) => (states[at] === 'own' || states[at] === 'none' || i.garmentType.kind === 'alteration' ? 0 : cost?.get(i.id)?.unpricedCm === 0 ? (cost.get(i.id)?.cost ?? null) : null));

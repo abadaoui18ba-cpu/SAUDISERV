@@ -79,8 +79,10 @@ The owner's request (26 December 2026), the fifth of the six sections. Decisions
 **Left out on purpose**: see the end of decisions 459 to 470.
 
 **Checked**
-- Lint and typecheck clean. The rules have unit tests; the services 23 database tests, among them that every entry balances, that the ledger can't be changed, and that the accounts of the demo shop say what Finance, Purchasing and People say; one browser test goes through a new shop's first month and the demo shop's tabs, in both languages, on a computer and a phone.
+- Lint and typecheck clean. The rules have unit tests; the services 31 database tests, among them that every entry balances, that the ledger can't be changed, and that the accounts of the demo shop say what Finance, Purchasing and People say; one browser test goes through a new shop's first month and the demo shop's tabs, in both languages, on a computer and a phone.
 - The screens by eye, in Arabic and English, on a computer and a phone, light and dark.
+- A second reading of the whole section, which found twelve faults, all put right, each with a test. The ones that mattered: a purchase invoice whose date was corrected stayed in the wrong quarter of the VAT return; closing one month put the cloth of all the months before it in that one; a payment of VAT made late counted for the wrong quarter; an invoice that came before its goods counted buttons as cloth; and opening the section for the first time in a big shop would have taken over an hour.
+- A made-up shop with 32,000 payments and 16,000 invoices: about five seconds the first time, then well under a second a page.
 
 **Not checked yet**
 - By an accountant: the list of accounts, and the file in the program they use.

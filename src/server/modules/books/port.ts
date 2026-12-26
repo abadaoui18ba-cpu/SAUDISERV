@@ -24,5 +24,7 @@ export const port: ModulePort = {
     // The section says what its paper means as it is now: an event that comes twice, or late, changes nothing.
     await post(tx, paper.source, event.entityId, (await builtPort(paper.of)?.entryOf?.(tx, event.kind, event.entityId)) ?? null, new Date());
   },
+  // Whatever the payment, what the base wrote since is read: a shop with years of them has it all read once.
+  atOnce: ['payment.recorded'],
   attention,
 };

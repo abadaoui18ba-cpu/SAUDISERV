@@ -1,11 +1,11 @@
 import 'server-only';
-import { addDays, firstOf, lastOf, monthAfter, monthOf, quarterOf, riyadhMoment, type Day } from '@/domain/calendar';
+import { addDays, firstOf, lastOf, monthAfter, monthOf, quarterOf, riyadhMoment, type Day, type Month } from '@/domain/calendar';
 import { AHEAD_DAYS, runAhead, type Coming, type Running } from '@/domain/modules/books/ahead';
 import { returnDue } from '@/domain/modules/books/vat';
 import type { TenantDb } from '../../tenant';
 import { portOf } from '../gate';
 import type { Boxes } from './boxes';
-import { dueAgain, vatPaidAfter } from './expenses';
+import { dueAgain, vatPaidFor } from './expenses';
 import { waysOf } from './shop';
 import { quarterFigures } from './vat';
 
@@ -38,10 +38,18 @@ export async function aheadOf(tx: TenantDb, boxes: Boxes, today: Day, now: Date)
   for (const b of (await (await portOf(tx, 'buy', now))?.owing?.(tx, now))?.bills ?? []) add('bill', b.dueOn, -b.amount, { nameAr: b.nameAr, nameEn: b.nameEn, of: b.number });
   const pay = await (await portOf(tx, 'team', now))?.payAhead?.(tx, now);
   if (pay) {
+    const insuranceDay = (month: Month) => addDays(firstOf(monthAfter(month)), 14);
     add('wages', today, -pay.agreed);
+    // Of the months agreed to, what the ledger still owes the insurance: a payment covers the oldest first, so what is left is of the latest.
+    let owed = -((await tx.booksLine.aggregate({ where: { account: 'insuranceDue' }, _sum: { amount: true } }))._sum.amount ?? 0);
+    for (const m of pay.insurance) {
+      const part = Math.max(0, Math.min(owed, m.amount));
+      owed -= part;
+      add('insurance', insuranceDay(m.month), -part, { of: m.month });
+    }
     for (const m of pay.months) {
       add('wagesMonth', lastOf(m.month), -m.net, { of: m.month, guess: true });
-      add('insurance', addDays(firstOf(monthAfter(m.month)), 14), -m.insurance, { of: m.month, guess: true });
+      add('insurance', insuranceDay(m.month), -m.insurance, { of: m.month, guess: true });
     }
   }
   // What comes every month: this month's while nobody recorded it, then the next one's.
@@ -57,7 +65,7 @@ export async function aheadOf(tx: TenantDb, boxes: Boxes, today: Day, now: Date)
   if ((await waysOf(tx, now)).vat) {
     for (const back of [1, 0]) {
       const q = quarterOf(today, back), due = returnDue(q);
-      if (due < today || (await vatPaidAfter(tx, q.to))) continue;
+      if (due < today || (await vatPaidFor(tx, q))) continue;
       add('vat', due, -Math.max(0, (await quarterFigures(tx, q)).due), { of: `${q.year}-${q.n}`, guess: back === 0 });
     }
   }

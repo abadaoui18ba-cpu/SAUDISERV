@@ -6,7 +6,7 @@ import { breakEven, figuresOf, RUNNING, type MonthFigures } from '@/domain/modul
 import { owedInvoices } from '../../invoices';
 import type { Viewer } from '../../permissions';
 import type { TenantDb } from '../../tenant';
-import { portOf } from '../gate';
+import { builtPort, portOf } from '../gate';
 import { closedMonth, dateOf, sumsByMonth } from './ledger';
 import { withBooks } from './open';
 import { owedOrders } from './owed';
@@ -24,9 +24,13 @@ export interface Live {
   wages: Map<Month, { wages: number; pieces: number }>;
 }
 
+/** What the cloth cut in each month cost: it was cut, whether the stock is on today or not. */
+export async function clothByMonth(tx: TenantDb): Promise<Map<Month, { cost: number; unpricedCm: number }>> {
+  return (await builtPort('stock')?.usedByMonth?.(tx)) ?? new Map<Month, { cost: number; unpricedCm: number }>();
+}
+
 export async function liveOf(tx: TenantDb, closed: Month | null, now: Date): Promise<Live> {
-  const used = (await (await portOf(tx, 'stock', now))?.usedByMonth?.(tx)) ?? new Map<Month, { cost: number; unpricedCm: number }>();
-  const cloth = new Map<Month, { cost: number; unpricedCm: number }>();
+  const used = await clothByMonth(tx), cloth = new Map<Month, { cost: number; unpricedCm: number }>();
   let late = 0;
   for (const [month, u] of used) {
     if (closed && month <= closed) late += u.cost;
@@ -84,8 +88,9 @@ export interface MonthView {
   branches: BranchRow[];
   owed: { amount: number; orders: number };
   suppliers: { owed: number; late: number } | null;
-  /** Orders that wait for their tax invoice: they are no sale yet */
+  /** Orders that wait for their tax invoice: they are no sale yet. `unsaid`: the shop hasn't said whether it is registered for VAT, so none can be issued */
   uninvoiced: number;
+  unsaid: boolean;
   ways: ShopWays;
 }
 
@@ -125,14 +130,14 @@ export async function monthView(viewer: Viewer, asked: string | null, now: Date 
     const rest = figures.costs - owns.reduce((s, b) => s + b.own, 0);
     const branches = rooms.length > 1 && pieces ? owns.map((b) => { const shared = Math.round((rest * b.pieces) / pieces); return { ...b, shared, profit: b.sales - b.own - shared }; }) : [];
 
-    const owed = await owedOrders(tx, today), suppliers = await (await portOf(tx, 'buy', now))?.owing?.(tx, now);
+    const waiting = await owedInvoices(tx), owed = await owedOrders(tx, today), suppliers = await (await portOf(tx, 'buy', now))?.owing?.(tx, now);
     const months = Array.from({ length: CHART_MONTHS }, (_, i) => monthAfter(month, i + 1 - CHART_MONTHS)).filter((m) => m >= oldest);
     return {
       month, today, before: month > oldest ? monthAfter(month, -1) : null, after: month < current ? monthAfter(month) : null, closed: closed !== null && month <= closed,
       figures, costs, wagesWait: live.wages.has(month), unpricedCm: live.cloth.get(month)?.unpricedCm ?? 0, chart: months.map((m) => { const f = of(m); return { month: m, sales: f.sales, profit: f.profit }; }),
       pieces, even: breakEven({ sales: figures.sales, cloth: figures.cloth, piecePay, costs: figures.costs, pieces }), branches,
       owed: { amount: owed.reduce((s, o) => s + o.balance, 0), orders: owed.length }, suppliers: suppliers ? { owed: suppliers.owed, late: suppliers.late } : null,
-      uninvoiced: (await owedInvoices(tx))?.count ?? 0, ways,
+      uninvoiced: waiting?.count ?? 0, unsaid: waiting?.vat === 'unsaid', ways,
     };
   });
 }

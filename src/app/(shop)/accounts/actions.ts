@@ -50,19 +50,20 @@ export async function expenseAction(_: FormState, formData: FormData): Promise<F
   const [form, t, source] = await Promise.all([FormReader.from(formData), words(), getTranslations('forms.source.problems')]);
   const result = await recordExpense(
     viewer,
-    { what: form.raw('what'), kind: form.raw('kind'), amount: form.raw('amount'), invoice: form.checkbox('invoice'), from: form.raw('from'), day: form.raw('day'), branch: form.raw('branch'), monthly: form.checkbox('monthly'), seriesOf: form.raw('series') || null },
+    { what: form.raw('what'), kind: form.raw('kind'), amount: form.raw('amount'), invoice: form.checkbox('invoice'), from: form.raw('from'), day: form.raw('day'), branch: form.raw('branch'), quarter: form.raw('quarter'), monthly: form.checkbox('monthly'), seriesOf: form.raw('series') || null },
     form.send(),
   );
   if (result.ok) finish(`/accounts?tab=expenses&done=spent&amount=${result.amount}`);
   if (result.reason === 'savedBefore') return form.savedBefore('/accounts?tab=expenses');
   if (result.reason === 'notEnough') return notEnough(form, 'from', result.held);
-  const { what, kind, amount, from, day, branch } = result.problems;
+  const { what, kind, amount, from, day, branch, quarter } = result.problems;
   if (what) form.fail('what', what === 'tooLong' ? t('whatLong', { max: EXPENSE_WHAT_MAX }) : t('what'));
   if (kind) form.fail('kind', t('kind'));
   if (amount) form.fail('amount', t('amount'));
   if (from) form.fail('from', source(from === 'gone' ? 'gone' : 'from'));
   if (day) form.fail('day', source(day === 'future' || day === 'tooOld' ? day : 'required'));
   if (branch) form.fail('branch', t('branch'));
+  if (quarter) form.fail('quarter', t('quarter'));
   return form.refused();
 }
 

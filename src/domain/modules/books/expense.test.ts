@@ -21,13 +21,21 @@ describe('the kinds of expense', () => {
 
 describe('an expense as typed', () => {
   it('is read, with the VAT inside it', () => {
-    expect(read()).toEqual({ problems: {}, data: { what: 'إيجار المعرض', kind: 'rent', amount: 1_150_000, vat: 150_000, method: 'bank_transfer', drawerId: null, branchId: 'b1', day: '2026-12-01', monthly: true } });
+    expect(read()).toEqual({ problems: {}, data: { what: 'إيجار المعرض', kind: 'rent', amount: 1_150_000, vat: 150_000, method: 'bank_transfer', drawerId: null, branchId: 'b1', day: '2026-12-01', quarter: null, monthly: true } });
   });
 
   it('has VAT only with a tax invoice, in a registered shop, on what carries it', () => {
     expect(read({ invoice: false }).data.vat).toBe(0);
     expect(read({}, { ...alone, vat: false }).data.vat).toBe(0);
     for (const kind of ['gov', 'pay', 'insurance', 'vat']) expect(read({ kind }).data.vat).toBe(0);
+  });
+
+  it('says which quarter it pays, when it is VAT paid to the authority: one that is over', () => {
+    expect(read({ kind: 'vat', quarter: '2026-3' })).toMatchObject({ problems: {}, data: { quarter: '2026-3', vat: 0 } });
+    // The one that runs, one too long ago, and what isn't one.
+    for (const quarter of [undefined, '', '2026-4', '2027-1', '2024-3', 'x']) expect(read({ kind: 'vat', quarter }).problems).toEqual({ quarter: 'required' });
+    expect(read({ kind: 'vat', quarter: '2024-4' }).problems).toEqual({});
+    expect(read({ kind: 'rent', quarter: '2026-3' })).toMatchObject({ problems: {}, data: { quarter: null } });
   });
 
   it('from a drawer is today’s, whatever day was typed', () => {

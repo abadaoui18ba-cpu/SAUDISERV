@@ -40,5 +40,10 @@ export function parseQuarter(text: string): Quarter | null {
   const m = /^(20\d\d)-([1-4])$/.exec(text);
   return m ? quarterOf(firstOf(`${m[1]}-${String(Number(m[2]) * 3).padStart(2, '0')}`)) : null;
 }
+/** How many quarters back a payment to the authority can be for. */
+const PAYABLE = 8;
+/** The quarters whose VAT can be paid: those that are over, the last one first. */
+export const payableQuarters = (today: Day): string[] => Array.from({ length: PAYABLE }, (_, i) => quarterKey(quarterOf(today, i + 1)));
+
 export const quarterBefore = (q: Quarter): Quarter => quarterOf(addDays(q.from, -1));
 export const quarterAfter = (q: Quarter): Quarter => quarterOf(addDays(q.to, 1));

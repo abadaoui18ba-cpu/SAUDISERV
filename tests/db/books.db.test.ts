@@ -25,10 +25,12 @@ import { shopWays } from '@/server/modules/books/shop';
 import { vatView } from '@/server/modules/books/vat';
 import { removeBill, saveBill } from '@/server/modules/buy/bills';
 import { paySupplier, undoPayment } from '@/server/modules/buy/payments';
+import { receiveGoods, undoGoods } from '@/server/modules/buy/goods';
+import { markSent, orderPage, saveOrder, setPrices } from '@/server/modules/buy/orders';
 import { saveSupplier, supplierPage } from '@/server/modules/buy/suppliers';
 import { emit } from '@/server/modules/events';
 import { moduleAlerts, ModuleOffError, switchModule } from '@/server/modules/gate';
-import { saveCloth, takeRollsIn, writeOff } from '@/server/modules/stock/cloths';
+import { changeRoll, saveCloth, takeRollsIn, writeOff } from '@/server/modules/stock/cloths';
 import { recordCut } from '@/server/modules/stock/cuts';
 import { giveAdvance } from '@/server/modules/team/advances';
 import { savePerson } from '@/server/modules/team/files';
@@ -112,7 +114,7 @@ const linesOf = (shop: Shop, source: string, sourceId?: string) =>
   withTenant(shop.tenantId, (tx) => tx.booksLine.findMany({ where: { source, ...(sourceId && { sourceId }) }, orderBy: [{ at: 'asc' }, { account: 'asc' }], select: { account: true, amount: true, base: true, branchId: true, day: true, ref: true, nameAr: true } }));
 
 const EXPENSE = { what: 'كهرباء المعرض', kind: 'power', amount: '230', invoice: true, from: 'bank_transfer', day: TODAY, branch: '', monthly: false };
-async function spend(shop: Shop, over: Partial<typeof EXPENSE & { seriesOf: string }> = {}) {
+async function spend(shop: Shop, over: Partial<typeof EXPENSE & { seriesOf: string; quarter: string }> = {}) {
   const result = await recordExpense(shop.owner, { ...EXPENSE, ...over });
   if (!result.ok) throw new Error(JSON.stringify(result));
   return result.id;
@@ -321,6 +323,14 @@ describe('the other sections’ papers', () => {
     // 3.5 m of a roll of 20 m that cost 400; the other roll has no price yet.
     expect(view).toMatchObject({ figures: { cloth: 7_000, losses: 2_000 }, unpricedCm: 300 });
     expect((await priceStart(shop.owner)).cloths).toEqual([{ id: cloth.id, nameAr: 'توراي أبيض', nameEn: 'Toray white', metre: 2_000 }]);
+    // What a roll cost was typed wrong, or not at all: what was lost of it follows, as what was cut does.
+    expect(await writeOff(shop.owner, plain, { reason: 'offcut', all: false, metres: '1', shown: 700 })).toMatchObject({ ok: true });
+    expect(await changeRoll(shop.owner, priced, { lot: '', price: '800' })).toEqual({ ok: true });
+    expect(await changeRoll(shop.owner, plain, { lot: '', price: '300' })).toEqual({ ok: true });
+    expect(await monthView(shop.owner, null)).toMatchObject({ figures: { cloth: 14_000 + 9_000, losses: 4_000 + 3_000 }, unpricedCm: 0 });
+    expect(await changeRoll(shop.owner, priced, { lot: '', price: '400' })).toEqual({ ok: true });
+    expect(await changeRoll(shop.owner, plain, { lot: '', price: '' })).toEqual({ ok: true });
+    expect(await monthView(shop.owner, null)).toMatchObject({ figures: { cloth: 7_000, losses: 2_000 }, unpricedCm: 300 });
     // Each order's own cloth, once it is handed over; the one from a roll without a price isn't known.
     for (const o of [a, b]) await deliver(shop, o);
     expect(await saveFigures(shop.owner, { cloth: '', work: '35' })).toEqual({ ok: true });
@@ -353,6 +363,68 @@ describe('the other sections’ papers', () => {
     expect((await boxesView(shop.owner)).owes.insurance).toBe(0);
     expect((await monthView(shop.owner, null)).costs.some((c) => c.key === 'other')).toBe(false);
     expect((await undoMonth(shop.owner, (await payMonth(shop.owner, LAST))?.approved?.id ?? '')).ok).toBe(false);
+  });
+});
+
+describe('a paper put right later', () => {
+  const najd = { nameAr: 'مؤسسة نجد', nameEn: 'Najd', person: '', mobile: '', place: '', sells: '', vatNumber: '310000000000003', iban: '', creditDays: '30', language: 'ar', notes: '', active: true, opening: '' };
+  const supplierOf = async (shop: Shop) => { const saved = await saveSupplier(shop.owner, null, najd); if (!saved.ok) throw new Error(JSON.stringify(saved)); return saved.id; };
+
+  it('counts on the day it was put right to, in that month and that quarter', async () => {
+    const shop = await newShop('B15', { modules: ['buy'] }), supplierId = await supplierOf(shop), before = quarterOf(TODAY, 1), current = quarterOf(TODAY);
+    const typed = { kind: 'invoice', supplierId, number: 'NW-9', day: before.to, dueOn: '', total: '1,150', vat: '', note: '', receipts: [], order: '', creditsId: '' };
+    const saved = await saveBill(shop.owner, null, typed);
+    if (!saved.ok) throw new Error(JSON.stringify(saved));
+    const box7 = async (q: typeof before) => (await vatView(shop.owner, quarterKey(q)))?.figures.purchases;
+    expect(await box7(before)).toEqual({ net: 100_000, vat: 15_000 });
+    expect((await monthView(shop.owner, monthOf(before.to))).figures.cloth).toBe(100_000);
+    expect(await saveBill(shop.owner, saved.id, { ...typed, day: TODAY })).toMatchObject({ ok: true });
+    expect([await box7(before), await box7(current)]).toEqual([{ net: 0, vat: 0 }, { net: 100_000, vat: 15_000 }]);
+    expect((await monthView(shop.owner, monthOf(before.to))).figures.cloth).toBe(0);
+    expect((await monthView(shop.owner, null)).figures.cloth).toBe(100_000);
+    // Dearer than it was typed, and taken out in the end: nothing of it is left on any day.
+    expect(await saveBill(shop.owner, saved.id, { ...typed, day: TODAY, total: '2,300' })).toMatchObject({ ok: true });
+    expect([await box7(before), await box7(current)]).toEqual([{ net: 0, vat: 0 }, { net: 200_000, vat: 30_000 }]);
+    expect(await removeBill(shop.owner, saved.id)).toMatchObject({ ok: true });
+    expect([await box7(before), await box7(current)]).toEqual([{ net: 0, vat: 0 }, { net: 0, vat: 0 }]);
+  });
+
+  it('is cloth, or thread that is used up, by what its goods turn out to be', async () => {
+    const shop = await newShop('B16', { modules: ['stock', 'buy'] }), supplierId = await supplierOf(shop);
+    const cloth = await saveCloth(shop.owner, null, { nameAr: 'توراي', nameEn: '', origin: '', supplier: '', cloth: '', colour: '', pattern: '', rollMetres: '25', minMetres: '', active: true });
+    if (!cloth.ok) throw new Error(JSON.stringify(cloth));
+    const buy = async (lines: { good: string; name: string; unit: string; count: string; content: string; price: string }[]) => {
+      const saved = await saveOrder(shop.owner, null, { supplierId, branchId: shop.branchId, expectedOn: addDays(TODAY, 3), note: '', lengths: 'm', lines });
+      if (!saved.ok) throw new Error(JSON.stringify(saved));
+      expect(await markSent(shop.owner, saved.number)).toEqual({ ok: true });
+      return { number: saved.number, lines: (await orderPage(shop.owner, saved.number))?.lines ?? [] };
+    };
+    const invoice = async (number: string, over: { order?: string } = {}) => {
+      const saved = await saveBill(shop.owner, null, { kind: 'invoice', supplierId, number, day: TODAY, dueOn: '', total: '1,150', vat: '', note: '', receipts: [], order: '', creditsId: '', ...over });
+      if (!saved.ok) throw new Error(JSON.stringify(saved));
+      return saved.id;
+    };
+    /** Of an invoice: what waits in the stock, and what is a cost already. */
+    const parts = async (id: string) => {
+      await monthView(shop.owner, null);
+      const lines = await linesOf(shop, 'bill', id), of = (account: string) => lines.filter((l) => l.account === account).reduce((s, l) => s + l.amount, 0);
+      return [of('stock'), of('cloth')];
+    };
+    // The invoice came before its goods: what it is for is what was ordered.
+    const bags = { good: 'other', name: 'أكياس', unit: 'pack', count: '10', content: '', price: '25' }, roll = { good: `cloth:${cloth.id}`, name: '', unit: 'roll', count: '1', content: '25', price: '750' };
+    const mixed = await buy([roll, bags]), id = await invoice('NW-1', { order: String(mixed.number) });
+    expect(await parts(id)).toEqual([75_000, 25_000]);
+    // Only the bags came, with it: it is theirs alone, until the cloth comes too.
+    const came = await receiveGoods(shop.owner, mixed.number, { lengths: 'm', lines: { [mixed.lines[1]?.id ?? '']: { count: '10', content: '', rolls: [] } }, exchange: false, theirNumber: '', billDay: TODAY, billTotal: '' });
+    if (!came.ok) throw new Error(JSON.stringify(came));
+    expect(await parts(id)).toEqual([0, 100_000]);
+    expect(await undoGoods(shop.owner, mixed.number, came.receiptId)).toEqual({ ok: true });
+    expect(await parts(id)).toEqual([75_000, 25_000]);
+    // Their price was wrong: a third of it is cloth.
+    expect(await setPrices(shop.owner, mixed.number, { [mixed.lines[1]?.id ?? '']: '150' })).toMatchObject({ ok: true });
+    expect(await parts(id)).toEqual([33_333, 66_667]);
+    // An invoice that names nothing is for what this supplier is usually asked for.
+    expect(await parts(await invoice('NW-2'))).toEqual([33_333, 66_667]);
   });
 });
 
@@ -419,7 +491,14 @@ describe('the VAT return', () => {
     expect(view).toMatchObject({ quarter: { year: quarter.year, n: quarter.n }, due: returnDue(quarter), running: false, paid: null, uninvoiced: 0, closed: false });
     expect(view?.figures).toEqual({ sales: { net: 24_348, vat: 3_652 }, purchases: { net: 20_000, vat: 3_000 }, due: 652, bills: { net: 0, vat: 0 }, spent: { net: 20_000, vat: 3_000 } });
     expect(await vatView(shop.owner, quarterKey(current))).toMatchObject({ running: true, figures: { sales: { net: 0, vat: 0 }, due: 0 }, after: null });
-    await spend(shop, { what: 'ضريبة القيمة المضافة', kind: 'vat', amount: '6.52', invoice: false });
+    // It says which quarter it is for: that of the quarter before, paid late, leaves this one waiting.
+    const tax = { what: 'ضريبة القيمة المضافة', kind: 'vat', amount: '6.52', invoice: false };
+    expect(await recordExpense(shop.owner, { ...EXPENSE, ...tax })).toEqual({ ok: false, reason: 'invalid', problems: { quarter: 'required' } });
+    expect(await recordExpense(shop.owner, { ...EXPENSE, ...tax, quarter: quarterKey(current) })).toEqual({ ok: false, reason: 'invalid', problems: { quarter: 'required' } });
+    const late = await spend(shop, { ...tax, amount: '10', quarter: quarterKey(quarterOf(TODAY, 2)) });
+    expect((await vatView(shop.owner, quarterKey(quarter)))?.paid).toBeNull();
+    expect(await removeExpense(shop.owner, late)).toMatchObject({ ok: true });
+    await spend(shop, { ...tax, quarter: quarterKey(quarter) });
     expect((await vatView(shop.owner, quarterKey(quarter)))?.paid).toEqual({ amount: 652, day: TODAY });
     expect(await stands(shop, 'vatPaid')).toBe(652);
     // It pays what was owed: it is no cost.
@@ -492,7 +571,6 @@ describe('a month', () => {
 
   it('opens again, the last one closed first, and closes with what is known by then', async () => {
     expect(await reopenMonth(shop.owner)).toEqual({ ok: true, month: LAST });
-    expect(await reopenMonth(shop.owner)).toEqual({ ok: false });
     expect(await stands(shop, 'stock')).toBe(0);
     expect((await monthView(shop.owner, LAST)).figures.cloth).toBe(8_000);
     expect(await closeMonth(shop.owner, LAST)).toEqual({ ok: true, month: LAST });
@@ -520,6 +598,97 @@ describe('a month', () => {
     const { entries } = await activityLog(shop.owner, 'money', null), books = entries.filter((e) => e.action.startsWith('books.'));
     expect([...new Set(books.map((e) => e.action))].sort()).toEqual(['books.closed', 'books.reopened', 'books.spent', 'books.spent_undone']);
     expect(JSON.stringify(books)).not.toMatch(/إيجار|كهرباء/);
+  });
+});
+
+describe('months that nobody closed', () => {
+  const EARLIER = monthAfter(LAST, -1);
+  let shop: Shop;
+  /** Three metres cut in the month before last, two in the last one, from a roll whose metre cost 20. */
+  beforeAll(async () => {
+    shop = await newShop('B17', { modules: ['stock'] });
+    const cloth = await saveCloth(shop.owner, null, { nameAr: 'توراي', nameEn: '', origin: '', supplier: '', cloth: '', colour: '', pattern: '', rollMetres: '25', minMetres: '', active: true });
+    const rolls = cloth.ok ? await takeRollsIn(shop.owner, cloth.id, 'm', [{ length: '20', lot: '', price: '400' }]) : null;
+    for (const [month, cm] of [[EARLIER, 300], [LAST, 200]] as const) {
+      const order = await take(shop);
+      expect(await recordCut(shop.owner, order.itemId, [{ number: (rolls?.ok && rolls.numbers[0]) || 0, cm }])).toMatchObject({ ok: true });
+      await asOwner((c) => c.query("UPDATE stock_moves SET cut_at = $3 WHERE tenant_id = $1 AND item_id = $2 AND kind = 'cut'", [shop.tenantId, order.itemId, new Date(`${month}-15T09:00:00Z`)]));
+    }
+  });
+  const cloths = async () => Promise.all([EARLIER, LAST].map(async (m) => { const v = await monthView(shop.owner, m); return [v.figures.cloth, v.closed]; }));
+
+  it('each keep their own cloth when a later one is closed, and are opened again one by one', async () => {
+    expect(await cloths()).toEqual([[6_000, false], [4_000, false]]);
+    // It is written when they are closed: until then the file is without it, and its page says so.
+    expect(await filesView(shop.owner, LAST)).toMatchObject({ clothWaits: 4_000, closable: true });
+    expect(await entriesFile(shop.owner, LAST, WORDS)).not.toContain('used');
+    expect(await closeMonth(shop.owner, LAST)).toEqual({ ok: true, month: LAST });
+    expect(await cloths()).toEqual([[6_000, true], [4_000, true]]);
+    expect(await filesView(shop.owner, LAST)).toMatchObject({ clothWaits: 0, closed: true, closedTo: LAST });
+    expect(await entriesFile(shop.owner, LAST, WORDS)).toContain(`used ${LAST}`);
+    expect(await reopenMonth(shop.owner)).toEqual({ ok: true, month: LAST });
+    expect(await cloths()).toEqual([[6_000, true], [4_000, false]]);
+    expect(await reopenMonth(shop.owner)).toEqual({ ok: true, month: EARLIER });
+    expect(await cloths()).toEqual([[6_000, false], [4_000, false]]);
+    // The first of all had nothing before it: what is older than any paper isn't a month of the shop's.
+    for (let i = 0; i < 40 && (await reopenMonth(shop.owner)).ok; i += 1);
+    expect(await reopenMonth(shop.owner)).toEqual({ ok: false });
+    expect(await stands(shop, 'stock')).toBe(0);
+  });
+
+  it('keep it though the stock was switched off since', async () => {
+    expect(await switchModule(shop.owner, 'stock', false)).toEqual({ ok: true });
+    expect(await cloths()).toEqual([[6_000, false], [4_000, false]]);
+    expect(await closeMonth(shop.owner, LAST)).toEqual({ ok: true, month: LAST });
+    expect(await cloths()).toEqual([[6_000, true], [4_000, true]]);
+    expect(await stands(shop, 'stock')).toBe(-10_000);
+  });
+});
+
+describe('wages nobody agreed to, and what is ahead', () => {
+  it('stay a cost of their month, and the weeks ahead have what the insurance is owed and the month to come', async () => {
+    const shop = await newShop('B18', { modules: ['team'] }), staff = await withTenant(shop.tenantId, (tx) => tx.staff.create({ data: { branchId: shop.branchId, nameAr: 'سالم', role: 'tailor' } }));
+    const file = { idNumber: '2412345678', iban: 'SA0380000000608010167519', joinedOn: '2020-01-01', leftOn: '', pay: 'month', basic: '3000', housing: '1000', other: '', insurance: 'foreign', attends: false, language: 'ar', leaveLeft: '' };
+    expect(await savePerson(shop.owner, staff.id, file, {})).toEqual({ ok: true });
+    // People has worked in the shop since the month before last.
+    const EARLIER = monthAfter(LAST, -1);
+    await asOwner(async (c) => {
+      await c.query("UPDATE tenant_modules SET on_at = $2 WHERE tenant_id = $1 AND module = 'team'", [shop.tenantId, new Date(`${EARLIER}-10T09:00:00Z`)]);
+      await c.query("UPDATE tenants SET trial_ends_at = '2029-01-01' WHERE id = $1", [shop.tenantId]);
+    });
+    const wages = async (m: string) => { const v = await monthView(shop.owner, m); return [v.figures.wages, v.wagesWait]; };
+    expect([await wages(EARLIER), await wages(LAST), await wages(monthAfter(EARLIER, -1))]).toEqual([[408_000, true], [408_000, true], [0, false]]);
+    expect(await approveMonth(shop.owner, LAST, (await payMonth(shop.owner, LAST))?.draft?.seen ?? '')).toMatchObject({ ok: true });
+    expect([await wages(EARLIER), await wages(LAST)]).toEqual([[408_000, true], [408_000, false]]);
+
+    // On the 20th of the month to come: what is owed of the month agreed to, the wages of three months, and their insurance by the 15th of the next.
+    expect(await setRight(shop.owner, { bank: '50000', cash: '', why: '' })).toMatchObject({ ok: true });
+    const next = monthAfter(MONTH), after = monthAfter(next), at = new Date(`${next}-20T09:00:00Z`), today = `${next}-20`;
+    const rows = async (key: string) => (await boxesView(shop.owner, at)).ahead?.rows.filter((r) => r.key === key).map((r) => [r.of, r.day, r.amount, r.guess, r.late]);
+    expect(await rows('wages')).toEqual([[null, today, -400_000, false, false]]);
+    expect(await rows('wagesMonth')).toEqual([[MONTH, today, -400_000, true, true], [next, lastOf(next), -400_000, true, false], [after, lastOf(after), -400_000, true, false]]);
+    expect((await rows('insurance'))?.sort()).toEqual([[LAST, today, -8_000, false, true], [MONTH, today, -8_000, true, true], [next, `${after}-15`, -8_000, true, false]].sort());
+    // Once it is paid it isn't there any more.
+    await spend(shop, { what: 'التأمينات', kind: 'insurance', amount: '80', invoice: false });
+    expect((await rows('insurance'))?.map((r) => r[0])).toEqual([MONTH, next]);
+  });
+});
+
+describe('an order without its invoice', () => {
+  it('is shown at its price before VAT, and isn’t in the sales until the shop says how it stands', async () => {
+    const shop = await newShop('B19');
+    // Without the showroom's address no invoice can be issued: it waits, with the VAT in its price already.
+    await asOwner((c) => c.query('UPDATE branches SET address = NULL WHERE tenant_id = $1', [shop.tenantId]));
+    const order = await take(shop);
+    await deliver(shop, order);
+    expect((await ordersView(shop.owner, null)).orders).toMatchObject([{ id: order.id, net: 40_000 }]);
+    expect(await monthView(shop.owner, null)).toMatchObject({ uninvoiced: 1, unsaid: false });
+    // One from before the shop was registered had no VAT in it.
+    await asOwner((c) => c.query("UPDATE tenants SET invoices_from = now() + interval '1 day' WHERE id = $1", [shop.tenantId]));
+    expect((await ordersView(shop.owner, null)).orders).toMatchObject([{ id: order.id, net: 46_000 }]);
+    // Nobody said whether it is registered: nothing is a sale until they do.
+    await asOwner((c) => c.query('UPDATE tenants SET vat_number = NULL, no_vat = false, invoices_from = NULL WHERE id = $1', [shop.tenantId]));
+    expect(await monthView(shop.owner, null)).toMatchObject({ uninvoiced: 1, unsaid: true, ways: { vat: false } });
   });
 });
 

@@ -16,11 +16,12 @@ export interface ExpenseStart {
   from?: string;
   branch?: string;
   monthly?: boolean;
+  quarter?: string;
 }
 
 /** An expense: what it is, how much, with a tax invoice or not, where the money came from and which showroom it is for. */
-export function ExpenseFields({ kinds, settling, drawers, branches, registered, today, start }: {
-  kinds: readonly ExpenseKind[]; settling: readonly ExpenseKind[]; drawers: readonly Drawer[]; branches: readonly { id: string; nameAr: string; nameEn: string | null }[]; registered: boolean; today: string; start: ExpenseStart;
+export function ExpenseFields({ kinds, settling, drawers, branches, registered, quarters, today, start }: {
+  kinds: readonly ExpenseKind[]; settling: readonly ExpenseKind[]; drawers: readonly Drawer[]; branches: readonly { id: string; nameAr: string; nameEn: string | null }[]; registered: boolean; quarters: readonly string[]; today: string; start: ExpenseStart;
 }) {
   const t = useTranslations('books'), locale = useLocale(), { state } = useActionForm();
   const [kind, setKind] = useState(state.values?.kind ?? start.kind ?? '');
@@ -32,6 +33,9 @@ export function ExpenseFields({ kinds, settling, drawers, branches, registered, 
         <SelectField name="kind" label={t('expense.kind')} defaultValue={start.kind ?? ''} options={[{ value: '', label: t('expense.choose') }, ...kinds.map((k) => ({ value: k, label: t(`kinds.${k}`) }))]} />
         <TextField name="amount" label={t('expense.amount')} defaultValue={start.amount} inputMode="decimal" dir="ltr" autoComplete="off" maxLength={14} />
       </div>
+      {kind === 'vat' ? (
+        <SelectField name="quarter" label={t('expense.quarter')} defaultValue={start.quarter ?? quarters[0]} options={quarters.map((q) => { const [year = '', n = ''] = q.split('-'); return { value: q, label: t('vat.quarter', { n, year }) }; })} />
+      ) : null}
       {settling.some((k) => k === kind) ? <p className="m-0 text-[12.5px] text-muted">{t('expense.settling')}</p> : null}
       {taxed ? <CheckboxField name="invoice" label={t('expense.invoice')} hint={t('expense.invoiceHint')} defaultChecked={start.invoice ?? false} /> : null}
       <SourceFields drawers={drawers} today={today} first={start.from} />

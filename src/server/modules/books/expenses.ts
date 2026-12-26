@@ -1,6 +1,7 @@
 import 'server-only';
-import { addDays, firstOf, isMonth, lastOf, monthAfter, monthOf, riyadhDay, type Day, type Month } from '@/domain/calendar';
+import { firstOf, isMonth, lastOf, monthAfter, monthOf, riyadhDay, type Day, type Month, type Quarter } from '@/domain/calendar';
 import { expenseLines, kindsFor, readExpense, settles, type ExpenseField, type ExpenseInput, type ExpenseKind, type ExpenseProblem } from '@/domain/modules/books/expense';
+import { payableQuarters, quarterKey } from '@/domain/modules/books/vat';
 import type { PaymentMethod } from '@/domain/order';
 import { audit } from '../../audit';
 import { drawersToPayFrom, payFromDrawer, putBackInDrawer } from '../../drawer';
@@ -100,6 +101,8 @@ export interface ExpenseForm {
   drawers: (BranchOption & { held: number | null })[];
   branches: BranchOption[];
   registered: boolean;
+  /** The quarters whose VAT can have been paid, the last one over first */
+  quarters: string[];
   /** Last month's, when it is recorded again; or what somebody came to pay */
   start: Partial<ExpenseInput> & { seriesOf?: string };
 }
@@ -110,7 +113,7 @@ export async function expenseForm(viewer: Viewer, like: string | null, now: Date
     const ways = await waysOf(tx, now), kinds = kindsFor(ways);
     const before = like && isUuid(like) ? await tx.booksExpense.findFirst({ where: { id: like, removedAt: null }, select: { id: true, what: true, kind: true, amount: true, vat: true, method: true, drawerId: true, branchId: true, day: true, monthly: true } }) : null;
     return {
-      today, kinds, settling: kinds.filter((k) => settles(k, ways)), drawers: await drawersToPayFrom(tx), registered: ways.vat,
+      today, kinds, settling: kinds.filter((k) => settles(k, ways)), drawers: await drawersToPayFrom(tx), registered: ways.vat, quarters: payableQuarters(today),
       branches: await tx.branch.findMany({ where: { active: true }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true } }),
       start: before
         ? {
@@ -181,8 +184,8 @@ export async function stopAsking(viewer: Viewer, id: string, now: Date = new Dat
   });
 }
 
-/** What was paid the authority for a quarter that ended on `end`: until the end of the one after. */
-export async function vatPaidAfter(tx: TenantDb, end: Day): Promise<{ amount: number; day: Day } | null> {
-  const rows = await tx.booksExpense.findMany({ where: { kind: 'vat', removedAt: null, day: { gt: dateOf(end), lte: dateOf(lastOf(monthAfter(monthOf(addDays(end, 1)), 2))) } }, orderBy: { day: 'desc' }, select: { amount: true, day: true } });
+/** What was paid the authority for a quarter, whenever it was. */
+export async function vatPaidFor(tx: TenantDb, q: Quarter): Promise<{ amount: number; day: Day } | null> {
+  const rows = await tx.booksExpense.findMany({ where: { kind: 'vat', quarter: quarterKey(q), removedAt: null }, orderBy: { day: 'desc' }, select: { amount: true, day: true } });
   return rows[0] ? { amount: rows.reduce((s, r) => s + r.amount, 0), day: dayOf(rows[0].day) } : null;
 }

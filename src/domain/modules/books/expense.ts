@@ -8,6 +8,7 @@ import type { Account, LedgerLine } from '../../ledger';
 import { moneyAccount } from '../../ledger';
 import { vatIncluded, type PaymentMethod } from '../../order';
 import { readAmount, readSource } from '../../payout';
+import { payableQuarters } from './vat';
 
 export const EXPENSE_KINDS = ['rent', 'power', 'gov', 'fix', 'ads', 'fees', 'cloth', 'supplies', 'pay', 'insurance', 'vat', 'other'] as const;
 export type ExpenseKind = (typeof EXPENSE_KINDS)[number];
@@ -59,6 +60,8 @@ export interface ExpenseInput {
   /** The showroom it is for; empty is the whole shop */
   branch: string;
   monthly: boolean;
+  /** For VAT paid to the authority: the quarter it is for, as "2026-2" */
+  quarter?: string;
 }
 
 export interface ExpenseData {
@@ -73,9 +76,10 @@ export interface ExpenseData {
   branchId: string | null;
   day: Day;
   monthly: boolean;
+  quarter: string | null;
 }
 
-export type ExpenseField = 'what' | 'kind' | 'amount' | 'from' | 'day' | 'branch';
+export type ExpenseField = 'what' | 'kind' | 'amount' | 'from' | 'day' | 'branch' | 'quarter';
 export type ExpenseProblem = 'required' | 'invalid' | 'future' | 'tooOld' | 'tooLong' | 'gone';
 
 export function readExpense(input: ExpenseInput, shop: ShopWays & { branches: readonly string[] }, today: Day): { data: ExpenseData; problems: Partial<Record<ExpenseField, ExpenseProblem>> } {
@@ -90,8 +94,11 @@ export function readExpense(input: ExpenseInput, shop: ShopWays & { branches: re
   if (problem) problems.amount = problem;
   Object.assign(problems, source.problems);
   if (input.branch && !shop.branches.includes(input.branch)) problems.branch = 'gone';
+  // Paid late, it is still that quarter's: the day it was paid on doesn't say which.
+  const quarter = kind === 'vat' && input.quarter && payableQuarters(today).includes(input.quarter) ? input.quarter : null;
+  if (kind === 'vat' && !quarter) problems.quarter = 'required';
   const { branchId: drawerId, ...paid } = source.data;
-  return { problems, data: { what, kind, amount, vat: shop.vat && input.invoice && carriesVat(kind) ? vatIncluded(amount) : 0, ...paid, drawerId, branchId: input.branch || null, monthly: input.monthly } };
+  return { problems, data: { what, kind, amount, vat: shop.vat && input.invoice && carriesVat(kind) ? vatIncluded(amount) : 0, ...paid, drawerId, branchId: input.branch || null, quarter, monthly: input.monthly } };
 }
 
 /** What it means in the accounts: a cost, or what was owed; the VAT to claim back; and the money that left. */

@@ -4,7 +4,7 @@ import { parseQuarter, quarterAfter, quarterBefore, quarterToFile, returnDue, re
 import { owedInvoices } from '../../invoices';
 import type { Viewer } from '../../permissions';
 import type { TenantDb } from '../../tenant';
-import { vatPaidAfter } from './expenses';
+import { vatPaidFor } from './expenses';
 import { closedMonth, dateOf } from './ledger';
 import { withBooks } from './open';
 import { waysOf } from './shop';
@@ -29,7 +29,7 @@ export interface VatView {
   before: Quarter | null;
   after: Quarter | null;
   figures: Awaited<ReturnType<typeof quarterFigures>>;
-  /** What was recorded as paid the authority after it ended */
+  /** What was recorded as paid the authority for it */
   paid: { amount: number; day: Day } | null;
   /** Orders that wait for their tax invoice, so aren't in it */
   uninvoiced: number;
@@ -47,7 +47,7 @@ export async function vatView(viewer: Viewer, asked: string | null, now: Date = 
     const due = returnDue(quarter), closed = await closedMonth(tx);
     return {
       quarter, today, due, daysLeft: daysBetween(today, due), running: quarter.to >= today, before: quarter.from > oldest.from ? quarterBefore(quarter) : null, after: quarter.from < current.from ? quarterAfter(quarter) : null,
-      figures: await quarterFigures(tx, quarter), paid: await vatPaidAfter(tx, quarter.to), uninvoiced: (await owedInvoices(tx))?.count ?? 0, closed: closed !== null && closed >= quarter.to.slice(0, 7),
+      figures: await quarterFigures(tx, quarter), paid: await vatPaidFor(tx, quarter), uninvoiced: (await owedInvoices(tx))?.count ?? 0, closed: closed !== null && closed >= quarter.to.slice(0, 7),
     };
   });
 }

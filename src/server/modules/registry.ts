@@ -219,6 +219,11 @@ export interface ModulePort {
    * module's own tables only. If it throws, the worker tries the event again later.
    */
   take?: (tx: TenantDb, event: TakenEvent) => Promise<void>;
+  /**
+   * Kinds whose part is the same whichever event it is, such as reading what the base wrote since: catching up
+   * takes all of them with one take(), told of the last.
+   */
+  atOnce?: readonly EventKind[];
   /** False while this Khayt isn't set up for it: it is then as if it weren't built. Without it, it always is. */
   ready?: () => boolean;
   /** False while the shop may not switch it off. Without it, it always may. */
@@ -294,14 +299,14 @@ export interface ModulePort {
   occasionsOf?: (tx: TenantDb, customerId: string) => Promise<OccasionKept[]>;
   /** What a metre of each cloth cost the last time; those with a price. */
   metrePrices?: (tx: TenantDb) => Promise<{ id: string; nameAr: string; nameEn: string | null; metre: number }[]>;
-  /** The wages of this month so far, and of the one before while nobody agreed to them: in all, and the part that grows with the work. */
+  /** The wages of this month so far, and of each one before it that nobody agreed to: in all, and the part that grows with the work. */
   wagesSoFar?: (tx: TenantDb, now: Date) => Promise<{ month: Month; wages: number; pieces: number }[]>;
   /** What was paid by the piece for each of these pieces of orders. */
   workOf?: (tx: TenantDb, itemIds: readonly string[]) => Promise<Map<string, number>>;
   /** The part of a month's agreed pay that grows with the work. */
   piecePay?: (tx: TenantDb, month: Month) => Promise<number>;
-  /** Wages agreed to and not paid, and what the months that wait come to, with the insurance to pay for them. */
-  payAhead?: (tx: TenantDb, now: Date) => Promise<{ agreed: number; months: { month: Month; net: number; insurance: number }[] }>;
+  /** Wages agreed to and not paid; what the insurance is due for the months agreed to, the latest first; and what the months that wait, and the one to come, come to with theirs. */
+  payAhead?: (tx: TenantDb, now: Date) => Promise<{ agreed: number; insurance: { month: Month; amount: number }[]; months: { month: Month; net: number; insurance: number }[] }>;
   /** What the shop owes its suppliers, how many invoices are late, and each one still to pay as it falls due. */
   owing?: (tx: TenantDb, now: Date) => Promise<{ owed: number; late: number; bills: { id: string; nameAr: string; nameEn: string | null; number: string | null; dueOn: Day; amount: number }[] }>;
   /** The names of its rows that the activity log points at, by their ids, as they are now. Asked whether it is on or off: what was done stays in the log. */

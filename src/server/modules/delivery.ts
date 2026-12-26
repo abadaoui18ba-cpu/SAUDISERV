@@ -1,8 +1,8 @@
 import 'server-only';
-import { isEventKind, isFor, isModule, MODULES, TAKES, takersOf, type ModuleName } from '@/domain/modules';
+import { isEventKind, isFor, isModule, MODULES, TAKES, takersOf, type EventKind, type ModuleName } from '@/domain/modules';
 import type { Prisma } from '@/generated/prisma/client';
 import { db } from '../db';
-import { withTenant } from '../tenant';
+import { withTenant, type TenantDb } from '../tenant';
 import { jobQueue, WORK_QUEUE, type WorkJob } from '../queue';
 import { builtPort, moduleRunning } from './gate';
 import { PORTS, type ModulePort, type Ports } from './registry';
@@ -15,8 +15,12 @@ import { PORTS, type ModulePort, type Ports } from './registry';
 
 /** Events read at once when a module catches up. */
 const BATCH = 200;
+/** Events noted as taken by one statement. */
+const NOTED_AT_ONCE = 5_000;
 /** A module that fails on this many events stops its catching up until the next one. */
 const FAILURES_MAX = 20;
+/** Everything a shop did before a section was switched on may be taken by one piece of its work: it has the time for it. */
+export const LONG_MS = 120_000;
 
 /** Hands an event to one module, in one transaction with the module's own work. True when it took it now. */
 async function handTo(tenantId: string, module: ModuleName, eventId: string, now: Date, ports: Ports): Promise<boolean> {
@@ -59,23 +63,47 @@ export async function deliverEvent(tenantId: string, eventId: string, now: Date 
   return took;
 }
 
+/** The events of these kinds that wait for the module: all of them, or those of the time it was on, by what it takes. */
+async function waitingFor(tx: TenantDb, module: ModuleName, kinds: readonly EventKind[], but: readonly string[] = []): Promise<Prisma.ShopEventWhereInput> {
+  const periods = TAKES[module].waits ? [] : await tx.tenantModule.findMany({ where: { module }, select: { onAt: true, offAt: true } });
+  const during = periods.map((p) => ({ at: { gte: p.onAt, ...(p.offAt ? { lt: p.offAt } : {}) } }));
+  return { kind: { in: [...kinds] }, takes: { none: { module } }, id: { notIn: [...but] }, ...(TAKES[module].waits ? {} : { OR: during }) };
+}
+
+/** Takes all the events of these kinds that wait with one piece of the module's work: they are noted, and it is told of the last. */
+async function takeAtOnce(tenantId: string, module: ModuleName, kinds: readonly EventKind[], now: Date, ports: Ports): Promise<number> {
+  const take = ports[module]?.take;
+  if (!take || !kinds.length) return 0;
+  return withTenant(tenantId, async (tx) => {
+    if (!(await moduleRunning(tx, module, now, ports))) return 0;
+    const events = await tx.shopEvent.findMany({ where: await waitingFor(tx, module, kinds), orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, entityId: true } });
+    let taken = 0;
+    for (let i = 0; i < events.length; i += NOTED_AT_ONCE) {
+      taken += (await tx.eventTake.createMany({ data: events.slice(i, i + NOTED_AT_ONCE).map((e) => ({ eventId: e.id, module })), skipDuplicates: true })).count;
+    }
+    const last = events.at(-1);
+    if (taken && last && isEventKind(last.kind)) await take(tx, { ...last, kind: last.kind });
+    return taken;
+  }, { timeout: LONG_MS });
+}
+
 /** Hands a module every event of the shop that waits for it, the oldest first. */
 export async function catchUp(tenantId: string, name: string, now: Date = new Date(), ports: Ports = PORTS): Promise<{ taken: number; failed: number }> {
-  if (!isModule(name) || !builtPort(name, ports)?.take) return { taken: 0, failed: 0 };
-  const { kinds, waits } = TAKES[name];
+  const port = isModule(name) ? builtPort(name, ports) : null;
+  if (!isModule(name) || !port?.take) return { taken: 0, failed: 0 };
+  const atOnce = TAKES[name].kinds.filter((k) => port.atOnce?.includes(k)), kinds = TAKES[name].kinds.filter((k) => !atOnce.includes(k));
   const failed: string[] = [];
-  let taken = 0;
+  let taken = 0, missed = 0;
+  try {
+    taken += await takeAtOnce(tenantId, name, atOnce, now, ports);
+  } catch (err) {
+    console.error('[modules]', name, 'failed on what waits for it', err);
+    missed = 1;
+  }
   while (kinds.length) {
     const ids = await withTenant(tenantId, async (tx) => {
       if (!(await moduleRunning(tx, name, now, ports))) return [];
-      const periods = await tx.tenantModule.findMany({ where: { module: name }, select: { onAt: true, offAt: true } });
-      const during: Prisma.ShopEventWhereInput[] = periods.map((p) => ({ at: { gte: p.onAt, ...(p.offAt ? { lt: p.offAt } : {}) } }));
-      const events = await tx.shopEvent.findMany({
-        where: { kind: { in: [...kinds] }, takes: { none: { module: name } }, id: { notIn: failed }, ...(waits ? {} : { OR: during }) },
-        orderBy: [{ at: 'asc' }, { id: 'asc' }],
-        take: BATCH,
-        select: { id: true },
-      });
+      const events = await tx.shopEvent.findMany({ where: await waitingFor(tx, name, kinds, failed), orderBy: [{ at: 'asc' }, { id: 'asc' }], take: BATCH, select: { id: true } });
       return events.map((e) => e.id);
     });
     if (!ids.length) break;
@@ -86,13 +114,13 @@ export async function catchUp(tenantId: string, name: string, now: Date = new Da
       } catch (err) {
         console.error('[modules]', name, 'failed on event', id, err);
         failed.push(id);
-        if (failed.length >= FAILURES_MAX) return { taken, failed: failed.length };
+        if (failed.length >= FAILURES_MAX) return { taken, failed: failed.length + missed };
       }
     }
     // Nothing moved: another job is taking them, or the module was switched off meanwhile.
     if (taken + failed.length === before) break;
   }
-  return { taken, failed: failed.length };
+  return { taken, failed: failed.length + missed };
 }
 
 /** The app role sees one shop at a time: this function gives the shops' ids (migration "retention"). */

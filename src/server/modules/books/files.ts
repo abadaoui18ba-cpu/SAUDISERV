@@ -7,10 +7,10 @@ import { audit } from '../../audit';
 import { owedInvoices } from '../../invoices';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
-import { assertModule, portOf } from '../gate';
+import { assertModule } from '../gate';
 import { assertRunsBooks } from './access';
 import { closedMonth, dateOf, dayOf, lockLedger, post, type Source } from './ledger';
-import { liveOf } from './month';
+import { clothByMonth, liveOf } from './month';
 import { withBooks } from './open';
 import { waysOf } from './shop';
 import { syncBase } from './sync';
@@ -40,6 +40,8 @@ export interface FilesView {
   closable: boolean;
   /** What it would be better to do first: wages nobody agreed to, orders without their invoice */
   first: { wages: boolean; invoices: number };
+  /** What the cloth cut in it cost, while it is open: that is written when it is closed, so the file has it from then */
+  clothWaits: number;
   /** Tax invoices are listed in Finance, and suppliers' in Purchasing */
   registered: boolean;
   buy: boolean;
@@ -53,12 +55,13 @@ export async function filesView(viewer: Viewer, asked: string | null, now: Date 
       SELECT account, COALESCE(SUM(amount) FILTER (WHERE day >= ${from} AND amount > 0), 0)::float8 AS debit, COALESCE(-SUM(amount) FILTER (WHERE day >= ${from} AND amount < 0), 0)::float8 AS credit,
         SUM(amount)::float8 AS balance
       FROM books_lines WHERE day <= ${to} GROUP BY account`;
+    const live = await liveOf(tx, closed, now);
     const [{ entries } = { entries: 0 }] = await tx.$queryRaw<{ entries: number }[]>`SELECT COUNT(DISTINCT (source, source_id, day))::int AS entries FROM books_lines WHERE day >= ${from} AND day <= ${to}`;
     return {
       month, today, before: month > oldest ? monthAfter(month, -1) : null, after: month < current ? monthAfter(month) : null,
       accounts: rows.flatMap((r) => (isAccount(r.account) && (r.debit || r.credit || r.balance) ? [{ ...r, account: r.account, code: ACCOUNTS[r.account] }] : [])).sort((a, b) => a.code.localeCompare(b.code)),
       entries, closedTo: closed, closed: closed !== null && month <= closed, closable: month < current && (closed === null || month > closed),
-      first: { wages: (await liveOf(tx, closed, now)).wages.has(month) && month < current, invoices: (await owedInvoices(tx))?.count ?? 0 }, registered: ways.vat, buy: ways.buy,
+      first: { wages: live.wages.has(month) && month < current, invoices: (await owedInvoices(tx))?.count ?? 0 }, clothWaits: live.cloth.get(month)?.cost ?? 0, registered: ways.vat, buy: ways.buy,
     };
   });
 }
@@ -119,7 +122,21 @@ export async function entriesFile(viewer: Viewer, month: string, words: EntryWor
 
 export type CloseResult = { ok: true; month: Month } | { ok: false; reason: 'notOver' | 'closed' };
 
-/** Closes a month, and any before it that is still open: the cloth cut in it is written, and nothing is added to it from now on. */
+/** How far back the months before the one asked for are closed one by one: anything older goes with the first of them. */
+const CLOSED_AT_ONCE = 36;
+
+/** The first month that is open: the one after the last closed, or the first that has anything in it. */
+async function firstOpen(tx: TenantDb, closed: Month | null, used: ReadonlyMap<Month, unknown>, month: Month): Promise<Month> {
+  if (closed) return monthAfter(closed);
+  const line = await tx.booksLine.findFirst({ orderBy: { day: 'asc' }, select: { day: true } });
+  const first = [...used.keys(), ...(line ? [monthOf(dayOf(line.day))] : []), month].sort()[0] ?? month, oldest = monthAfter(month, 1 - CLOSED_AT_ONCE);
+  return first > oldest ? first : oldest;
+}
+
+/**
+ * Closes a month, and each before it that is still open, one after the other: the cloth cut in each is written in it,
+ * and nothing is added to them from now on. Each is opened again by itself, the last one first.
+ */
 export async function closeMonth(viewer: Viewer, month: string, now: Date = new Date()): Promise<CloseResult> {
   assertRunsBooks(viewer);
   if (!isMonth(month) || month >= monthOf(riyadhDay(now))) return { ok: false, reason: 'notOver' };
@@ -127,13 +144,17 @@ export async function closeMonth(viewer: Viewer, month: string, now: Date = new 
     await lockLedger(tx);
     const closed = await closedMonth(tx);
     if (closed && month <= closed) return { ok: false, reason: 'closed' };
-    // What was cut up to its end and isn't written yet: a cut told late is in the first month closed after it.
-    const used = (await (await portOf(tx, 'stock', now))?.usedByMonth?.(tx)) ?? new Map<Month, { cost: number }>();
+    const used = await clothByMonth(tx), first = await firstOpen(tx, closed, used, month);
+    // What was cut before them and isn't written yet, such as a cut told late, is in the first.
     const said = await tx.booksLine.aggregate({ where: { source: 'used', account: 'cloth' }, _sum: { amount: true } });
-    const cost = used.size ? [...used].filter(([m]) => m <= month).reduce((s, [, u]) => s + u.cost, 0) - (said._sum.amount ?? 0) : 0;
-    const id = crypto.randomUUID();
-    await post(tx, 'used', id, cost ? { day: lastOf(month), ref: month, nameAr: null, nameEn: null, lines: [{ account: 'cloth', amount: cost }, { account: 'stock', amount: -cost }] } : null, now);
-    await tx.booksClose.create({ data: { id, month, staffId: viewer.staffId, at: now } });
+    let late = used.size ? [...used].filter(([m]) => m < first).reduce((s, [, u]) => s + u.cost, 0) - (said._sum.amount ?? 0) : 0, id = '';
+    for (let m = first; m <= month; m = monthAfter(m)) {
+      const cost = late + (used.get(m)?.cost ?? 0);
+      late = 0;
+      id = crypto.randomUUID();
+      await post(tx, 'used', id, cost ? { day: lastOf(m), ref: m, nameAr: null, nameEn: null, lines: [{ account: 'cloth', amount: cost }, { account: 'stock', amount: -cost }] } : null, now);
+      await tx.booksClose.create({ data: { id, month: m, staffId: viewer.staffId, at: now } });
+    }
     await audit(tx, { actorId: viewer.staffId, action: 'books.closed', entity: 'books_close', entityId: id, after: { month } });
     return { ok: true, month };
   });

@@ -30,7 +30,22 @@ export function difference(want: readonly LedgerLine[], have: readonly Written[]
   return [...sums.values()].filter((l) => l.amount !== 0 || l.base !== 0);
 }
 
-/** The day it is written on: its own, unless that month is closed. `closed`: the last month closed, with all before it. */
-export function writtenOn(day: Day, closed: Month | null, today: Day): Day {
-  return closed !== null && monthOf(day) <= closed ? today : day;
+/**
+ * What is written now, and on which days, so that the ledger says of a paper what it means now: `want` with its day, or
+ * nothing when it was taken out. A paper counts on its own day: one whose day was put right leaves the old one and
+ * goes to the new, and one taken out leaves the day it was on. A closed month stays as it was (`closed`: the last one,
+ * with all before it): what is learned of it later is written today. Told twice, nothing more is written.
+ */
+export function corrections(want: { day: Day; lines: readonly LedgerLine[] } | null, have: readonly (Written & { day: Day })[], closed: Month | null, today: Day): { day: Day; lines: Written[] }[] {
+  const shut = (day: Day) => closed !== null && monthOf(day) <= closed;
+  const kept = have.filter((l) => shut(l.day)), open = new Map<Day, Written[]>();
+  for (const l of have) if (!shut(l.day)) open.set(l.day, [...(open.get(l.day) ?? []), l]);
+  const back = [...open].filter(([day]) => day !== want?.day).map(([day, lines]) => ({ day, lines: difference([], lines) }));
+  const days =
+    want?.lines.length && !shut(want.day)
+      ? [...back, { day: want.day, lines: difference(want.lines, [...kept, ...(open.get(want.day) ?? [])]) }]
+      : !want?.lines.length && !difference([], kept).length
+        ? [...open].map(([day, lines]) => ({ day, lines: difference([], lines) }))
+        : [{ day: today, lines: difference(want?.lines ?? [], have) }];
+  return days.filter((d) => d.lines.length);
 }

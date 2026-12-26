@@ -20,7 +20,7 @@ export function MonthTab({ view, locale, t }: TabProps & { view: MonthView }) {
     <>
       <MonthOf tab={null} month={view.month} before={view.before} after={view.after} locale={locale} t={t} />
       <KpiList label={t('month.toProfit', { month })} wide>
-        <Kpi label={t('month.sales')} value={signed(f.sales)} sub={t(view.ways.vat ? 'month.salesInvoices' : 'month.salesOrders')} />
+        <Kpi label={t('month.sales')} value={signed(f.sales)} sub={t(view.unsaid ? 'month.salesWait' : view.ways.vat ? 'month.salesInvoices' : 'month.salesOrders')} />
         <Kpi label={t('month.costs')} value={signed(f.costs)} sub={t('month.costsWhat')} />
         <Kpi label={t(f.profit < 0 ? (now ? 'month.lossNow' : 'month.loss') : now ? 'month.profitNow' : 'month.profit')} value={signed(f.profit)} tone={nothing ? undefined : f.profit < 0 ? 'bad' : 'good'} sub={of === null ? undefined : t('month.ofSales', { n: of })} />
       </KpiList>
@@ -89,9 +89,10 @@ function Notes({ view, locale, t }: TabProps & { view: MonthView }) {
   return (
     <>
       {view.closed ? <Note tone="good" icon="check">{t('files.closed', { month: formatMonth(view.month, locale) })}</Note> : null}
-      {view.uninvoiced ? <Note>{t('month.uninvoiced', { count: view.uninvoiced })} <Link href="/finance" className={link}>{t('month.issueThem')}</Link></Note> : null}
+      {view.unsaid ? <Note>{t('month.unsaid', { count: view.uninvoiced })} <Link href="/settings/shop" className={link}>{t('month.sayIt')}</Link></Note> : null}
+      {view.uninvoiced && !view.unsaid ? <Note>{t('month.uninvoiced', { count: view.uninvoiced })} <Link href="/finance" className={link}>{t('month.issueThem')}</Link></Note> : null}
       {view.unpricedCm > 0 ? <Note>{t('month.unpriced', { metres: isolate(formatMetres(view.unpricedCm, locale)) })} <Link href="/stock" className={link}>{t('month.addPrices')}</Link></Note> : null}
-      {view.wagesWait ? <Note tone="info">{t('month.wagesWait')}</Note> : null}
+      {view.wagesWait ? <Note tone="info">{t(view.after ? 'month.wagesOver' : 'month.wagesWait')} {view.after ? <Link href={`/people?tab=pay&month=${view.month}`} className={link}>{t('month.approveThem')}</Link> : null}</Note> : null}
       {!view.ways.team && !view.figures.wages && view.figures.sales ? <Note tone="info">{t('month.noWages')}</Note> : null}
     </>
   );

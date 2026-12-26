@@ -4,7 +4,7 @@ import { OWED_LATE_DAYS } from '@/domain/modules/books/owed';
 import { returnSoon } from '@/domain/modules/books/vat';
 import type { TenantDb } from '../../tenant';
 import type { ModuleAlert } from '../registry';
-import { dueAgain, vatPaidAfter } from './expenses';
+import { dueAgain, vatPaidFor } from './expenses';
 import { owedOrders } from './owed';
 import { waysOf } from './shop';
 
@@ -17,6 +17,6 @@ export async function attention(tx: TenantDb, now: Date): Promise<ModuleAlert[]>
   const late = (await owedOrders(tx, today)).filter((o) => o.days > OWED_LATE_DAYS).length;
   if (late) alerts.push({ key: 'booksOwed', count: late, href: '/accounts?tab=owed' });
   const quarter = returnSoon(today);
-  if (quarter && (await waysOf(tx, now)).vat && !(await vatPaidAfter(tx, quarter.to))) alerts.push({ key: 'booksVat', count: 0, href: '/accounts?tab=vat' });
+  if (quarter && (await waysOf(tx, now)).vat && !(await vatPaidFor(tx, quarter))) alerts.push({ key: 'booksVat', count: 0, href: '/accounts?tab=vat' });
   return alerts;
 }

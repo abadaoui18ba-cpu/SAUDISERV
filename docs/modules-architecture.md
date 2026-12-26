@@ -69,7 +69,7 @@ The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece
 ## Adding a module
 
 1. Its rules in `src/domain/modules/<name>/`, its services in `src/server/modules/<name>/`, its screens in `src/components/modules/<name>/`. Its tables are tenant tables like any other (CLAUDE.md).
-2. `src/server/modules/<name>/port.ts` exports its port: `take()` for the events it takes, and what other modules may ask. Add it to `PORTS`.
+2. `src/server/modules/<name>/port.ts` exports its port: `take()` for the events it takes (`atOnce` for those whose part is the same whichever event it is, so that what waited is taken at one go), and what other modules may ask. Add it to `PORTS`.
 3. Every page and action starts with `requireModule('<name>')` beside its permission check, and every service with `assertModule(tx, '<name>')`.
 4. The menu, links and dashboard show it only when `moduleStates()` says it is running.
 5. The console's plan form offers it by itself once it is in `PORTS`, unless it is in `EVERY_PLAN`. Its name is `activity.modules.<name>` and its line `sections.about.<name>` in both languages.

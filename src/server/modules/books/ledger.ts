@@ -1,7 +1,7 @@
 import 'server-only';
 import { riyadhDay, type Day, type Month } from '@/domain/calendar';
 import { balanced, type Account, type LedgerEntry } from '@/domain/ledger';
-import { difference, writtenOn, type Written } from '@/domain/modules/books/posting';
+import { corrections } from '@/domain/modules/books/posting';
 import type { Sums } from '@/domain/modules/books/month';
 import type { TenantDb } from '../../tenant';
 
@@ -26,16 +26,14 @@ export async function closedMonth(tx: TenantDb): Promise<Month | null> {
   return (await tx.booksClose.findFirst({ where: { reopenedAt: null }, orderBy: { month: 'desc' }, select: { month: true } }))?.month ?? null;
 }
 
-/** Makes the ledger say of a paper what it means now, and nothing when `entry` is null: only the difference is written. True when there was one. */
+/** Makes the ledger say of a paper what it means now, and nothing when `entry` is null: only the difference is written, on the paper's own day. True when there was one. */
 export async function post(tx: TenantDb, source: Source, sourceId: string, entry: LedgerEntry | null, now: Date): Promise<boolean> {
   await lockLedger(tx);
-  const have = await tx.booksLine.findMany({ where: { source, sourceId }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { account: true, branchId: true, amount: true, base: true, day: true, ref: true, nameAr: true, nameEn: true } });
-  const lines = difference(entry ? balanced(entry.lines) : [], have as (Written & { day: Date })[]);
-  const last = have.at(-1), today = riyadhDay(now);
-  const of = entry ?? (last && { day: dayOf(last.day), ref: last.ref, nameAr: last.nameAr, nameEn: last.nameEn });
-  if (!lines.length || !of) return false;
-  const day = dateOf(writtenOn(of.day, await closedMonth(tx), today));
-  await tx.booksLine.createMany({ data: lines.map((l) => ({ ...l, source, sourceId, day, ref: of.ref, nameAr: of.nameAr, nameEn: of.nameEn, at: now })) });
+  const rows = await tx.booksLine.findMany({ where: { source, sourceId }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { account: true, branchId: true, amount: true, base: true, day: true, ref: true, nameAr: true, nameEn: true } });
+  const have = rows.map((l) => ({ account: l.account as Account, branchId: l.branchId, amount: l.amount, base: l.base, day: dayOf(l.day) }));
+  const days = corrections(entry && { day: entry.day, lines: balanced(entry.lines) }, have, await closedMonth(tx), riyadhDay(now)), of = entry ?? rows.at(-1);
+  if (!days.length) return false;
+  await tx.booksLine.createMany({ data: days.flatMap(({ day, lines }) => lines.map((l) => ({ ...l, source, sourceId, day: dateOf(day), ref: of?.ref, nameAr: of?.nameAr, nameEn: of?.nameEn, at: now }))) });
   return true;
 }
 

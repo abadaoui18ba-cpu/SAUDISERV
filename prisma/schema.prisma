@@ -2812,6 +2812,8 @@ model BooksExpense {
   monthly  Boolean       @default(false)
   /// The first of those that came every month
   seriesId String?       @map("series_id") @db.Uuid
+  /// The quarter whose VAT it pays the authority, such as "2026-2"
+  quarter  String?
   staffId  String        @map("staff_id") @db.Uuid
   at       DateTime      @default(now()) @db.Timestamptz(3)
   /// Recorded by mistake: in no figure any more
