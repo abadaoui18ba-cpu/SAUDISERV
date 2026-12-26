@@ -12,11 +12,11 @@ import { emailProviderName } from '@/server/email';
 import { resumeVisitsAction, stopVisitsAction } from './actions';
 
 /** When the notice last changed: move it with every change to its text. */
-const CHANGED = new Date('2026-12-25T12:00:00Z');
+const CHANGED = new Date('2026-12-26T12:00:00Z');
 
 /** The notice's sections in order, and the points of those that are lists. */
 const LISTS = {
-  kept: ['contact', 'company', 'people', 'measurements', 'designs', 'orders', 'messages', 'offers', 'notes'],
+  kept: ['contact', 'company', 'people', 'measurements', 'designs', 'orders', 'messages', 'offers', 'occasions', 'notes'],
   why: ['work', 'messages', 'invoices', 'offers'],
   seen: ['staff', 'logged', 'delivery', 'nobody'],
   keep: ['customer', 'invoices', 'messages', 'accessLog', 'backups', 'visits'],

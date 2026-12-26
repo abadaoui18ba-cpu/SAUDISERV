@@ -3452,6 +3452,7 @@
         "orders": "Orders and any cloth you brought for them, fittings, payments, tax invoices and credit notes.",
         "messages": "The messages the shop sent you, and whether they arrived.",
         "offers": "Whether you agreed to receive offers, and when you said so.",
+        "occasions": "An occasion you told the shop about, such as a wedding: its day, how many thobes, what you said of it, and whether you asked to be reminded.",
         "notes": "Notes and preferences the staff write down, which only the shop sees."
       }
     },
@@ -3461,7 +3462,7 @@
         "work": "To measure you, design your clothes with you, make them and hand them over: the work you ask the shop for.",
         "messages": "To tell you about your order on the channel you chose: its confirmation, fitting reminders, a delay, when it is ready, and a thank-you. You can ask for a printed receipt only.",
         "invoices": "To issue tax invoices and keep them, as tax law requires.",
-        "offers": "To send you offers, only if you agreed. You can stop them whenever you like, at no cost: with the link at the end of every offer, or by asking the shop."
+        "offers": "To send you offers, only if you agreed, and to choose those that suit you from your orders and measurements. You can stop them whenever you like, at no cost: with the link at the end of every offer, or by asking the shop."
       }
     },
     "seen": {
