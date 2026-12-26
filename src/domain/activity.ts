@@ -9,7 +9,7 @@ export type ActivityGroup = (typeof ACTIVITY_GROUPS)[number];
 
 /** The first word of the actions in each group. */
 export const GROUP_SUBJECTS: Record<Exclude<ActivityGroup, 'all'>, readonly string[]> = {
-  money: ['payment', 'invoice', 'cash', 'einv', 'buy'],
+  money: ['payment', 'invoice', 'cash', 'einv', 'buy', 'books'],
   orders: ['order'],
   designs: ['design'],
   customers: ['customer', 'profile', 'measurement'],

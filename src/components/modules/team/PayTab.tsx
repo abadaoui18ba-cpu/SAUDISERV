@@ -7,6 +7,7 @@ import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
+import { MonthNav } from '@/components/ui/MonthNav';
 import { Note } from '@/components/ui/Note';
 import { Rows } from '@/components/ui/Rows';
 import type { PayFigures } from '@/domain/modules/team/pay';
@@ -22,14 +23,11 @@ export function PayTab({ pay, locale, t }: TabProps & { pay: PayMonth }) {
   const lines: (PayLine | SlipLine)[] = pay.draft?.lines ?? pay.approved?.slips ?? [];
   const paid = pay.approved?.slips.filter((s) => s.paidOn).reduce((sum, s) => sum + s.net, 0) ?? 0;
   const unpaid = pay.approved?.slips.filter((s) => !s.paidOn && s.net > 0) ?? [];
+  const toMonth = (m: string | null) => (m ? { href: `/people?tab=pay&month=${m}`, name: monthText(m, locale) } : null);
   const pieces = lines.reduce((sum, l) => sum + l.piecePay, 0), off = pay.sums.insurance + pay.sums.instalments + pay.sums.taken;
   return (
     <>
-      <nav className="flex flex-wrap items-center gap-2" aria-label={t('pay.months')}>
-        {pay.before ? <ButtonLink href={`/people?tab=pay&month=${pay.before}`} size="sm" aria-label={monthText(pay.before, locale)}><Icon name="prev" size={15} className="rtl:-scale-x-100" /></ButtonLink> : null}
-        <h2 className="m-0 text-[15px] font-bold">{month}</h2>
-        {pay.after ? <ButtonLink href={`/people?tab=pay&month=${pay.after}`} size="sm" aria-label={monthText(pay.after, locale)}><Icon name="next" size={15} className="rtl:-scale-x-100" /></ButtonLink> : null}
-      </nav>
+      <MonthNav label={t('pay.months')} name={month} before={toMonth(pay.before)} after={toMonth(pay.after)} />
       <KpiList label={t('pay.list', { month })} wide>
         <Kpi label={t('pay.gross')} value={money(pay.sums.gross)} sub={pieces ? t('pay.pieces', { amount: isolate(money(pieces)) }) : undefined} />
         <Kpi label={t('pay.off')} value={money(off)} sub={t('pay.offWhat')} />

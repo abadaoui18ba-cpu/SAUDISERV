@@ -619,7 +619,13 @@ function Payments({ drawer, locale, t, to }: { drawer: CashDrawer; locale: strin
   );
 }
 
-/** What else left the drawer since the last close: a supplier paid in cash (decision 441). */
+/** What a move of the drawer was. The owner takes money from it, or puts some in: its sign says which, and a row that takes one back has the other sign. */
+function movedText(m: CashDrawer['moves'][number], locale: string, t: T): string {
+  const kind = m.kind === 'owner' && m.amount > 0 !== m.correction ? 'ownerIn' : m.kind;
+  return t(m.correction ? `cash.moves.back.${kind}` : `cash.moves.${kind}`, { name: isolate(localName(locale, m.nameAr, m.nameEn)) });
+}
+
+/** What else left the drawer since the last close, or went into it: a supplier paid in cash (decision 441), cash taken to the bank (465). */
 function PaidOut({ drawer, locale, t, to }: { drawer: CashDrawer; locale: string; t: T; to: OrdersT }) {
   return (
     <Card title={t('cash.moves.title')} titleId="drawer-moves">
@@ -627,7 +633,7 @@ function PaidOut({ drawer, locale, t, to }: { drawer: CashDrawer; locale: string
         {drawer.moves.map((m) => (
           <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line py-2.5 first:pt-0 last:border-b-0 last:pb-0">
             <span className="min-w-0">
-              {t(m.correction ? `cash.moves.back.${m.kind}` : `cash.moves.${m.kind}`, { name: isolate(localName(locale, m.nameAr, m.nameEn)) })}{' '}
+              {movedText(m, locale, t)}{' '}
               {m.corrected ? <Chip tone="late">{to('page.payments.corrected')}</Chip> : null}
               <small className="block text-[12.5px] text-muted">
                 {formatDateTime(m.at, locale)} · <bdi>{localName(locale, m.staffNameAr, m.staffNameEn)}</bdi>

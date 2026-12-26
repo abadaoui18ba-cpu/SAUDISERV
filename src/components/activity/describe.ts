@@ -579,6 +579,26 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       const branch = names.branches[str(after.branchId) ?? ''], zone = num(after.zone);
       return done(t('entries.team.placeSaved', { branch: branch ? isolate(local(branch)) : '—' }), '/people?tab=hours', [zone === null ? t('team.noZone') : t('team.zone', { metres: isolate(f.metres(zone * 100)) })]);
     }
+    /* ---------- the accounts ---------- */
+    case 'books.spent':
+    case 'books.spent_undone': {
+      const what = { kind: t(`books.kinds.${str(after.kind) ?? 'other'}`), amount: f.money(num(after.amount) ?? 0), method: str(after.method) ? t(`methods.${str(after.method)}`) : '' };
+      return done(t(entry.action === 'books.spent' ? 'entries.books.spent' : 'entries.books.spentUndone', what), '/accounts?tab=expenses');
+    }
+    case 'books.moved':
+    case 'books.move_undone':
+      return done(t(entry.action === 'books.moved' ? 'entries.books.moved' : 'entries.books.moveUndone', { kind: str(after.kind) ?? 'other', amount: f.money(num(after.amount) ?? 0) }), '/accounts?tab=boxes');
+    case 'books.set_right': {
+      const off = num(after.difference) ?? 0;
+      return done(t('entries.books.setRight', { account: str(after.account) ?? 'bank', amount: f.money(num(after.amount) ?? 0) }), '/accounts?tab=boxes', [after.first === true ? t('books.first') : t('books.difference', { amount: f.money(off) })]);
+    }
+    case 'books.figures':
+      return done(t('entries.books.figures'), '/accounts?tab=orders');
+    case 'books.closed':
+    case 'books.reopened':
+      return done(t(entry.action === 'books.closed' ? 'entries.books.closed' : 'entries.books.reopened', { month: f.month(str(after.month) ?? '') }), '/accounts?tab=files');
+    case 'books.reminded':
+      return done(t('entries.books.reminded', { order: isolate(orderNumber(num(after.number) ?? 0)) }), '/accounts?tab=owed', [t('books.balance', { amount: f.money(num(after.amount) ?? 0) })]);
     case 'branch.created':
     case 'branch.updated': {
       const known = (id ? names.branches[id] : undefined) ?? shopName(after);
