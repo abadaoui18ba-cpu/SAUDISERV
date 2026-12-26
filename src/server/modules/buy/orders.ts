@@ -13,6 +13,7 @@ import { isUuid } from '../../ids';
 import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
+import { emit } from '../events';
 import { assertModule, portOf } from '../gate';
 import type { RollNow, StockGood } from '../registry';
 import { assertBuys, assertReceives } from './access';
@@ -455,6 +456,9 @@ export async function setPrices(viewer: Viewer, number: number, typed: Readonly<
     if (changed.length) {
       for (const l of changed) await tx.buyLine.update({ where: { id: l.id }, data: { price: l.price } });
       await reprice(tx, o, { ...o, lines });
+      // How much of its invoices is cloth goes by these prices.
+      const bills = await tx.buyBill.findMany({ where: { removedAt: null, OR: [{ orderId: o.id }, { receipts: { some: { orderId: o.id } } }] }, select: { id: true } });
+      for (const b of bills) await emit(tx, 'bill.recorded', b.id, now);
       await audit(tx, { actorId: viewer.staffId, action: 'buy.order_priced', entity: 'buy_order', entityId: o.id, before: { total: totalsOf(o.lines, o.vatPercent).total }, after: { number, supplierId: o.supplierId, total } });
     }
     return { ok: true, number };

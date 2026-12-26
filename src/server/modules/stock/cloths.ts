@@ -19,6 +19,7 @@ import type { GoodsComing } from '../registry';
 import { assertChoosesCloth, assertKeepsStock } from './access';
 import { cameWith, onTheWay, type CameWith } from './ahead';
 import { paceNow, type ClothPace } from './history';
+import { lossesAgain } from './ledger';
 import { loadShelf, lockCloth, studioOf, type Piece, type Shelf, type ShelfCloth } from './shelf';
 
 /*
@@ -434,6 +435,7 @@ export async function changeRoll(viewer: Viewer, number: number, input: { lot: s
     const after = { lot, price: costs ? price : before.price };
     if (after.lot === before.lot && after.price === before.price) return { ok: true };
     await tx.stockRoll.update({ where: { id: before.id }, data: after });
+    if (after.price !== before.price) await lossesAgain(tx, [before.id], new Date());
     await audit(tx, { actorId: viewer.staffId, action: 'stock.roll_changed', entity: 'stock_roll', entityId: before.id, before: { lot: before.lot, price: before.price }, after: { number, ...after } });
     return { ok: true };
   });

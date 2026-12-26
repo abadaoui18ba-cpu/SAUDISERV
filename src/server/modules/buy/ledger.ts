@@ -2,6 +2,8 @@ import 'server-only';
 import { moneyAccount, type LedgerEntry } from '@/domain/ledger';
 import { riyadhDay, type Day } from '@/domain/calendar';
 import type { EventKind } from '@/domain/modules';
+import type { LineKind } from '@/domain/modules/buy/order';
+import { clothShare, type Bought } from '@/domain/modules/buy/share';
 import type { TenantDb } from '../../tenant';
 import { moduleRunning } from '../gate';
 import { dayOf, loadAccounts, supplierNames } from './load';
@@ -10,15 +12,24 @@ import { openBills } from './suppliers';
 
 /* What purchasing's papers mean in the shop's accounts (decision 459), and what the shop has yet to pay. */
 
-const GOODS = { select: { count: true, kind: true, correctsId: true, correctedBy: { select: { id: true } }, line: { select: { kind: true, price: true } } } } as const;
-const RECEIPTS = { select: { moves: GOODS } } as const;
+const LINE = { select: { kind: true, price: true, count: true } } as const;
+const BOUGHT = {
+  receipts: { select: { moves: { where: { kind: 'in', correctsId: null, correctedBy: null }, select: { count: true, line: LINE } } } }, order: { select: { lines: LINE } },
+} as const;
+interface OfBill {
+  receipts: readonly { moves: readonly { count: number; line: { kind: string; price: number | null } }[] }[];
+  order: { lines: readonly { kind: string; price: number | null; count: number }[] } | null;
+}
 
-/** The part of an invoice's goods that is cloth, which waits in the stock until it is cut; buttons and thread are used up. With no delivery named, all of it. */
-function clothPart(receipts: readonly { moves: readonly { count: number; kind: string; correctsId: string | null; correctedBy: { id: string } | null; line: { kind: string; price: number | null } }[] }[]): number {
-  const came = receipts.flatMap((r) => r.moves).filter((m) => m.kind === 'in' && !m.correctsId && !m.correctedBy);
-  const worth = (moves: typeof came) => moves.reduce((sum, m) => sum + m.count * (m.line.price ?? 0), 0);
-  const all = worth(came);
-  return all > 0 ? worth(came.filter((m) => m.line.kind === 'cloth')) / all : 1;
+/** What an invoice was for: what its deliveries brought; before they come, what its order asks for; and with neither, all that was ever ordered from this supplier. A credit note is for what its invoice was. */
+async function boughtWith(tx: TenantDb, supplierId: string, bills: readonly (OfBill | null)[]): Promise<Bought[]> {
+  const read = (lines: readonly { kind: string; price: number | null; count: number }[]) => lines.map((l): Bought => ({ kind: l.kind as LineKind, count: l.count, price: l.price }));
+  for (const b of bills) {
+    const came = b?.receipts.flatMap((r) => r.moves).map((m) => ({ ...m.line, count: m.count })) ?? [];
+    if (came.length) return read(came);
+    if (b?.order?.lines.length) return read(b.order.lines);
+  }
+  return read(await tx.buyLine.findMany({ where: { order: { supplierId, cancelledAt: null } }, ...LINE }));
 }
 
 export async function entryOf(tx: TenantDb, kind: EventKind, id: string): Promise<LedgerEntry | null> {
@@ -33,14 +44,14 @@ export async function entryOf(tx: TenantDb, kind: EventKind, id: string): Promis
   if (kind !== 'bill.recorded') return null;
   const b = await tx.buyBill.findUnique({
     where: { id },
-    select: { kind: true, number: true, day: true, total: true, vat: true, removedAt: true, supplier: { select: { nameAr: true, nameEn: true } }, receipts: RECEIPTS, credits: { select: { receipts: RECEIPTS } } },
+    select: { kind: true, number: true, day: true, total: true, vat: true, removedAt: true, supplierId: true, supplier: { select: { nameAr: true, nameEn: true } }, ...BOUGHT, credits: { select: BOUGHT } },
   });
   if (!b || b.removedAt) return null;
   const of = { day: dayOf(b.day), ref: b.number, ...b.supplier };
   // What was owed before Khayt was bought before it: the owner's, not a cost of now.
   if (b.kind === 'opening') return { ...of, lines: [{ account: 'owner', amount: b.total }, { account: 'suppliers', amount: -b.total }] };
   const sign = b.kind === 'credit' ? -1 : 1, vat = (await takesVatOff(tx)) ? b.vat : 0, net = b.total - vat;
-  const cloth = (await moduleRunning(tx, 'stock')) ? Math.round(net * clothPart(b.receipts.length ? b.receipts : (b.credits?.receipts ?? []))) : 0;
+  const cloth = (await moduleRunning(tx, 'stock')) ? Math.round(net * (clothShare(await boughtWith(tx, b.supplierId, [b, b.credits]), b.total - b.vat) ?? 1)) : 0;
   return {
     ...of,
     lines: [

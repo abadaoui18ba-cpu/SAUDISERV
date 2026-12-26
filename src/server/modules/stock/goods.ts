@@ -3,6 +3,7 @@ import { QUANTITY_MAX } from '@/domain/amounts';
 import { nextNumber } from '../../counters';
 import type { TenantDb } from '../../tenant';
 import type { GoodsBy, GoodsIn, GoodsOut, RollNow, StockGood } from '../registry';
+import { lossesAgain } from './ledger';
 import { loadShelf, lockCloth } from './shelf';
 import { loadSupplies } from './supplies';
 
@@ -109,5 +110,8 @@ export async function putBack(tx: TenantDb, { rolls, supplies }: { rolls: readon
 
 /** One whose price somebody typed since keeps it. */
 export async function priceRolls(tx: TenantDb, numbers: readonly number[], from: number | null, to: number | null): Promise<void> {
-  if (numbers.length && from !== to) await tx.stockRoll.updateMany({ where: { number: { in: [...numbers] }, price: from }, data: { price: to } });
+  if (!numbers.length || from === to) return;
+  const rolls = (await tx.stockRoll.findMany({ where: { number: { in: [...numbers] }, price: from }, select: { id: true } })).map((r) => r.id);
+  await tx.stockRoll.updateMany({ where: { id: { in: rolls } }, data: { price: to } });
+  await lossesAgain(tx, rolls, new Date());
 }

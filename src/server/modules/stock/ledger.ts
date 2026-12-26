@@ -3,6 +3,7 @@ import { riyadhDay, type Month } from '@/domain/calendar';
 import type { LedgerEntry } from '@/domain/ledger';
 import type { EventKind } from '@/domain/modules';
 import type { TenantDb } from '../../tenant';
+import { emit } from '../events';
 
 /* What the stock's cloth cost the shop, for its accounts (decisions 459 and 461): a length of a roll is worth its part of what the roll cost. */
 
@@ -15,6 +16,12 @@ export async function entryOf(tx: TenantDb, kind: EventKind, id: string): Promis
   if (!m || m.reason === 'mistake' || m.reason === 'returned' || m.roll.price === null) return null;
   const lost = Math.round((-m.cm * m.roll.price) / m.roll.lengthCm);
   return { day: riyadhDay(m.at), ref: String(m.roll.number), ...m.roll.cloth, lines: [{ account: 'loss', amount: lost }, { account: 'stock', amount: -lost }] };
+}
+
+/** What these rolls cost was put right: so is what was lost of them, in the accounts. */
+export async function lossesAgain(tx: TenantDb, rollIds: readonly string[], at: Date): Promise<void> {
+  const moves = await tx.stockMove.findMany({ where: { rollId: { in: [...rollIds] }, kind: { in: ['count', 'off'] } }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true } });
+  for (const m of moves) await emit(tx, 'stock.adjusted', m.id, at);
 }
 
 /** What cloth cost: in halalas, and the centimetres of rolls whose price nobody typed. */

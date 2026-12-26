@@ -13,6 +13,7 @@ import { isUuid } from '../../ids';
 import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
+import { emit } from '../events';
 import { assertModule, portOf } from '../gate';
 import type { StockGood } from '../registry';
 import { assertBuys, assertReceives } from './access';
@@ -237,6 +238,8 @@ export async function receiveGoods(viewer: Viewer, number: number, input: Receiv
     const after = [...o.moves, ...rows.map((r) => ({ ...r, reason: null, amount: null }))];
     if (isComplete(o.lines, after)) await tx.buyOrder.update({ where: { id: o.id }, data: { doneAt: now } });
     if (bill) await writeBill(tx, viewer, null, { ...bill.data, supplierId: o.supplierId, kind: 'invoice', creditsId: null, orderId: o.id, receipts: [receipt.id] }, now);
+    // Its invoice came before it: what of that is cloth is known now.
+    if (ahead) await emit(tx, 'bill.recorded', ahead.id, now);
     await audit(tx, {
       actorId: viewer.staffId, action: 'buy.goods_in', entity: 'buy_order', entityId: o.id,
       after: { number, supplierId: o.supplierId, rolls: numbers.length, cm: came.reduce((sum, c) => sum + (c.line.kind === 'cloth' ? (c.content ?? 0) : 0), 0) },
@@ -274,6 +277,7 @@ export async function undoGoods(viewer: Viewer, number: number, receiptId: strin
     if (receipt.billId) {
       await tx.buyReceipt.update({ where: { id: receiptId }, data: { billId: null } });
       if (!(await tx.buyReceipt.findFirst({ where: { billId: receipt.billId }, select: { id: true } }))) await tx.buyBill.update({ where: { id: receipt.billId }, data: { orderId: o.id } });
+      await emit(tx, 'bill.recorded', receipt.billId, now);
     }
     await tx.buyOrder.update({ where: { id: o.id }, data: { doneAt: null, cutShort: false } });
     await audit(tx, { actorId: viewer.staffId, action: 'buy.goods_undone', entity: 'buy_order', entityId: o.id, after: { number, supplierId: o.supplierId, rolls: of.filter((m) => m.roll !== null).length } });
