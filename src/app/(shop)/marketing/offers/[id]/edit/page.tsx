@@ -31,7 +31,7 @@ export default async function EditOfferPage({ params }: { params: Promise<{ id: 
         <ActionForm action={offerAction.bind(null, offer.id)} className="flex flex-col gap-4">
           <OfferFields offer={offer} kind={offer.kind} today={riyadhDay(new Date())} hasCard />
         </ActionForm>
-        <p className="m-0 text-[12.5px] text-muted">{t('offer.after')}</p>
+        <p className="m-0 text-[12.5px] text-muted">{t('offer.after')}{offer.kind === 'card' ? ` ${t('offer.cardAfter')}` : null}</p>
       </Card>
     </>
   );

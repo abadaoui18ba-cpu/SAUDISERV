@@ -2619,7 +2619,8 @@
       "stopped": "It won’t go.",
       "changed": "It changed meanwhile: look again.",
       "more": "Showing the latest {count}.",
-      "retriedAt": "It goes again at {time}, when offers may go."
+      "retriedAt": "It goes again at {time}, when offers may go.",
+      "offerOver": "This offer no longer goes: its campaign was stopped, or a newer one was written for this customer."
     },
     "byHand": {
       "title": "Messages to send",
@@ -3263,8 +3264,8 @@
         "offerChanged": "Offer changed: {name}",
         "offerOn": "Offer switched on: {name}",
         "offerOff": "Offer switched off: {name}",
-        "occasionAdded": "Occasion for {customer}: {kind, select, wedding {Wedding} graduation {Graduation} other {Occasion}}",
-        "occasionClosed": "Occasion put aside for {customer}: {kind, select, wedding {Wedding} graduation {Graduation} other {Occasion}}"
+        "occasionAdded": "Occasion written down for {customer}",
+        "occasionClosed": "Occasion put aside for {customer}"
       }
     },
     "details": {
@@ -3427,8 +3428,7 @@
       "lastDay": "Last day for orders: {day}",
       "noLastDay": "No last day",
       "expected": "{count, plural, one {# thobe expected} other {# thobes expected}}",
-      "percent": "{percent}% off",
-      "on": "{day} · {count, plural, one {# thobe} other {# thobes}}"
+      "percent": "{percent}% off"
     }
   },
   "privacy": {
@@ -7349,7 +7349,7 @@
       "estimate": "an estimate, not a certainty",
       "stopped": "{count, plural, =0 {nobody stopped offers after} one {# stopped offers after} other {# stopped offers after}}",
       "failed": "{count, plural, one {# didn’t arrive} other {# didn’t arrive}}",
-      "what": "An order counts for a campaign when it is opened within 14 days of its message reaching the customer. Some would have come anyway, so it is an estimate. Sales are before VAT.",
+      "what": "An order counts for a campaign when it is opened within 14 days of its message reaching the customer. Some would have come anyway, so it is an estimate. Sales are what those orders come to, as the customers pay it.",
       "of": "{sent} of {people}",
       "campaign": "Campaign",
       "state": "State",
@@ -7456,7 +7456,9 @@
       "members": "Customers with a stamp",
       "waiting": "Gifts not taken yet",
       "given": "Given so far",
-      "where": "A thobe counts once it is handed over. A cancelled order doesn’t count, nor does the gift itself."
+      "where": "A thobe counts once it is handed over. A cancelled order doesn’t count, nor does the gift itself.",
+      "ended": "Its last day has passed, so orders no longer take its gifts. Give it a later day and it goes on from where it was, or start a new one, which counts from today.",
+      "again": "Start a new card"
     },
     "offer": {
       "title": "New offer",
@@ -7475,7 +7477,9 @@
       "add": "Add the offer",
       "save": "Save",
       "cancel": "Back",
-      "after": "Orders that already took the offer stay as they are."
+      "after": "Orders that already took the offer stay as they are.",
+      "cardHint": "5 means: after five thobes, the next one gets it.",
+      "cardAfter": "What is counted on the customers’ cards stays. If you make the card longer, a gift earned and not taken yet goes back to being counted."
     },
     "family": {
       "families": "Families",

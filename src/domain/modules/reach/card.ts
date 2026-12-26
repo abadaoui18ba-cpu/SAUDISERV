@@ -67,9 +67,10 @@ export interface CardState {
 
 /**
  * The card counts what was handed over since it began, less the thobes it gave: a gift doesn't earn
- * the next one. Each full card earns one.
+ * the next one. Each full card earns one, and a gift uses up a card of the size it had when it was
+ * given: made longer or shorter since, what is left on it is what nobody gave a gift for yet.
  */
-export function cardState(every: number, delivered: number, given: { delivered: number; all: number }): CardState {
-  const counted = Math.max(0, delivered - given.delivered);
-  return { filled: counted % every, every, earned: Math.max(0, Math.floor(counted / every) - given.all) };
+export function cardState(every: number, delivered: number, given: { delivered: number; used: number }): CardState {
+  const left = Math.max(0, delivered - given.delivered - given.used);
+  return { filled: left % every, every, earned: Math.floor(left / every) };
 }

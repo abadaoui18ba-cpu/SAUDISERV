@@ -10,6 +10,7 @@ import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
 import { assertModule } from '../gate';
 import { assertRunsReach } from './access';
+import { SEWN } from './people';
 
 /** The shop's offers and its loyalty card (decisions 476 and 477): the order form asks which hold, and an order takes one. */
 
@@ -21,10 +22,10 @@ type OfferData = Prisma.ReachOfferGetPayload<{ select: typeof OFFER }>;
 
 /** What each customer's card holds: the pieces handed over since it began, less those it gave. */
 async function cardsOf(tx: TenantDb, card: Pick<OfferData, 'id' | 'every' | 'since'>, customerId: string | null): Promise<Map<string, CardState>> {
-  const from = riyadhMoment(dayOf(card.since));
-  const rows = await tx.$queryRaw<{ id: string; delivered: number; givenDelivered: number; given: number }[]>`
+  const from = riyadhMoment(dayOf(card.since)), size = card.every ?? EVERY_LIMITS.max;
+  const rows = await tx.$queryRaw<{ id: string; delivered: number; givenDelivered: number; used: number }[]>`
     SELECT o.customer_id AS id, coalesce(sum(p.pieces) FILTER (WHERE o.delivered_at >= ${from}), 0)::int AS delivered,
-      coalesce(sum(u.pieces) FILTER (WHERE o.delivered_at >= ${from}), 0)::int AS "givenDelivered", coalesce(sum(u.pieces), 0)::int AS given
+      coalesce(sum(u.pieces) FILTER (WHERE o.delivered_at >= ${from}), 0)::int AS "givenDelivered", coalesce(sum(u.pieces * coalesce(u.every, ${size})), 0)::int AS used
     FROM orders o
       CROSS JOIN LATERAL (SELECT coalesce(sum(i.quantity), 0) AS pieces FROM order_items i JOIN garment_types g ON g.tenant_id = i.tenant_id AND g.id = i.garment_type_id
         WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id AND g.kind <> 'alteration') p
@@ -32,10 +33,19 @@ async function cardsOf(tx: TenantDb, card: Pick<OfferData, 'id' | 'every' | 'sin
       LEFT JOIN reach_uses u ON u.tenant_id = o.tenant_id AND u.order_id = o.id AND u.offer_id = ${card.id}::uuid
     WHERE o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND (${customerId}::uuid IS NULL OR o.customer_id = ${customerId}::uuid)
     GROUP BY o.customer_id`;
-  return new Map(rows.map((r) => [r.id, cardState(card.every ?? EVERY_LIMITS.max, r.delivered, { delivered: r.givenDelivered, all: r.given })]));
+  return new Map(rows.map((r) => [r.id, cardState(size, r.delivered, { delivered: r.givenDelivered, used: r.used })]));
 }
 
-const theCard = (tx: TenantDb, today: Day) => tx.reachOffer.findFirst({ where: { kind: 'card', active: true, OR: [{ until: null }, { until: { gte: dateOf(today) } }] }, select: OFFER });
+/** On, and its last day hasn't passed. */
+const running = (today: Day) => ({ active: true, OR: [{ until: null }, { until: { gte: dateOf(today) } }] }) satisfies Prisma.ReachOfferWhereInput;
+
+const theCard = (tx: TenantDb, today: Day) => tx.reachOffer.findFirst({ where: { kind: 'card', ...running(today) }, select: OFFER });
+
+/** Another card than this one runs: the shop has one at a time. */
+const hasCard = async (tx: TenantDb, today: Day, id: string | null) => (await tx.reachOffer.count({ where: { kind: 'card', ...running(today), ...(id ? { id: { not: id } } : {}) } })) > 0;
+
+/** A card whose last day has passed gives its place to the one that starts. */
+const putAside = (tx: TenantDb, today: Day, id: string | null) => tx.reachOffer.updateMany({ where: { kind: 'card', active: true, until: { lt: dateOf(today) }, ...(id ? { id: { not: id } } : {}) }, data: { active: false } });
 
 /** A customer's loyalty card as it stands; null while the shop has none, and for a company. */
 export async function cardOf(tx: TenantDb, customerId: string, today: Day): Promise<CardState | null> {
@@ -43,7 +53,7 @@ export async function cardOf(tx: TenantDb, customerId: string, today: Day): Prom
   if (!card) return null;
   const c = await tx.customer.findUnique({ where: { id: customerId }, select: { isCompany: true, deletedAt: true } });
   if (!c || c.isCompany || c.deletedAt) return null;
-  return (await cardsOf(tx, card, customerId)).get(customerId) ?? cardState(card.every ?? EVERY_LIMITS.max, 0, { delivered: 0, all: 0 });
+  return (await cardsOf(tx, card, customerId)).get(customerId) ?? cardState(card.every ?? EVERY_LIMITS.max, 0, { delivered: 0, used: 0 });
 }
 
 /** The offers that hold for an order of this customer's person now. */
@@ -54,7 +64,8 @@ export async function offersFor(tx: TenantDb, order: { customerId: string; profi
   if (!offers.length) return [];
   const { isCompany: company } = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { isCompany: true } });
   if (company) return [];
-  const mine = { customerId: order.customerId, cancelledAt: null, reworkOfId: null };
+  // Orders of thobes: a hem doesn't bring back who was away, nor count as the family's order.
+  const mine = { customerId: order.customerId, cancelledAt: null, reworkOfId: null, ...SEWN } satisfies Prisma.OrderWhereInput;
   const last = await tx.order.findFirst({ where: mine, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
   const family = await tx.order.count({ where: { ...mine, profileId: { not: order.profileId }, createdAt: { gte: riyadhMoment(addDays(today, -FAMILY_DAYS)) } } });
   const card = offers.some((o) => o.kind === 'card') ? await cardOf(tx, order.customerId, today) : null;
@@ -66,12 +77,13 @@ export async function offersFor(tx: TenantDb, order: { customerId: string; profi
 }
 
 export async function tookOffer(tx: TenantDb, taken: { offerId: string; orderId: string; pieces: number; amount: number }, now: Date): Promise<void> {
-  await tx.reachUse.create({ data: { ...taken, createdAt: now } });
+  const o = await tx.reachOffer.findUniqueOrThrow({ where: { id: taken.offerId }, select: { kind: true, every: true } });
+  await tx.reachUse.create({ data: { ...taken, every: o.kind === 'card' ? o.every : null, createdAt: now } });
 }
 
 /** The names of those that are on, for whoever writes a campaign. */
 export const runningOffers = (tx: TenantDb, today: Day) =>
-  tx.reachOffer.findMany({ where: { active: true, OR: [{ until: null }, { until: { gte: dateOf(today) } }] }, orderBy: { createdAt: 'asc' }, select: { nameAr: true, nameEn: true } });
+  tx.reachOffer.findMany({ where: running(today), orderBy: { createdAt: 'asc' }, select: { nameAr: true, nameEn: true } });
 
 export interface OfferRow {
   id: string;
@@ -115,8 +127,9 @@ export async function offersView(viewer: Viewer, now: Date = new Date()): Promis
   assertRunsReach(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'reach', now);
-    const today = riyadhDay(now), all = await rows(tx, today), card = all.find((o) => o.kind === 'card' && o.active) ?? null, on = card && !card.over ? await theCard(tx, today) : null;
-    const cards = on ? [...(await cardsOf(tx, on, null)).values()] : [];
+    const today = riyadhDay(now), all = await rows(tx, today), card = all.find((o) => o.kind === 'card' && o.active) ?? null;
+    // Of one whose last day has passed too: it goes on from there if it is given a later one.
+    const cards = card ? [...(await cardsOf(tx, await tx.reachOffer.findUniqueOrThrow({ where: { id: card.id }, select: OFFER }), null)).values()] : [];
     return { offers: all.filter((o) => o.id !== card?.id), card, members: cards.filter((c) => c.filled > 0 || c.earned > 0).length, waiting: cards.reduce((sum, c) => sum + c.earned, 0) };
   });
 }
@@ -164,8 +177,9 @@ export async function saveOffer(viewer: Viewer, id: string | null, input: OfferI
     if (counts && (every === null || !Number.isInteger(every) || every < EVERY_LIMITS.min || every > EVERY_LIMITS.max)) problems.every = 'invalid';
     if (!input.until ? ends === 'required' : !isDay(input.until)) problems.until = input.until ? 'invalid' : 'required';
     else if (input.until && input.until < today && !(before?.until && dayOf(before.until) === input.until)) problems.until = 'past';
-    if (kind === 'card' && (!before || before.active) && (await tx.reachOffer.count({ where: { kind: 'card', active: true, ...(id ? { id: { not: id } } : {}) } }))) problems.kind = 'hasCard';
+    if (kind === 'card' && (!before || before.active) && (await hasCard(tx, today, id))) problems.kind = 'hasCard';
     if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
+    if (kind === 'card' && !before) await putAside(tx, today, null);
     const data = { nameAr, nameEn, percent: input.percent as number, every, until: input.until ? dateOf(input.until) : null };
     const saved = id ? await tx.reachOffer.update({ where: { id }, data, select: { id: true } }) : await tx.reachOffer.create({ data: { ...data, kind, since: dateOf(today), createdAt: now }, select: { id: true } });
     await audit(tx, { actorId: viewer.staffId, action: id ? 'reach.offer_changed' : 'reach.offer_added', entity: 'reach_offer', entityId: saved.id, after: { kind, nameAr, nameEn, percent: data.percent, every } });
@@ -182,8 +196,12 @@ export async function switchOffer(viewer: Viewer, id: string, active: boolean, n
     const o = await tx.reachOffer.findUnique({ where: { id }, select: OFFER });
     if (!o) return { ok: false, reason: 'gone' };
     if (o.active === active) return { ok: true };
-    if (active && o.until && dayOf(o.until) < riyadhDay(now)) return { ok: false, reason: 'over' };
-    if (active && o.kind === 'card' && (await tx.reachOffer.count({ where: { kind: 'card', active: true } }))) return { ok: false, reason: 'hasCard' };
+    const today = riyadhDay(now);
+    if (active && o.until && dayOf(o.until) < today) return { ok: false, reason: 'over' };
+    if (active && o.kind === 'card') {
+      if (await hasCard(tx, today, id)) return { ok: false, reason: 'hasCard' };
+      await putAside(tx, today, id);
+    }
     await tx.reachOffer.update({ where: { id }, data: { active } });
     await audit(tx, { actorId: viewer.staffId, action: active ? 'reach.offer_on' : 'reach.offer_off', entity: 'reach_offer', entityId: id, after: { kind: o.kind, nameAr: o.nameAr, nameEn: o.nameEn } });
     return { ok: true };

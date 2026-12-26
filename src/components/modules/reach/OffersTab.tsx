@@ -59,7 +59,14 @@ export function OffersTab({ view, locale, t }: TabProps & { view: OffersView }) 
               ]}
             />
             <Actions offer={card} {...at} />
-            <p className="m-0 text-[12.5px] text-muted">{t('card.where')}</p>
+            {card.over ? (
+              <>
+                <p className="m-0 text-[12.5px] text-muted">{t('card.ended')}</p>
+                <ButtonLink href="/marketing/offers/new?kind=card" size="sm" className="self-start">{t('card.again')}</ButtonLink>
+              </>
+            ) : (
+              <p className="m-0 text-[12.5px] text-muted">{t('card.where')}</p>
+            )}
           </>
         ) : (
           <>

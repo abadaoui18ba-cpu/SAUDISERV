@@ -1,4 +1,5 @@
 import 'server-only';
+import type { Prisma } from '@/generated/prisma/client';
 import { addDays, riyadhDay, riyadhMoment, type Day } from '@/domain/calendar';
 import { CHILD_UNDER_YEARS } from '@/domain/measurements';
 import { EID_WINDOW_DAYS, GROUPS, inGroup, winterStart, type Facts, type Group } from '@/domain/modules/reach/groups';
@@ -46,6 +47,9 @@ interface Row {
 }
 
 const day = (at: Date | null): Day | null => (at ? riyadhDay(at) : null);
+
+/** An order with something sewn for the customer in it: an alteration alone isn't one. */
+export const SEWN = { items: { some: { garmentType: { kind: { not: 'alteration' } } } } } satisfies Prisma.OrderWhereInput;
 
 /** Every customer of the shop with what its orders say of them; those with the most thobes this year first. */
 export async function loadPeople(tx: TenantDb, now: Date): Promise<Person[]> {
@@ -109,7 +113,7 @@ export interface GroupCount {
 export interface GroupsView {
   customers: number;
   agreed: number;
-  /** Agreed, and there is a way to write to them */
+  /** An offer may go to them today */
   reachable: number;
   groups: GroupCount[];
 }
@@ -123,8 +127,8 @@ export async function groupsView(viewer: Viewer, now: Date = new Date()): Promis
   assertRunsReach(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'reach', now);
-    const people = await loadPeople(tx, now), today = riyadhDay(now), agreed = people.filter((p) => p.agreed);
-    return { customers: people.length, agreed: agreed.length, reachable: agreed.filter((p) => p.reachable).length, groups: GROUPS.map((g) => countOf(g, people, today)) };
+    const people = await loadPeople(tx, now), today = riyadhDay(now);
+    return { customers: people.length, agreed: people.filter((p) => p.agreed).length, reachable: people.filter(canGet).length, groups: GROUPS.map((g) => countOf(g, people, today)) };
   });
 }
 

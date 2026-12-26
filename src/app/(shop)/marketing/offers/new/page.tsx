@@ -22,14 +22,15 @@ export default async function NewOfferPage({ searchParams }: { searchParams: Pro
   const viewer = await requireModule('reach');
   if (!runsReach(viewer.role)) notFound();
   const [search, t, { card }] = await Promise.all([searchParams, getTranslations('reach'), offersView(viewer)]);
-  const kind = isOfferKind(search.kind) && !(search.kind === 'card' && card) ? search.kind : 'every';
+  // One whose last day has passed gives its place to a new one.
+  const hasCard = card !== null && !card.over, kind = isOfferKind(search.kind) && !(search.kind === 'card' && hasCard) ? search.kind : 'every';
   return (
     <>
       <BackLink href="/marketing?tab=offers" label={t('tabs.offers')} />
       <PageHeader title={t(kind === 'card' ? 'offer.cardTitle' : 'offer.title')} subtitle={t('offers.how')} />
       <Card className="max-w-[860px]">
         <ActionForm action={offerAction.bind(null, null)} className="group/kind flex flex-col gap-4">
-          <OfferFields offer={null} kind={kind} today={riyadhDay(new Date())} hasCard={card !== null} />
+          <OfferFields offer={null} kind={kind} today={riyadhDay(new Date())} hasCard={hasCard} />
         </ActionForm>
       </Card>
     </>

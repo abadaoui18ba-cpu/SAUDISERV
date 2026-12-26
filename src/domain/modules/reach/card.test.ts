@@ -28,7 +28,7 @@ describe('the offers', () => {
 });
 
 describe('the loyalty card', () => {
-  const none = { delivered: 0, all: 0 };
+  const none = { delivered: 0, used: 0 };
   it('fills with the thobes handed over, and earns one when it is full', () => {
     expect(cardState(6, 0, none)).toEqual({ filled: 0, every: 6, earned: 0 });
     expect(cardState(6, 4, none)).toEqual({ filled: 4, every: 6, earned: 0 });
@@ -38,11 +38,21 @@ describe('the loyalty card', () => {
 
   it('gives each once, and the one given doesn’t count for the next', () => {
     // Taken in an order still in the workshop: gone from the card at once.
-    expect(cardState(6, 6, { delivered: 0, all: 1 })).toEqual({ filled: 0, every: 6, earned: 0 });
+    expect(cardState(6, 6, { delivered: 0, used: 6 })).toEqual({ filled: 0, every: 6, earned: 0 });
     // Handed over: seven thobes, one of them the card's.
-    expect(cardState(6, 7, { delivered: 1, all: 1 })).toEqual({ filled: 0, every: 6, earned: 0 });
-    expect(cardState(6, 9, { delivered: 1, all: 1 })).toEqual({ filled: 2, every: 6, earned: 0 });
-    // The card asks for more thobes than before: nobody owes one back.
-    expect(cardState(10, 7, { delivered: 1, all: 1 })).toEqual({ filled: 6, every: 10, earned: 0 });
+    expect(cardState(6, 7, { delivered: 1, used: 6 })).toEqual({ filled: 0, every: 6, earned: 0 });
+    expect(cardState(6, 9, { delivered: 1, used: 6 })).toEqual({ filled: 2, every: 6, earned: 0 });
+    // An order counted before was cancelled since: nobody owes one back.
+    expect(cardState(6, 3, { delivered: 0, used: 6 })).toEqual({ filled: 0, every: 6, earned: 0 });
+  });
+
+  it('made longer or shorter, neither takes back what was counted nor gives a gift twice', () => {
+    // Six thobes and their gift, then the card asks for ten: the next comes after ten more, not fourteen.
+    expect(cardState(10, 7, { delivered: 1, used: 6 })).toEqual({ filled: 0, every: 10, earned: 0 });
+    expect(cardState(10, 11, { delivered: 1, used: 6 })).toEqual({ filled: 4, every: 10, earned: 0 });
+    expect(cardState(10, 17, { delivered: 1, used: 6 })).toEqual({ filled: 0, every: 10, earned: 1 });
+    // Ten and their gift, then five: the same ten don't earn a second one.
+    expect(cardState(5, 10, { delivered: 0, used: 10 })).toEqual({ filled: 0, every: 5, earned: 0 });
+    expect(cardState(5, 16, { delivered: 1, used: 10 })).toEqual({ filled: 0, every: 5, earned: 1 });
   });
 });
