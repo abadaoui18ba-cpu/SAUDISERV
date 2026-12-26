@@ -216,7 +216,7 @@ The owner's request (25 December 2026), the first of the six sections. Decisions
 The owner's request (25 December 2026). Decisions 385 to 392; how it works is in docs/modules-architecture.md.
 
 **Works**
-- **Nothing changes for a shop** until a section is built and the server is set up for it. E-invoicing and the stock are built; nothing of the other four shows.
+- **Nothing changes for a shop** until a section is built and the server is set up for it. All six are built; a shop sees a section once its plan has it and its owner switches it on.
 - **Each section can be switched on or off by itself**, by the owner, when the plan gives it. The server checks it on every page and in every service.
 - **What happens in a shop is written down** (orders, finished stages, payments, invoices), for the sections to take. The worker hands each one over once, and what the accounts and e-invoicing need waits for them.
 - **A test fails when a section reaches into another**, or when Khayt itself comes to need one.
@@ -816,4 +816,4 @@ To try the demo shop: sign in with `DEMO_OWNER_MOBILE` (0500000001 in `.env.exam
 
 ## After release 1: a prototype of the business modules
 
-`prototype-modules/` proposes six sections (e-invoicing, accounts, stock, purchasing, people and pay, customers and marketing) as a clickable prototype, with its research in `docs/modules-research.md` and its notes and open decisions in `docs/modules-prototype.md`. The foundation they stand on, e-invoicing and the stock are built in the app; the owner decides whether and in what order the other four are.
+`prototype-modules/` proposes six sections (e-invoicing, accounts, stock, purchasing, people and pay, customers and marketing) as a clickable prototype, with its research in `docs/modules-research.md` and its notes and open decisions in `docs/modules-prototype.md`. All six are built in the app, on the foundation they stand on (sections above).
