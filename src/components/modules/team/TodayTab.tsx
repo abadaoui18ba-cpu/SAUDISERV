@@ -1,5 +1,4 @@
 import { getTranslations } from 'next-intl/server';
-import Link from 'next/link';
 import { hereNowAction } from '@/app/(shop)/people/actions';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton } from '@/components/forms/fields';
@@ -14,7 +13,7 @@ import type { DayState } from '@/domain/modules/team/attendance';
 import { formatDay, formatMetres } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import type { TodayBoard, TodayPerson } from '@/server/modules/team/attendance';
-import { LINK, nameOf, periodsText, spanText, StateChip, timeOf, Who, type TabProps } from './text';
+import { LINK, nameOf, periodsText, PlaceLink, spanText, StateChip, timeOf, Who, type TabProps } from './text';
 
 /** A day at the shop: who is in, who is late and who didn't come, branch by branch. */
 export async function TodayTab({ board, locale, t }: TabProps & { board: TodayBoard }) {
@@ -61,9 +60,9 @@ export async function TodayTab({ board, locale, t }: TabProps & { board: TodayBo
               ) : (
                 <>
                   {t('today.noHours')}{' '}
-                  <Link href={`/people/places/${b.id}`} className={LINK}>
+                  <PlaceLink branchId={b.id} className={LINK}>
                     {t('today.setHours')}
-                  </Link>
+                  </PlaceLink>
                 </>
               )}
             </p>

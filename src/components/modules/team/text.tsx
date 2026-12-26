@@ -1,5 +1,5 @@
 import type { getTranslations } from 'next-intl/server';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { Avatar } from '@/components/ui/Avatar';
 import { Chip, type ChipTone } from '@/components/ui/Chip';
 import { type Day, daysBetween, firstOf, type Month, riyadhTime } from '@/domain/calendar';
@@ -18,6 +18,19 @@ export interface TabProps {
 }
 
 export const LINK = 'text-inherit underline decoration-line underline-offset-[3px] hover:decoration-ink';
+
+/**
+ * To the page where a branch's place is set: a plain link, never next/link. A browser keeps the
+ * Permissions-Policy of the page it loaded last, and only that page's own lets it say where it is
+ * (`WHERE` in next.config.ts).
+ */
+export function PlaceLink({ branchId, children, ...rest }: Omit<ComponentProps<'a'>, 'href'> & { branchId: string }) {
+  return (
+    <a href={`/people/places/${branchId}`} {...rest}>
+      {children}
+    </a>
+  );
+}
 
 type Named = { nameAr: string; nameEn: string | null };
 

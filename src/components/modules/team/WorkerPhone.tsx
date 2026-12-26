@@ -188,7 +188,7 @@ function Attendance({ token, page, w }: { token: string; page: WorkerPage; w: Wo
       setAnswer({ good: false, text: w.noLock });
     } else {
       const spot = await place;
-      if (!spot) setAnswer({ good: false, text: w.denied });
+      if (typeof spot === 'string') setAnswer({ good: false, text: spot === 'denied' ? w.denied : w.unsure });
       else setAnswer(await checkAction(token, kind, spot, proof).then((r) => answerOf(r, w), () => ({ good: false, text: w.failed })));
     }
     if (pin === null) void prepare();

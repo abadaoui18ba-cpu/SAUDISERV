@@ -15,7 +15,11 @@ const securityHeaders = [
   { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
 ];
 
-/** The two pages that ask the phone where it is, each at the moment somebody presses: a worker checking in, and the owner setting the shop's zone. */
+/**
+ * The two pages that ask the phone where it is, each at the moment somebody presses: a worker checking in,
+ * and the owner setting the shop's zone. It holds for a page that is loaded, not for one that next/link
+ * draws in the page already open: link to them with a plain link (`PlaceLink`).
+ */
 const WHERE = { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self), payment=()' };
 
 const nextConfig: NextConfig = {

@@ -53,10 +53,14 @@ export async function signWith(asked: Asked): Promise<{ id: string; clientDataJs
   }
 }
 
-/** Where the phone is, read once, now; null when it may not say or can't. */
-export function whereNow(): Promise<{ lat: number; lng: number; accuracy: number } | null> {
+/** Where the phone is, read once, now; or that it may not say, or can't tell. Only two pages may ask (`WHERE` in next.config.ts). */
+export function whereNow(): Promise<{ lat: number; lng: number; accuracy: number } | 'denied' | 'lost'> {
   return new Promise((resolve) => {
-    if (!('geolocation' in navigator)) return resolve(null);
-    navigator.geolocation.getCurrentPosition(({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy }), () => resolve(null), { enableHighAccuracy: true, timeout: 25_000, maximumAge: 0 });
+    if (!('geolocation' in navigator)) return resolve('lost');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => resolve({ lat: coords.latitude, lng: coords.longitude, accuracy: coords.accuracy }),
+      (error) => resolve(error.code === error.PERMISSION_DENIED ? 'denied' : 'lost'),
+      { enableHighAccuracy: true, timeout: 25_000, maximumAge: 0 },
+    );
   });
 }

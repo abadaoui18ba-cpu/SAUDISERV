@@ -61,8 +61,21 @@ test('a tailor checks in from their own phone at the shop, asks for leave, and i
   await expect(page.getByRole('main')).toContainText('ابدأ بملفات الموظفين');
   await expectNoSidewaysScroll(page);
 
-  // The branch's hours, and its place as Google Maps writes it.
-  await page.goto(`/people/places/${branchId}`);
+  // The branch's hours and its place: clicked through to, as an owner does, then read from where they stand. A computer that only knows the district isn't believed.
+  const place = page.getByLabel('مكان المحل'), here = page.getByRole('button', { name: 'أنا في المحل الآن' });
+  await page.context().grantPermissions(['geolocation']);
+  await page.context().setGeolocation({ ...SHOP, accuracy: 2400 });
+  await page.getByRole('navigation', { name: 'أجزاء الموظفين والرواتب' }).getByRole('link', { name: 'الدوام والنطاق' }).click();
+  await page.getByRole('main').getByRole('link', { name: /^حدد الدوام والنطاق: / }).click();
+  await expect(page).toHaveURL(new RegExp(`/people/places/${branchId}$`));
+  await here.click();
+  await expect(page.getByRole('status').filter({ hasText: 'لا يعرف هذا الجهاز مكانه بدقة' })).toBeVisible();
+  await expect(place).toHaveValue('');
+  await page.context().setGeolocation(SHOP);
+  await here.click();
+  await expect(place).toHaveValue('24.713600, 46.675300');
+
+  // Or typed, as Google Maps writes it.
   await page.getByLabel('مكان المحل').fill('في مكان ما');
   await page.getByRole('button', { name: 'احفظ الدوام والنطاق' }).click();
   await expect(page.getByLabel('مكان المحل')).toHaveAttribute('aria-invalid', 'true');
@@ -106,10 +119,13 @@ test('a tailor checks in from their own phone at the shop, asks for leave, and i
   await expect(phone.getByRole('status').filter({ hasText: 'آپ کا فون جڑ گیا' })).toBeVisible();
   const checkIn = phone.getByRole('button', { name: 'حاضری لگائیں' });
 
-  // From a kilometre away nothing is recorded; nor when the phone doesn't know the finger.
+  // From a kilometre away nothing is recorded; nor when the phone can't tell where it is, or doesn't know the finger.
   await context.setGeolocation(AWAY);
   await checkIn.click();
   await expect(phone.getByRole('status').filter({ hasText: '1223' })).toBeVisible();
+  await context.setGeolocation(null);
+  await checkIn.click();
+  await expect(phone.getByRole('status').filter({ hasText: 'درست لوکیشن آن کریں' })).toBeVisible();
   await context.setGeolocation(SHOP);
   await pressLock(false);
   await checkIn.click();

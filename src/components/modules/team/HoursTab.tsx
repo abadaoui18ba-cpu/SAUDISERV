@@ -1,7 +1,7 @@
 import { removeClosedAction } from '@/app/(shop)/people/actions';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton } from '@/components/forms/fields';
-import { ButtonLink } from '@/components/ui/Button';
+import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
@@ -12,7 +12,7 @@ import { formatDays, formatMetres, formatWeekday } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import type { ClosedBoard } from '@/server/modules/team/closures';
 import type { PlaceRow } from '@/server/modules/team/places';
-import { dateText, periodsText, spanText, type TabProps } from './text';
+import { dateText, periodsText, PlaceLink, spanText, type TabProps } from './text';
 
 /** A Sunday: day n of the week is n days after it. */
 export const A_SUNDAY = '2026-01-04';
@@ -36,7 +36,7 @@ export function HoursTab({ places, closed, locale, t }: TabProps & { places: Pla
             <li key={b.branchId} className="min-w-0">
               <Card
                 title={name} titleId={`place-${b.branchId}`} className="h-full"
-                actions={<ButtonLink href={`/people/places/${b.branchId}`} size="sm" variant={p ? 'secondary' : 'primary'} prefetch={false} aria-label={p ? t('hours.editOf', { branch: name }) : `${t('hours.set')}: ${name}`}>{t(p ? 'hours.edit' : 'hours.set')}</ButtonLink>}
+                actions={<PlaceLink branchId={b.branchId} className={buttonClass(p ? 'secondary' : 'primary', 'sm')} aria-label={p ? t('hours.editOf', { branch: name }) : `${t('hours.set')}: ${name}`}>{t(p ? 'hours.edit' : 'hours.set')}</PlaceLink>}
               >
                 {p ? (
                   <DefinitionList

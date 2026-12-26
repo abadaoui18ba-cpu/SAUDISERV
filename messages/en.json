@@ -6600,6 +6600,7 @@
       "found": "Found, give or take {metres}. Save to keep it.",
       "unsure": "The phone isn’t sure where you are ({metres}). Go near the door or a window and try again.",
       "denied": "Allow the browser to know your location, then press again.",
+      "lost": "This device can’t tell exactly where it is. On a phone, turn on precise location. On a computer, open this page on your phone, or paste the place from Google Maps.",
       "radius": "Radius of the zone, in metres",
       "radiusHint": "80 metres suit a shop on a street. Make it larger inside a mall.",
       "map": "See it on the map",
