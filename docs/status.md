@@ -28,15 +28,18 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Reaching Khayt from the dashboard, on WhatsApp and by email (the owner's request) | Done; live |
 | Seven free days instead of three (the owner's request) | Done; live |
 | A knowledge center and search engines (the owner's request) | Done; live |
-| The foundation of the business modules (the owner's request) | Done and merged into `main` (87ab29b); nothing of it shows in a shop; on the live site once the server is updated |
-| E-invoicing with ZATCA, the integration phase (the owner’s request) | Built, and accepted by ZATCA's sandbox; off until the server is set up; to try in ZATCA's simulation with one real shop |
-| Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done and merged into `main` (87ab29b); on the live site once the server is updated; then tick it in the plans that should have it |
-| Purchasing: suppliers, purchase orders, their invoices, what the shop owes (the owner’s request) | Done and merged into `main` (26 December 2026); on the live site once the server is updated; then tick it in the middle and top plans |
-| People: attendance, pay, leave, advances, papers (the owner’s request) | Done and merged into `main` (26 December 2026); on the live site once the server is updated; then tick it in the top plan |
-| Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done and merged into `main` (26 December 2026); on the live site once the server is updated; then tick it in the middle and top plans |
-| Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done and merged into `main` (26 December 2026); on the live site once the server is updated; then tick it in the top plan |
+| The foundation of the business modules (the owner's request) | Done; live |
+| E-invoicing with ZATCA, the integration phase (the owner’s request) | Built, and accepted by ZATCA's sandbox; its code is on the live server, off until the server is set up for it; to try in ZATCA's simulation with one real shop |
+| Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done; live; to tick in the middle and top plans |
+| Purchasing: suppliers, purchase orders, their invoices, what the shop owes (the owner’s request) | Done; live; to tick in the middle and top plans |
+| People: attendance, pay, leave, advances, papers (the owner’s request) | Done; live; to tick in the top plan. The button that reads where the shop is needs the next update (below) |
+| Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; live; to tick in the middle and top plans |
+| Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done; live; to tick in the top plan |
 
-The live server runs `main` as it was on 24 December 2026 (ef31faf, or 6dddf67, which differs only in a test): its public pages said so on 25 December. Nothing else of it has been opened from here.
+The live server runs `main` as it was on 26 December 2026 (a20b7f9), with all six sections. Checked from outside that day, after its owner updated it:
+- It says that everything behind it is well (`/api/health/all`). Its 35 public pages open on a computer and on a phone, in both languages, without an error; the shop's pages ask for a sign-in, and the console isn't there for a visitor.
+- Its console and its shops can't be opened from here. Instead, a shop made by the version before (17 orders) was updated here in the same way: its five sections were switched on, and the 207 pages that have a link opened without an error. A plan's sections were ticked in the console.
+- **Found**: an owner who clicked through to the page of a branch's place, as everybody does, was told to allow the location however often they had. A browser keeps the Permissions-Policy of the page it loaded last, and the tests opened that page by its address. Its links load it afresh now, and the test clicks through. Until the next update: reload that page, or paste the place from Google Maps. Workers check in from their link, which was never affected.
 
 ## Marketing
 
