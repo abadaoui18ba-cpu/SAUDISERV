@@ -11,13 +11,14 @@ import { activityLog } from '@/server/activity';
 import { saveDirectGarment } from '@/server/catalog';
 import { deleteCustomer, exportCustomer, getCustomer } from '@/server/customers';
 import { getDashboard } from '@/server/dashboard';
+import { retryMessage } from '@/server/messages';
 import { campaignStart, campaignsView, campaignView, stopCampaign, writeCampaign } from '@/server/modules/reach/campaigns';
 import { addOccasion, familyView, occasionFor, setOccasion } from '@/server/modules/reach/occasions';
 import { offerOf, offersView, saveOffer, switchOffer, type OfferInput } from '@/server/modules/reach/offers';
 import { groupsView, groupView } from '@/server/modules/reach/people';
 import { saveSeason, seasonView } from '@/server/modules/reach/season';
 import { moduleAlerts, ModuleOffError, switchModule } from '@/server/modules/gate';
-import { cancelOrder, createOrder, getOrder, newOrderContext, type CreateOrderResult, type NewOrderInput } from '@/server/orders';
+import { cancelOrder, changePromisedDate, createOrder, getOrder, newOrderContext, type CreateOrderResult, type NewOrderInput } from '@/server/orders';
 import { handOver } from '@/server/payments';
 import { PermissionError, type Viewer } from '@/server/permissions';
 import { withTenant } from '@/server/tenant';
@@ -107,6 +108,12 @@ async function earlier(shop: Shop, who: Person, daysAgo: number, { quantity = 1,
     await tx.order.update({ where: { id }, data: { createdAt: ago(daysAgo), ...(delivered ? { stage: 'done', deliveredAt: ago(Math.max(0, daysAgo - 7)) } : {}) } });
     if (winter) await tx.$executeRaw`UPDATE order_items SET snapshot = jsonb_set(snapshot, '{spec}', '{"cloth":"wl"}') WHERE order_id = ${id}::uuid`;
   });
+}
+/** What an order of alterations says, at 40 riyals a piece. */
+async function hem(shop: Shop, quantity = 1) {
+  const made = await saveDirectGarment(shop.owner, null, { kind: 'alteration', nameAr: 'تعديل', nameEn: null, price: '40', workDays: '1', active: true });
+  if (!made.ok) throw new Error(JSON.stringify(made));
+  return { source: { kind: 'garment' as const, garmentTypeId: made.id, addOnIds: [] }, quantity, note: 'تقصير 3 سم', shownTotal: 4_000 * quantity };
 }
 const offers = async (shop: Shop, who: Person) => (await newOrderContext(shop.reception, who.customerId, who.profileId))?.offers.map((o) => o.nameAr).sort() ?? null;
 
@@ -207,6 +214,7 @@ describe('a campaign', () => {
     expect(made.map((m) => m.body).sort()).toEqual(['Welcome John, new cloths are in.', 'حياك الله أبو سعد، وصلت أقمشة جديدة.', 'حياك الله فهد، وصلت أقمشة جديدة.'].sort());
     expect(made.every((m) => m.kind === 'marketing' && m.status === 'queued' && !m.byHand)).toBe(true);
     expect(await campaignStart(shop.owner, 'all')).toMatchObject({ people: 0, resting: 3 });
+    expect(await groupsView(shop.owner)).toMatchObject({ agreed: 4, reachable: 0 });
     expect(await writeCampaign(shop.owner, WORDS)).toEqual({ ok: false, reason: 'nobody' });
 
     // They went out; the first ordered two abayas six days later, and another customer without a message did too.
@@ -243,6 +251,45 @@ describe('a campaign', () => {
     // Those it was stopped for may hear from the shop again.
     expect(await campaignStart(shop.owner, 'all')).toMatchObject({ people: 2, resting: 1 });
   });
+
+  it('tries again one that failed only while its campaign goes on and nothing newer was written to them', async () => {
+    const fail = (id: string) => withTenant(shop.tenantId, (tx) => tx.outboundMessage.update({ where: { id }, data: { status: 'failed', note: 'busy line' } }));
+    const write = async (name: string) => {
+      const c = await writeCampaign(shop.owner, { ...WORDS, name });
+      if (!c.ok) throw new Error(JSON.stringify(c));
+      return { ...c, messages: await messages(c.id) };
+    };
+    at(new Date(NOW.getTime() + 60 * 86_400_000));
+    const first = await write('الأولى'), [one, two] = first.messages;
+    expect(first.people).toBe(3);
+    await fail(one!.id);
+    expect(await retryMessage(shop.owner, one!.id)).toMatchObject({ ok: true, byHand: false });
+    // It fails again, and the next day's campaign goes to the one the first didn't reach.
+    await fail(one!.id);
+    at(new Date(NOW.getTime() + 61 * 86_400_000));
+    const second = await write('الثانية');
+    expect(second.messages.map((m) => m.customerId)).toEqual([one!.customerId]);
+    expect(await retryMessage(shop.owner, one!.id)).toEqual({ ok: false, reason: 'offerOver' });
+    // Nor one of a campaign the owner stopped.
+    await fail(two!.id);
+    expect(await stopCampaign(shop.owner, first.id)).toMatchObject({ ok: true, stopped: 1 });
+    expect(await retryMessage(shop.owner, two!.id)).toEqual({ ok: false, reason: 'offerOver' });
+    expect((await messages(first.id)).map((m) => m.status).sort()).toEqual(['cancelled', 'failed', 'failed']);
+  });
+
+  it('reaches a customer once when two are written at the same moment, and is listed for as long as its messages are kept', async () => {
+    at(new Date(NOW.getTime() + 90 * 86_400_000));
+    const both = await Promise.all([writeCampaign(shop.owner, WORDS), writeCampaign(shop.owner, { ...WORDS, name: 'أخرى' })]);
+    expect(both.filter((c) => c.ok)).toEqual([expect.objectContaining({ people: 3 })]);
+    expect(both.filter((c) => !c.ok)).toEqual([{ ok: false, reason: 'nobody' }]);
+    const written = both.find((c) => c.ok) as { id: string };
+    await asOwner((c) => c.query("UPDATE tenants SET trial_ends_at = '2029-01-01' WHERE id = $1", [shop.tenantId]));
+    at(new Date(NOW.getTime() + 440 * 86_400_000));
+    expect((await campaignsView(shop.owner)).rows.map((r) => r.id)).toEqual([written.id]);
+    at(new Date(NOW.getTime() + 460 * 86_400_000));
+    expect((await campaignsView(shop.owner)).rows).toEqual([]);
+    expect(await campaignView(shop.owner, written.id)).toBeNull();
+  });
 });
 
 describe('the offers', () => {
@@ -256,6 +303,12 @@ describe('the offers', () => {
     expect(await offers(shop, father)).toEqual(['أربعة والخامس مجانًا', 'اليوم الوطني'].sort());
     expect(await offers(shop, await person(shop, 'شركة الواحة', { company: true }))).toEqual([]);
     expect(await offers(shop, old)).toEqual(['أربعة والخامس مجانًا', 'اليوم الوطني', 'اشتقنا لك'].sort());
+    // A hem neither brings back who was away nor counts as the family's order.
+    const alteration = await hem(shop);
+    await taken(shop, old, alteration);
+    await taken(shop, father, alteration);
+    expect(await offers(shop, old)).toContain('اشتقنا لك');
+    expect(await offers(shop, { ...father, profileId: son })).not.toContain('الأب وأولاده');
     await taken(shop, father);
     expect(await offers(shop, { ...father, profileId: son })).toEqual(['أربعة والخامس مجانًا', 'الأب وأولاده', 'اليوم الوطني'].sort());
     expect(await offers(shop, father)).toEqual(['أربعة والخامس مجانًا', 'اليوم الوطني'].sort());
@@ -304,6 +357,26 @@ describe('the offers', () => {
     const log = await activityLog(shop.owner, 'shop', null);
     expect(log.entries.filter((e) => e.action.startsWith('reach.')).map((e) => e.action)).toEqual(['reach.offer_changed', 'reach.offer_added', 'reach.offer_off', 'reach.offer_added']);
   });
+
+  it('starts a new card once the last day of the one before has passed, which gives it its place', async () => {
+    const shop = await newShop('ME'), CARD = { ...OFFER, kind: 'card', nameEn: '' }, ended = await offer(shop, { ...CARD, nameAr: 'بطاقة الافتتاح', until: addDays(TODAY, 5) });
+    const second = () => saveOffer(shop.owner, null, { ...CARD, nameAr: 'بطاقة ثانية' });
+    expect(await second()).toEqual({ ok: false, reason: 'invalid', problems: { kind: 'hasCard' } });
+    at(new Date(NOW.getTime() + 6 * 86_400_000));
+    // Handed over while it ran: still counted on it, and no order takes a gift of it.
+    const who = await person(shop, 'فهد القحطاني');
+    await earlier(shop, who, 2, { quantity: 6 });
+    expect(await offersView(shop.owner)).toMatchObject({ card: { id: ended, active: true, over: true }, members: 1, waiting: 1 });
+    expect(await offers(shop, who)).toEqual([]);
+    const saved = await second();
+    if (!saved.ok) throw new Error(JSON.stringify(saved));
+    const view = await offersView(shop.owner);
+    expect(view).toMatchObject({ card: { id: saved.id, over: false }, members: 0, waiting: 0 });
+    expect(view.offers.find((o) => o.id === ended)).toMatchObject({ active: false, over: true });
+    // Given a later day, the first one still doesn't run beside it.
+    expect(await saveOffer(shop.owner, ended, { ...CARD, nameAr: 'بطاقة الافتتاح', until: addDays(TODAY, 60) })).toMatchObject({ ok: true });
+    expect(await switchOffer(shop.owner, ended, true)).toEqual({ ok: false, reason: 'hasCard' });
+  });
 });
 
 describe('the loyalty card', () => {
@@ -336,6 +409,15 @@ describe('the loyalty card', () => {
     const given = both.find((r) => r.ok) as { id: string };
     expect(await cancelOrder(shop.owner, given.id, { reason: 'غيّر رأيه', refund: null })).toMatchObject({ ok: true });
     expect(await card()).toEqual({ filled: 1, every: 3, earned: 1 });
+    // Its gift taken, then the card made longer and shorter: what the gift used up is used up, and what is left is left.
+    const resize = (every: number) => saveOffer(shop.owner, id, { ...OFFER, kind: 'card', nameAr: 'بطاقة الولاء', nameEn: '', every });
+    await taken(shop, who, { quantity: 2, cut: PRICE, offer: id });
+    expect(await card()).toEqual({ filled: 1, every: 3, earned: 0 });
+    expect(await resize(5)).toMatchObject({ ok: true });
+    expect(await card()).toEqual({ filled: 1, every: 5, earned: 0 });
+    expect(await resize(2)).toMatchObject({ ok: true });
+    expect(await card()).toEqual({ filled: 1, every: 2, earned: 0 });
+    expect(await offers(shop, who)).toEqual([]);
     // Switched off, nobody has a card.
     expect(await switchOffer(shop.owner, id, false)).toEqual({ ok: true });
     expect(await card()).toBeNull();
@@ -377,7 +459,12 @@ describe('Eid', () => {
 
     at(new Date(`${addDays(EID, -13)}T09:00:00Z`));
     expect(await take(shop, who, { promisedOn: addDays(EID, -1) })).toMatchObject({ ok: false, reason: 'invalid', problems: { promisedOn: 'eidClosed' } });
-    expect(await take(shop, who, { promisedOn: EID })).toMatchObject({ ok: true });
+    const after = await taken(shop, who, { promisedOn: EID }), move = (by: Viewer, days: number) => changePromisedDate(by, after.id, addDays(EID, days));
+    // Nor by moving one that was for after it; one the owner put before it may move among those days.
+    expect(await move(shop.reception, -2)).toEqual({ ok: false, reason: 'eidClosed' });
+    expect(await move(shop.reception, 2)).toEqual({ ok: true });
+    expect(await move(shop.owner, -2)).toEqual({ ok: true });
+    expect(await move(shop.reception, -1)).toEqual({ ok: true });
     expect(await take(shop, who, { promisedOn: addDays(EID, -1), by: shop.owner })).toMatchObject({ ok: true });
     // The pieces to come may change once the last day has passed; it stays.
     expect(await saveSeason(shop.owner, { lastDay: addDays(EID, -14), expected: 20 })).toEqual({ ok: true });
@@ -410,7 +497,9 @@ describe('families and occasions', () => {
     expect(first && first.before < day && first.before > TODAY).toBe(true);
     expect(decodeURIComponent(first?.href ?? '')).toContain('حياك الله فهد، طلبت أن نذكّرك');
     expect(view.occasions[1]?.href).toBeNull();
-    // An order of theirs in time for it.
+    // An order of theirs in time for it; a hem isn't one.
+    const altered = await hem(shop, 3), shortened = await taken(shop, who, altered);
+    expect((await familyView(shop.reception)).occasions[0]?.order).toBeNull();
     const order = await taken(shop, who, { quantity: 12, promisedOn: addDays(day, -5) });
     expect((await familyView(shop.reception)).occasions[0]?.order).toBe(order.number);
     expect(await setOccasion(shop.reception, written.id, 'reminded')).toBe(true);
@@ -420,10 +509,7 @@ describe('families and occasions', () => {
     expect((await getCustomer(shop.owner, who.customerId))?.reach?.occasions).toEqual([{ id: written.id, kind: 'wedding', day, pieces: 12 }]);
 
     // What a family has sewn in a year is thobes: an alteration isn't one.
-    const alteration = await saveDirectGarment(shop.owner, null, { kind: 'alteration', nameAr: 'تعديل', nameEn: null, price: '40', workDays: '1', active: true });
-    if (!alteration.ok) throw new Error(JSON.stringify(alteration));
-    const altered = { source: { kind: 'garment' as const, garmentTypeId: alteration.id, addOnIds: [] }, quantity: 3, note: 'تقصير 3 سم', shownTotal: 12_000 }, single = await person(shop, 'تركي الشمري');
-    const shortened = await taken(shop, who, altered);
+    const single = await person(shop, 'تركي الشمري');
     await taken(shop, single, altered);
     expect(await familyView(shop.reception)).toMatchObject({ families: 1, perFamily: 12, perSingle: null });
     await taken(shop, single, { quantity: 2 });
@@ -433,8 +519,8 @@ describe('families and occasions', () => {
     expect(await switchModule(shop.owner, 'reach', false)).toEqual({ ok: true });
     expect((await getCustomer(shop.owner, who.customerId))?.reach).toBeNull();
     expect((await exportCustomer(shop.owner, who.customerId))?.occasions).toEqual([expect.objectContaining({ kind: 'wedding', day, thobes: 12, note: 'عرس الابن' }), expect.objectContaining({ kind: 'graduation' })]);
-    const logged = await asOwner((c) => c.query("SELECT count(*)::int AS n FROM audit_logs WHERE tenant_id = $1 AND after::text LIKE '%عرس الابن%'", [shop.tenantId]));
-    expect(logged.rows[0].n).toBe(0);
+    const logged = await asOwner((c) => c.query("SELECT action, after FROM audit_logs WHERE tenant_id = $1 AND action LIKE 'reach.occasion%' ORDER BY at, action", [shop.tenantId]));
+    expect(logged.rows).toEqual([{ action: 'reach.occasion_added', after: null }, { action: 'reach.occasion_added', after: null }, { action: 'reach.occasion_closed', after: null }]);
     for (const { id } of [order, shortened]) expect(await cancelOrder(shop.owner, id, { reason: 'غيّر رأيه', refund: null })).toMatchObject({ ok: true });
     expect(await deleteCustomer(shop.owner, who.customerId)).toMatchObject({ ok: true });
     expect(await withTenant(shop.tenantId, (tx) => tx.reachOccasion.count({ where: { id: { in: [written.id, quiet.id] } } }))).toBe(0);

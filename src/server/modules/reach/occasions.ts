@@ -18,6 +18,7 @@ import { assertModule } from '../gate';
 import type { CustomerReach, OccasionKept } from '../registry';
 import { assertSendsReach } from './access';
 import { cardOf } from './offers';
+import { SEWN } from './people';
 
 /** The families and their occasions (decision 478): boys who grow, and days a whole family needs thobes by. */
 
@@ -33,7 +34,7 @@ export interface OccasionRow {
   note: string | null;
   /** The last day to order for it without hurry */
   before: Day;
-  /** An order of theirs taken since it was written down, due by then */
+  /** An order of thobes of theirs taken since it was written down, due by then */
   order: number | null;
   remindedAt: Date | null;
   /** They asked to be reminded, and there is a way to write to them: the message, opened in the shop's own WhatsApp */
@@ -51,7 +52,7 @@ async function ahead(tx: TenantDb, now: Date, only: { id?: string; customerId?: 
   });
   if (!rows.length) return [];
   const [load, settings, thobe, shop] = [await loadWorkload(tx), (await loadSettings(tx)).orders, await tx.garmentType.findFirst({ where: { code: 'thobe' }, select: { workDays: true } }), await tx.tenant.findFirstOrThrow({ select: { nameAr: true, nameEn: true } })];
-  const orders = await tx.order.findMany({ where: { customerId: { in: rows.map((r) => r.customer.id) }, cancelledAt: null, reworkOfId: null }, orderBy: { createdAt: 'desc' }, select: { number: true, customerId: true, createdAt: true, promisedOn: true } });
+  const orders = await tx.order.findMany({ where: { customerId: { in: rows.map((r) => r.customer.id) }, cancelledAt: null, reworkOfId: null, ...SEWN }, orderBy: { createdAt: 'desc' }, select: { number: true, customerId: true, createdAt: true, promisedOn: true } });
   return rows.flatMap((r) => {
     if (!isOccasion(r.kind)) return [];
     const day = dayOf(r.day), c = r.customer, english = c.language === 'en';
@@ -174,7 +175,8 @@ export async function addOccasion(viewer: Viewer, customerId: string, input: Occ
     if (!(await tx.customer.findFirst({ where: { id: customerId, deletedAt: null }, select: { id: true } }))) return { ok: false, reason: 'gone' };
     if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
     const { id } = await tx.reachOccasion.create({ data: { customerId, kind, day: dateOf(day), pieces: pieces as number, note, remind: input.remind, createdById: viewer.staffId, createdAt: now }, select: { id: true } });
-    await audit(tx, { actorId: viewer.staffId, action: 'reach.occasion_added', entity: 'customer', entityId: customerId, after: { kind, day, pieces } });
+    // Nothing of what it is: the log can't be changed, and this goes when the customer is deleted.
+    await audit(tx, { actorId: viewer.staffId, action: 'reach.occasion_added', entity: 'customer', entityId: customerId });
     return { ok: true, id };
   });
 }
@@ -185,11 +187,11 @@ export async function setOccasion(viewer: Viewer, id: string, what: 'reminded' |
   if (!isUuid(id)) return false;
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'reach', now);
-    const o = await tx.reachOccasion.findUnique({ where: { id }, select: { customerId: true, kind: true, remindedAt: true, closedAt: true } });
+    const o = await tx.reachOccasion.findUnique({ where: { id }, select: { customerId: true, remindedAt: true, closedAt: true } });
     if (!o) return false;
     if (what === 'reminded' ? o.remindedAt : o.closedAt) return true;
     await tx.reachOccasion.update({ where: { id }, data: what === 'reminded' ? { remindedAt: now } : { closedAt: now } });
-    if (what === 'closed') await audit(tx, { actorId: viewer.staffId, action: 'reach.occasion_closed', entity: 'customer', entityId: o.customerId, after: { kind: o.kind } });
+    if (what === 'closed') await audit(tx, { actorId: viewer.staffId, action: 'reach.occasion_closed', entity: 'customer', entityId: o.customerId });
     return true;
   });
 }

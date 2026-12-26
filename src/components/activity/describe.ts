@@ -616,9 +616,8 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     }
     case 'reach.occasion_added':
     case 'reach.occasion_closed': {
-      const day = str(after.day), customer = (id ? names.customers[id] : undefined) ?? null;
-      const what = { kind: str(after.kind) ?? 'other', customer: customer ? isolate(customer) : '—' };
-      return done(t(entry.action === 'reach.occasion_added' ? 'entries.reach.occasionAdded' : 'entries.reach.occasionClosed', what), '/marketing?tab=family', day ? [t('reach.on', { day: f.day(day), count: num(after.pieces) ?? 1 })] : []);
+      const customer = (id ? names.customers[id] : undefined) ?? null;
+      return done(t(entry.action === 'reach.occasion_added' ? 'entries.reach.occasionAdded' : 'entries.reach.occasionClosed', { customer: customer ? isolate(customer) : '—' }), '/marketing?tab=family');
     }
     case 'branch.created':
     case 'branch.updated': {

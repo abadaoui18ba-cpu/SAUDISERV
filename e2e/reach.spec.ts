@@ -142,7 +142,26 @@ test('an order of five takes its offer, down to the customer’s receipt, and an
   await expect(form.getByText('الخامس علينا').first()).toBeVisible();
   await expect(form).toContainText('560 ر.س');
   await expectNoSidewaysScroll(page);
-  await form.getByRole('button', { name: 'إنشاء الطلب' }).click();
+  // Sent back for its deposit, the form still says who picked: Khayt, which picks again for what changes, or the counter.
+  const picked = form.locator('input[name="offerPicked"]'), deposit = form.getByLabel('العربون، ر.س'), create = form.getByRole('button', { name: 'إنشاء الطلب' });
+  /** Sent and answered: until then the form is what was sent, whatever is pressed in it. */
+  const refused = async () => {
+    await Promise.all([page.waitForResponse((r) => r.request().method() === 'POST' && r.url().includes('/orders/new')), create.click()]);
+    await expect(create).toBeEnabled();
+    await expect(form).toContainText('لا يزيد على الإجمالي.');
+  };
+  await deposit.fill('9999');
+  await refused();
+  await expect(picked).toHaveValue('');
+  await form.getByRole('radio', { name: 'بدون عرض' }).check();
+  await expect(form).toContainText('700 ر.س');
+  await refused();
+  await expect(picked).toHaveValue('none');
+  await expect(form).toContainText('700 ر.س');
+  await form.getByRole('radio', { name: /الخامس علينا/ }).check();
+  await expect(form).toContainText('560 ر.س');
+  await deposit.fill('280');
+  await create.click();
   await expect(page).toHaveURL(/\/orders\/\d+\?done=created$/);
   const number = /\/orders\/(\d+)/.exec(page.url())![1]!;
   await page.getByRole('link', { name: 'الدفعات', exact: true }).click();

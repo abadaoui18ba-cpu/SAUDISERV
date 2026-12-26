@@ -1565,16 +1565,16 @@ const inProgress = (o: Locked) => o.cancelledAt === null && o.stage !== 'ready' 
 
 export type ChangePromisedResult =
   | { ok: true }
-  /** closed: cancelled, ready or delivered; fittingAfter: the booked fitting would come after it */
-  | { ok: false; reason: 'notFound' | 'closed' | 'invalid' | 'past' | 'far' | 'unchanged' | 'fittingAfter' };
+  /** closed: cancelled, ready or delivered; fittingAfter: the booked fitting would come after it; eidClosed: only the owner moves it to before Eid now */
+  | { ok: false; reason: 'notFound' | 'closed' | 'invalid' | 'past' | 'far' | 'unchanged' | 'fittingAfter' | 'eidClosed' };
 
 /** The counter can always change the promised date (rule 6), while the order is in production. */
 export async function changePromisedDate(viewer: Viewer, orderId: string, day: string): Promise<ChangePromisedResult> {
   assertTakeOrders(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
   if (!isDay(day)) return { ok: false, reason: 'invalid' };
-  const now = new Date();
-  const check = checkPromisedDay(day, riyadhDay(now));
+  const now = new Date(), today = riyadhDay(now);
+  const check = checkPromisedDay(day, today);
   if (check !== 'ok') return { ok: false, reason: check };
   return withTenant(viewer.tenantId, async (tx): Promise<ChangePromisedResult> => {
     const o = await lockedOrder(tx, orderId);
@@ -1584,6 +1584,11 @@ export async function changePromisedDate(viewer: Viewer, orderId: string, day: s
     if (from === day) return { ok: false, reason: 'unchanged' };
     const booked = o.fittings[0];
     if (booked && riyadhDay(booked.at) > day) return { ok: false, reason: 'fittingAfter' };
+    // One for after Eid doesn't become one for Eid past its last day (decision 473); one already promised before it may move among those days.
+    if (viewer.role !== 'owner') {
+      const eid = await askModule(tx, 'reach', (p) => p.eidOrders?.(tx, today), now);
+      if (eid && today > eid.lastDay && day < eid.eid && from >= eid.eid) return { ok: false, reason: 'eidClosed' };
+    }
     await tx.order.update({ where: { id: o.id }, data: { promisedOn: dateOf(day) } });
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'promised_changed', staffId: viewer.staffId, data: { from, to: day } } });
     // A later date is a delay, which the customer is told about (the prototype's "Delayed"); a

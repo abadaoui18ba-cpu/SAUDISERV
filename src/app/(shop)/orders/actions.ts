@@ -221,6 +221,9 @@ export async function changePromisedAction(orderId: string, _: FormState, formDa
       case 'invalid':
         form.fail('promisedOn', t('take.errors.day'));
         return form.refused();
+      case 'eidClosed':
+        form.fail('promisedOn', t('take.errors.eidClosed'));
+        return form.refused();
       case 'unchanged':
         return { status: 'error', message: t('page.changes.promised.unchanged'), values: form.values() };
       case 'fittingAfter':
@@ -545,7 +548,7 @@ export async function retryOrderMessageAction(orderId: string, messageId: string
   const t = await getTranslations('customerMessages.outbox');
   const result = await retryMessage(viewer, messageId, orderId);
   ordersChanged();
-  if (!result.ok) return { status: 'error', message: t('changed') };
+  if (!result.ok) return { status: 'error', message: t(result.reason) };
   if (result.byHand) return { status: 'success', message: (await getTranslations('customerMessages'))('byHand.retried') };
   const later = result.sendAt.getTime() > Date.now() + 60_000;
   return { status: 'success', message: later ? t('retriedAt', { time: formatTime(riyadhTime(result.sendAt), await getLocale()) }) : t('retried') };

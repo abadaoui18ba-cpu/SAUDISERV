@@ -114,7 +114,8 @@ function Fields({ today, settings, workload, vat, piece, cloth, offers, eid, add
   const [fittingTime, setFittingTime] = useState(sent?.fittingTime ?? DEFAULT_FITTING_TIME);
   const [delivery, setDelivery] = useState(sent ? sent.delivery === 'on' : false);
 
-  const [offerChosen, setOfferChosen] = useState<string | null>(sent?.offer ?? null);
+  // Only what the counter picked by hand: Khayt's own pick is made again for what the form says now.
+  const [offerChosen, setOfferChosen] = useState<string | null>(sent?.offerPicked || null);
 
   const typedQuantity = Number(quantityText.trim());
   const quantity = Number.isInteger(typedQuantity) && typedQuantity >= 1 && typedQuantity <= piece.maxQuantity ? typedQuantity : 1;
@@ -230,6 +231,7 @@ function Fields({ today, settings, workload, vat, piece, cloth, offers, eid, add
       {cutting.length ? (
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
           <legend className="mb-1 p-0 text-xs font-semibold text-muted">{t('take.offer.label')}</legend>
+          <input type="hidden" name="offerPicked" value={offerChosen ?? ''} />
           <div className="flex flex-wrap gap-2">
             {cutting.map(({ offer, cut }) => (
               <Pick key={offer.id} name="offer" value={offer.id} checked={taken?.offer.id === offer.id} onPick={setOfferChosen}>
