@@ -4,7 +4,7 @@ export const software: Article = {
   slug: 'tailoring-shop-software-guide',
   topic: 'start',
   published: '2026-12-24',
-  updated: '2026-12-25',
+  updated: '2026-12-26',
   ar: {
     title: 'برنامج إدارة محل خياطة رجالية: كيف تختار النظام المناسب',
     description: 'قائمة عملية بما يجب أن يغطيه برنامج محلات الخياطة في السعودية، وأسئلة تسألها قبل الاشتراك، وما يقدمه خيط وما لا يقدمه.',
@@ -21,9 +21,9 @@ export const software: Article = {
         ['بياناتك', 'هل بيانات محلك معزولة عن غيرها، ومن يطّلع عليها؟'],
       ] } },
       { h: 'ما يقدمه خيط' },
-      { ul: ['العملاء والمقاسات بتاريخها لكل فرد من الأسرة.', 'استوديو تصميم الثوب، واعتماد العميل بتوقيعه من رابط خاص أو على شاشة المحل.', 'مراحل الورشة، وشاشة للعامل على التابلت برقم سري.', 'العربون والمتبقي، والاستلام برمز، وإقفال الصندوق.', 'فواتير ضريبية ومبسطة برمز QR للمحل المسجّل في الضريبة.', 'رسائل مكتوبة للعميل ترسلها من واتساب محلك بضغطة.', 'مخزون القماش بالطاقة وتشغيلة الصبغ: يُحجز لكل طلب قماشه، ويرى القصّاص من أي طاقة يقص. في الباقات التي تشمله، وفي الأيام المجانية.', 'يعمل من المتصفح على كمبيوتر الاستقبال والجوال والتابلت، بالعربية والإنجليزية.'] },
+      { ul: ['العملاء والمقاسات بتاريخها لكل فرد من الأسرة.', 'استوديو تصميم الثوب، واعتماد العميل بتوقيعه من رابط خاص أو على شاشة المحل.', 'مراحل الورشة، وشاشة للعامل على التابلت برقم سري.', 'العربون والمتبقي، والاستلام برمز، وإقفال الصندوق.', 'فواتير ضريبية ومبسطة برمز QR للمحل المسجّل في الضريبة.', 'رسائل مكتوبة للعميل ترسلها من واتساب محلك بضغطة.', 'مخزون القماش بالطاقة وتشغيلة الصبغ: يُحجز لكل طلب قماشه، ويرى القصّاص من أي طاقة يقص. في الباقات التي تشمله، وفي الأيام المجانية.', 'أقسام تشغّلها حين تحتاجها: المشتريات من الموردين، والموظفون (الحضور والرواتب والإجازات)، والمحاسبة (المصروفات والربح وأرقام الضريبة)، والتسويق (المواسم والعروض وبطاقة الولاء). في الباقات التي تشملها، وفي الأيام المجانية.', 'يعمل من المتصفح على كمبيوتر الاستقبال والجوال والتابلت، بالعربية والإنجليزية.'] },
       { h: 'ما لا يقدمه خيط حالياً' },
-      { ul: ['الربط مع منصة «فاتورة» (المرحلة الثانية).', 'المشتريات والمصروفات والرواتب والتقارير.', 'الدفع الإلكتروني من العميل عبر الإنترنت.', 'التسجيل يتطلب رقم جوال سعودي، والأسعار بالريال.'] },
+      { ul: ['الربط مع منصة «فاتورة» (المرحلة الثانية).', 'دفع الرواتب والموردين وتقديم الإقرار الضريبي نيابة عنك: خيط يحسب الأرقام، وأنت تدفع من بنكك وتقدّم الإقرار بنفسك.', 'الدفع الإلكتروني من العميل عبر الإنترنت.', 'التسجيل يتطلب رقم جوال سعودي، والأسعار بالريال.'] },
     ],
     faq: [
       { q: 'ما هو خيط؟', a: 'خيط نظام لإدارة محلات الخياطة الرجالية وورشها في السعودية: المقاسات، التصميم واعتماد العميل، الطلبات، الورشة، المدفوعات والفواتير.' },
@@ -47,9 +47,9 @@ export const software: Article = {
         ['Your data', 'Is your shop’s data kept apart from others, and who can see it?'],
       ] } },
       { h: 'What Khayt does' },
-      { ul: ['Customers and dated measurements for each member of a family.', 'A thobe design studio, with the customer’s signed approval by private link or on the shop’s screen.', 'Workshop stages, and a tablet screen for each worker with a PIN.', 'Deposits and balances, pickup by code, and the cash close.', 'Tax and simplified invoices with a QR code for VAT-registered shops.', 'Ready-written customer messages you send from your shop’s WhatsApp with one press.', 'Fabric stock by the roll and dye lot: each order holds its cloth, and the cutter sees which roll to cut from. On the plans that include it, and in the free days.', 'Runs in the browser on the counter computer, phone and tablet, in Arabic and English.'] },
+      { ul: ['Customers and dated measurements for each member of a family.', 'A thobe design studio, with the customer’s signed approval by private link or on the shop’s screen.', 'Workshop stages, and a tablet screen for each worker with a PIN.', 'Deposits and balances, pickup by code, and the cash close.', 'Tax and simplified invoices with a QR code for VAT-registered shops.', 'Ready-written customer messages you send from your shop’s WhatsApp with one press.', 'Fabric stock by the roll and dye lot: each order holds its cloth, and the cutter sees which roll to cut from. On the plans that include it, and in the free days.', 'Sections you switch on when you need them: purchasing from suppliers, people (attendance, pay and leave), accounts (expenses, profit and VAT figures) and marketing (seasons, offers and a loyalty card). On the plans that include them, and in the free days.', 'Runs in the browser on the counter computer, phone and tablet, in Arabic and English.'] },
       { h: 'What Khayt does not do today' },
-      { ul: ['Integration with the Fatoora platform (phase two).', 'Purchasing, expenses, payroll and reports.', 'Online payment by the customer.', 'Signing up needs a Saudi mobile number, and money is in riyals.'] },
+      { ul: ['Integration with the Fatoora platform (phase two).', 'Paying wages and suppliers, or filing the VAT return, for you: Khayt works out the figures, you pay from your bank and file the return yourself.', 'Online payment by the customer.', 'Signing up needs a Saudi mobile number, and money is in riyals.'] },
     ],
     faq: [
       { q: 'What is Khayt?', a: 'Khayt is a system for running men’s tailoring shops and their workshops in Saudi Arabia: measurements, design and customer approval, orders, the workshop, payments and invoices.' },

@@ -15,7 +15,8 @@ const ABOUT = [
   '- 7 free days for a new shop. Signing up needs a Saudi mobile number; money is in Saudi riyals.',
   '- Tax invoices meet ZATCA’s generation phase. Khayt does not integrate with the Fatoora platform (phase two).',
   '- Fabric stock (rolls, dye lots, cloth held for each order, counts, supplies) is a section the shop switches on: in the free days, and on the plans that include it.',
-  '- Not included: purchasing, expenses and payroll, reports, online payment by customers.',
+  '- So are purchasing (suppliers, purchase orders, what the shop owes), people (attendance, pay, leave), accounts (expenses, profit, VAT figures, a file for the accountant) and marketing (seasons, campaigns, offers, a loyalty card).',
+  '- Not included: online payment by customers, paying wages or suppliers, filing the VAT return.',
 ];
 
 const HEADINGS = { ar: 'أدلة بالعربية', en: 'Guides in English' } as const;
