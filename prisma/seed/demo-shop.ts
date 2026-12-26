@@ -42,6 +42,7 @@ import type {
 } from '../../src/generated/prisma/client';
 import { seedBuy } from './demo-buy';
 import { seedStock } from './demo-stock';
+import { seedTeam } from './demo-team';
 
 export const DEMO_TENANT_ID = 'a1000000-0000-4000-8000-000000000001';
 
@@ -800,6 +801,7 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       await seedOrders(tx, staffIds, branchIds, now);
       await seedStock(tx, DEMO_TENANT_ID, staffIds.get('imr') ?? '', now);
       await seedBuy(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', keeper: staffIds.get('imr') ?? '', branchId: branchIds.get('workshop') ?? '' }, now);
+      await seedTeam(tx, DEMO_TENANT_ID, { staff: staffIds, branches: branchIds, rates: new Map(demoStaff.map((p) => [p.key, p.pieceRate ?? 0])), branchOf: new Map(demoStaff.map((p) => [p.key, p.branch])) }, now);
     },
     { timeout: 60_000 },
   );

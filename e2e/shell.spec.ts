@@ -68,7 +68,7 @@ test.describe('signed in as the demo owner', () => {
       const menu = page.getByRole('navigation', { name: 'الأقسام' });
       await expect(menu).toBeVisible();
       // The nine of every shop, and those the demo shop has switched on.
-      const switchedOn = [['المخزون', '/stock'], ['المشتريات', '/purchasing']] as const;
+      const switchedOn = [['المخزون', '/stock'], ['المشتريات', '/purchasing'], ['الموظفون والرواتب', '/people']] as const;
       await expect(menu.getByRole('link')).toHaveCount(9 + switchedOn.length);
       for (const [name, href] of switchedOn) await expect(menu.getByRole('link', { name })).toHaveAttribute('href', href);
       await expect(menu.getByRole('link', { name: 'لوحة المتابعة' })).toHaveAttribute('aria-current', 'page');
