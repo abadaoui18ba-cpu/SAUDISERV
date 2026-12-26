@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { costOf, gapOf, holdsSeveral, isComplete, isLate, keptOf, parseCount, purchaseNumber, shortageOf, stateOf, toCome, totalsOf, unitsFor, valueOf, type GoodsLine, type GoodsMove, type GoodsOrder } from './order';
+import { purchaseNumber } from '../../order';
+import {
+  costOf, gapOf, holdsSeveral, isComplete, isLate, keptOf, parseCount, shares, shortageOf, standing, stateOf, toCome, totalsOf, unitsFor, valueOf, type GoodsLine, type GoodsMove, type GoodsOrder,
+} from './order';
 
 const cloth: GoodsLine = { id: 'cloth', count: 4, content: 2_500, price: 40_000 };
 const buttons: GoodsLine = { id: 'buttons', count: 3, content: 144_000, price: 3_600 };
@@ -52,9 +55,17 @@ describe('what comes of it', () => {
     const all = rolls(11, 12, 13, 14);
     const swapped = [...all, move({ kind: 'swap', count: -1, roll: 12, reason: 'flaw' })];
     const back = [...all, move({ kind: 'back', count: -1, roll: 12, reason: 'colour' })];
-    const mistake = [...all, move({ kind: 'mistake', count: -1, roll: 12 })];
-    expect([toCome(cloth, swapped), toCome(cloth, back), toCome(cloth, mistake)]).toEqual([1, 0, 1]);
-    expect([keptOf(cloth, swapped), keptOf(cloth, back), keptOf(cloth, mistake), keptOf(cloth, all)]).toEqual([3, 3, 3, 4]);
+    expect([toCome(cloth, swapped), toCome(cloth, back)]).toEqual([1, 0]);
+    expect([keptOf(cloth, swapped), keptOf(cloth, back), keptOf(cloth, all)]).toEqual([3, 3, 4]);
+  });
+
+  it('leaves out what was recorded by mistake, with the row that takes it back', () => {
+    const rows = [
+      { id: 'a', correctsId: null, ...move({ roll: 11 }) }, { id: 'b', correctsId: null, ...move({ roll: 12 }) }, { id: 'c', correctsId: 'b', ...move({ roll: 12, count: -1 }) },
+      { id: 'd', correctsId: null, ...move({ kind: 'back', roll: 11, count: -1, reason: 'flaw' }) }, { id: 'e', correctsId: 'd', ...move({ kind: 'back', roll: 11, count: 1, reason: 'flaw' }) },
+    ];
+    expect(standing(rows).map((m) => m.id)).toEqual(['a']);
+    expect([toCome(cloth, standing(rows)), keptOf(cloth, standing(rows))]).toEqual([3, 1]);
   });
 });
 
@@ -75,7 +86,6 @@ describe('what an invoice should come to', () => {
     // Ten of its 25 metres were cut before the flaw was found: the other fifteen went back.
     expect(valueOf(order([...came, move({ kind: 'back', count: -1, roll: 12, content: 1_500, reason: 'flaw' })]), first)).toEqual({ total: 64_400, off: 27_600, unpriced: false });
     expect(valueOf(order([...came, move({ kind: 'less', count: 0, roll: 12, content: null, reason: 'flaw', amount: 5_000 })]), first)).toEqual({ total: 87_000, off: 5_000, unpriced: false });
-    expect(valueOf(order([...came, move({ kind: 'mistake', count: -1, roll: 12 })]), first).total).toBe(46_000);
   });
 
   it('stands while another roll is on its way, and falls when it never comes', () => {
@@ -116,4 +126,10 @@ describe('rolls shorter than they were ordered', () => {
 
 it('costs the shop the VAT too when it can’t take it off its own', () => {
   expect([costOf(40_000, 15, true), costOf(40_000, 15, false), costOf(40_000, 0, false), costOf(null, 15, true)]).toEqual([40_000, 46_000, 40_000, null]);
+  // Kept for 57.50 less, VAT included: 50.00 of it is the cloth's.
+  expect([costOf(40_000, 15, true, 5_750), costOf(40_000, 15, false, 5_750), costOf(1_000, 0, false, 5_750)]).toEqual([35_000, 40_250, 0]);
+});
+
+it('shares an amount to the halala', () => {
+  expect([shares(100, 3), shares(5_000, 2), shares(1, 2)]).toEqual([[34, 33, 33], [2_500, 2_500], [1, 0]]);
 });

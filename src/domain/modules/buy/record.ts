@@ -66,3 +66,26 @@ export function usualDays(record: Pick<SupplierRecord, 'days'>): number | null {
 
 /** What a supply's pack holds, as many of its unit: 144000 → 144. */
 export const inUnits = (thousandths: number): number => thousandths / ONE;
+
+export interface PriceStep {
+  /** For one, before VAT */
+  price: number;
+  /** The day of the first order at this price */
+  since: Day;
+}
+
+/** Prices shown of one thing at most: what it costs now, and what it cost before. */
+export const PRICE_STEPS = 4;
+
+/** What one thing cost from order to order, the latest first: a price that stayed is said once. */
+export function priceSteps(orders: readonly { on: Day; price: number }[]): PriceStep[] {
+  const steps: PriceStep[] = [];
+  for (const { on, price } of [...orders].sort((a, b) => a.on.localeCompare(b.on))) if (steps[0]?.price !== price) steps.unshift({ price, since: on });
+  return steps.slice(0, PRICE_STEPS);
+}
+
+/** How much more it costs than at the first of these prices, in whole percent; less than nothing when it costs less. */
+export function priceRise(steps: readonly PriceStep[]): number {
+  const [now, first] = [steps[0], steps.at(-1)];
+  return now && first?.price ? Math.round(((now.price - first.price) / first.price) * 100) : 0;
+}

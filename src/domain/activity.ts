@@ -9,7 +9,7 @@ export type ActivityGroup = (typeof ACTIVITY_GROUPS)[number];
 
 /** The first word of the actions in each group. */
 export const GROUP_SUBJECTS: Record<Exclude<ActivityGroup, 'all'>, readonly string[]> = {
-  money: ['payment', 'invoice', 'cash', 'einv'],
+  money: ['payment', 'invoice', 'cash', 'einv', 'buy'],
   orders: ['order'],
   designs: ['design'],
   customers: ['customer', 'profile', 'measurement'],
@@ -72,6 +72,8 @@ export interface ActivityNames {
   garments: Record<string, ShopName>;
   addOns: Record<string, ShopName>;
   offers: Record<string, ShopName>;
+  /** What the modules keep a name of: suppliers */
+  modules: Record<string, ShopName>;
 }
 
-export const NO_NAMES: ActivityNames = { staff: {}, customers: {}, profiles: {}, branches: {}, orders: {}, designs: {}, garments: {}, addOns: {}, offers: {} };
+export const NO_NAMES: ActivityNames = { staff: {}, customers: {}, profiles: {}, branches: {}, orders: {}, designs: {}, garments: {}, addOns: {}, offers: {}, modules: {} };

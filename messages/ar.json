@@ -2817,6 +2817,26 @@
           "title": "{count, plural, one {طلب واحد لم يُحدَّد قماشه} two {طلبان لم يُحدَّد قماشهما} few {# طلبات لم يُحدَّد قماشها} other {# طلباً لم يُحدَّد قماشها}}",
           "body": "حدّد قماش الطلب أو الطاقة التي قُصّ منها، حتى يبقى المخزون صحيحاً.",
           "action": "حدّده"
+        },
+        "buyLate": {
+          "title": "{count, plural, one {أمر شراء تأخر وصوله} two {أمرا شراء تأخر وصولهما} few {# أوامر شراء تأخر وصولها} other {# أمر شراء تأخر وصولها}}",
+          "body": "اسأل المورد عن موعد جديد، أو سجّل الاستلام إن وصلت البضاعة.",
+          "action": "اعرضها"
+        },
+        "buyDue": {
+          "title": "{count, plural, one {فاتورة مورد حان دفعها} two {فاتورتا مورد حان دفعهما} few {# فواتير موردين حان دفعها} other {# فاتورة مورد حان دفعها}}",
+          "body": "متأخرة، أو تستحق خلال 3 أيام.",
+          "action": "اعرضها"
+        },
+        "buyBill": {
+          "title": "{count, plural, one {بضاعة وصلت ولم تُسجَّل فاتورتها} two {استلامان لم تُسجَّل فاتورتاهما} few {# استلامات لم تُسجَّل فواتيرها} other {# استلاماً لم تُسجَّل فواتيرها}}",
+          "body": "سجّل فاتورة المورد حتى تعرف ما عليك وضريبة مشترياتك.",
+          "action": "سجّلها"
+        },
+        "buyNeed": {
+          "title": "{count, plural, one {صنف واحد يلزم طلبه} two {صنفان يلزم طلبهما} few {# أصناف يلزم طلبها} other {# صنفاً يلزم طلبها}}",
+          "body": "نقصت في المخزون ولا يكفي ما هو في الطريق.",
+          "action": "اعرضها"
         }
       }
     },
@@ -3046,6 +3066,28 @@
         "supplyChanged": "تعديل صنف اللوازم {supply}",
         "suppliesCounted": "جرد {count, plural, one {صنف واحد} two {صنفين} few {# أصناف} many {# صنفاً} other {# صنف}} من اللوازم",
         "needChanged": "تعديل ما تأخذه قطعة {garment} من القماش"
+      },
+      "buy": {
+        "supplierAdded": "مورد جديد: {supplier}",
+        "supplierChanged": "تعديل بيانات المورد {supplier}",
+        "orderMade": "أمر شراء جديد {order} من {supplier}",
+        "orderChanged": "تعديل أمر الشراء {order}",
+        "orderSent": "أُرسل أمر الشراء {order} إلى {supplier}",
+        "orderExpected": "موعد جديد لوصول أمر الشراء {order}",
+        "orderEnded": "إنهاء أمر الشراء {order}: ما بقي منه لن يصل",
+        "orderCancelled": "إلغاء أمر الشراء {order}",
+        "orderReopened": "إعادة فتح أمر الشراء {order}",
+        "orderPriced": "تعديل أسعار أمر الشراء {order}",
+        "goodsIn": "استلام بضاعة من أمر الشراء {order}",
+        "goodsUndone": "إلغاء استلام من أمر الشراء {order} سُجّل بالخطأ",
+        "goodsBack": "{way, select, swap {إعادة {goods} إلى {supplier} للاستبدال، أمر الشراء {order}} less {خصم على {goods} من {supplier}، أمر الشراء {order}} other {إعادة {goods} إلى {supplier}، أمر الشراء {order}}}",
+        "goodsKept": "تصحيح ما سُجّل أنه أُعيد من أمر الشراء {order}",
+        "billAdded": "{kind, select, credit {إشعار دائن {number} من {supplier}: {amount}} opening {ما كان عليك إلى {supplier} قبل خيط: {amount}} other {فاتورة {number} من {supplier}: {amount}}}",
+        "billChanged": "{kind, select, credit {تعديل الإشعار الدائن {number} من {supplier}} opening {تعديل ما كان عليك إلى {supplier} قبل خيط} other {تعديل الفاتورة {number} من {supplier}}}",
+        "billRemoved": "{kind, select, credit {حذف الإشعار الدائن {number} من {supplier}} opening {حذف ما كان عليك إلى {supplier} قبل خيط} other {حذف الفاتورة {number} من {supplier}}}",
+        "paid": "دفع {amount} {method} إلى {supplier}",
+        "paidBack": "أعاد {supplier} مبلغ {amount} {method}",
+        "paymentUndone": "إلغاء دفعة {amount} إلى {supplier} سُجّلت بالخطأ"
       }
     },
     "details": {
@@ -3128,6 +3170,18 @@
         "perThobe": "ما يأخذه الثوب",
         "active": "هل يُستخدم",
         "lot": "تشغيلة الصبغ"
+      },
+      "buy": {
+        "name": "الاسم",
+        "contact": "جهة التواصل",
+        "place": "المكان",
+        "sells": "ما يبيعه",
+        "vatNumber": "الرقم الضريبي",
+        "iban": "رقم الحساب",
+        "creditDays": "مدة الآجل",
+        "language": "لغة الرسائل",
+        "notes": "الملاحظات",
+        "active": "هل يُشترى منه"
       }
     },
     "sections": {
@@ -3158,6 +3212,14 @@
       "same": "لا فرق",
       "differed": "{count, plural, =0 {لا فرق} one {اختلف صنف واحد} two {اختلف صنفان} few {اختلفت # أصناف} many {اختلف # صنفاً} other {اختلف # صنف}}",
       "steps": "{count, plural, =0 {بلا أطوال أقصر} one {مع طول أقصر واحد} two {مع طولين أقصر} other {مع # أطوال أقصر}}"
+    },
+    "buy": {
+      "reasons": "{reason, select, colour {فرق لون عن التشغيلة} flaw {عيب في النسيج} short {أقصر مما طُلب} other {غير ذلك}}",
+      "rolls": "{count, plural, one {طاقة واحدة} two {طاقتان} few {# طاقات} many {# طاقة} other {# طاقة}}: {metres}",
+      "total": "الإجمالي: {change}",
+      "amount": "الإجمالي: {amount}",
+      "off": "الخصم: {amount}",
+      "someone": "مورد"
     }
   },
   "privacy": {
@@ -4786,7 +4848,7 @@
     "about": {
       "einv": "ربط فواتير المحل بهيئة الزكاة والضريبة والجمارك (مرحلة الربط والتكامل). في كل الباقات.",
       "stock": "الأقمشة والمواد وما يُستهلك منها.",
-      "buy": "المشتريات والموردون.",
+      "buy": "أوامر الشراء والموردون: من طلب القماش إلى استلامه، ثم فاتورة المورد وما عليك له.",
       "books": "حسابات المحل.",
       "team": "الموظفون ورواتبهم.",
       "reach": "العملاء والتسويق."

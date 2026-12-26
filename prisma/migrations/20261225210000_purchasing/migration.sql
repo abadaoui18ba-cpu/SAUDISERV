@@ -123,6 +123,7 @@ CREATE TABLE "buy_moves" (
     "lot" TEXT,
     "reason" TEXT,
     "amount" INTEGER,
+    "corrects_id" UUID,
     "staff_id" UUID,
     "at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 
@@ -227,6 +228,9 @@ CREATE INDEX "buy_moves_tenant_id_roll_idx" ON "buy_moves"("tenant_id", "roll");
 CREATE UNIQUE INDEX "buy_moves_tenant_id_id_key" ON "buy_moves"("tenant_id", "id");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "buy_moves_tenant_id_corrects_id_key" ON "buy_moves"("tenant_id", "corrects_id");
+
+-- CreateIndex
 CREATE INDEX "buy_bills_tenant_id_supplier_id_idx" ON "buy_bills"("tenant_id", "supplier_id");
 
 -- CreateIndex
@@ -320,6 +324,9 @@ ALTER TABLE "buy_moves" ADD CONSTRAINT "buy_moves_tenant_id_receipt_id_fkey" FOR
 ALTER TABLE "buy_moves" ADD CONSTRAINT "buy_moves_tenant_id_staff_id_fkey" FOREIGN KEY ("tenant_id", "staff_id") REFERENCES "staff"("tenant_id", "id") ON DELETE NO ACTION ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "buy_moves" ADD CONSTRAINT "buy_moves_tenant_id_corrects_id_fkey" FOREIGN KEY ("tenant_id", "corrects_id") REFERENCES "buy_moves"("tenant_id", "id") ON DELETE NO ACTION ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "buy_bills" ADD CONSTRAINT "buy_bills_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenants"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -377,10 +384,15 @@ ALTER TABLE "buy_lines" ADD CONSTRAINT "buy_lines_kind_check" CHECK ("kind" IN (
 ALTER TABLE "buy_lines" ADD CONSTRAINT "buy_lines_unit_check" CHECK ("unit" IN ('roll', 'pack', 'piece', 'metre', 'spool') AND ("kind" <> 'cloth' OR "unit" = 'roll'));
 ALTER TABLE "buy_lines" ADD CONSTRAINT "buy_lines_amounts_check" CHECK ("count" > 0 AND "content" > 0 AND "price" >= 0 AND "position" >= 0);
 ALTER TABLE "buy_receipts" ADD CONSTRAINT "buy_receipts_bill_check" CHECK (NOT "no_bill" OR "bill_id" IS NULL);
+-- A row that takes another back goes the other way.
 ALTER TABLE "buy_moves" ADD CONSTRAINT "buy_moves_kind_check" CHECK (
-  ("kind" = 'in' AND "count" > 0) OR ("kind" IN ('back', 'swap', 'mistake') AND "count" < 0) OR ("kind" = 'less' AND "count" = 0)
+  ("kind" = 'in' AND "count" <> 0 AND ("count" > 0) = ("corrects_id" IS NULL))
+  OR ("kind" IN ('back', 'swap') AND "count" <> 0 AND ("count" < 0) = ("corrects_id" IS NULL))
+  OR ("kind" = 'less' AND "count" = 0)
 );
-ALTER TABLE "buy_moves" ADD CONSTRAINT "buy_moves_amounts_check" CHECK ("content" >= 0 AND "roll" > 0 AND ("kind" = 'less') = ("amount" IS NOT NULL) AND "amount" > 0);
+ALTER TABLE "buy_moves" ADD CONSTRAINT "buy_moves_amounts_check" CHECK (
+  "content" >= 0 AND "roll" > 0 AND ("kind" = 'less') = ("amount" IS NOT NULL) AND "amount" <> 0 AND ("amount" > 0) = ("corrects_id" IS NULL)
+);
 ALTER TABLE "buy_moves" ADD CONSTRAINT "buy_moves_reason_check" CHECK (("kind" IN ('back', 'swap', 'less')) = ("reason" IS NOT NULL) AND "reason" IN ('colour', 'flaw', 'short', 'other'));
 ALTER TABLE "buy_bills" ADD CONSTRAINT "buy_bills_kind_check" CHECK ("kind" IN ('invoice', 'credit', 'opening') AND ("credits_id" IS NULL OR "kind" = 'credit'));
 ALTER TABLE "buy_bills" ADD CONSTRAINT "buy_bills_amounts_check" CHECK ("total" > 0 AND "vat" >= 0 AND "vat" < "total" AND "due_on" >= "day");
@@ -392,8 +404,13 @@ CREATE UNIQUE INDEX "buy_bills_number_key" ON "buy_bills"("tenant_id", "supplier
 CREATE INDEX "buy_orders_open_idx" ON "buy_orders"("tenant_id") WHERE "done_at" IS NULL AND "cancelled_at" IS NULL;
 
 -- A supply given back to who sold it, or typed by mistake, comes off without an order of a customer's.
+-- What didn't go back after all comes in again, for the same reason.
+ALTER TABLE "stock_moves" DROP CONSTRAINT "stock_moves_kind_check";
+ALTER TABLE "stock_moves" ADD CONSTRAINT "stock_moves_kind_check" CHECK (
+  ("kind" IN ('in', 'back') AND "cm" > 0) OR ("kind" IN ('cut', 'off') AND "cm" < 0) OR ("kind" = 'count' AND "cm" <> 0) OR ("kind" = 'off' AND "reason" = 'returned' AND "cm" > 0)
+);
 ALTER TABLE "stock_supply_moves" DROP CONSTRAINT "stock_supply_moves_kind_check";
 ALTER TABLE "stock_supply_moves" ADD CONSTRAINT "stock_supply_moves_kind_check" CHECK (
-  ("kind" IN ('in', 'back') AND "quantity" > 0) OR ("kind" IN ('cut', 'off') AND "quantity" < 0) OR ("kind" = 'count' AND "quantity" <> 0)
+  ("kind" IN ('in', 'back') AND "quantity" > 0) OR ("kind" IN ('cut', 'off') AND "quantity" < 0) OR ("kind" = 'count' AND "quantity" <> 0) OR ("kind" = 'off' AND "reason" = 'returned' AND "quantity" > 0)
 );
 ALTER TABLE "stock_supply_moves" ADD CONSTRAINT "stock_supply_moves_reason_check" CHECK (("kind" = 'off') = ("reason" IS NOT NULL) AND "reason" IN ('returned', 'mistake'));

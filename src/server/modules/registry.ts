@@ -1,7 +1,10 @@
 import 'server-only';
+import type { SupplyUnit } from '@/domain/amounts';
+import type { Day } from '@/domain/calendar';
 import type { DesignSpec } from '@/domain/catalog';
 import type { EventKind, ModuleName } from '@/domain/modules';
 import type { TenantDb } from '../tenant';
+import { port as buy } from './buy/port';
 import { port as einv } from './einv/port';
 import { port as stock } from './stock/port';
 
@@ -114,9 +117,67 @@ export interface CutterSays {
 
 export type CutterRefusal = { ok: false; field: 'roll' | 'metres'; reason: 'required' | 'invalid' | 'short'; leftCm?: number };
 
+/** A cloth or a supply of the shop's lists. Quantities: centimetres of a cloth, thousandths of a supply's unit. */
+export interface StockGood {
+  kind: 'cloth' | 'supply';
+  id: string;
+  nameAr: string;
+  nameEn: string | null;
+  /** The studio's cloth it is, for its colour; null for one that isn't, and for a supply */
+  studio: Pick<DesignSpec, 'cloth' | 'colour' | 'pattern'> | null;
+  /** What a supply is counted in; null for cloth */
+  unit: SupplyUnit | null;
+  active: boolean;
+  /** What no order waits for; what orders wait for and nothing in the shop is left for; what the shop wants to have at least */
+  free: number;
+  short: number;
+  min: number | null;
+  /** What a roll of the cloth usually holds */
+  roll: number | null;
+  /** Who the cloth is bought from, as somebody typed it in the stock */
+  supplier: string | null;
+}
+
+/** Who moved goods, and when. */
+export interface GoodsBy {
+  staffId: string;
+  at: Date;
+}
+
+export interface GoodsIn {
+  /** `price`: what the roll cost, for its worth in the stock; null while nobody knows it */
+  rolls: readonly { clothId: string; cm: number; lot: string | null; price: number | null }[];
+  supplies: readonly { supplyId: string; quantity: number }[];
+}
+
+export interface GoodsOut {
+  /** By their numbers */
+  rolls: readonly number[];
+  supplies: readonly { supplyId: string; quantity: number }[];
+}
+
+/** A roll, as it is now. */
+export interface RollNow {
+  clothId: string;
+  leftCm: number;
+  /** Nothing of it was cut, counted differently or written off since it came */
+  whole: boolean;
+}
+
+/** What is on its way of a cloth or a supply, with one purchase order. */
+export interface GoodsComing {
+  /** The purchase order's number */
+  number: number;
+  expectedOn: Day;
+  /** Centimetres of a cloth, thousandths of a supply's unit; null when the order doesn't say what a roll or a pack holds */
+  quantity: number | null;
+  /** The rolls, or what the supply is bought by */
+  count: number;
+}
+
 /** Something of a module's that waits for the owner. */
 export interface ModuleAlert {
-  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay';
+  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed';
   count: number;
   href: string;
 }
@@ -160,6 +221,27 @@ export interface ModulePort {
   forget?: (tx: TenantDb, itemIds: readonly string[]) => Promise<void>;
   /** The cutter finished a piece: records the rolls. The caller holds the order. Only a roll the cutter named can be refused. */
   cutterDone?: (tx: TenantDb, itemId: string, says: CutterSays, staffId: string, now: Date) => Promise<{ ok: true } | CutterRefusal>;
+  /** The cloths and supplies of the shop's lists, by name, and how much there is of each. */
+  goods?: (tx: TenantDb) => Promise<StockGood[]>;
+  /** Takes in what a supplier brought: the numbers of the rolls, in the order they were given. Null when one of the goods isn't there, or a supply would be more than can be. */
+  takeIn?: (tx: TenantDb, goods: GoodsIn, by: GoodsBy) => Promise<number[] | null>;
+  /**
+   * Goods that leave again: given back to who sold them, or typed by mistake, and then only a whole roll. What each roll had left, by
+   * its number; or which of them can't go: a roll that is finished, isn't there or isn't whole, a supply there is less of.
+   */
+  takeOut?: (tx: TenantDb, goods: GoodsOut, reason: 'returned' | 'mistake', by: GoodsBy) => Promise<{ ok: true; left: Map<number, number> } | { ok: false; roll: number | null; supplyId: string | null }>;
+  /** What was written as given back to who sold it didn't go after all: it is there again, unless a count found it since. */
+  putBack?: (tx: TenantDb, goods: { rolls: readonly { number: number; cm: number }[]; supplies: GoodsOut['supplies'] }, by: GoodsBy) => Promise<void>;
+  /** These rolls as they are now, by their numbers. */
+  rollsNow?: (tx: TenantDb, numbers: readonly number[]) => Promise<Map<number, RollNow>>;
+  /** What these rolls cost was put right: those that still have the price from before get the new one. */
+  priceRolls?: (tx: TenantDb, numbers: readonly number[], from: number | null, to: number | null) => Promise<void>;
+  /** What is on its way of the stock's goods, by the id of the cloth or the supply: the soonest first. No amounts. */
+  onTheWay?: (tx: TenantDb) => Promise<Map<string, GoodsComing[]>>;
+  /** The purchase order each of these rolls came with, by the roll's number. */
+  cameWith?: (tx: TenantDb, rolls: readonly number[]) => Promise<Map<number, { number: number; supplierAr: string; supplierEn: string | null }>>;
+  /** The names of its rows that the activity log points at, by their ids, as they are now. Asked whether it is on or off: what was done stays in the log. */
+  namesOf?: (tx: TenantDb, ids: readonly string[]) => Promise<Map<string, { nameAr: string; nameEn: string | null }>>;
 }
 
 export type Ports = Partial<Record<ModuleName, ModulePort>>;
@@ -168,4 +250,4 @@ export type Ports = Partial<Record<ModuleName, ModulePort>>;
  * The modules built so far. One that isn't here doesn't exist for a shop: nothing shows it, nobody
  * can switch it on and its pages answer "not found".
  */
-export const PORTS: Ports = { einv, stock };
+export const PORTS: Ports = { einv, stock, buy };

@@ -2,8 +2,8 @@ import 'server-only';
 import { riyadhDay, type Day } from '@/domain/calendar';
 import { CLOTHS, COLOURS, isCustomColour, parsePrice, PATTERNS } from '@/domain/catalog';
 import { seesCosts } from '@/domain/modules/stock/access';
-import { isLengthUnit, metresInput, parseLength, parseMetres, ROLL_MAX_CM } from '@/domain/amounts';
-import { CLOTH_NAME_MAX, CLOTH_TEXT_MAX, isOffReason, LOT_MAX, ROLLS_AT_ONCE, type OffReason, type StudioCloth } from '@/domain/modules/stock/cloth';
+import { isLengthUnit, LOT_MAX, metresInput, parseLength, parseMetres, readLot, ROLL_MAX_CM } from '@/domain/amounts';
+import { CLOTH_NAME_MAX, CLOTH_TEXT_MAX, isOffReason, LABELS_AT_ONCE, ROLLS_AT_ONCE, type OffReason, type StudioCloth } from '@/domain/modules/stock/cloth';
 import { makesInOneLot, type CutPlan } from '@/domain/modules/stock/plan';
 import { weeksLeft } from '@/domain/modules/stock/pace';
 import { runsLow, type ClothState } from '@/domain/modules/stock/standing';
@@ -308,9 +308,6 @@ export interface RollInput {
 }
 export type RollField = 'length' | 'lot' | 'price';
 
-/** The dye lot as it is kept: one line, in capitals, so that "jp-2611" and "JP-2611" are the same lot. */
-const lotOf = (typed: string): string | null => oneLine(typed)?.toUpperCase() ?? null;
-
 /** `clothId`: whose rolls they are, also when the form names another cloth the second time it is sent. */
 type TakenIn = { ok: true; clothId: string; numbers: number[]; cm: number };
 export type TakeInResult =
@@ -330,7 +327,7 @@ export async function takeRollsIn(viewer: Viewer, clothId: string, unit: string,
     const p = problems[i] ?? {};
     const cm = parseLength(r.length, unit);
     if (!cm || cm > ROLL_MAX_CM) p.length = r.length.trim() ? 'invalid' : 'required';
-    const lot = lotOf(r.lot);
+    const lot = readLot(r.lot);
     if (lot && lot.length > LOT_MAX) p.lot = 'tooLong';
     const price = costs && r.price.trim() ? parsePrice(r.price) : null;
     if (costs && r.price.trim() && price === null) p.price = 'invalid';
@@ -405,7 +402,7 @@ export async function rollLabels(viewer: Viewer, numbers: readonly number[]): Pr
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'stock');
     const rolls = await tx.stockRoll.findMany({
-      where: { number: { in: numbers.slice(0, ROLLS_AT_ONCE) } }, orderBy: { number: 'asc' },
+      where: { number: { in: numbers.slice(0, LABELS_AT_ONCE) } }, orderBy: { number: 'asc' },
       select: { number: true, lot: true, lengthCm: true, createdAt: true, cloth: { select: { nameAr: true, nameEn: true, origin: true } } },
     });
     return rolls.map(({ cloth, createdAt, ...r }) => ({ ...r, ...cloth, inOn: riyadhDay(createdAt) }));
@@ -418,7 +415,7 @@ export type ChangeRollResult = { ok: true } | { ok: false; reason: 'notFound' } 
 export async function changeRoll(viewer: Viewer, number: number, input: { lot: string; price: string }): Promise<ChangeRollResult> {
   assertKeepsStock(viewer);
   const costs = seesCosts(viewer.role);
-  const lot = lotOf(input.lot);
+  const lot = readLot(input.lot);
   const price = costs && input.price.trim() ? parsePrice(input.price) : null;
   const problems: Problems<'lot' | 'price'> = { ...(lot && lot.length > LOT_MAX ? { lot: 'tooLong' as const } : {}), ...(costs && input.price.trim() && price === null ? { price: 'invalid' as const } : {}) };
   if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };

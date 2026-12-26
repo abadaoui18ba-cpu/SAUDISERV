@@ -2,6 +2,7 @@ import 'server-only';
 import type { ModulePort } from '../registry';
 import { cutterDone, noteCut } from './cuts';
 import { attention } from './desk';
+import { goods, priceRolls, putBack, rollsNow, takeIn, takeOut } from './goods';
 import { clothOf, clothOffers, forget, keptAbout, readCloth } from './order-cloth';
 
 /** What the stock offers the rest of Khayt. */
@@ -14,4 +15,10 @@ export const port: ModulePort = {
   keptAbout,
   forget,
   cutterDone,
+  goods,
+  takeIn,
+  takeOut,
+  putBack,
+  rollsNow,
+  priceRolls,
 };

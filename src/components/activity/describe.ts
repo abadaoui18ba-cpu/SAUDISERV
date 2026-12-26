@@ -3,7 +3,7 @@ import { riyadhDay } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
 import { MEASURES } from '@/domain/measurements';
 import { isModule } from '@/domain/modules';
-import { orderNumber } from '@/domain/order';
+import { orderNumber, purchaseNumber } from '@/domain/order';
 import { isolate, localName } from '@/i18n/text';
 
 export type Values = Record<string, string | number>;
@@ -460,6 +460,75 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       const takes = (o: Json) => (num(o.cm) === null ? '—' : f.metres(num(o.cm) ?? 0));
       const steps = (o: Json) => (Array.isArray(o.steps) ? o.steps.length : 0);
       return done(t('entries.stock.needChanged', { garment: garment ? isolate(local(garment)) : '—' }), '/stock/needs', [change(takes(before), takes(after)), ...(steps(after) || steps(before) ? [t('stock.steps', { count: steps(after) })] : [])]);
+    }
+    /* ---------- purchasing ---------- */
+    case 'buy.supplier_added':
+    case 'buy.supplier_changed': {
+      const known = id ? names.modules[id] : undefined;
+      const supplier = known ? isolate(local(known)) : t('buy.someone');
+      const href = id ? `/purchasing/suppliers/${id}` : null;
+      if (entry.action === 'buy.supplier_added') return done(t('entries.buy.supplierAdded', { supplier }), href);
+      const label: Record<string, string> = { nameAr: 'name', nameEn: 'name', person: 'contact', mobile: 'contact', place: 'place', sells: 'sells', vatNumber: 'vatNumber', iban: 'iban', creditDays: 'creditDays', language: 'language', notes: 'notes', active: 'active' };
+      return done(t('entries.buy.supplierChanged', { supplier }), href, changed([...new Set(strs(after.changed).flatMap((k) => label[k] ?? []))].map((k) => t(`fields.buy.${k}`))));
+    }
+    case 'buy.order_made':
+    case 'buy.order_changed':
+    case 'buy.order_sent':
+    case 'buy.order_expected':
+    case 'buy.order_ended':
+    case 'buy.order_cancelled':
+    case 'buy.order_reopened':
+    case 'buy.order_priced':
+    case 'buy.goods_in':
+    case 'buy.goods_undone':
+    case 'buy.goods_back':
+    case 'buy.goods_kept': {
+      const number = num(after.number);
+      const known = names.modules[str(after.supplierId) ?? ''];
+      const what = { order: number === null ? '—' : isolate(purchaseNumber(number)), supplier: known ? isolate(local(known)) : t('buy.someone') };
+      const href = number === null ? null : `/purchasing/orders/${number}`;
+      const say = (key: string, details: string[] = [], more: Values = {}) => done(t(`entries.buy.${key}`, { ...what, ...more }), href, details);
+      const total = num(after.total);
+      switch (entry.action) {
+        case 'buy.order_made': return say('orderMade', total ? [t('buy.amount', { amount: f.money(total) })] : []);
+        case 'buy.order_changed': return say('orderChanged', total ? [t('buy.amount', { amount: f.money(total) })] : []);
+        case 'buy.order_sent': return say('orderSent');
+        case 'buy.order_expected': return say('orderExpected', [change(f.day(str(after.from) ?? ''), f.day(str(after.to) ?? ''))]);
+        case 'buy.order_ended': return say('orderEnded');
+        case 'buy.order_cancelled': return say('orderCancelled');
+        case 'buy.order_reopened': return say('orderReopened');
+        case 'buy.order_priced': return say('orderPriced', [t('buy.total', { change: change(f.money(num(before.total) ?? 0), f.money(total ?? 0)) })]);
+        case 'buy.goods_undone': return say('goodsUndone');
+        case 'buy.goods_kept': return say('goodsKept');
+        case 'buy.goods_in': return say('goodsIn', num(after.rolls) ? [t('buy.rolls', { count: num(after.rolls) ?? 0, metres: isolate(f.metres(num(after.cm) ?? 0)) })] : []);
+        default: {
+          const off = num(after.amount);
+          return say('goodsBack', [t('details.reason', { reason: t('buy.reasons', { reason: str(after.reason) ?? 'other' }) }), ...(off ? [t('buy.off', { amount: f.money(off) })] : [])], {
+            way: str(after.way) ?? 'back', goods: isolate(local(shopName(after) ?? { nameAr: '—', nameEn: null })),
+          });
+        }
+      }
+    }
+    case 'buy.bill_added':
+    case 'buy.bill_changed':
+    case 'buy.bill_removed':
+    case 'buy.paid':
+    case 'buy.paid_back':
+    case 'buy.payment_undone': {
+      const supplierId = str(after.supplierId);
+      const known = names.modules[supplierId ?? ''];
+      const what = { supplier: known ? isolate(local(known)) : t('buy.someone'), number: str(after.number) === null ? '' : isolate(str(after.number) ?? ''), kind: str(after.kind) ?? 'invoice', amount: f.money(Math.abs(num(after.total) ?? num(after.amount) ?? 0)) };
+      const page = supplierId ? `/purchasing/suppliers/${supplierId}` : null;
+      // One without a number leaves no gap where it would be.
+      const bill = (key: string) => t(`entries.buy.${key}`, what).replace(/ {2,}/g, ' ');
+      if (entry.action === 'buy.bill_added') return done(bill('billAdded'), id ? `/purchasing/invoices/${id}` : page);
+      if (entry.action === 'buy.bill_changed') return done(bill('billChanged'), id ? `/purchasing/invoices/${id}` : page, [t('buy.amount', { amount: what.amount })]);
+      if (entry.action === 'buy.bill_removed') return done(bill('billRemoved'), page, [t('buy.amount', { amount: what.amount })]);
+      const method = str(after.method);
+      const paid = { ...what, method: method ? t(`methods.${method}`) : '' };
+      if (entry.action === 'buy.paid') return done(t('entries.buy.paid', paid), page);
+      if (entry.action === 'buy.paid_back') return done(t('entries.buy.paidBack', paid), page);
+      return done(t('entries.buy.paymentUndone', paid), page);
     }
     case 'branch.created':
     case 'branch.updated': {

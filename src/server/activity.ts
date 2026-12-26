@@ -1,6 +1,7 @@
 import 'server-only';
 import { ACTIVITY_PAGE, groupPrefixes, type ActivityEntry, type ActivityGroup, type ActivityNames } from '@/domain/activity';
 import { isUuid } from './ids';
+import { namesOf } from './modules/gate';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
@@ -62,6 +63,7 @@ async function names(tx: TenantDb, entries: ActivityEntry[]): Promise<ActivityNa
   const garmentIds = idsOf(of('garment_type'));
   const addOnIds = idsOf(of('add_on'));
   const offerIds = idsOf(of('message_template'));
+  const supplierIds = idsOf([...of('buy_supplier'), ...fromAfter('supplierId')]);
 
   const nameSelect = { id: true, nameAr: true, nameEn: true } as const;
   const byId = <T extends { id: string }, V>(rows: T[], value: (row: T) => V) => Object.fromEntries(rows.map((r) => [r.id, value(r)]));
@@ -90,5 +92,6 @@ async function names(tx: TenantDb, entries: ActivityEntry[]): Promise<ActivityNa
     garments: byId(garments, shopName),
     addOns: byId(addOns, shopName),
     offers: byId(offers, shopName),
+    modules: Object.fromEntries(await namesOf(tx, supplierIds)),
   };
 }

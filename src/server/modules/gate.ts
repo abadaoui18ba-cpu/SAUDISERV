@@ -87,6 +87,13 @@ export async function forgetCustomer(tx: TenantDb, itemIds: readonly string[], p
   for (const m of MODULES) await ports[m]?.forget?.(tx, itemIds);
 }
 
+/** The names of the modules' rows that the activity log points at, by their ids. What was done stays in the log when a module is switched off, and so do its names. */
+export async function namesOf(tx: TenantDb, ids: readonly string[], ports: Ports = PORTS): Promise<Map<string, { nameAr: string; nameEn: string | null }>> {
+  const all = new Map<string, { nameAr: string; nameEn: string | null }>();
+  if (ids.length) for (const m of MODULES) for (const [id, name] of (await ports[m]?.namesOf?.(tx, ids)) ?? []) all.set(id, name);
+  return all;
+}
+
 /** The modules that work in the shop and whose pages this person opens: the menu's, asked once a page. */
 export const openModules = cache(async (viewer: Viewer): Promise<ModuleName[]> => {
   const theirs = MODULES.filter((m) => opensModule(viewer.role, m) && builtPort(m));

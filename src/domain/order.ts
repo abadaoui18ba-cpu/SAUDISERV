@@ -19,6 +19,11 @@ export function orderNumber(n: number): string {
   return `A-${n}`;
 }
 
+/** A purchase order's number, as the shop and the supplier say it: PO-12. */
+export function purchaseNumber(n: number): string {
+  return `PO-${n}`;
+}
+
 /** A new shop's first order is A-1001. */
 export const FIRST_ORDER_NUMBER = 1001;
 

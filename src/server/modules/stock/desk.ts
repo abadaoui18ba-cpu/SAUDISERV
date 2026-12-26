@@ -4,7 +4,7 @@ import { riyadhDay, riyadhMoment } from '@/domain/calendar';
 import type { ModuleAlert } from '../registry';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
-import { assertModule } from '../gate';
+import { assertModule, portOf } from '../gate';
 import { assertChoosesCloth } from './access';
 import { waitingOrder, type WaitingOrder } from './cloths';
 import { cutsOf } from './cuts';
@@ -73,14 +73,15 @@ async function cutSince(tx: TenantDb, from: Date): Promise<{ piece: Piece; cloth
     .map((c) => c.cut);
 }
 
-/** What the owner should look at. */
-export async function attention(tx: TenantDb): Promise<ModuleAlert[]> {
+/** What the owner should look at. What runs low is purchasing's to say while it works: it knows what is on its way. */
+export async function attention(tx: TenantDb, now: Date): Promise<ModuleAlert[]> {
   const shelf = await loadShelf(tx);
   const alerts: ModuleAlert[] = [];
   const add = (key: ModuleAlert['key'], count: number, href: string) => { if (count) alerts.push({ key, count, href }); };
   if (!shelf.cloths.some((c) => c.active) || !shelf.needs.size) return [{ key: 'stockStart', count: 1, href: '/stock' }];
   add('stockShort', [...shelf.plans.values()].filter((p) => p.missing).length, '/stock?tab=cut');
   add('stockSay', asks(shelf).length + (await unsaidCuts(tx)).length, '/stock?tab=cut');
+  if (await portOf(tx, 'buy', now)) return alerts;
   const lowCloths = shelf.cloths.filter((c) => c.active && (c.standing.state === 'low' || (c.standing.state === 'none' && c.minCm !== null))).length;
   const lowSupplies = (await loadSupplies(tx)).filter(supplyShort).length;
   add('stockLow', lowCloths + lowSupplies, lowCloths ? '/stock' : '/stock?tab=supplies');

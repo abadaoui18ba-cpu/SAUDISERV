@@ -16,7 +16,7 @@ describe('activity groups', () => {
 
   it('filters a group by the beginnings of its actions, and All by none', () => {
     expect(groupPrefixes('all')).toEqual([]);
-    expect(groupPrefixes('money')).toEqual(['payment.', 'invoice.', 'cash.', 'einv.']);
+    expect(groupPrefixes('money')).toEqual(['payment.', 'invoice.', 'cash.', 'einv.', 'buy.']);
     // "price." never catches "prices.": the dot is part of the beginning.
     expect(groupPrefixes('prices')).toEqual(['price.']);
   });

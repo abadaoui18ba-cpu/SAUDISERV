@@ -62,6 +62,7 @@ export function moduleState(built: boolean, inPlan: boolean, on: boolean): Modul
 export const MODULE_HOME: Partial<Record<ModuleName, { href: string; roles: readonly Role[] }>> = {
   einv: { href: '/e-invoicing', roles: ['owner'] },
   stock: { href: '/stock', roles: ['owner', 'reception', 'cutter'] },
+  buy: { href: '/purchasing', roles: ['owner', 'cutter'] },
 };
 
 export function opensModule(role: Role, module: ModuleName): boolean {
@@ -77,9 +78,13 @@ export function opensModule(role: Role, module: ModuleName): boolean {
  *   again after rework isn't said twice
  * - payment.recorded: the payment (a refund or a correction is one too, with its negative amount)
  * - invoice.issued: the tax invoice or the credit note
- * - stock.adjusted: the stock's movement by which a count set a roll right, or a roll was written off
+ * - stock.adjusted: the stock's movement by which a count set a roll right, or a roll was written off; not
+ *   one that goes back with its purchase order, whose credit note says what it was worth
+ * - bill.recorded: a supplier's invoice, its credit note, or what the shop owed it before Khayt: recorded,
+ *   changed or taken out; the row says how it is now
+ * - supplier.paid: what a supplier was paid, or gave back (one taken back is an opposite payment)
  */
-export const EVENT_KINDS = ['order.taken', 'order.cancelled', 'order.handed_over', 'piece.stage_done', 'payment.recorded', 'invoice.issued', 'stock.adjusted'] as const;
+export const EVENT_KINDS = ['order.taken', 'order.cancelled', 'order.handed_over', 'piece.stage_done', 'payment.recorded', 'invoice.issued', 'stock.adjusted', 'bill.recorded', 'supplier.paid'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 export function isEventKind(value: unknown): value is EventKind {
@@ -97,7 +102,7 @@ export const TAKES: Record<ModuleName, { kinds: readonly EventKind[]; waits: boo
   einv: { kinds: ['invoice.issued'], waits: true },
   stock: { kinds: ['piece.stage_done'], waits: false },
   buy: { kinds: [], waits: false },
-  books: { kinds: ['payment.recorded', 'stock.adjusted'], waits: true },
+  books: { kinds: ['payment.recorded', 'stock.adjusted', 'bill.recorded', 'supplier.paid'], waits: true },
   team: { kinds: ['piece.stage_done'], waits: false },
   reach: { kinds: [], waits: false },
 };

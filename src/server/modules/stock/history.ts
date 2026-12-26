@@ -184,9 +184,9 @@ export async function stockLog(viewer: Viewer, of: 'cloth' | 'supplies', before:
     } else {
       const rows = await tx.stockSupplyMove.findMany({
         where: after(known && (await tx.stockSupplyMove.findUnique(known))), orderBy: order, take: LOG_PAGE + 1,
-        select: { id: true, at: true, kind: true, quantity: true, supply: { select: { nameAr: true, nameEn: true, unit: true } }, item: OF_ORDER, staff: PERSON },
+        select: { id: true, at: true, kind: true, quantity: true, reason: true, supply: { select: { nameAr: true, nameEn: true, unit: true } }, item: OF_ORDER, staff: PERSON },
       });
-      entries = rows.map((m) => ({ id: m.id, at: m.at, kind: m.kind, amount: m.quantity, unit: m.supply.unit, nameAr: m.supply.nameAr, nameEn: m.supply.nameEn, roll: null, reason: null, ...who(m) }));
+      entries = rows.map((m) => ({ id: m.id, at: m.at, kind: m.kind, amount: m.quantity, unit: m.supply.unit, nameAr: m.supply.nameAr, nameEn: m.supply.nameEn, roll: null, reason: m.reason, ...who(m) }));
     }
     const page = entries.slice(0, LOG_PAGE);
     return { entries: page, more: entries.length > LOG_PAGE ? (page.at(-1)?.id ?? null) : null };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isShort, recordOf, usualDays, type PastOrder } from './record';
+import { isShort, priceRise, priceSteps, recordOf, usualDays, type PastOrder } from './record';
 
 const TODAY = '2026-12-20';
 const order = (more: Partial<PastOrder> = {}): PastOrder => ({ sentOn: '2026-12-01', askedOn: '2026-12-04', cameOn: '2026-12-04', rolls: 3, shortRolls: 0, flaws: 0, ...more });
@@ -29,5 +29,21 @@ describe('a supplier’s record', () => {
 
   it('gives a new order the days its supplier usually takes', () => {
     expect([usualDays({ days: null }), usualDays({ days: 0 }), usualDays({ days: 3.2 })]).toEqual([null, 1, 4]);
+  });
+});
+
+describe('what a thing costs over time', () => {
+  it('says each price once, the latest first, and how far it moved', () => {
+    const steps = priceSteps([{ on: '2026-12-01', price: 48_150 }, { on: '2026-06-01', price: 45_200 }, { on: '2026-09-01', price: 46_500 }, { on: '2026-07-01', price: 45_200 }]);
+    expect(steps).toEqual([{ price: 48_150, since: '2026-12-01' }, { price: 46_500, since: '2026-09-01' }, { price: 45_200, since: '2026-06-01' }]);
+    expect(priceRise(steps)).toBe(7);
+  });
+
+  it('says nothing of one that never moved, and counts a fall', () => {
+    expect(priceRise(priceSteps([{ on: '2026-06-01', price: 100 }, { on: '2026-07-01', price: 100 }]))).toBe(0);
+    expect(priceRise(priceSteps([{ on: '2026-06-01', price: 200 }, { on: '2026-07-01', price: 150 }]))).toBe(-25);
+    expect(priceRise([])).toBe(0);
+    // One that cost nothing at first: nothing to compare with.
+    expect(priceRise(priceSteps([{ on: '2026-06-01', price: 0 }, { on: '2026-07-01', price: 150 }]))).toBe(0);
   });
 });

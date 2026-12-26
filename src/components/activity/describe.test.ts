@@ -55,6 +55,7 @@ const IDS = {
   set: id(100),
   tenant: id(110),
   cloth: id(120),
+  supplier: id(130),
 };
 
 const NAMES: ActivityNames = {
@@ -71,6 +72,7 @@ const NAMES: ActivityNames = {
   garments: { [IDS.bisht]: { nameAr: 'بشت', nameEn: 'Bisht' } },
   addOns: { [IDS.addOn]: { nameAr: 'تطريز الاسم', nameEn: 'Name embroidery' } },
   offers: { [IDS.offer]: { nameAr: 'عرض رمضان', nameEn: 'Ramadan offer' } },
+  modules: { [IDS.supplier]: { nameAr: 'نجد للأقمشة', nameEn: 'Najd Weave' } },
 };
 
 function entry(action: string, entity: string, entityId: string | null, after?: unknown, before?: unknown, actorId: string | null = IDS.owner): ActivityEntry {
@@ -79,6 +81,7 @@ function entry(action: string, entity: string, entityId: string | null, after?: 
 
 const staffRow = { nameAr: 'ليلى', nameEn: 'Layla', mobile: '+966500000002', role: 'reception', branchId: IDS.branch, dailyCapacity: null, active: true };
 const clothNames = { nameAr: 'توراي أبيض', nameEn: 'Toray white' };
+const purchase = { number: 12, supplierId: IDS.supplier };
 const orderRules = { depositPercent: 50, rushPercent: 30, rushDaysPercent: 50, queuePercent: 100, workDays: [6, 0, 1, 2, 3, 4] };
 
 /** An entry for each action, shaped as the services write it. */
@@ -187,6 +190,26 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'stock.supply_changed': entry('stock.supply_changed', 'stock_supply', id(122), { nameAr: 'طقاطق', nameEn: 'Snaps', changed: ['perThobe', 'min', 'active'] }),
   'stock.supplies_counted': entry('stock.supplies_counted', 'tenant', IDS.tenant, { supplies: 6, changed: 2 }),
   'stock.need_changed': entry('stock.need_changed', 'garment_type', IDS.bisht, { nameAr: 'بشت', cm: 320, steps: [{ upToMm: 1400, cm: 300 }] }, { cm: null, steps: [] }),
+  'buy.supplier_added': entry('buy.supplier_added', 'buy_supplier', IDS.supplier, { opening: 0 }),
+  'buy.supplier_changed': entry('buy.supplier_changed', 'buy_supplier', IDS.supplier, { changed: ['nameEn', 'person', 'mobile', 'iban', 'creditDays', 'active'] }),
+  'buy.order_made': entry('buy.order_made', 'buy_order', id(131), { ...purchase, total: 166_118 }),
+  'buy.order_changed': entry('buy.order_changed', 'buy_order', id(131), { ...purchase, total: 332_236 }),
+  'buy.order_sent': entry('buy.order_sent', 'buy_order', id(131), purchase),
+  'buy.order_expected': entry('buy.order_expected', 'buy_order', id(131), { ...purchase, from: '2026-12-20', to: '2026-12-24' }),
+  'buy.order_ended': entry('buy.order_ended', 'buy_order', id(131), purchase),
+  'buy.order_cancelled': entry('buy.order_cancelled', 'buy_order', id(131), purchase),
+  'buy.order_reopened': entry('buy.order_reopened', 'buy_order', id(131), purchase),
+  'buy.order_priced': entry('buy.order_priced', 'buy_order', id(131), { ...purchase, total: 170_000 }, { total: 166_118 }),
+  'buy.goods_in': entry('buy.goods_in', 'buy_order', id(131), { ...purchase, rolls: 3, cm: 6_750 }),
+  'buy.goods_undone': entry('buy.goods_undone', 'buy_order', id(131), { ...purchase, rolls: 3 }),
+  'buy.goods_back': entry('buy.goods_back', 'buy_order', id(131), { ...purchase, ...clothNames, way: 'less', reason: 'flaw', count: 1, amount: 5_000 }),
+  'buy.goods_kept': entry('buy.goods_kept', 'buy_order', id(131), { ...purchase, way: 'back', roll: 12 }),
+  'buy.bill_added': entry('buy.bill_added', 'buy_bill', id(132), { supplierId: IDS.supplier, kind: 'invoice', number: 'NW-88417', total: 166_118 }),
+  'buy.bill_changed': entry('buy.bill_changed', 'buy_bill', id(132), { supplierId: IDS.supplier, kind: 'credit', number: 'CN-7', total: 46_000 }),
+  'buy.bill_removed': entry('buy.bill_removed', 'buy_bill', id(132), { supplierId: IDS.supplier, kind: 'opening', number: null, total: 300_000 }),
+  'buy.paid': entry('buy.paid', 'buy_payment', id(133), { supplierId: IDS.supplier, amount: 100_000, method: 'cash', branchId: IDS.branch }),
+  'buy.paid_back': entry('buy.paid_back', 'buy_payment', id(133), { supplierId: IDS.supplier, amount: 46_000, method: 'bank_transfer', branchId: null }),
+  'buy.payment_undone': entry('buy.payment_undone', 'buy_payment', id(133), { supplierId: IDS.supplier, amount: 100_000, method: 'cash', branchId: IDS.branch }),
   'branch.created': entry('branch.created', 'branch', IDS.branch, { nameAr: 'العليا', nameEn: 'Olaya', kind: 'showroom', phone: null, address: null, active: true }),
   'branch.updated': entry(
     'branch.updated',
@@ -306,6 +329,25 @@ describe('the stock', () => {
     expect(en('stock.roll_changed').details).toEqual(['dye lot: — → JP-2620', 'Price: SAR 500 → SAR 520']);
     expect(en('stock.written_off').details).toEqual(['Reason: an offcut too short to use']);
     expect(en('stock.cloth_changed').details).toEqual(['Changed: name, the studio’s cloth and minimum']);
+  });
+});
+
+describe('purchasing', () => {
+  it('says which order and whose, by the names there are now, and opens it', () => {
+    expect(en('buy.order_made')).toMatchObject({ title: 'Purchase order PO-12 made for Najd Weave', details: ['Total: SAR 1,661.18'], href: '/purchasing/orders/12' });
+    expect(en('buy.order_sent', { ...NAMES, modules: {} }).title).toBe('Purchase order PO-12 sent to a supplier');
+    expect(en('buy.order_expected').details).toEqual(['Sun 20 Dec → Thu 24 Dec']);
+    expect(en('buy.goods_in')).toMatchObject({ title: 'Goods of purchase order PO-12 received', details: ['3 rolls: 67.5 m'] });
+    expect(en('buy.goods_back')).toMatchObject({ title: 'Toray white from Najd Weave kept for less, purchase order PO-12', details: ['Reason: a flaw in the weave', 'Taken off: SAR 50'] });
+    expect(ar('buy.goods_back').title).toBe('خصم على توراي أبيض من نجد للأقمشة، أمر الشراء PO-12');
+  });
+
+  it('says what was recorded and paid, and names what changed of a supplier without saying it', () => {
+    expect(en('buy.bill_added')).toMatchObject({ title: 'Invoice NW-88417 from Najd Weave: SAR 1,661.18', href: `/purchasing/invoices/${id(132)}` });
+    expect(en('buy.bill_removed')).toMatchObject({ title: 'What was owed to Najd Weave from before Khayt taken out', href: `/purchasing/suppliers/${IDS.supplier}` });
+    expect(plain(describeEntry(entry('buy.bill_added', 'buy_bill', id(132), { supplierId: IDS.supplier, kind: 'invoice', number: null, total: 20_000 }), NAMES, EN).title)).toBe('Invoice from Najd Weave: SAR 200');
+    expect(en('buy.paid').title).toBe('SAR 1,000 paid in cash to Najd Weave');
+    expect(en('buy.supplier_changed').details).toEqual(['Changed: name, contact, account number, credit days and whether it is in use']);
   });
 });
 

@@ -2047,7 +2047,7 @@ model StockMove {
   cm       Int
   /// The order's piece it was cut for
   itemId   String?   @map("item_id") @db.Uuid
-  /// Why it was written off: "offcut", "damaged", "returned", "mistake"
+  /// Why it was written off: "offcut", "damaged", "returned", "mistake". One "returned" with more than nothing didn't go back after all
   reason   String?
   /// Who did it
   staffId  String?   @map("staff_id") @db.Uuid
@@ -2266,33 +2266,38 @@ model BuyReceipt {
 
 /// What came of a line, a row for each roll, and what went back of what a delivery brought (decision
 /// 434): "in"; "back" for its value; "swap" for another one, which is then on its way; "less", kept at
-/// a lower price; "mistake", typed by mistake. Append-only.
+/// a lower price. Append-only: one recorded by mistake is taken back by an opposite row.
 model BuyMove {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
-  lineId    String   @map("line_id") @db.Uuid
-  receiptId String   @map("receipt_id") @db.Uuid
-  kind      String
-  /// Of the line's unit: more than nothing in, less than nothing when it went
-  count     Int
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  lineId     String   @map("line_id") @db.Uuid
+  receiptId  String   @map("receipt_id") @db.Uuid
+  kind       String
+  /// Of the line's unit: more than nothing in, less than nothing when it went; the other way for a row that takes another back
+  count      Int
   /// What each of them held, or what was left of the roll that went back: as `buy_lines.content`
-  content   Int?
+  content    Int?
   /// The number the stock gave the roll, and its dye lot
-  roll      Int?
-  lot       String?
+  roll       Int?
+  lot        String?
   /// Why it went back, or is kept for less: "colour", "flaw", "short", "other"
-  reason    String?
+  reason     String?
   /// For "less": the reduction agreed, with VAT
-  amount    Int?
-  staffId   String?  @map("staff_id") @db.Uuid
-  at        DateTime @default(now()) @db.Timestamptz(3)
+  amount     Int?
+  /// The row it takes back
+  correctsId String?  @map("corrects_id") @db.Uuid
+  staffId    String?  @map("staff_id") @db.Uuid
+  at         DateTime @default(now()) @db.Timestamptz(3)
 
-  tenant  Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  line    BuyLine    @relation(fields: [tenantId, lineId], references: [tenantId, id], onDelete: NoAction)
-  receipt BuyReceipt @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: NoAction)
-  staff   Staff?     @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  line        BuyLine    @relation(fields: [tenantId, lineId], references: [tenantId, id], onDelete: NoAction)
+  receipt     BuyReceipt @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: NoAction)
+  staff       Staff?     @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  corrects    BuyMove?   @relation("BuyMoveCorrection", fields: [tenantId, correctsId], references: [tenantId, id], onDelete: NoAction)
+  correctedBy BuyMove?   @relation("BuyMoveCorrection")
 
   @@unique([tenantId, id])
+  @@unique([tenantId, correctsId])
   @@index([tenantId, lineId])
   @@index([tenantId, receiptId])
   @@index([tenantId, roll])

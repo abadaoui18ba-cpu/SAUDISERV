@@ -2817,6 +2817,26 @@
           "title": "{count, plural, one {# order is missing its cloth} other {# orders are missing their cloth}}",
           "body": "Say which cloth it is from, or which roll it was cut from, so the stock stays right.",
           "action": "Say it"
+        },
+        "buyLate": {
+          "title": "{count, plural, one {# purchase order is late} other {# purchase orders are late}}",
+          "body": "Ask the supplier for a new day, or record the goods if they came.",
+          "action": "See them"
+        },
+        "buyDue": {
+          "title": "{count, plural, one {# supplier invoice is due} other {# supplier invoices are due}}",
+          "body": "Late, or due within 3 days.",
+          "action": "See them"
+        },
+        "buyBill": {
+          "title": "{count, plural, one {# delivery has no invoice yet} other {# deliveries have no invoice yet}}",
+          "body": "Record the supplier’s invoice, to know what you owe and the VAT you paid.",
+          "action": "Record it"
+        },
+        "buyNeed": {
+          "title": "{count, plural, one {# item needs ordering} other {# items need ordering}}",
+          "body": "Running low, and what is on the way isn’t enough.",
+          "action": "See them"
         }
       }
     },
@@ -3046,6 +3066,28 @@
         "supplyChanged": "Supply {supply} changed",
         "suppliesCounted": "{count, plural, one {# supply} other {# supplies}} counted",
         "needChanged": "The cloth that {garment} takes changed"
+      },
+      "buy": {
+        "supplierAdded": "New supplier: {supplier}",
+        "supplierChanged": "Supplier {supplier} changed",
+        "orderMade": "Purchase order {order} made for {supplier}",
+        "orderChanged": "Purchase order {order} changed",
+        "orderSent": "Purchase order {order} sent to {supplier}",
+        "orderExpected": "A new arrival day for purchase order {order}",
+        "orderEnded": "Purchase order {order} ended: the rest won’t come",
+        "orderCancelled": "Purchase order {order} cancelled",
+        "orderReopened": "Purchase order {order} opened again",
+        "orderPriced": "The prices of purchase order {order} changed",
+        "goodsIn": "Goods of purchase order {order} received",
+        "goodsUndone": "A delivery of purchase order {order} taken back: it was recorded by mistake",
+        "goodsBack": "{way, select, swap {{goods} sent back to {supplier} for others, purchase order {order}} less {{goods} from {supplier} kept for less, purchase order {order}} other {{goods} sent back to {supplier}, purchase order {order}}}",
+        "goodsKept": "What was recorded as sent back of purchase order {order} put right",
+        "billAdded": "{kind, select, credit {Credit note {number} from {supplier}: {amount}} opening {Owed to {supplier} from before Khayt: {amount}} other {Invoice {number} from {supplier}: {amount}}}",
+        "billChanged": "{kind, select, credit {Credit note {number} from {supplier} changed} opening {What was owed to {supplier} from before Khayt changed} other {Invoice {number} from {supplier} changed}}",
+        "billRemoved": "{kind, select, credit {Credit note {number} from {supplier} taken out} opening {What was owed to {supplier} from before Khayt taken out} other {Invoice {number} from {supplier} taken out}}",
+        "paid": "{amount} paid {method} to {supplier}",
+        "paidBack": "{supplier} gave back {amount} {method}",
+        "paymentUndone": "A payment of {amount} to {supplier} taken back: it was recorded by mistake"
       }
     },
     "details": {
@@ -3128,6 +3170,18 @@
         "perThobe": "what a thobe takes",
         "active": "whether it is in use",
         "lot": "dye lot"
+      },
+      "buy": {
+        "name": "name",
+        "contact": "contact",
+        "place": "place",
+        "sells": "what they sell",
+        "vatNumber": "VAT number",
+        "iban": "account number",
+        "creditDays": "credit days",
+        "language": "language of messages",
+        "notes": "notes",
+        "active": "whether it is in use"
       }
     },
     "sections": {
@@ -3158,6 +3212,14 @@
       "same": "No difference",
       "differed": "{count, plural, =0 {No difference} one {# of them differed} other {# of them differed}}",
       "steps": "{count, plural, =0 {No shorter lengths} one {With # shorter length} other {With # shorter lengths}}"
+    },
+    "buy": {
+      "reasons": "{reason, select, colour {another shade than its lot} flaw {a flaw in the weave} short {shorter than ordered} other {something else}}",
+      "rolls": "{count, plural, one {# roll} other {# rolls}}: {metres}",
+      "total": "Total: {change}",
+      "amount": "Total: {amount}",
+      "off": "Taken off: {amount}",
+      "someone": "a supplier"
     }
   },
   "privacy": {
@@ -4786,7 +4848,7 @@
     "about": {
       "einv": "Connects the shop’s invoices to ZATCA (the integration phase). In every plan.",
       "stock": "Fabrics and materials, and what is used of them.",
-      "buy": "Purchases and suppliers.",
+      "buy": "Purchase orders and suppliers: from ordering cloth to receiving it, then the supplier’s invoice and what you owe.",
       "books": "The shop’s accounts.",
       "team": "People and their pay.",
       "reach": "Customers and marketing."

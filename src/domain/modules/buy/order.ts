@@ -7,11 +7,6 @@ import type { SupplyUnit } from '../../amounts';
 import type { Day } from '../../calendar';
 import { toLatinDigits } from '../../phone';
 
-/** PO-12, as the shop and the supplier say it. */
-export function purchaseNumber(n: number): string {
-  return `PO-${n}`;
-}
-
 /** A cloth or a supply of the stock's lists, or anything else a shop buys. */
 export const LINE_KINDS = ['cloth', 'supply', 'other'] as const;
 export type LineKind = (typeof LINE_KINDS)[number];
@@ -102,8 +97,8 @@ export function isLate(state: PurchaseState, expectedOn: Day, today: Day): boole
 
 /* ------------------------------------------------------------------ What came, and what went back */
 
-/** Came in; went back for its value, or for another one; is kept for less; was typed by mistake. */
-export const GOODS_KINDS = ['in', 'back', 'swap', 'less', 'mistake'] as const;
+/** Came in; went back for its value, or for another one; is kept for less. */
+export const GOODS_KINDS = ['in', 'back', 'swap', 'less'] as const;
 export type GoodsKind = (typeof GOODS_KINDS)[number];
 
 /** Why goods go back, or are kept for less. */
@@ -122,7 +117,13 @@ export function isReturnWay(value: unknown): value is ReturnWay {
   return typeof value === 'string' && (RETURN_WAYS as readonly string[]).includes(value);
 }
 
-/** A row of what came or went (buy_moves). */
+/** The rows that stand: one recorded by mistake is taken back by another, and the two say nothing together. */
+export function standing<M extends { id: string; correctsId: string | null }>(moves: readonly M[]): M[] {
+  const takenBack = new Set(moves.flatMap((m) => m.correctsId ?? []));
+  return moves.filter((m) => m.correctsId === null && !takenBack.has(m.id));
+}
+
+/** A row of what came or went (buy_moves), of those that stand. */
 export interface GoodsMove {
   lineId: string;
   receiptId: string;
@@ -159,12 +160,12 @@ const ofLine = (line: { id: string }, moves: readonly GoodsMove[]): GoodsMove[] 
 
 /** What of a line was still to come when its order ended, or is now. What went back for its value isn't sent again; what is to be replaced is. */
 export function toCome(line: { id: string; count: number }, moves: readonly GoodsMove[]): number {
-  return Math.max(0, line.count - add(ofLine(line, moves), ['in', 'swap', 'mistake']));
+  return Math.max(0, line.count - add(ofLine(line, moves), ['in', 'swap']));
 }
 
 /** What of a line the shop has. */
 export function keptOf(line: { id: string }, moves: readonly GoodsMove[]): number {
-  return add(ofLine(line, moves), ['in', 'back', 'swap', 'mistake']);
+  return add(ofLine(line, moves), ['in', 'back', 'swap']);
 }
 
 /** Everything came. */
@@ -203,7 +204,7 @@ export function valueOf(order: GoodsOrder, receipts: ReadonlySet<string>): Goods
     if (line.price === null && of.length) unpriced = true;
     for (const m of of) {
       less += m.amount ?? 0;
-      if (m.kind === 'in' || m.kind === 'mistake') net += m.count * price;
+      if (m.kind === 'in') net += m.count * price;
       if (m.kind === 'back') gone += Math.round(-m.count * price * wentPart(m, line, of));
     }
     if (order.cutShort) gone += Math.min(toCome(line, order.moves), -add(of, ['swap'])) * price;
@@ -241,7 +242,17 @@ export function shortageOf(line: GoodsLine, moves: readonly GoodsMove[], vatPerc
   return { cm, worth: net === null ? null : net + vatOn(net, vatPercent) };
 }
 
-/** What one of a line costs the shop: the VAT is in it when the shop can't take it off its own. */
-export function costOf(price: number | null, vatPercent: number, takesVatOff: boolean): number | null {
-  return price === null ? null : takesVatOff ? price : price + vatOn(price, vatPercent);
+/**
+ * What one of a line costs the shop: the VAT is in it when the shop can't take it off its own. `less`: what
+ * was agreed off a roll kept for less, with VAT.
+ */
+export function costOf(price: number | null, vatPercent: number, takesVatOff: boolean, less = 0): number | null {
+  if (price === null) return null;
+  return Math.max(0, takesVatOff ? price - Math.round((less * 100) / (100 + vatPercent)) : price + vatOn(price, vatPercent) - less);
+}
+
+/** An amount shared between so many, to the halala: 100 between three is 34, 33 and 33. */
+export function shares(amount: number, among: number): number[] {
+  const each = Math.floor(amount / among);
+  return Array.from({ length: among }, (_, i) => each + (i < amount - each * among ? 1 : 0));
 }
