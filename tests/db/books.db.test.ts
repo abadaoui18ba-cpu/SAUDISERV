@@ -342,7 +342,7 @@ describe('the other sections’ papers', () => {
   it('count a month’s wages in that month, whenever they are paid', async () => {
     const shop = await newShop('B9', { modules: ['team'] });
     const staff = await withTenant(shop.tenantId, (tx) => tx.staff.create({ data: { branchId: shop.branchId, nameAr: 'سالم', role: 'tailor' } }));
-    const file = { idNumber: '2412345678', iban: 'SA0380000000608010167519', joinedOn: '2020-01-01', leftOn: '', pay: 'month', basic: '3000', housing: '1000', other: '', insurance: 'foreign', attends: false, language: 'ar', leaveLeft: '' };
+    const file = { idNumber: '2412345678', iban: 'SA0380000000608010167519', joinedOn: '2020-01-01', leftOn: '', pay: 'month', basic: '3000', housing: '1000', other: '', rate: '', payFrom: '', insurance: 'foreign', attends: false, language: 'ar', leaveLeft: '' };
     expect(await savePerson(shop.owner, staff.id, file, {})).toEqual({ ok: true });
     expect(await giveAdvance(shop.owner, staff.id, { amount: '600', monthly: '200', agreed: false, from: 'bank_transfer', day: lastOf(LAST), askId: null })).toMatchObject({ ok: true });
     // Nobody agreed to this month's: they are worked out by the days gone.
@@ -648,7 +648,7 @@ describe('months that nobody closed', () => {
 describe('wages nobody agreed to, and what is ahead', () => {
   it('stay a cost of their month, and the weeks ahead have what the insurance is owed and the month to come', async () => {
     const shop = await newShop('B18', { modules: ['team'] }), staff = await withTenant(shop.tenantId, (tx) => tx.staff.create({ data: { branchId: shop.branchId, nameAr: 'سالم', role: 'tailor' } }));
-    const file = { idNumber: '2412345678', iban: 'SA0380000000608010167519', joinedOn: '2020-01-01', leftOn: '', pay: 'month', basic: '3000', housing: '1000', other: '', insurance: 'foreign', attends: false, language: 'ar', leaveLeft: '' };
+    const file = { idNumber: '2412345678', iban: 'SA0380000000608010167519', joinedOn: '2020-01-01', leftOn: '', pay: 'month', basic: '3000', housing: '1000', other: '', rate: '', payFrom: '', insurance: 'foreign', attends: false, language: 'ar', leaveLeft: '' };
     expect(await savePerson(shop.owner, staff.id, file, {})).toEqual({ ok: true });
     // People has worked in the shop since the month before last.
     const EARLIER = monthAfter(LAST, -1);

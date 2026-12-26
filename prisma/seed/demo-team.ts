@@ -15,8 +15,7 @@ import type { Prisma } from '../../src/generated/prisma/client';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RIYAL = 100;
 
-/** Days since the shop switched People on, and since its first check-in. */
-const ON_DAYS = 80;
+/** Days since its first check-in, at most: People was switched on as last month began. The wages of the months before, the shop wrote down by hand (demo-books.ts). */
 const MARK_DAYS = 45;
 
 export interface DemoPerson {
@@ -66,8 +65,8 @@ const PLACES: { branch: string; lat: number; lng: number; kind: keyof typeof RAM
 ];
 const FRIDAY = 5;
 
-/** Ashraf's advance, and what each month takes back of it. */
-export const demoAdvance = { key: 'ash', amount: 1_500 * RIYAL, monthly: 250 * RIYAL, daysAgo: 58 };
+/** Ashraf's advance of last month's fourth day, and what each month takes back of it. */
+export const demoAdvance = { key: 'ash', amount: 1_500 * RIYAL, monthly: 250 * RIYAL };
 
 /** An account number that no bank gave: zeros and a digit or two, with the right check digits. */
 function demoIban(n: number): string {
@@ -88,8 +87,8 @@ export async function seedTeam(
     if (!id) throw new Error(`Demo people: nobody called ${key}`);
     return id;
   };
-  const owner = idOf('yus');
-  await tx.tenantModule.create({ data: { tenantId, module: 'team', onAt: at(ON_DAYS) } });
+  const owner = idOf('yus'), month = monthAfter(monthOf(today), -1), on = (day: number) => addDays(firstOf(month), day), onAt = (day: number) => riyadhMoment(on(day), '10:00');
+  await tx.tenantModule.create({ data: { tenantId, module: 'team', onAt: onAt(0) } });
   for (const p of PLACES) {
     const hours = p.kind === 'workshop' ? WORKSHOP : SHOWROOM;
     await tx.teamPlace.create({
@@ -101,12 +100,12 @@ export async function seedTeam(
     await tx.teamFile.create({
       data: {
         tenantId, staffId, idNumber: p.idNumber, iban: demoIban(i + 1), joinedOn: date(ago(p.joinedDaysAgo)), pay: p.pay, basic: p.basic * RIYAL, housing: p.housing * RIYAL, other: 0, insurance: p.insurance, attends: p.attends,
-        language: p.language, leaveHalves: p.leave * 2, leaveOn: date(ago(ON_DAYS)), advanceMonthly: advance, createdAt: at(ON_DAYS),
+        language: p.language, leaveHalves: p.leave * 2, leaveOn: date(on(0)), advanceMonthly: advance, createdAt: onAt(0),
       },
     });
     await tx.teamPaper.createMany({ data: Object.entries(p.papers).map(([kind, days]) => ({ tenantId, staffId, kind, endsOn: date(addDays(today, days)) })) });
     // Nobody can open these links: the owner makes a new one to try a worker's page.
-    if (p.phone !== 'none') await tx.teamPhone.create({ data: { tenantId, staffId, tokenHash: `demo-${tenantId}-${p.key}`, createdAt: at(ON_DAYS - 1), acceptedAt: p.phone === 'used' ? at(ON_DAYS - 2) : null } });
+    if (p.phone !== 'none') await tx.teamPhone.create({ data: { tenantId, staffId, tokenHash: `demo-${tenantId}-${p.key}`, createdAt: onAt(1), acceptedAt: p.phone === 'used' ? onAt(2) : null } });
   }
 
   // Leave: a sick day or two that is over, one who is away now, and a request that waits.
@@ -126,9 +125,9 @@ export async function seedTeam(
 
   // The advance, and last month's pay: agreed to on its last evening, and paid by transfer.
   const given = await tx.teamAdvance.create({
-    data: { tenantId, staffId: idOf(demoAdvance.key), kind: 'given', amount: demoAdvance.amount, method: 'bank_transfer', day: date(ago(demoAdvance.daysAgo)), byId: owner, at: at(demoAdvance.daysAgo) }, select: { amount: true },
+    data: { tenantId, staffId: idOf(demoAdvance.key), kind: 'given', amount: demoAdvance.amount, method: 'bank_transfer', day: date(on(3)), byId: owner, at: onAt(3) }, select: { amount: true },
   });
-  const month = monthAfter(monthOf(today), -1), last = lastOf(month), agreedAt = riyadhMoment(last, '18:00');
+  const last = lastOf(month), agreedAt = riyadhMoment(last, '18:00');
   const lines = demoPeople.map((p) => ({
     p, staffId: idOf(p.key),
     pay: payOf({
@@ -162,7 +161,8 @@ async function seedMarks(
   const today = riyadhDay(new Date(now)), marks: Prisma.TeamMarkCreateManyInput[] = [];
   const months = await tx.hijriMonth.findMany({ where: { month: { in: [9, 10] } }, select: { year: true, month: true, startsOn: true } });
   const ramadan = (day: Day) => months.some((m) => m.month === 9 && m.startsOn.toISOString().slice(0, 10) <= day && (months.find((x) => x.year === m.year && x.month === 10)?.startsOn.toISOString().slice(0, 10) ?? '') > day);
-  for (let day = addDays(today, -MARK_DAYS); day <= today; day = addDays(day, 1)) {
+  const first = firstOf(monthAfter(monthOf(today), -1)), from = addDays(today, -MARK_DAYS);
+  for (let day = from < first ? first : from; day <= today; day = addDays(day, 1)) {
     if (weekdayOf(day) === FRIDAY) continue;
     for (const [i, p] of demoPeople.entries()) {
       // Bilal didn't come on one day, and isn't in yet today.
