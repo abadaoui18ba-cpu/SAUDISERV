@@ -1,6 +1,6 @@
 # The business sections as modules
 
-How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404) and the stock (405 to 426) are built in the app; the other four are not, and each is the owner's decision.
+How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430) and purchasing (431 to 446) are built in the app.
 
 ## The rules
 
@@ -31,7 +31,8 @@ How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`
 | A worker finished a stage | people | nothing: the workshop screen keeps the pieces |
 | Money came in / went out | accounts | kept until it is on |
 | A count set a roll right, or a roll was written off | accounts | kept until it is on |
-| Goods arrived | stock | stock asks for a count later |
+| Goods arrived, or went back | stock | they stay out of it: the stock asks for a count later |
+| A supplier's invoice was recorded, a supplier was paid | accounts | kept until it is on |
 
 An order taken or cancelled tells the stock nothing: what is held follows from the open orders themselves (decision 409), and the cloth is chosen in the order form, through the stock's port.
 
@@ -40,7 +41,7 @@ An order taken or cancelled tells the stock nothing: what is held follows from t
 | Part | Where |
 | --- | --- |
 | The six names, what a plan gives, which events each takes, whose events wait | `src/domain/modules/index.ts` |
-| The modules that are built (e-invoicing, stock), each by its port | `src/server/modules/registry.ts` |
+| The modules that are built, each by its port | `src/server/modules/registry.ts` |
 | Is it on; switching; asking another module | `src/server/modules/gate.ts`: `moduleStates()`, `assertModule()`, `switchModule()`, `portOf()` |
 | The base asking a module inside its own work | `askModule()`: when the module fails, only its own part is undone, and the order is taken or the stage finished all the same |
 | Where a module's pages start, and for whom | `MODULE_HOME` in `src/domain/modules/index.ts`: the menu shows the ones that work |
@@ -53,11 +54,13 @@ An order taken or cancelled tells the stock nothing: what is held follows from t
 | The owner's switches | Setup, Sections: `/settings/sections` |
 | E-invoicing | `src/domain/modules/einv`, `src/server/modules/einv`, `/e-invoicing`; tables `einv_units`, `einv_invoices`, `einv_documents`, `einv_answers` |
 | Stock | `src/domain/modules/stock`, `src/server/modules/stock`, `src/components/modules/stock`, `/stock`; tables `stock_cloths`, `stock_rolls`, `stock_moves`, `stock_items`, `stock_needs`, `stock_supplies`, `stock_supply_moves` |
+| Purchasing | `src/domain/modules/buy`, `src/server/modules/buy`, `src/components/modules/buy`, `/purchasing`; tables `buy_suppliers`, `buy_orders`, `buy_lines`, `buy_receipts`, `buy_moves`, `buy_bills`, `buy_payments` |
+| What the stock and purchasing ask each other | the stock's `goods()`, `takeIn()`, `takeOut()`, `putBack()`, `rollsNow()`, `priceRolls()`; purchasing's `onTheWay()` and `cameWith()` (decisions 434 and 440) |
 | A customer's copy of their data, and their deletion | a port's `keptAbout()` and `forget()`, asked of every section, on or off (decision 426) |
 | Tables | `tenant_modules`, `shop_events`, `event_takes`; `packs.modules`, `tenants.pack_modules` |
-| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none), `tests/db/einv.db.test.ts`, `tests/db/stock.db.test.ts`; `e2e/einv.spec.ts`, `e2e/stock.spec.ts` |
+| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none), `tests/db/einv.db.test.ts`, `tests/db/stock.db.test.ts`, `tests/db/purchasing.db.test.ts`; `e2e/einv.spec.ts`, `e2e/stock.spec.ts`, `e2e/purchasing.spec.ts` |
 
-The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece.stage_done`, `payment.recorded`, `invoice.issued`, and the stock's own `stock.adjusted`. An order was cut is `piece.stage_done` at the stage `cut`; money in and out are both `payment.recorded`, by the sign of the amount; a count and a write-off are both `stock.adjusted`. Goods arriving come with the purchasing.
+The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece.stage_done`, `payment.recorded`, `invoice.issued`, the stock's own `stock.adjusted`, and purchasing's `bill.recorded` and `supplier.paid`. An order was cut is `piece.stage_done` at the stage `cut`; money in and out are both `payment.recorded`, by the sign of the amount; a count and a write-off are both `stock.adjusted`. Goods that arrive are said by nobody: purchasing puts them in the stock itself, through its port, in the same transaction.
 
 ## Adding a module
 
