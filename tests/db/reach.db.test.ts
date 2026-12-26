@@ -10,6 +10,7 @@ import { ROLES, type Role } from '@/domain/roles';
 import { activityLog } from '@/server/activity';
 import { saveDirectGarment } from '@/server/catalog';
 import { deleteCustomer, exportCustomer, getCustomer } from '@/server/customers';
+import { getDashboard } from '@/server/dashboard';
 import { campaignStart, campaignsView, campaignView, stopCampaign, writeCampaign } from '@/server/modules/reach/campaigns';
 import { addOccasion, familyView, occasionFor, setOccasion } from '@/server/modules/reach/occasions';
 import { offerOf, offersView, saveOffer, switchOffer, type OfferInput } from '@/server/modules/reach/offers';
@@ -358,6 +359,9 @@ describe('Eid', () => {
     expect(plan.plan?.capacity).toBe(plan.perDay * (plan.plan?.days ?? 0));
 
     expect((await withTenant(shop.tenantId, (tx) => moduleAlerts(tx))).filter((a) => a.key === 'reachEid')).toEqual([{ key: 'reachEid', count: 48, href: '/marketing' }]);
+    // The dashboard says it once: without its general word about Ramadan, which the front desk still reads.
+    expect((await getDashboard(shop.owner)).ramadan).toBeNull();
+    expect((await getDashboard(shop.reception)).ramadan).not.toBeNull();
     expect(await saveSeason(shop.owner, { lastDay: EID, expected: -1 })).toEqual({ ok: false, reason: 'invalid', problems: { lastDay: 'afterEid', expected: 'invalid' } });
     expect(await saveSeason(shop.owner, { lastDay: addDays(TODAY, -1), expected: null })).toEqual({ ok: false, reason: 'invalid', problems: { lastDay: 'past' } });
     expect(await saveSeason(shop.owner, { lastDay: addDays(EID, -14), expected: 100 })).toEqual({ ok: true });

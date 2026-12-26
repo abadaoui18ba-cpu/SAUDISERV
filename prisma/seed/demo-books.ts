@@ -16,7 +16,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const RIYAL = 100;
 
 /** The whole months behind this one that its accounts have. */
-const MONTHS = 5;
+const MONTHS = 6;
 
 /** What comes every month, on its day; the internet isn't recorded for this month yet. */
 export const demoMonthly: { what: string; kind: ExpenseKind; amount: number; day: number; branch?: string; waits?: boolean }[] = [
@@ -37,8 +37,8 @@ export const demoSpent: { what: string; kind: ExpenseKind; amount: number; daysA
   { what: 'رخصة البلدية', kind: 'gov', amount: 1_800, daysAgo: 104, invoice: false },
 ];
 
-/** Wages of the months before the shop agreed to them in People, riyals: from five months ago to two. */
-const WAGES = [38_400, 41_250, 39_800, 40_600];
+/** Wages of the months before the shop agreed to them in People, riyals: from six months ago to two. */
+const WAGES = [37_900, 38_400, 41_250, 39_800, 40_600];
 /** What the bank held, and the owner takes each month. */
 const BANK = 86_000, TAKES = 32_000;
 
@@ -64,9 +64,11 @@ export async function seedBooks(tx: Prisma.TransactionClient, tenantId: string, 
     await write('move', row.id, day, null, moveLines({ kind, amount: amount * RIYAL, box: { account, drawerId: null } }));
   };
 
-  for (const [account, holds] of [['bank', BANK * RIYAL], ['cash', 0]] as const) {
+  // The bank, set right on the first day: customers had paid into it before.
+  const before = await tx.payment.aggregate({ where: { tenantId, method: { not: 'cash' }, at: { lt: onAt } }, _sum: { amount: true } });
+  for (const [account, known, holds] of [['bank', before._sum.amount ?? 0, BANK * RIYAL], ['cash', 0, 0]] as const) {
     const row = await tx.booksMove.create({ data: { tenantId, kind: 'right', amount: holds, account, why: 'owner', day: date(on), staffId: who.owner, at: onAt }, select: { id: true } });
-    if (holds) await write('move', row.id, on, null, rightLines(account, 0, holds, 'owner'));
+    if (holds) await write('move', row.id, on, null, rightLines(account, known, holds, 'owner'));
   }
   for (const m of demoMonthly) {
     let first: string | null = null;

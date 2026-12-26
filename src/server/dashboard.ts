@@ -20,7 +20,7 @@ import { canDesign, canManageShop, canOpen } from '@/domain/roles';
 import { designsToMeasure, designsWaiting, unanswered, type DesignListItem } from './designs';
 import { owedInvoices, type OwedInvoices } from './invoices';
 import { messagesToSend, shopSendsByHand, type HandMessage } from './messages';
-import { moduleAlerts } from './modules/gate';
+import { moduleAlerts, moduleRunning } from './modules/gate';
 import type { ModuleAlert } from './modules/registry';
 import { fittingsOn, openOrders, showrooms, type BranchOption, type FittingCard, type OrderListItem } from './orders';
 import { upcomingRamadan } from './seasons';
@@ -110,8 +110,10 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
       ? await tx.outboundMessage.count({ where: { status: 'failed', updatedAt: { gte: new Date(now.getTime() - FAILED_MESSAGE_DAYS * 86_400_000) } } })
       : null;
     const modules = canManageShop(viewer.role) ? await moduleAlerts(tx, now) : [];
+    // Marketing plans for Eid itself, and says what is left to decide: the general word about Ramadan would repeat it (decision 473).
+    const planned = canManageShop(viewer.role) && (await moduleRunning(tx, 'reach', now));
     const toSend = (await shopSendsByHand(tx)) ? await messagesToSend(tx, now) : null;
-    return { orders, fittings, branches, designs, sales, vat: await chargesVat(tx), owed, failedMessages, modules, toSend };
+    return { orders, fittings, branches, designs, sales, vat: await chargesVat(tx), owed, failedMessages, modules, planned, toSend };
   });
   return {
     today,
@@ -128,6 +130,6 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
     failedMessages: data.failedMessages,
     modules: data.modules,
     toSend: data.toSend,
-    ramadan: await upcomingRamadan(today),
+    ramadan: data.planned ? null : await upcomingRamadan(today),
   };
 }

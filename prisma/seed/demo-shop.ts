@@ -690,8 +690,8 @@ export const demoOrders: DemoOrder[] = [
   { number: 1048, customer: '9010', profile: 1, branch: 'malqa', garment: 'uniform', quantity: 25, stage: 'new', createdDaysAgo: 0, dueInDays: 12, paid: 0 },
 ];
 
-/** The first day of the demo shop's accounts (demo-books.ts): five whole months before this one. */
-export const demoSince = (today: Day): Day => firstOf(monthAfter(monthOf(today), -5));
+/** The first day of the demo shop's accounts (demo-books.ts): six whole months before this one, as many as their chart shows. */
+export const demoSince = (today: Day): Day => firstOf(monthAfter(monthOf(today), -6));
 
 /**
  * What two companies ordered every week or so since then: uniforms made of their own cloth. It is most of what the
@@ -706,7 +706,7 @@ const companyOrder = (number: number, createdDaysAgo: number, quantity: number, 
   };
 };
 export const demoCompanyOrders = (today: Day): DemoOrder[] => [
-  ...[70, 64, 68, 62, 74, 71, 66, 72, 69, 64, 73, 78, 72, 66, 76, 70, 74, 68, 78, 72, 75, 70, 76, 72, 79, 71].map((quantity, i) => companyOrder(1001 + i, 183 - i * 6, quantity, i === 23 ? 0.6 : undefined)).filter((o) => addDays(today, -o.createdDaysAgo) >= demoSince(today)),
+  ...[66, 72, 61, 69, 65, 70, 64, 68, 62, 74, 71, 66, 72, 69, 64, 73, 78, 72, 66, 76, 70, 74, 68, 78, 72, 75, 70, 76, 72, 79, 71].map((quantity, i) => companyOrder(996 + i, 213 - i * 6, quantity, i === 28 ? 0.6 : undefined)).filter((o) => addDays(today, -o.createdDaysAgo) >= demoSince(today)),
   companyOrder(1028, 24, 72), companyOrder(1030, 19, 64, 0.5), companyOrder(1032, 15, 70), companyOrder(1034, 12, 58),
 ];
 

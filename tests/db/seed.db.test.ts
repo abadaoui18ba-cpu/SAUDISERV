@@ -16,6 +16,11 @@ import { billList } from '@/server/modules/buy/bills';
 import { needList } from '@/server/modules/buy/need';
 import { orderList } from '@/server/modules/buy/orders';
 import { recordPage } from '@/server/modules/buy/record';
+import { campaignsView } from '@/server/modules/reach/campaigns';
+import { familyView } from '@/server/modules/reach/occasions';
+import { offersView } from '@/server/modules/reach/offers';
+import { groupsView, groupView } from '@/server/modules/reach/people';
+import { seasonView } from '@/server/modules/reach/season';
 import { clothList, clothPage, rollPage } from '@/server/modules/stock/cloths';
 import { cuttingDesk } from '@/server/modules/stock/desk';
 import { orderClothPage, ownCloths } from '@/server/modules/stock/order-cloth';
@@ -46,8 +51,12 @@ import {
 } from '../../prisma/seed/demo-shop';
 import { demoMonthly } from '../../prisma/seed/demo-books';
 import { demoPurchases, demoPurchaseTotal, demoSuppliers } from '../../prisma/seed/demo-buy';
+import { demoSeasonCustomers } from '../../prisma/seed/demo-reach';
 import { demoCloths, demoCuts, demoOwnCloth, demoSupplies } from '../../prisma/seed/demo-stock';
 import { demoAdvance, demoPeople } from '../../prisma/seed/demo-team';
+
+/** The thobes of last Eid, whose customers the marketing brings back: D-101 to D-111, and A-951 to A-961 made from them. */
+const SEASON_DESIGNS = Array.from({ length: 11 }, (_, n) => 101 + n), SEASON_ORDERS = SEASON_DESIGNS.map((n) => n + 850);
 
 // The number `pnpm db:seed` gives the demo owner, so running the tests keeps the demo shop's sign-in working.
 const ownerMobile = normalizeSaudiMobile(process.env.DEMO_OWNER_MOBILE ?? '') ?? '+966500000001';
@@ -103,7 +112,7 @@ describe('demo shop seed', () => {
     expect(shop.templates.filter((t) => t.purpose === 'marketing').every((t) => !t.enabled)).toBe(true);
 
     // The prototype's customers, with their measurement history in millimetres.
-    expect(shop.customers).toHaveLength(demoCustomers.length);
+    expect(shop.customers).toHaveLength(demoCustomers.length + demoSeasonCustomers.length);
     const khalid = shop.customers.find((c) => c.mobile === demoCustomerMobile('4821'));
     expect(khalid).toMatchObject({ name: 'خالد الحربي', nameKey: nameKey('خالد الحربي'), vip: true, marketingConsent: true, channel: 'whatsapp' });
     expect(khalid?.marketingConsentAt).toBeInstanceOf(Date);
@@ -135,10 +144,13 @@ describe('demo shop seed', () => {
       counter: await tx.counter.findUnique({ where: { tenantId_name: { tenantId: DEMO_TENANT_ID, name: 'design' } } }),
     }));
     expect(studio.choices).toBe(demoCatalog.length);
-    expect(studio.designs.map((d) => [d.number, d.status, d.version])).toEqual(demoDesigns.map((d) => [d.number, d.status, d.version]));
+    // Last Eid's thobes first, whose customers the marketing brings back.
+    const season = studio.designs.filter((d) => d.number < 201), designs = studio.designs.filter((d) => d.number >= 201);
+    expect(season.map((d) => [d.number, d.status])).toEqual(SEASON_DESIGNS.map((n) => [n, 'approved']));
+    expect(designs.map((d) => [d.number, d.status, d.version])).toEqual(demoDesigns.map((d) => [d.number, d.status, d.version]));
     expect(studio.counter?.value).toBe(214);
 
-    const [d201, d202, d203, , d205, d206] = studio.designs;
+    const [d201, d202, d203, , d205, d206] = designs;
     // D-201: thobe 280 + hidden placket 15 + cufflinks 25 + monogram 20, approved on the link (version 2).
     expect(d201?.approvals).toMatchObject([{ version: 2, channel: 'link', total: 34_000, signatureKey: null, imageKey: null }]);
     expect(d201?.events.map((e) => e.kind)).toEqual(['created', 'sent', 'change_requested', 'new_version', 'sent', 'approved_link']);
@@ -166,7 +178,8 @@ describe('demo orders', () => {
       }),
       counter: await tx.counter.findUnique({ where: { tenantId_name: { tenantId: DEMO_TENANT_ID, name: 'order' } } }),
     }));
-    expect(orders.rows.map((o) => o.number)).toEqual([...demoOrders, ...demoCompanyOrders(riyadhDay(new Date()))].map((o) => o.number).sort((a, b) => a - b));
+    const numbers = [...SEASON_ORDERS, ...[...demoOrders, ...demoCompanyOrders(riyadhDay(new Date()))].map((o) => o.number)];
+    expect(orders.rows.map((o) => o.number)).toEqual(numbers.sort((a, b) => a - b));
     // The next order is A-1049.
     expect(orders.counter?.value).toBe(1048);
     const by = (n: number) => orders.rows.find((o) => o.number === n);
@@ -345,9 +358,9 @@ describe('demo people', () => {
 });
 
 describe('demo accounts', () => {
-  it('have five whole months behind them, each with a profit, and say what the other sections say', async () => {
+  it('have six whole months behind them, each with a profit, and say what the other sections say', async () => {
     const owner = await demoOwner(), today = riyadhDay(new Date()), view = await monthView(owner, null), before = await monthView(owner, monthAfter(monthOf(today), -1));
-    expect(before.chart.map((m) => m.month)).toEqual([-5, -4, -3, -2, -1].map((n) => monthAfter(monthOf(today), n)));
+    expect(before.chart.map((m) => m.month)).toEqual([-6, -5, -4, -3, -2, -1].map((n) => monthAfter(monthOf(today), n)));
     for (const m of before.chart) expect([m.month, m.sales > 0, m.profit > 0]).toEqual([m.month, true, true]);
     expect(before.costs.map((c) => c.key)).toEqual(expect.arrayContaining(['wages', 'rent', 'power']));
     expect(view.ways).toEqual({ vat: true, team: true, buy: true, stock: true });
@@ -370,5 +383,34 @@ describe('demo accounts', () => {
     const orders = await ordersView(owner, before.month);
     expect(orders.orders.length).toBeGreaterThan(3);
     expect(orders.sum.known).toBe(orders.orders.length);
+  });
+});
+
+describe('demo marketing', () => {
+  it('has whom to write to, a campaign that went out, offers that run and the occasions its customers told', async () => {
+    const owner = await demoOwner(), groups = await groupsView(owner);
+    expect(groups).toMatchObject({ customers: demoCustomers.length + demoSeasonCustomers.length });
+    expect(groups.reachable).toBeGreaterThan(5);
+    // The boys measured for last Eid grew; everybody who agreed got the winter's message sixteen days ago, and may get another.
+    const kids = await groupView(owner, 'kids');
+    expect(kids.rows.map((r) => r.name)).toEqual(expect.arrayContaining(['بندر المطيري', 'ناصر السبيعي', 'ياسر القرني']));
+    expect(groups.groups.find((g) => g.group === 'all')).toMatchObject({ people: groups.customers, resting: 0 });
+
+    const { rows, byHand } = await campaignsView(owner);
+    expect(byHand).toBe(false);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ people: groups.reachable, sent: groups.reachable, waiting: 0, failed: 0, stopped: 0 });
+
+    const offers = await offersView(owner);
+    expect(offers.offers.map((o) => [o.kind, o.active && !o.over])).toEqual([['every', true], ['until', false], ['back', true]]);
+    expect(offers.card).toMatchObject({ kind: 'card', every: 7 });
+
+    const family = await familyView(owner);
+    expect(family.occasions.map((o) => [o.customer.name, o.kind, o.pieces, o.order])).toEqual([['خالد الحربي', 'wedding', 6, null], ['ناصر السبيعي', 'graduation', 2, null]]);
+    expect(family.boysDue).toBeGreaterThanOrEqual(4);
+
+    // An Eid near enough to plan for: more is expected than the workshop can sew, with a last day to take orders.
+    const season = await seasonView(owner);
+    if (season.eid?.eid === 'fitr') expect(season.expected?.pieces).toBeGreaterThan(0);
   });
 });

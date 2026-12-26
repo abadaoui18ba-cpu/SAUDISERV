@@ -239,6 +239,60 @@ test('the design to approve goes the same way, and the customer’s answer ends 
   await expect(page.getByRole('link', { name: 'افتحها من جديد' })).toHaveCount(0);
 });
 
+test('a campaign waits for the shop: one press a customer, in the day’s hours, until it is stopped', async ({ page, context }, info) => {
+  test.slow();
+  const opened = await standInForWhatsApp(context);
+  await signUpNewShop(page, testMobile(info.workerIndex), { nameAr: 'محل الحملة', nameEn: 'Campaign Shop', owner: 'المالك' });
+  await page.goto('/settings/sections');
+  await page.getByRole('button', { name: 'شغّله: العملاء والتسويق' }).click();
+  await expect(page.getByRole('listitem').filter({ hasText: 'العملاء والتسويق' }).getByRole('link', { name: 'افتحه' })).toBeVisible();
+  const people = [testMobile(info.workerIndex), testMobile(info.workerIndex)];
+  for (const [i, mobile] of people.entries()) {
+    await page.goto(`/customers/new?mobile=${mobile.local}`);
+    await page.getByLabel('الاسم', { exact: true }).fill(uniqueName(i ? 'أبو فهد' : 'سامي', mobile));
+    await page.getByRole('checkbox', { name: 'يوافق على رسائل العروض' }).check();
+    await page.getByRole('button', { name: 'حفظ العميل' }).click();
+    await expect(page).toHaveURL(/\?created=person$/);
+  }
+
+  // Written for both, by name; nothing goes by itself.
+  await page.goto('/marketing/campaigns/new?group=all');
+  await expect(page.getByRole('main')).toContainText('وترسلها أنت من واتساب المحل');
+  await page.getByRole('button', { name: 'اكتب الرسالتين' }).click();
+  await page.waitForURL(/\/marketing\/campaigns\/[0-9a-f-]{36}\?done=written$/);
+  await expect(page.getByRole('status').filter({ hasText: 'كُتبت الرسائل' })).toBeVisible();
+  const card = page.getByRole('region', { name: 'للإرسال من واتساب المحل' });
+  await expect(card).toContainText('أُرسل اليوم 0 من 50');
+  for (const mobile of people) expect(await states(mobile.e164)).toEqual(['marketing:queued']);
+  await expectNoSidewaysScroll(page);
+
+  // Offers go between nine and eight, in Riyadh: the test runs at any hour.
+  const hour = (new Date().getUTCHours() + 3) % 24;
+  let left = 2;
+  if (hour >= 9 && hour < 20) {
+    const send = card.getByRole('listitem').first().getByRole('link', { name: 'أرسلها عبر واتساب' });
+    const text = new URL((await send.getAttribute('href'))!).searchParams.get('text')!;
+    expect(text).toMatch(new RegExp(`^محل الحملة: حياك الله (سامي|أبو فهد)،.*${site}/o/`, 's'));
+    const popup = page.waitForEvent('popup');
+    await send.click();
+    await (await popup).close();
+    expect(opened).toHaveLength(1);
+    await page.reload();
+    await expect(card).toContainText('أُرسل اليوم 1 من 50');
+    left = 1;
+  } else {
+    await expect(card).toContainText('العروض تُرسل بين 9 صباحاً و8 مساءً.');
+    await expect(card.getByRole('link', { name: 'أرسلها عبر واتساب' })).toHaveCount(0);
+  }
+
+  // Stopped: what wasn't sent won't be, and can't be brought back one by one.
+  await page.getByRole('button', { name: 'أوقف الحملة' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'توقفت الحملة' })).toBeVisible();
+  const after = (await Promise.all(people.map((m) => states(m.e164)))).flat();
+  expect(after.filter((s) => s === 'marketing:cancelled')).toHaveLength(left);
+  await expect(page.getByRole('button', { name: 'أعدها' })).toHaveCount(0);
+});
+
 test('a visitor reads that the shop sends the messages, and nobody signs in with a texted code', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/');
