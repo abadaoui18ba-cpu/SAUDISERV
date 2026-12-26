@@ -51,11 +51,12 @@ export default async function globalSetup(): Promise<void> {
     }
     // Customers the tests added to the demo shop; their people and measurements go with them. A
     // customer deleted with orders leaves them to a nameless stand-in (src/server/customers.ts), and
-    // the tests delete such customers: the demo shop's stand-ins go too.
+    // the tests delete such customers: the demo shop's stand-ins go too. The cash customer isn't one of
+    // them, though it is kept the same way: the demo shop's sales at the counter are its.
     // Their orders first, which keep their customer (pieces, events, fittings and links go with an
     // order), with their payments and invoices. A cash close of the demo shop may have counted their
     // payments: it keeps its figures.
-    const tested = 'SELECT id FROM customers WHERE tenant_id = $1 AND (mobile LIKE $2 OR deleted_at IS NOT NULL)';
+    const tested = 'SELECT id FROM customers WHERE tenant_id = $1 AND (mobile LIKE $2 OR (deleted_at IS NOT NULL AND NOT walk_in))';
     const orders = `SELECT id FROM orders WHERE tenant_id = $1 AND customer_id IN (${tested})`;
     const payments = `SELECT id FROM payments WHERE tenant_id = $1 AND order_id IN (${orders})`;
     await c.query(`DELETE FROM cash_close_payments WHERE tenant_id = $1 AND payment_id IN (${payments})`, [DEMO_TENANT_ID, prefix]);
