@@ -31,6 +31,8 @@ export interface DrawerPaymentRow {
   at: Date;
   orderNumber: number;
   customerName: string;
+  /** A sale to the shop's cash customer, who gave no name */
+  walkIn: boolean;
   kind: PaymentKind;
   method: PaymentMethod;
   /** Halalas; negative for a refund and for a correction */
@@ -142,7 +144,7 @@ async function openPayments(tx: TenantDb, branchId: string) {
       note: true,
       correctedBy: { select: { id: true } },
       staff: { select: { nameAr: true, nameEn: true } },
-      order: { select: { number: true, customer: { select: { name: true } } } },
+      order: { select: { number: true, customer: { select: { name: true, walkIn: true } } } },
     },
   });
 }
@@ -203,6 +205,7 @@ export async function cashDrawer(viewer: Viewer, branchId: string | null): Promi
         at: p.at,
         orderNumber: p.order.number,
         customerName: p.order.customer.name,
+        walkIn: p.order.customer.walkIn,
         kind: p.kind,
         method: p.method,
         amount: p.amount,

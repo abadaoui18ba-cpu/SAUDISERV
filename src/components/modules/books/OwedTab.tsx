@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { remindedAction } from '@/app/(shop)/accounts/actions';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton } from '@/components/forms/fields';
+import { CustomerName } from '@/components/orders/CustomerName';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
@@ -35,7 +36,7 @@ export function OwedTab({ view, locale, t }: TabProps & { view: OwedView }) {
           name: (
             <span className="flex min-w-0 flex-col gap-0.5">
               <Link href={`/orders/${o.number}`} prefetch={false} className={`${LINK} font-semibold`}>{ltr(orderNumber(o.number))}</Link>
-              <small className="text-[12.5px] font-normal text-muted"><bdi>{o.customer}</bdi>{o.company ? <> · {t('owed.company')}</> : null}</small>
+              <small className="text-[12.5px] font-normal text-muted"><CustomerName name={o.customer} walkIn={o.walkIn} />{o.company ? <> · {t('owed.company')}</> : null}</small>
             </span>
           ),
           cells: [

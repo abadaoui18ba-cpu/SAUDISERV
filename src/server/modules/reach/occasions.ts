@@ -111,7 +111,7 @@ export async function familyView(viewer: Viewer, now: Date = new Date()): Promis
       ), sewn AS (
         SELECT o.customer_id, sum(i.quantity) AS pieces
         FROM orders o JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.id JOIN garment_types g ON g.tenant_id = i.tenant_id AND g.id = i.garment_type_id
-        WHERE o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND o.created_at >= ${yearAgo} AND g.kind <> 'alteration' GROUP BY o.customer_id
+        WHERE o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND NOT o.counter AND o.created_at >= ${yearAgo} AND g.kind <> 'alteration' GROUP BY o.customer_id
       ), c AS (
         SELECT coalesce(n.family, false) AS family, coalesce(s.pieces, 0) AS pieces
         FROM customers c LEFT JOIN named n ON n.customer_id = c.id LEFT JOIN sewn s ON s.customer_id = c.id WHERE c.deleted_at IS NULL AND NOT c.is_company

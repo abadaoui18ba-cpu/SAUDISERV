@@ -195,6 +195,13 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       const owed = num(after.owed) ?? 0;
       return done(t(after.delivery === true ? 'entries.order.delivered' : 'entries.order.handedOver', { order: o.text }), o.href, owed > 0 ? [t('details.owed', { amount: f.money(owed) })] : []);
     }
+    case 'order.sold':
+    case 'order.taken_back': {
+      const o = order(num(after.number));
+      const total = f.money(num(after.total) ?? 0);
+      if (entry.action === 'order.taken_back') return done(t('entries.order.takenBack', { order: o.text, total }), o.href, reason(after.reason));
+      return done(t('entries.order.sold', { order: o.text, total, method: f.list(strs(after.methods).map((m) => t(`methods.${m}`))) }), o.href);
+    }
 
     /* ---------- designs ---------- */
     case 'design.approved': {

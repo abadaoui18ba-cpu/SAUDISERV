@@ -32,9 +32,9 @@ export async function eidOrders(tx: TenantDb, today: Day): Promise<EidOrders | n
 
 const tenantOf = async (tx: TenantDb) => (await tx.tenant.findFirstOrThrow({ select: { id: true } })).id;
 
-/** The pieces of the orders this names, without those cancelled or made again. */
+/** The pieces of the orders this names, without those cancelled or made again, and what is sold at the counter. */
 async function pieces(tx: TenantDb, order: Prisma.OrderWhereInput): Promise<number> {
-  return (await tx.orderItem.aggregate({ where: { order: { ...order, cancelledAt: null, reworkOfId: null } }, _sum: { quantity: true } }))._sum.quantity ?? 0;
+  return (await tx.orderItem.aggregate({ where: { order: { ...order, cancelledAt: null, reworkOfId: null, counter: false } }, _sum: { quantity: true } }))._sum.quantity ?? 0;
 }
 
 export interface SeasonDate {

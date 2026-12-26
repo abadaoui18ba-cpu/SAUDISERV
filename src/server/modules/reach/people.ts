@@ -48,8 +48,8 @@ interface Row {
 
 const day = (at: Date | null): Day | null => (at ? riyadhDay(at) : null);
 
-/** An order with something sewn for the customer in it: an alteration alone isn't one. */
-export const SEWN = { items: { some: { garmentType: { kind: { not: 'alteration' } } } } } satisfies Prisma.OrderWhereInput;
+/** An order with something sewn for the customer in it: neither an alteration alone nor what is sold at the counter is one. */
+export const SEWN = { counter: false, items: { some: { garmentType: { kind: { not: 'alteration' } } } } } satisfies Prisma.OrderWhereInput;
 
 /** Every customer of the shop with what its orders say of them; those with the most thobes this year first. */
 export async function loadPeople(tx: TenantDb, now: Date): Promise<Person[]> {
@@ -60,7 +60,7 @@ export async function loadPeople(tx: TenantDb, now: Date): Promise<Person[]> {
     WITH pieces AS (
       SELECT o.customer_id, o.id, o.created_at, o.delivered_at, i.quantity, coalesce(i.snapshot->'spec'->>'cloth' = 'wl', false) AS winter
       FROM orders o JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.id JOIN garment_types g ON g.tenant_id = i.tenant_id AND g.id = i.garment_type_id
-      WHERE o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND g.kind <> 'alteration'
+      WHERE o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND NOT o.counter AND g.kind <> 'alteration'
     ), orders_of AS (
       SELECT customer_id, max(created_at) AS last_order, count(DISTINCT id) FILTER (WHERE delivered_at IS NULL)::int AS open,
         coalesce(sum(quantity) FILTER (WHERE created_at >= ${yearAgo}), 0)::int AS year_pieces,

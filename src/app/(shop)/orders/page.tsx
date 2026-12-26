@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
+import { CustomerName } from '@/components/orders/CustomerName';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
 import { AutoSelect } from '@/components/ui/AutoSelect';
@@ -158,7 +159,7 @@ function Who({ order }: { order: OrderListItem }) {
   return (
     <span className="flex min-w-0 flex-col">
       <b className="truncate font-semibold">
-        <bdi>{order.customerName}</bdi>
+        <CustomerName name={order.customerName} walkIn={order.walkIn} />
       </b>
       {under ? <small className="truncate text-[12.5px] text-muted">{under}</small> : null}
       {order.deliveryNote ? (

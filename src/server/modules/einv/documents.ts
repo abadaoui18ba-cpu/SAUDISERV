@@ -322,6 +322,8 @@ export interface EinvRow {
   issuedAt: Date;
   total: number;
   customerName: string | null;
+  /** A sale to the shop's cash customer, who gave no name */
+  walkIn: boolean;
   orderNumber: number;
   branch: { nameAr: string; nameEn: string | null };
   state: EinvState;
@@ -341,7 +343,7 @@ const ROW = {
       total: true,
       buyer: true,
       branch: { select: { nameAr: true, nameEn: true } },
-      order: { select: { number: true, customer: { select: { name: true, deletedAt: true } } } },
+      order: { select: { number: true, customer: { select: { name: true, deletedAt: true, walkIn: true } } } },
     },
   },
 } as const satisfies Prisma.EinvInvoiceSelect;
@@ -357,6 +359,7 @@ function rowOf({ invoice: i, state, ...r }: Prisma.EinvInvoiceGetPayload<{ selec
     issuedAt: i.issuedAt,
     total: i.total,
     customerName: buyer?.name ?? (i.order.customer.deletedAt ? null : i.order.customer.name),
+    walkIn: i.order.customer.walkIn,
     orderNumber: i.order.number,
     branch: i.branch,
   };

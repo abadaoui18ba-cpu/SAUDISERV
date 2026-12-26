@@ -233,7 +233,7 @@ export async function setupProgress(viewer: Viewer): Promise<SetupProgress> {
     const signedIn = await tx.staff.count({ where: { ...workers, userId: { not: null } } });
     const withPin = signedIn ? 0 : await tx.staff.count({ where: { ...workers, pinHash: { not: null } } });
     const tablets = withPin ? await tx.workshopDevice.count({ where: { expiresAt: { gt: new Date() } } }) : 0;
-    const orders = await tx.order.findFirst({ select: { id: true } });
+    const orders = await tx.order.findFirst({ where: { counter: false }, select: { id: true } });
     return {
       profileDone: !!shop.crNumber && vatStatus(shop) !== 'unsaid',
       pricesDone: thobes > 0,

@@ -113,6 +113,8 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'order.created': entry('order.created', 'order', IDS.order, { number: 1042, type: 'new', total: 90_000, quantity: 2 }),
   'order.cancelled': entry('order.cancelled', 'order', IDS.order, { number: 1042, reason: 'Changed his mind' }),
   'order.handed_over': entry('order.handed_over', 'order', IDS.order, { number: 1042, owed: 5_000, delivery: false }),
+  'order.sold': entry('order.sold', 'order', IDS.order, { number: 1042, total: 24_000, lines: 2, methods: ['cash'] }, undefined, IDS.reception),
+  'order.taken_back': entry('order.taken_back', 'order', IDS.order, { number: 1042, total: 24_000, reason: 'Too small' }),
   'design.approved': entry('design.approved', 'design', IDS.design, { number: 31, version: 2, channel: 'link', total: 48_000, customerId: IDS.customer }, undefined, null),
   'customer.created': entry('customer.created', 'customer', IDS.company, { homeBranchId: IDS.branch, channel: 'sms', marketingConsent: false, isCompany: true }),
   'customer.updated': entry('customer.updated', 'customer', IDS.customer, { changed: ['mobile', 'notes'] }),
@@ -399,6 +401,9 @@ describe('orders and approvals', () => {
     expect(ar('order.created').details).toEqual(['قطعتان']);
     expect(en('order.cancelled').details).toEqual(['Reason: Changed his mind']);
     expect(en('order.handed_over')).toMatchObject({ title: 'Order A-1042 handed over', details: ['SAR 50 still to pay'] });
+    expect(en('order.sold')).toMatchObject({ title: 'Sale A-1042: SAR 240 in cash', details: [], href: '/orders/1042', actor: 'Layla' });
+    expect(ar('order.sold').title).toBe('بيع A-1042 من المنتجات: 240 ر.س نقداً');
+    expect(en('order.taken_back')).toMatchObject({ title: 'Sale A-1042 taken back: SAR 240', details: ['Reason: Too small'] });
   });
 
   it('says an approval came through the link, by the customer, and opens the design while it exists', () => {

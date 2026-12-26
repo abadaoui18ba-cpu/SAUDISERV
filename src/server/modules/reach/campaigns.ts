@@ -169,7 +169,7 @@ async function rowsOf(tx: TenantDb, ids: string[] | null, now: Date): Promise<Ca
   const brought = await tx.$queryRaw<{ id: string; orders: number; pieces: number; amount: number }[]>`
     SELECT m.batch_id AS id, count(*)::int AS orders, coalesce(sum(i.pieces), 0)::int AS pieces, coalesce(sum(o.total), 0)::int AS amount
     FROM outbound_messages m
-      JOIN orders o ON o.tenant_id = m.tenant_id AND o.customer_id = m.customer_id AND o.created_at >= m.sent_at AND o.created_at < m.sent_at + ${COUNT_DAYS} * interval '1 day' AND o.cancelled_at IS NULL AND o.rework_of_id IS NULL
+      JOIN orders o ON o.tenant_id = m.tenant_id AND o.customer_id = m.customer_id AND o.created_at >= m.sent_at AND o.created_at < m.sent_at + ${COUNT_DAYS} * interval '1 day' AND o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND NOT o.counter
       CROSS JOIN LATERAL (SELECT sum(quantity) AS pieces FROM order_items x WHERE x.tenant_id = o.tenant_id AND x.order_id = o.id) i
     WHERE m.batch_id = ANY(${these}::uuid[]) AND m.status IN ('sent', 'delivered') GROUP BY m.batch_id`;
   return campaigns.map((c) => {

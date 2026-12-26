@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { kindText, reasonText, StateChip, UnitChip, type EinvT } from '@/components/modules/einv/text';
+import { CustomerName } from '@/components/orders/CustomerName';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card, CardTable } from '@/components/ui/Card';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
@@ -79,7 +80,7 @@ function Now({ data, locale, t }: { data: EinvOverview; locale: string; t: EinvT
                       {reason ? ` · ${reason.title}` : null}
                     </b>
                     <span className="text-muted">
-                      <bdi>{row.customerName ?? t('list.deleted')}</bdi> · {formatMoney(row.total, locale)}
+                      <CustomerName name={row.customerName} walkIn={row.walkIn} /> · {formatMoney(row.total, locale)}
                     </span>
                   </span>
                   <ButtonLink href={`/e-invoicing/${row.number}`} size="sm">
@@ -137,7 +138,7 @@ function Rows({ rows, label, locale, t }: { rows: EinvRow[]; label: string; loca
                 <StateChip state={row.state} t={t} />
               </td>
               <td className={CELL}>
-                <bdi>{row.customerName ?? t('list.deleted')}</bdi>
+                <CustomerName name={row.customerName} walkIn={row.walkIn} />
                 <small className="block text-muted">{localName(locale, row.branch.nameAr, row.branch.nameEn)}</small>
               </td>
               <td className={`${CELL} whitespace-nowrap`}>{formatDateTime(row.issuedAt, locale)}</td>

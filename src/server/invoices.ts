@@ -333,7 +333,8 @@ export const OWED_INVOICES_SHOWN = 20;
 export const ISSUED_AT_ONCE = 200;
 
 export interface OwedInvoicesList {
-  owed: (OwedInvoices & { orders: { number: number; takenAt: Date; customerName: string | null; total: number }[] }) | null;
+  /** `walkIn`: a sale to the cash customer, who gave no name; a customer without either was deleted */
+  owed: (OwedInvoices & { orders: { number: number; takenAt: Date; customerName: string | null; walkIn: boolean; total: number }[] }) | null;
   /** What stops some of them, each once: where it is added, and how many orders wait for it */
   missing: {
     branches: { id: string; nameAr: string; nameEn: string | null; orders: number }[];
@@ -361,7 +362,7 @@ export async function ordersWithoutInvoice(viewer: Viewer): Promise<OwedInvoices
       where,
       orderBy: [{ createdAt: 'asc' }, { number: 'asc' }],
       take: OWED_INVOICES_SHOWN,
-      select: { number: true, createdAt: true, total: true, customer: { select: { name: true, deletedAt: true } } },
+      select: { number: true, createdAt: true, total: true, customer: { select: { name: true, deletedAt: true, walkIn: true } } },
     });
     const missing: OwedInvoicesList['missing'] = { branches: [], customers: [] };
     if (owed.vat === 'registered' && owed.ready < owed.count) {
@@ -377,7 +378,7 @@ export async function ordersWithoutInvoice(viewer: Viewer): Promise<OwedInvoices
       missing.customers = customers.map((c) => ({ ...c, orders: byCustomer.find((x) => x.customerId === c.id)?._count._all ?? 0 }));
     }
     return {
-      owed: { ...owed, orders: orders.map((o) => ({ number: o.number, takenAt: o.createdAt, customerName: o.customer.deletedAt ? null : o.customer.name, total: o.total })) },
+      owed: { ...owed, orders: orders.map((o) => ({ number: o.number, takenAt: o.createdAt, customerName: o.customer.deletedAt ? null : o.customer.name, walkIn: o.customer.walkIn, total: o.total })) },
       missing,
       leftOut,
     };
@@ -605,8 +606,9 @@ export interface InvoiceListRow {
   number: string;
   issuedAt: Date;
   orderNumber: number;
-  /** The company for a tax invoice, else the order's customer; null once the customer was deleted */
+  /** The company for a tax invoice, else the order's customer; null once the customer was deleted, and for the cash customer */
   customerName: string | null;
+  walkIn: boolean;
   net: number;
   vat: number;
   total: number;
@@ -671,7 +673,7 @@ export async function invoiceMonth(viewer: Viewer, asked: string | null, now = n
         total: true,
         invoice: { select: { number: true } },
         creditNotes: { select: { number: true } },
-        order: { select: { id: true, number: true, customer: { select: { name: true, deletedAt: true } } } },
+        order: { select: { id: true, number: true, customer: { select: { name: true, deletedAt: true, walkIn: true } } } },
       },
     });
     const first = await tx.invoice.findFirst({ orderBy: { issuedAt: 'asc' }, select: { issuedAt: true } });
@@ -699,6 +701,7 @@ export async function invoiceMonth(viewer: Viewer, asked: string | null, now = n
         issuedAt: r.issuedAt,
         orderNumber: r.order.number,
         customerName: buyer?.success ? buyer.data.name : customer,
+        walkIn: r.order.customer.walkIn,
         net: r.net,
         vat: r.vat,
         total: r.total,

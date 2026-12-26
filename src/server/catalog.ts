@@ -9,6 +9,7 @@ import {
   type CatalogList,
   type ShopCatalog,
 } from '@/domain/catalog';
+import { COUNTER_GARMENT } from '@/domain/order';
 import { toLatinDigits } from '@/domain/phone';
 import { can, canOpen } from '@/domain/roles';
 import { audit } from './audit';
@@ -313,7 +314,7 @@ export async function getOrderCatalog(viewer: Viewer): Promise<OrderCatalog> {
   assertEditPrices(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
     const garments = await tx.garmentType.findMany({
-      where: { kind: { in: [...DIRECT_KINDS] } },
+      where: { kind: { in: [...DIRECT_KINDS] }, code: { not: COUNTER_GARMENT } },
       orderBy: [{ active: 'desc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
       select: { id: true, kind: true, nameAr: true, nameEn: true, basePrice: true, workDays: true, active: true },
     });
@@ -393,7 +394,7 @@ export async function saveDirectGarment(
       return { ok: true, id: created.id, changed: true };
     }
     const row = await tx.garmentType.findFirst({
-      where: { id, kind: { in: [...DIRECT_KINDS] } },
+      where: { id, kind: { in: [...DIRECT_KINDS] }, code: { not: COUNTER_GARMENT } },
       select: { kind: true, nameAr: true, nameEn: true, basePrice: true, workDays: true, active: true },
     });
     if (!row) return { ok: false, reason: 'notFound' };

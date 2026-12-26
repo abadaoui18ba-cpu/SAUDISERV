@@ -31,7 +31,7 @@ async function cardsOf(tx: TenantDb, card: Pick<OfferData, 'id' | 'every' | 'sin
         WHERE i.tenant_id = o.tenant_id AND i.order_id = o.id AND g.kind <> 'alteration') p
       JOIN customers c ON c.tenant_id = o.tenant_id AND c.id = o.customer_id AND c.deleted_at IS NULL AND NOT c.is_company
       LEFT JOIN reach_uses u ON u.tenant_id = o.tenant_id AND u.order_id = o.id AND u.offer_id = ${card.id}::uuid
-    WHERE o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND (${customerId}::uuid IS NULL OR o.customer_id = ${customerId}::uuid)
+    WHERE o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND NOT o.counter AND (${customerId}::uuid IS NULL OR o.customer_id = ${customerId}::uuid)
     GROUP BY o.customer_id`;
   return new Map(rows.map((r) => [r.id, cardState(size, r.delivered, { delivered: r.givenDelivered, used: r.used })]));
 }

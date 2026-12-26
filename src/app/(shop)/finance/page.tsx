@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { CashCloseForm } from '@/components/finance/CashCloseForm';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton } from '@/components/forms/fields';
+import { CustomerName } from '@/components/orders/CustomerName';
 import { relDay, STATE_TONE } from '@/components/orders/text';
 import { AutoSelect } from '@/components/ui/AutoSelect';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
@@ -186,7 +187,7 @@ function WithoutInvoice({ data, locale, t }: { data: OwedInvoicesList; locale: s
                   <bdi dir="ltr">{orderNumber(o.number)}</bdi>
                 </Link>{' '}
                 <span className="text-muted">
-                  {o.customerName ? <bdi>{o.customerName}</bdi> : t('invoices.deleted')} · {formatDate(o.takenAt, locale)} · {formatMoney(o.total, locale)}
+                  <CustomerName name={o.customerName} walkIn={o.walkIn} /> · {formatDate(o.takenAt, locale)} · {formatMoney(o.total, locale)}
                 </span>
               </li>
             ))}
@@ -226,7 +227,7 @@ function WithoutInvoice({ data, locale, t }: { data: OwedInvoicesList; locale: s
  */
 async function Invoices({ viewer, month, done, locale, t }: { viewer: Viewer; month: string; done: string; locale: string; t: T }) {
   const [data, without] = await Promise.all([invoiceMonth(viewer, month || null), ordersWithoutInvoice(viewer)]);
-  const customer = (row: InvoiceListRow) => (row.customerName ? <bdi>{row.customerName}</bdi> : <span className="text-muted">{t('invoices.deleted')}</span>);
+  const customer = (row: InvoiceListRow) => <CustomerName name={row.customerName} walkIn={row.walkIn} />;
   const exportHref = (format: 'csv' | 'zip') => `/finance/export?month=${data.month}&format=${format}`;
   return (
     <>
@@ -489,7 +490,7 @@ function Who({ order }: { order: OrderListItem }) {
   return (
     <span className="flex min-w-0 flex-col">
       <b className="truncate font-semibold">
-        <bdi>{order.customerName}</bdi>
+        <CustomerName name={order.customerName} walkIn={order.walkIn} />
       </b>
       {under ? <small className="truncate text-[12.5px] text-muted">{under}</small> : null}
     </span>
@@ -590,7 +591,7 @@ function Payments({ drawer, locale, t, to }: { drawer: CashDrawer; locale: strin
                     </Link>
                   </th>
                   <td>
-                    <bdi>{p.customerName}</bdi>
+                    <CustomerName name={p.customerName} walkIn={p.walkIn} />
                   </td>
                   <td>
                     {to(`page.payments.kinds.${p.kind}`)} {p.corrected ? <Chip tone="late">{to('page.payments.corrected')}</Chip> : null}

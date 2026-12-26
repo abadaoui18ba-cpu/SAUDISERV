@@ -2295,7 +2295,6 @@
         "cancelled": "أُلغيت بـ {number}",
         "credit": "إشعار دائن للفاتورة {number}"
       },
-      "deleted": "عميل محذوف",
       "none": "لا فواتير هذا الشهر.",
       "noVat": "هل المحل مسجل في ضريبة القيمة المضافة؟ تحتاج فواتيره الضريبية إلى رقمه الضريبي.",
       "addVat": "أجب في بيانات المحل",
@@ -3095,7 +3094,9 @@
         "created": "استلام الطلب {order}: {total}",
         "cancelled": "إلغاء الطلب {order}",
         "handedOver": "تسليم الطلب {order}",
-        "delivered": "توصيل الطلب {order}"
+        "delivered": "توصيل الطلب {order}",
+        "sold": "بيع {order} من المنتجات: {total} {method}",
+        "takenBack": "إرجاع البيع {order}: {total}"
       },
       "design": {
         "approvedCounter": "اعتماد التصميم {design} في المحل: {total}",
@@ -4852,7 +4853,6 @@
       "total": "الإجمالي",
       "issued": "صدرت",
       "state": "الهيئة",
-      "deleted": "عميل محذوف",
       "newer": "الأحدث",
       "older": "الأقدم",
       "pages": "الصفحات"
@@ -7625,5 +7625,9 @@
       "every": "اختر عدداً من {min} إلى {max}.",
       "pieces": "اكتب رقماً من 1 إلى {max}."
     }
+  },
+  "sale": {
+    "cashCustomer": "عميل نقدي",
+    "deletedCustomer": "عميل محذوف"
   }
 }

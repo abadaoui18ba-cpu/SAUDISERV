@@ -54,6 +54,12 @@ export const BULK_PIECES = 20;
 /** The most pieces one order takes. */
 export const QUANTITY_MAX = 500;
 
+/**
+ * The code of the garment that stands for what is sold at the counter (decision 491). A line of an order names
+ * one of the shop's garments, and nobody makes these: it is in no list, and the line has the name of what was sold.
+ */
+export const COUNTER_GARMENT = 'counter';
+
 /** The type follows from what is ordered: rework, an alteration, or new (bulk from 20 pieces). */
 export function orderType(source: OrderSource, garmentKind: GarmentKind, pieces: number): OrderType {
   if (source === 'rework') return 'rework';

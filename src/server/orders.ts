@@ -285,7 +285,7 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
     });
 
     const delivered = await tx.orderItem.findMany({
-      where: { stage: 'done', order: { customerId, profileId: profile.id, cancelledAt: null } },
+      where: { stage: 'done', order: { customerId, profileId: profile.id, cancelledAt: null, counter: false } },
       orderBy: [{ order: { createdAt: 'desc' } }, { position: 'asc' }],
       take: 20,
       select: {
@@ -544,10 +544,10 @@ async function resolvePiece(tx: TenantDb, input: NewOrderInput, profile: Profile
       snapshot: true,
       garmentType: { select: { kind: true, workDays: true } },
       design: { select: { number: true } },
-      order: { select: { id: true, customerId: true, profileId: true, cancelledAt: true } },
+      order: { select: { id: true, customerId: true, profileId: true, cancelledAt: true, counter: true } },
     },
   });
-  if (!it || it.order.customerId !== input.customerId || it.order.profileId !== input.profileId) return { ok: false, reason: 'notFound' };
+  if (!it || it.order.counter || it.order.customerId !== input.customerId || it.order.profileId !== input.profileId) return { ok: false, reason: 'notFound' };
   if (it.stage !== 'done' || it.order.cancelledAt) return { ok: false, reason: 'notDelivered' };
   const snap = parseItemSnapshot(it.snapshot);
   if (!snap) return { ok: false, reason: 'notFound' };
@@ -753,8 +753,12 @@ export interface OrderListItem {
   delivery: boolean;
   /** Where to, while a delivery is ready to go */
   deliveryNote: string | null;
+  /** Things sold at the counter, not made (decision 491) */
+  counter: boolean;
   customerId: string;
   customerName: string;
+  /** The shop's cash customer: nobody gave a name */
+  walkIn: boolean;
   /** The person it is for, when not the customer */
   profileName: string | null;
   mobileTail: string | null;
@@ -775,8 +779,10 @@ interface ListRow {
   cancelledAt: Date | null;
   delivery: boolean;
   deliveryNote: string | null;
+  counter: boolean;
   customerId: string;
   customerName: string;
+  walkIn: boolean;
   mobile: string | null;
   profileName: string;
   relation: Relation;
@@ -797,8 +803,8 @@ interface ListItemJson {
 
 const LIST_SQL = Prisma.sql`
   SELECT o.id, o.number, o.type::text AS type, o.rush, to_char(o.promised_on, 'YYYY-MM-DD') AS "promisedOn", o.stage::text AS stage, o.total,
-         o.created_at AS "createdAt", o.cancelled_at AS "cancelledAt", o.delivery, o.delivery_note AS "deliveryNote",
-         c.id AS "customerId", c.name AS "customerName", c.mobile, p.name AS "profileName", p.relation::text AS relation,
+         o.created_at AS "createdAt", o.cancelled_at AS "cancelledAt", o.delivery, o.delivery_note AS "deliveryNote", o.counter,
+         c.id AS "customerId", c.name AS "customerName", c.walk_in AS "walkIn", c.mobile, p.name AS "profileName", p.relation::text AS relation,
          b.name_ar AS "branchAr", b.name_en AS "branchEn",
          pay.paid, (CASE WHEN o.cancelled_at IS NULL THEN o.total ELSE 0 END - pay.paid) AS balance,
          (SELECT json_agg(json_build_object('stage', i.stage, 'needsEmbroidery', i.needs_embroidery, 'quantity', i.quantity,
@@ -832,8 +838,10 @@ function listItem(row: ListRow, today: Day): OrderListItem {
     createdAt: row.createdAt,
     delivery: row.delivery,
     deliveryNote: row.delivery && row.stage === 'ready' && !row.cancelledAt ? row.deliveryNote : null,
+    counter: row.counter,
     customerId: row.customerId,
     customerName: row.customerName,
+    walkIn: row.walkIn,
     profileName: row.relation === 'self' ? null : row.profileName,
     mobileTail: mobileTail(row.mobile),
     branchAr: row.branchAr,
@@ -856,6 +864,12 @@ function filterSql(filter: OrderFilter, today: Day): Prisma.Sql {
     case 'all':
       return Prisma.sql`TRUE`;
   }
+}
+
+/** The list is of what is made: what was sold at the counter is in it only for a search by its number (decision 491). */
+function listedSql(typed: string): Prisma.Sql {
+  const number = parseOrderNumber(typed);
+  return number === null ? Prisma.sql`NOT o.counter` : Prisma.sql`(NOT o.counter OR o.number = ${number})`;
 }
 
 /** LIKE takes % and _ as patterns: typed ones are letters. */
@@ -931,14 +945,14 @@ export async function listOrders(viewer: Viewer, query: OrderListQuery): Promise
     const branchId = query.branchId && isUuid(query.branchId) ? query.branchId : null;
     const branch = branchId ? Prisma.sql`o.branch_id = ${branchId}::uuid` : Prisma.sql`TRUE`;
     const sort = delivers(viewer.role) && query.filter === 'ready' ? Prisma.sql`o.delivery DESC, ${SORT_SQL[query.sort]}` : query.sort;
-    const items = await selectOrders(tx, [branch, filterSql(query.filter, today), searchSql(query.q)], sort, ORDER_LIST_LIMIT + 1, today);
+    const items = await selectOrders(tx, [branch, filterSql(query.filter, today), listedSql(query.q), searchSql(query.q)], sort, ORDER_LIST_LIMIT + 1, today);
     const [c] = await tx.$queryRaw<Record<OrderFilter, number>[]>`
       SELECT count(*) FILTER (WHERE ${filterSql('open', today)})::int AS open,
              count(*) FILTER (WHERE ${filterSql('late', today)})::int AS late,
              count(*) FILTER (WHERE ${filterSql('ready', today)})::int AS ready,
              count(*) FILTER (WHERE ${filterSql('delivered', today)})::int AS delivered,
              count(*)::int AS "all"
-        FROM orders o WHERE o.tenant_id = app_current_tenant() AND ${branch}`;
+        FROM orders o WHERE o.tenant_id = app_current_tenant() AND NOT o.counter AND ${branch}`;
     return {
       today,
       items: items.slice(0, ORDER_LIST_LIMIT),
@@ -1273,7 +1287,7 @@ export interface OrderView {
    * notes: the customer's preferences, for those who open customers. call: their number, for the same
    * people, and for the driver while the order is ready to be delivered.
    */
-  customer: { id: string; name: string; mobile: string | null; call: string | null; channel: Channel; notes: string | null; deleted: boolean };
+  customer: { id: string; name: string; mobile: string | null; call: string | null; channel: Channel; notes: string | null; deleted: boolean; walkIn: boolean };
   profile: { id: string; name: string; relation: Relation };
   items: OrderItemView[];
   /** The person was measured again since, and the shop hasn't said whether the order uses it (decision 354); only for those who open customers */
@@ -1286,6 +1300,10 @@ export interface OrderView {
   events: OrderEventView[];
   reworkOf: { number: number } | null;
   reworks: { number: number }[];
+  /** Things sold at the counter (decision 491), with the numbers of the order it was sold with, of the sale it is in place of, and of the one in its own place; null for an order that is made */
+  sale: { withOrder: number | null; insteadOf: number | null; soldAgain: number | null } | null;
+  /** What was sold with this order, and stands */
+  soldWith: { number: number; total: number; items: { quantity: number; nameAr: string; nameEn: string | null }[] }[];
   /** Whether the viewer may change it (take orders) */
   canEdit: boolean;
   /** Whether the viewer takes payments, and hands orders over */
@@ -1324,12 +1342,17 @@ const ORDER_SELECT = {
   cancelledAt: true,
   cancelReason: true,
   deliveredAt: true,
-  customer: { select: { id: true, name: true, mobile: true, channel: true, notes: true, deletedAt: true } },
+  customer: { select: { id: true, name: true, mobile: true, channel: true, notes: true, deletedAt: true, walkIn: true } },
   profile: { select: { id: true, name: true, relation: true } },
   branch: { select: { id: true, nameAr: true, nameEn: true } },
   createdBy: { select: { nameAr: true, nameEn: true } },
   reworkOf: { select: { number: true } },
   reworks: { orderBy: { number: 'asc' }, select: { number: true } },
+  counter: true,
+  withOrder: { select: { number: true } },
+  insteadOf: { select: { number: true } },
+  soldAgain: { orderBy: { number: 'desc' }, take: 1, select: { number: true } },
+  soldWith: { where: { cancelledAt: null }, orderBy: { number: 'asc' }, select: { number: true, total: true, items: { orderBy: { position: 'asc' }, select: { quantity: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } } } },
   items: {
     orderBy: { position: 'asc' },
     select: {
@@ -1480,7 +1503,9 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         call: callsCustomer ? o.customer.mobile : null,
         channel: o.customer.channel,
         notes: showMeasurements ? o.customer.notes : null,
-        deleted: o.customer.deletedAt !== null,
+        // Nobody was deleted: the cash customer never gave a name.
+        deleted: o.customer.deletedAt !== null && !o.customer.walkIn,
+        walkIn: o.customer.walkIn,
       },
       profile: o.profile,
       items,
@@ -1521,11 +1546,13 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       })),
       reworkOf: o.reworkOf,
       reworks: o.reworks,
+      sale: o.counter ? { withOrder: o.withOrder?.number ?? null, insteadOf: o.insteadOf?.number ?? null, soldAgain: o.soldAgain[0]?.number ?? null } : null,
+      soldWith: o.soldWith.map((s) => ({ number: s.number, total: s.total, items: s.items.map((i) => ({ quantity: i.quantity, ...frozenNames(i.snapshot, i.garmentType) })) })),
       canEdit: can(viewer.role, 'takeOrders'),
       canTakePayment: can(viewer.role, 'takePayment'),
       canHandOver: can(viewer.role, 'handOver'),
       cancellable: pieces.length > 0 && canCancel({ cancelled, items: pieces }),
-      reworkable: !cancelled && o.items.some((i) => i.stage === 'done'),
+      reworkable: !cancelled && !o.counter && o.items.some((i) => i.stage === 'done'),
       vat,
       invoices,
       invoiceGaps,

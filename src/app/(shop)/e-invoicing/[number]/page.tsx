@@ -6,6 +6,7 @@ import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton, TextField } from '@/components/forms/fields';
 import { AddressFields } from '@/components/modules/einv/AddressFields';
 import { kindText, reasonText, StateChip } from '@/components/modules/einv/text';
+import { CustomerName } from '@/components/orders/CustomerName';
 import { BackLink } from '@/components/ui/BackLink';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card, DefinitionList } from '@/components/ui/Card';
@@ -73,7 +74,7 @@ export default async function EinvInvoicePage({ params, searchParams }: Props) {
         ) : null}
         <DefinitionList
           items={[
-            { key: 'customer', term: t('list.customer'), value: <bdi>{invoice.customerName ?? t('list.deleted')}</bdi> },
+            { key: 'customer', term: t('list.customer'), value: <CustomerName name={invoice.customerName} walkIn={invoice.walkIn} /> },
             {
               key: 'order',
               term: t('detail.order'),
