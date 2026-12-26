@@ -3,7 +3,7 @@
  * adds VAT to its prices; its credit days, when its invoices fall due; its language, how it is written to.
  */
 import { normalizeIban } from '../../iban';
-import { normalizeMobile } from '../../phone';
+import { normalizeMobile, toLatinDigits } from '../../phone';
 import { normalizeVatNumber } from '../../shop';
 import { CREDIT_DAYS_MAX } from './account';
 
@@ -61,8 +61,9 @@ export function readSupplier(input: SupplierInput): { data: SupplierData; proble
   };
   const nameAr = text('nameAr');
   if (!nameAr) problems.nameAr = 'required';
-  const days = input.creditDays.trim() ? Number(input.creditDays) : 0;
-  if (!Number.isInteger(days) || days < 0 || days > CREDIT_DAYS_MAX) problems.creditDays = 'invalid';
+  const typedDays = toLatinDigits(input.creditDays).trim();
+  const days = /^\d{0,4}$/.test(typedDays) ? Number(typedDays) : CREDIT_DAYS_MAX + 1;
+  if (days > CREDIT_DAYS_MAX) problems.creditDays = 'invalid';
   return {
     problems,
     data: {

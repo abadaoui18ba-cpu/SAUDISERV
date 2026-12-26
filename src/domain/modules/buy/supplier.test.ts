@@ -23,6 +23,7 @@ describe('a supplier as typed', () => {
   it('asks again for what isn’t right', () => {
     const { problems } = readSupplier({ ...EMPTY, nameAr: 'م'.repeat(81), mobile: '123', vatNumber: '12', iban: 'SA04', creditDays: '400', notes: 'x'.repeat(301) });
     expect(problems).toEqual({ nameAr: 'tooLong', mobile: 'invalid', vatNumber: 'invalid', iban: 'invalid', creditDays: 'invalid', notes: 'tooLong' });
-    expect(readSupplier({ ...EMPTY, nameAr: 'م', creditDays: '1.5' }).problems).toEqual({ creditDays: 'invalid' });
+    for (const creditDays of ['1.5', '-3', '1e2', 'شهر']) expect(readSupplier({ ...EMPTY, nameAr: 'م', creditDays }).problems).toEqual({ creditDays: 'invalid' });
+    expect(readSupplier({ ...EMPTY, nameAr: 'م', creditDays: ' ٤٥ ' })).toMatchObject({ problems: {}, data: { creditDays: 45 } });
   });
 });

@@ -79,7 +79,7 @@ export function BillFields({ form, kind: first, receipt, creditsId, order }: { f
         {kind === 'credit' ? null : <TextField name="dueOn" label={t('dueOn')} type="date" optional={!bill} defaultValue={bill?.dueOn ?? ''} hint={bill ? undefined : t('dueOnHint', { days: form.supplier.creditDays })} />}
       </div>
       <div className="grid items-start gap-4 wide:grid-cols-3">
-        <TextField name="total" label={t(form.supplier.vat && kind !== 'opening' ? 'billTotalVat' : 'billTotal')} defaultValue={bill ? priceInput(bill.total) : ''} dir="ltr" inputMode="decimal" autoComplete="off" maxLength={14} hint={invoice && known ? t('billExpected', { amount: formatMoney(chosen.reduce((sum, d) => sum + (d.value ?? 0), 0), locale) }) : undefined} />
+        <TextField name="total" label={t(kind === 'credit' ? (form.supplier.vat ? 'creditTotalVat' : 'creditTotal') : form.supplier.vat && kind !== 'opening' ? 'billTotalVat' : 'billTotal')} defaultValue={bill ? priceInput(bill.total) : ''} dir="ltr" inputMode="decimal" autoComplete="off" maxLength={14} hint={invoice && known ? t('billExpected', { amount: formatMoney(chosen.reduce((sum, d) => sum + (d.value ?? 0), 0), locale) }) : undefined} />
         {form.supplier.vat && kind !== 'opening' ? (
           <TextField name="vat" label={t('vatOfIt')} optional defaultValue={bill ? priceInput(bill.vat) : ''} dir="ltr" inputMode="decimal" autoComplete="off" maxLength={14} hint={halalas ? t('vatHint', { amount: formatMoney(vatIncluded(halalas), locale) }) : t('vatHintPlain')} />
         ) : null}
