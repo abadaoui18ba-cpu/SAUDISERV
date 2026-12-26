@@ -24,6 +24,7 @@ privacy notice and this page.
 | A record of who accessed personal data | The access log records each opening of a customer (once per person every 10 minutes) and each download; the owner sees it on the customer page. The activity log (Setup) shows who changed what. | Decisions 58 and 202 |
 | Notifying SDAIA of a breach within 72 hours, and the people affected without undue delay when it may harm them (Implementing Regulations article 24) | The breach-response note: what the operator and the shop do, hour by hour, with the commands to contain it. | `docs/breach-response.md` |
 | Other people's details | A supplier's contact person, mobile and IBAN are kept for buying from them and paying them, seen by the shop's owner alone, and never written in the activity log. A supplier isn't deleted (its invoices are VAT records), but the person, the mobile and the IBAN can be emptied. | Purchasing, a supplier's page (decisions 431 and 445) |
+| The shop's own workers | With People on, the shop keeps their attendance, wage, payslips, advances, leave, identity number, bank account and the days their papers end: seen by its owner alone, and each worker's own by them. Their place is compared with the shop's as they check in and forgotten: only the distance is kept. The phone's own lock says who they are; no fingerprint or face reaches Khayt. A sick leave says only its days, never the illness. The worker's page says all this before it records anything, in their language. Kept while the shop uses Khayt, as its labour records; the activity log has their changes without a figure somebody typed about them. | People, the worker's page, `/privacy` (decisions 447, 448 and 450) |
 | Sensitive data, children | Body measurements are not among the law's sensitive data (health, genetic or biometric data used to identify someone, beliefs, origin, criminal records). Children appear only as a customer's family members, given by the parent with a birth year. | |
 
 ## The retention rule
@@ -47,6 +48,8 @@ Applied every night at 03:47 Riyadh time by the worker, shop by shop (`src/domai
 - **Kept on purpose**: tax invoices, credit notes, payments and their orders (VAT records), and the
   audit log, which holds ids and the names of fields, never a customer's details. Staff stay while
   the shop uses Khayt, so its records say who did what.
+- **Workers' attendance, pay and papers** stay while the shop uses Khayt: the labour law makes the shop keep them. A
+  lawyer should say after how long they may go once somebody has left.
 - **Already in place**: sign-in codes go after a day, ended sessions at once, the development outbox
   after a week; customer links expire (approval 14 days, receipt 90 days).
 - **The server's logs** can hold a customer's details when a query fails (`docs/security.md`), so

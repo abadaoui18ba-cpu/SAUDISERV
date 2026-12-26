@@ -1,6 +1,6 @@
 # The business sections as modules
 
-How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430) and purchasing (431 to 446) are built in the app.
+How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430), purchasing (431 to 446) and people (447 to 458) are built in the app.
 
 ## The rules
 
@@ -55,6 +55,7 @@ An order taken or cancelled tells the stock nothing: what is held follows from t
 | E-invoicing | `src/domain/modules/einv`, `src/server/modules/einv`, `/e-invoicing`; tables `einv_units`, `einv_invoices`, `einv_documents`, `einv_answers` |
 | Stock | `src/domain/modules/stock`, `src/server/modules/stock`, `src/components/modules/stock`, `/stock`; tables `stock_cloths`, `stock_rolls`, `stock_moves`, `stock_items`, `stock_needs`, `stock_supplies`, `stock_supply_moves` |
 | Purchasing | `src/domain/modules/buy`, `src/server/modules/buy`, `src/components/modules/buy`, `/purchasing`; tables `buy_suppliers`, `buy_orders`, `buy_lines`, `buy_receipts`, `buy_moves`, `buy_bills`, `buy_payments` |
+| People | `src/domain/modules/team`, `src/server/modules/team`, `src/components/modules/team`, `/people`, and the worker's own page `/w/<token>`; tables `team_files`, `team_papers`, `team_places`, `team_phones`, `team_marks`, `team_leaves`, `team_asks`, `team_advances`, `team_adjusts`, `team_payrolls`, `team_payslips` |
 | What the stock and purchasing ask each other | the stock's `goods()`, `takeIn()`, `takeOut()`, `putBack()`, `rollsNow()`, `priceRolls()`; purchasing's `onTheWay()` and `cameWith()` (decisions 434 and 440) |
 | A customer's copy of their data, and their deletion | a port's `keptAbout()` and `forget()`, asked of every section, on or off (decision 426) |
 | Tables | `tenant_modules`, `shop_events`, `event_takes`; `packs.modules`, `tenants.pack_modules` |

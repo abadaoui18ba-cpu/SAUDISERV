@@ -30,9 +30,58 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | A knowledge center and search engines (the owner's request) | Done; live |
 | The foundation of the business modules (the owner's request) | Done; nothing of it shows in a shop; on the live site once merged into `main` and the server updated |
 | E-invoicing with ZATCA, the integration phase (the owner’s request) | Built, and accepted by ZATCA's sandbox; off until the server is set up; to try in ZATCA's simulation with one real shop |
-| Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done; on the live site once merged into `main` and the server updated; then tick it in the plans that should have it |
+| Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done and merged into `main` (87ab29b); on the live site once the server is updated; then tick it in the plans that should have it |
+| Purchasing: suppliers, purchase orders, their invoices, what the shop owes (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
+| People: attendance, pay, leave, advances, papers (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
 
 The live server runs `main` as it was on 24 December 2026 (ef31faf, or 6dddf67, which differs only in a test): its public pages said so on 25 December. Nothing else of it has been opened from here.
+
+## People
+
+The owner's request (26 December 2026), the fourth of the six sections. Decisions 447 to 458.
+
+**Works**
+- **A file for each person**, the owner's alone: how they are paid, basic and housing, residence number, bank account, the day they joined, social insurance, and when their papers end.
+- **Attendance from the worker's own phone**: a private link in Arabic, English, Urdu, Bengali or Hindi, no app. The phone's own lock says who, its place at that moment says that they are at the shop; only the distance is kept. Or with their PIN on the workshop's tablet, or by the owner's hand.
+- **Each branch's hours**, with Ramadan's, days off and the zone around the shop, set by standing in it and pressing a button or by pasting the place from Google Maps.
+- **The month's pay works itself out**: the wage, the pieces the workshop's screens counted, overtime, absence, insurance and the advance's instalment. The owner changes what they wish, agrees, downloads the wage file, and records it as paid from the bank or a drawer. Each worker reads their payslip on their phone; it prints too.
+- **Leave and advances**, asked for on the phone and answered by the owner. An advance comes back by itself from the pay.
+- **Papers**: a reminder before a residence permit or an insurance ends, on the dashboard and in a list.
+- **End of service**, as an estimate for a specialist to check; **the production line**: where the thobe waits, and what each worker makes.
+
+**Left out on purpose**: see the end of decisions 447 to 458.
+
+**Checked**
+- Lint and typecheck clean. The rules have unit tests, the services 31 database tests, and one browser test goes through the whole of it on a computer and a phone, with a phone's lock and place played by the browser: refused from a kilometre away and when the lock says no, then accepted.
+- The screens by eye, in Arabic and English, on a computer, a phone and the workshop tablet; the worker's page in its five languages.
+
+**Not checked yet**
+- With real phones: the fingerprint of an iPhone and of a cheap Android phone, and how sure they are of their place inside a mall.
+- By a labour adviser, and by speakers of Urdu, Bengali and Hindi.
+- The wage file with a bank or with Mudad.
+
+**Before shops pay for it**: tick it in the console, in the top plan.
+
+## Purchasing
+
+The owner's request (26 December 2026), the third of the six sections. Decisions 431 to 446.
+
+**Works**
+- **Suppliers**, each with an account: invoices, credit notes, payments, what is owed and what falls due.
+- **Purchase orders** (PO-1, PO-2…), with the message to the supplier written in their language to send from the shop's own WhatsApp. What to order is worked out from the stock's minimums and what orders lack.
+- **Goods are received** in one go or in parts, roll by roll with the dye lot; the stock has them at once, and says before that what is on its way. A flawed roll goes back for its value or for another, or stays for less.
+- **The supplier's invoice** is recorded from its paper and compared with the order. **Payments** from the bank or a drawer, for the invoices due first or for one.
+- **The VAT to claim back by quarter**, with the list for the accountant. A record of each supplier: on time, short, flaws.
+- **Who sees what**: the owner everything; the cutter receives goods and sees no amount.
+
+**Left out on purpose**: see decision 446.
+
+**Checked**
+- Lint and typecheck clean; unit, database and browser tests, on GitHub too (c29799e). The screens by eye, in Arabic and English, on a computer and a phone.
+
+**Not checked yet**: on the live server, and by a real shop with its own suppliers.
+
+**Before shops pay for it**: tick it in the console, in the middle plan and the top one.
 
 ## Stock
 
@@ -50,7 +99,7 @@ The owner's request (25 December 2026), the second of the six sections. Decision
 - **In Khayt's console**: the sections of each plan; a shop reads, before it pays, what a plan would take from it.
 
 **Left out on purpose**
-- Purchase orders and goods on the way: they come with the purchasing section.
+- Purchase orders and goods on the way are the purchasing section's; with it on, the stock shows them.
 - What each cloth earns, and a forecast for Ramadan: the prototype's figures were invented (decision 417).
 - How many metres a thobe takes: no source could be checked, so each shop types its own.
 - A price for sewing alone, when the customer brings the cloth: prices stay as they are.
