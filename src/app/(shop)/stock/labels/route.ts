@@ -2,7 +2,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { connection } from 'next/server';
 import { keepsStock } from '@/domain/modules/stock/access';
-import { ROLLS_AT_ONCE } from '@/domain/modules/stock/cloth';
+import { LABELS_AT_ONCE } from '@/domain/modules/stock/cloth';
 import { env } from '@/server/env';
 import { rollLabels } from '@/server/modules/stock/cloths';
 import { LABEL_WIDTH_MM, rollLabelsDocument } from '@/server/modules/stock/label';
@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const viewer = await requireModule('stock');
   if (!keepsStock(viewer.role)) notFound();
   const asked = (new URL(request.url).searchParams.get('rolls') ?? '').split(',').filter((n) => /^[1-9]\d{0,8}$/.test(n)).map(Number);
-  const rolls = asked.length ? await rollLabels(viewer, asked.slice(0, ROLLS_AT_ONCE)) : [];
+  const rolls = asked.length ? await rollLabels(viewer, asked.slice(0, LABELS_AT_ONCE)) : [];
   const [first] = rolls;
   if (!first) notFound();
   const [locale, t] = await Promise.all([getLocale(), getTranslations('stock.labelDoc')]);

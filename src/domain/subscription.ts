@@ -7,6 +7,7 @@
  */
 import { normalizeEmail } from './accounts';
 import { parsePrice } from './catalog';
+import { normalizeSaudiIban } from './iban';
 import { normalizeSaudiMobile, toLatinDigits } from './phone';
 
 /** Free days from the moment a shop is made (the database's default for tenants.trial_ends_at is the same). */
@@ -195,24 +196,6 @@ export function planPriceOf(typed: string): { ok: true; value: number | null } |
   return halalas !== null && halalas > 0 && halalas <= PLAN_PRICE_MAX ? { ok: true, value: halalas } : { ok: false };
 }
 
-/**
- * A Saudi IBAN as kept: "SA", 2 check digits and 20 more, without spaces, its check digits right
- * (ISO 13616, mod 97). Typed with spaces, dashes, lowercase or Arabic digits; null when it isn't one.
- */
-export function normalizeIban(typed: string): string | null {
-  const text = toLatinDigits(typed).replace(/[\s-]/g, '').toUpperCase();
-  if (!/^SA\d{22}$/.test(text)) return null;
-  const moved = `${text.slice(4)}${text.slice(0, 4)}`.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));
-  let rest = 0;
-  for (const digit of moved) rest = (rest * 10 + Number(digit)) % 97;
-  return rest === 1 ? text : null;
-}
-
-/** An IBAN as read: in groups of four. */
-export function ibanGroups(iban: string): string {
-  return iban.replace(/(.{4})(?=.)/g, '$1 ');
-}
-
 export const SETTINGS_FIELDS = ['bankName', 'accountName', 'iban', 'contactEmail', 'whatsapp'] as const;
 export type SettingsField = (typeof SETTINGS_FIELDS)[number];
 /** Why a field of the console's form was refused, as admin.errors names it. */
@@ -242,7 +225,7 @@ export function checkSettings(typed: Record<SettingsField, string>): SettingsChe
   const settings: SubscriptionSettings = {
     bankName: text('bankName'),
     accountName: text('accountName'),
-    iban: read('iban', 'iban', normalizeIban),
+    iban: read('iban', 'iban', normalizeSaudiIban),
     contactEmail: read('contactEmail', 'email', normalizeEmail),
     whatsapp: read('whatsapp', 'whatsapp', normalizeSaudiMobile),
   };

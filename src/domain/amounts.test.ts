@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { metresInput, parseLength, parseMetres, parseQuantity, quantityInput } from './amounts';
+import { metresInput, parseLength, parseMetres, parseQuantity, parseRiyals, quantityInput, readLot } from './amounts';
 
 describe('lengths', () => {
   it('are typed in metres, in Arabic or Latin digits, to the centimetre', () => {
@@ -33,5 +33,22 @@ describe('quantities of a supply', () => {
     expect(parseQuantity('2.0', 'piece')).toBe(2000);
     expect(parseQuantity('2,400', 'metre')).toBeNull();
     expect(parseQuantity('2,4', 'metre')).toBe(2400);
+  });
+});
+
+describe('a dye lot', () => {
+  it('is the same however it is typed', () => {
+    expect([readLot(' jp-2611 '), readLot('JP-2611'), readLot('lot  7'), readLot('   ')]).toEqual(['JP-2611', 'JP-2611', 'LOT 7', null]);
+  });
+});
+
+describe('an amount copied from an invoice', () => {
+  it('is read as invoices print it', () => {
+    expect([parseRiyals('1,661.18'), parseRiyals('1661.18'), parseRiyals('٦٬٦٢٤٫٠٠'), parseRiyals('٦٦٢٤'), parseRiyals('1 661.18')]).toEqual([166_118, 166_118, 662_400, 662_400, 166_118]);
+    expect([parseRiyals('15,50'), parseRiyals('1,661'), parseRiyals('12,345,678.9'), parseRiyals('0.5')]).toEqual([1_550, 166_100, 1_234_567_890, 50]);
+  });
+
+  it('isn’t guessed when it can’t be one', () => {
+    for (const typed of ['', '1.234', '1,66,1', '12,34.5', '-5', '1.2.3', 'SAR 5', '123456789']) expect(parseRiyals(typed)).toBeNull();
   });
 });

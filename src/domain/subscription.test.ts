@@ -7,11 +7,9 @@ import {
   clockParts,
   extraDaysOf,
   hasBankAccount,
-  ibanGroups,
   isLocked,
   isPeriod,
   NO_SETTINGS,
-  normalizeIban,
   paidTime,
   planNotice,
   planPriceOf,
@@ -167,17 +165,6 @@ describe('the console’s settings', () => {
     expect(planPriceOf('١٩٩٫٥')).toEqual({ ok: true, value: 19_950 });
     expect(planPriceOf('  ')).toEqual({ ok: true, value: null });
     for (const bad of ['0', '-5', 'abc', '1,000', '100001']) expect(planPriceOf(bad)).toEqual({ ok: false });
-  });
-
-  it('keeps a Saudi IBAN whose check digits are right, however it was typed', () => {
-    // The format's example (ISO 13616 registry): SA03 8000 0000 6080 1016 7519.
-    expect(normalizeIban('SA03 8000 0000 6080 1016 7519')).toBe('SA0380000000608010167519');
-    expect(normalizeIban('sa03-8000-0000-6080-1016-7519')).toBe('SA0380000000608010167519');
-    expect(normalizeIban('SA٠٣٨٠٠٠٠٠٠٠٦٠٨٠١٠١٦٧٥١٩')).toBe('SA0380000000608010167519');
-    expect(normalizeIban('SA04 8000 0000 6080 1016 7519')).toBeNull();
-    expect(normalizeIban('GB82 WEST 1234 5698 7654 32')).toBeNull();
-    expect(normalizeIban('SA03 8000')).toBeNull();
-    expect(ibanGroups('SA0380000000608010167519')).toBe('SA03 8000 0000 6080 1016 7519');
   });
 
   it('needs the IBAN to pay into the account', () => {

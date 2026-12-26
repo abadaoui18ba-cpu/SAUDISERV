@@ -31,6 +31,14 @@ export function normalizeSaudiMobile(input: string): string | null {
   return /^5\d{8}$/.test(digits) ? `+966${digits}` : null;
 }
 
+/** A mobile number anywhere, for a supplier abroad: a Saudi one as above, or another with its country's code (+971 50 123 4567, 00971…). E.164, or null. */
+export function normalizeMobile(input: string): string | null {
+  const saudi = normalizeSaudiMobile(input);
+  if (saudi) return saudi;
+  const typed = toLatinDigits(input).replace(/[\s\-().]/g, '').replace(/^00/, '+');
+  return /^\+(?!966)[1-9]\d{7,14}$/.test(typed) ? typed : null;
+}
+
 /** The WhatsApp address of a Saudi mobile number. */
 export function whatsappUrl(mobile: string): string | null {
   const e164 = normalizeSaudiMobile(mobile);

@@ -8,8 +8,8 @@ import { COVER, FOCUS } from '@/components/forms/cover';
 import { SubmitButton } from '@/components/forms/fields';
 import { Button, iconButtonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
-import { isLengthUnit, LENGTH_UNITS, type LengthUnit } from '@/domain/amounts';
-import { LOT_MAX, ROLLS_AT_ONCE } from '@/domain/modules/stock/cloth';
+import { isLengthUnit, LENGTH_UNITS, LOT_MAX, type LengthUnit } from '@/domain/amounts';
+import { ROLLS_AT_ONCE } from '@/domain/modules/stock/cloth';
 
 interface Row {
   key: number;

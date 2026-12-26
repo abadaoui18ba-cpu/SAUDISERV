@@ -68,3 +68,21 @@ export function parseQuantity(typed: string, unit: SupplyUnit): number | null {
 export function quantityInput(thousandths: number): string {
   return String(thousandths / 1000);
 }
+
+export const LOT_MAX = 40;
+
+/** A dye lot as it is kept: one line, in capitals, so that "jp-2611" and "JP-2611" are the same lot; null when nothing is typed. */
+export function readLot(typed: string): string | null {
+  return typed.replace(/\s+/g, ' ').trim().toUpperCase() || null;
+}
+
+/**
+ * An amount in riyals as an invoice prints it, to halalas: "1,661.18", "1661.18", "٦٬٦٢٤٫٠٠", "15,50".
+ * Three digits after a comma are thousands, since no amount has three decimals. Null when it isn't one.
+ */
+export function parseRiyals(typed: string): number | null {
+  const text = toLatinDigits(typed).replace(/\s/g, '').replace(/٫/g, '.').replace(/[٬،]/g, ',');
+  const plain = /^\d{1,3}(,\d{3})+(\.\d{1,2})?$/.test(text) ? text.replace(/,/g, '') : text.replace(',', '.');
+  const found = /^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(plain);
+  return found ? Number(found[1]) * 100 + Number((found[2] ?? '').padEnd(2, '0')) : null;
+}

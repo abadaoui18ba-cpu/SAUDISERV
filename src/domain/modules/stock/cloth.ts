@@ -29,9 +29,10 @@ export type MoveKind = (typeof MOVE_KINDS)[number];
 
 export const CLOTH_NAME_MAX = 80;
 export const CLOTH_TEXT_MAX = 60;
-export const LOT_MAX = 40;
 /** Rolls taken in at once. */
 export const ROLLS_AT_ONCE = 20;
+/** Labels printed at once: a delivery of a purchase order may bring more. */
+export const LABELS_AT_ONCE = 60;
 
 /** The cloths a design asks for: the ones the shop says are the studio's cloth it is drawn with. */
 export function matchesOf<T extends { studio: StudioCloth | null }>(spec: StudioCloth | null, cloths: readonly T[]): T[] {
