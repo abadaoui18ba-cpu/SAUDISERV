@@ -4,7 +4,11 @@ import { readZatcaQr } from '@/domain/invoice';
 import { normalizeSaudiMobile } from '@/domain/phone';
 import { nameKey } from '@/domain/search';
 import { PrismaClient } from '@/generated/prisma/client';
-import { clothList, clothPage } from '@/server/modules/stock/cloths';
+import { billList } from '@/server/modules/buy/bills';
+import { needList } from '@/server/modules/buy/need';
+import { orderList } from '@/server/modules/buy/orders';
+import { recordPage } from '@/server/modules/buy/record';
+import { clothList, clothPage, rollPage } from '@/server/modules/stock/cloths';
 import { cuttingDesk } from '@/server/modules/stock/desk';
 import { orderClothPage, ownCloths } from '@/server/modules/stock/order-cloth';
 import { supplyList } from '@/server/modules/stock/supplies';
@@ -27,6 +31,7 @@ import {
   demoTemplates,
   seedDemoShop,
 } from '../../prisma/seed/demo-shop';
+import { demoPurchases, demoPurchaseTotal, demoSuppliers } from '../../prisma/seed/demo-buy';
 import { demoCloths, demoCuts, demoOwnCloth, demoSupplies } from '../../prisma/seed/demo-stock';
 
 // The number `pnpm db:seed` gives the demo owner, so running the tests keeps the demo shop's sign-in working.
@@ -234,13 +239,17 @@ describe('demo orders', () => {
   });
 });
 
+async function demoOwner(): Promise<Viewer> {
+  const staff = await withTenant(DEMO_TENANT_ID, (tx) => tx.staff.findFirstOrThrow({ where: { role: 'owner' }, include: { tenant: true } }));
+  return {
+    userId: staff.userId ?? '', sessionId: 'test', mobile: null, email: null, tenantId: DEMO_TENANT_ID, staffId: staff.id, role: 'owner', branchId: staff.branchId,
+    nameAr: staff.nameAr, nameEn: staff.nameEn, shopNameAr: staff.tenant.nameAr, shopNameEn: staff.tenant.nameEn, isDemo: true,
+  };
+}
+
 describe('demo stock', () => {
   it('holds the orders that wait to be cut, and leaves nothing for anybody to say', async () => {
-    const staff = await withTenant(DEMO_TENANT_ID, (tx) => tx.staff.findFirstOrThrow({ where: { role: 'owner' }, include: { tenant: true } }));
-    const owner: Viewer = {
-      userId: staff.userId ?? '', sessionId: 'test', mobile: null, email: null, tenantId: DEMO_TENANT_ID, staffId: staff.id, role: 'owner', branchId: staff.branchId,
-      nameAr: staff.nameAr, nameEn: staff.nameEn, shopNameAr: staff.tenant.nameAr, shopNameEn: staff.tenant.nameEn, isDemo: true,
-    };
+    const owner = await demoOwner();
     const list = await clothList(owner);
     expect(list).toMatchObject({ rolls: demoCloths.flatMap((c) => c.rolls).length, waiting: 3, short: [] });
     expect(list.cloths.map((c) => c.nameEn).sort()).toEqual(demoCloths.map((c) => c.nameEn).sort());
@@ -262,5 +271,31 @@ describe('demo stock', () => {
     const supplies = await supplyList(owner);
     expect(supplies.map((x) => [x.nameEn, x.leftQty / 1000]).sort()).toEqual(demoSupplies.map((x) => [x.nameEn, x.left]).sort());
     expect(supplies.filter((x) => x.state === 'low').map((x) => x.nameEn)).toEqual(['Collar interlining']);
+  });
+});
+
+describe('demo purchasing', () => {
+  it('has orders on their way, invoices to pay and something to order, and agrees with the stock', async () => {
+    const owner = await demoOwner();
+    const paid = (p: (typeof demoPurchases)[number]) => (p.bill?.paid?.amount === 'all' ? demoPurchaseTotal(p) : (p.bill?.paid?.amount ?? 0));
+    const orders = await orderList(owner, null);
+    const coming = demoPurchases.filter((p) => p.came === undefined);
+    expect(orders.open.map((o) => o.number).sort()).toEqual(coming.map((p) => p.number).sort());
+    expect(orders.past).toHaveLength(demoPurchases.length - coming.length);
+    const owed = demoPurchases.reduce((sum, p) => sum + (p.bill ? demoPurchaseTotal(p) - paid(p) : 0), 0);
+    expect(orders.money).toMatchObject({ coming: coming.reduce((sum, p) => sum + demoPurchaseTotal(p), 0), owed });
+    expect(await billList(owner, null)).toMatchObject({ owed, unbilled: [] });
+    expect((await billList(owner, null)).open.map((b) => b.number).sort()).toEqual(demoPurchases.flatMap((p) => (p.bill && paid(p) < demoPurchaseTotal(p) ? [p.bill.number] : [])).sort());
+
+    // The rolls of the stock that came with an order say so, and their lengths are what was received.
+    const cloths = (await clothList(owner)).cloths;
+    const rolls = (await Promise.all(cloths.map((c) => clothPage(owner, c.id)))).flatMap((c) => c?.rollRows.map((r) => r.number) ?? []);
+    const from = (await Promise.all(rolls.map((r) => rollPage(owner, r)))).flatMap((r) => (r?.came ? [r.came.number] : []));
+    expect([...new Set(from)].sort()).toEqual(demoPurchases.filter((p) => p.lines.some((l) => l.lot)).map((p) => p.number).sort());
+    // What is on its way is said beside the cloth, and what is under its minimum is to be ordered.
+    expect(cloths.flatMap((c) => c.coming.map((x) => x.number)).sort()).toEqual(coming.map((p) => p.number).sort());
+    expect((await needList(owner))?.map((g) => [g.supplier?.nameEn, g.rows.map((r) => r.nameEn)])).toEqual([[demoSuppliers[2].nameEn, ['Collar interlining']]]);
+    const verdicts = (await recordPage(owner)).suppliers.map((s) => [s.nameEn, s.record.verdict]);
+    expect(Object.fromEntries(verdicts)).toEqual({ [demoSuppliers[0].nameEn]: 'good', [demoSuppliers[1].nameEn]: 'unknown', [demoSuppliers[2].nameEn]: 'unknown' });
   });
 });

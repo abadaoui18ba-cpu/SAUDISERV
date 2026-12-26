@@ -18,8 +18,8 @@ import { endOrder, markSent, orderList, orderPage, reopenOrder, saveOrder, setEx
 import { paySupplier, undoPayment } from '@/server/modules/buy/payments';
 import { recordPage } from '@/server/modules/buy/record';
 import { saveSupplier, supplierFields, supplierList, supplierPage } from '@/server/modules/buy/suppliers';
-import { rollPage, saveCloth, writeOff } from '@/server/modules/stock/cloths';
-import { addSupply, saveSupply, supplyList } from '@/server/modules/stock/supplies';
+import { clothChoices, clothList, clothPage, rollPage, saveCloth, writeOff } from '@/server/modules/stock/cloths';
+import { addSupply, saveSupply, supplyFields, supplyList } from '@/server/modules/stock/supplies';
 import { PermissionError, type Viewer } from '@/server/permissions';
 import { withTenant } from '@/server/tenant';
 import { asOwner, createShop, dropShops, type TestShop } from './helpers';
@@ -571,6 +571,40 @@ describe('what to order', () => {
   });
 });
 
+describe('what the stock’s own pages say of it', () => {
+  it('is how much is on its way of each cloth and supply, and which order a roll came with', async () => {
+    const shop = await newShop('buy-coming');
+    const supplier = await newSupplier(shop);
+    const cloth = await newCloth(shop);
+    const saved = await saveSupply(shop.owner, null, { nameAr: 'أزرار', nameEn: '', unit: 'piece', perThobe: '', min: '', active: true, first: '' } as never);
+    if (!saved.ok) throw new Error(JSON.stringify(saved));
+    const buttons = line(`supply:${saved.id}`, '2', { unit: 'pack', content: '100', price: '40' });
+    const number = await order(shop, supplier, [line(`cloth:${cloth}`, '2'), buttons]);
+    await order(shop, supplier, [line(`cloth:${cloth}`, '9')], { sent: false }); // a draft: nobody was asked for it
+    const coming = [{ number, expectedOn: addDays(TODAY, 3), quantity: 5_000, count: 2 }];
+    const ofCloth = async (viewer: Viewer) => (await clothList(viewer)).cloths.find((c) => c.id === cloth)?.coming;
+    const ofButtons = async (viewer: Viewer) => (await supplyList(viewer)).find((s) => s.id === saved.id)?.coming;
+    // Whoever may see the stock sees it: how much and when, and nothing of what it costs.
+    for (const viewer of [shop.owner, shop.cutter, shop.reception]) expect(await ofCloth(viewer)).toEqual(coming);
+    expect(await ofButtons(shop.cutter)).toEqual([{ ...coming[0], quantity: 200_000 }]);
+    expect(await clothPage(shop.reception, cloth)).toMatchObject({ coming });
+    expect((await clothChoices(shop.cutter)).find((c) => c.id === cloth)?.coming).toEqual(coming);
+    expect(await supplyFields(shop.owner, saved.id)).toMatchObject({ coming: [{ number, quantity: 200_000 }] });
+
+    // One roll and a pack came: what is left of the order is still on its way, and the roll says where it is from.
+    const lines = (await pageOf(shop, number)).lines;
+    await receive(shop, number, { ...goods(lines[0]?.id ?? '', '25'), [lines[1]?.id ?? '']: { count: '1', content: '100', rolls: [] } });
+    expect(await ofCloth(shop.owner)).toEqual([{ ...coming[0], quantity: 2_500, count: 1 }]);
+    expect(await ofButtons(shop.owner)).toEqual([{ ...coming[0], quantity: 100_000, count: 1 }]);
+    const [roll] = await rollsOf(shop, number);
+    expect((await rollPage(shop.cutter, roll ?? 0))?.came).toEqual({ number, supplierAr: 'مؤسسة نجد للأقمشة', supplierEn: 'Najd Weave' });
+
+    // While purchasing is off, the stock knows nothing of it.
+    expect(await switchModule(shop.owner, 'buy', false)).toEqual({ ok: true });
+    expect([await ofCloth(shop.owner), await ofButtons(shop.owner), (await rollPage(shop.owner, roll ?? 0))?.came]).toEqual([[], [], null]);
+  });
+});
+
 describe('what the rest of Khayt hears of it', () => {
   it('tells the owner what waits, says who did what, and keeps the names out of the log', async () => {
     const shop = await newShop('buy-desk');
@@ -602,7 +636,7 @@ describe('what the rest of Khayt hears of it', () => {
       await receive(shop, number, goods((await pageOf(shop, number)).lines[0]?.id ?? '', i ? '25' : '23'));
     }
     const page = await recordPage(shop.owner);
-    expect(page.suppliers.find((s) => s.id === supplier)?.record).toMatchObject({ judged: 3, onTime: 3, days: 0, rolls: 3, shortRolls: 1, flaws: 0, verdict: 'good' });
+    expect(page.suppliers.find((s) => s.id === supplier)?.record).toMatchObject({ judged: 3, onTime: 3, days: 0, rolls: 3, shortRolls: 1, flaws: 0, verdict: 'check' });
     const number = await order(shop, supplier, [line(`cloth:${cloth}`, '1')]);
     const lineId = (await pageOf(shop, number)).lines[0]?.id ?? '';
     await receive(shop, number, goods(lineId, '25'));
@@ -616,7 +650,7 @@ describe('what the rest of Khayt hears of it', () => {
     const shop = await newShop('buy-off');
     const supplier = await newSupplier(shop);
     expect(await switchModule(shop.owner, 'buy', false)).toEqual({ ok: true });
-    for (const work of [orderList(shop.owner, null), supplierPage(shop.owner, supplier), billList(shop.owner, null), needList(shop.owner), saveSupplier(shop.owner, null, SUPPLIER)]) await expect(work).rejects.toThrow(ModuleOffError);
+    for (const work of [() => orderList(shop.owner, null), () => supplierPage(shop.owner, supplier), () => billList(shop.owner, null), () => needList(shop.owner), () => saveSupplier(shop.owner, null, SUPPLIER)]) await expect(work()).rejects.toThrow(ModuleOffError);
     expect((await activityLog(shop.owner, 'money', null)).names.modules[supplier]?.nameEn).toBe('Najd Weave');
     expect(await switchModule(shop.owner, 'buy', true)).toEqual({ ok: true });
     expect(await supplierPage(shop.owner, supplier)).toMatchObject({ nameEn: 'Najd Weave' });
