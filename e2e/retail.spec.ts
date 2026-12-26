@@ -369,8 +369,24 @@ test('a scanner sells and counts, and what a supplier brings goes on the shelf',
   await page.goto('/products');
   await page.getByRole('main').getByRole('link', { name: 'شماغ' }).filter({ visible: true }).click();
   await expect(page.getByRole('region', { name: 'آخر الحركات' })).toContainText('PO-1');
+  const item = page.url();
+
+  // Its invoice needs nothing more; one for something never ordered here says what it was for: products, as its order was.
+  await page.goto('/purchasing/invoices/new');
+  await page.getByRole('main').getByRole('link', { name: 'مستودع الأشمغة' }).click();
+  const bought = page.getByRole('group', { name: 'ماذا اشتريت بها؟' }), delivery = page.getByRole('checkbox', { name: /PO-1/ });
+  await expect(bought.getByRole('radio', { name: 'منتجات للبيع' })).toBeChecked();
+  await delivery.check();
+  await expect(bought).toHaveCount(0);
+  await delivery.uncheck();
+  await page.getByLabel('رقم فاتورة المورد').fill('77');
+  await page.getByLabel('إجمالي فاتورته').fill('230');
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: 'سجّل الفاتورة' }).click();
+  await expect(page.getByRole('main').getByRole('definition').filter({ hasText: 'منتجات للبيع' })).toBeVisible();
 
   // What came without an order is typed in as it comes.
+  await page.goto(item);
   await page.getByRole('link', { name: 'وصلت بضاعة' }).click();
   await page.getByLabel(`وصل من ${iso('شماغ (55)')}`).fill('5');
   await expectNoSidewaysScroll(page);
