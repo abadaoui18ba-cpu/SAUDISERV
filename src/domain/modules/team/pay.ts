@@ -6,7 +6,7 @@
  * person agreed to more in writing; all that is taken off is at most half of it. An hour of overtime is paid as an
  * hour of the wage and half an hour of the basic one.
  */
-import type { Day } from '../../calendar';
+import { firstOf, lastOf, type Day, type Month } from '../../calendar';
 import { insuranceOf, type Insurance } from './insurance';
 
 export const PAY_KINDS = ['month', 'piece'] as const;
@@ -93,20 +93,6 @@ export function payOf(p: PayAsked): PayFigures {
 }
 
 /* ------------------------------------------------------------------ The month */
-
-/** "2026-12" */
-export type Month = string;
-
-export const isMonth = (text: string): text is Month => /^20\d\d-(0[1-9]|1[0-2])$/.test(text);
-export const monthOf = (day: Day): Month => day.slice(0, 7);
-export const firstOf = (month: Month): Day => `${month}-01`;
-export function monthAfter(month: Month, n = 1): Month {
-  const at = Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1 + n;
-  return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
-}
-export function lastOf(month: Month): Day {
-  return new Date(Date.parse(`${firstOf(monthAfter(month))}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
-}
 
 /** The month's days somebody was with the shop, as a month of thirty: all of it, from the day they joined, up to the day they left. */
 export function serviceDays(month: Month, joinedOn: Day | null, leftOn: Day | null): number {

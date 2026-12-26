@@ -4,12 +4,12 @@
  * month's pay. What they make is the workshop's own timeline (demo-shop.ts). Invented like the rest: the
  * people, their wages, their numbers and their days.
  */
-import { addDays, daysBetween, riyadhDay, riyadhMoment, weekdayOf, type Day } from '../../src/domain/calendar';
+import { addDays, type Day, daysBetween, firstOf, lastOf, monthAfter, monthOf, riyadhDay, riyadhMoment, weekdayOf } from '../../src/domain/calendar';
 import type { WorkerLanguage } from '../../src/domain/modules/team/file';
 import type { Period } from '../../src/domain/modules/team/hours';
 import type { Insurance } from '../../src/domain/modules/team/insurance';
 import type { PaperKind } from '../../src/domain/modules/team/papers';
-import { firstOf, lastOf, monthAfter, monthOf, payOf, type PayKind } from '../../src/domain/modules/team/pay';
+import { payOf, type PayKind } from '../../src/domain/modules/team/pay';
 import type { Prisma } from '../../src/generated/prisma/client';
 
 const DAY_MS = 24 * 60 * 60 * 1000;

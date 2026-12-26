@@ -56,6 +56,19 @@ export function addDays(day: Day, n: number): Day {
   return fromUtc(utcDay(day) + n * DAY_MS);
 }
 
+/** "2026-12" */
+export type Month = string;
+
+export const isMonth = (text: string): text is Month => /^20\d\d-(0[1-9]|1[0-2])$/.test(text);
+export const monthOf = (day: Day): Month => day.slice(0, 7);
+export const firstOf = (month: Month): Day => `${month}-01`;
+export const lastOf = (month: Month): Day => addDays(firstOf(monthAfter(month)), -1);
+/** The month so many months after another; before it, with less than nothing. */
+export function monthAfter(month: Month, n = 1): Month {
+  const at = Number(month.slice(0, 4)) * 12 + Number(month.slice(5)) - 1 + n;
+  return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, '0')}`;
+}
+
 export interface Quarter {
   year: number;
   /** 1 to 4 */

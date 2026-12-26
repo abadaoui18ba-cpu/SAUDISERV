@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { isMonth, lastOf, monthAfter } from '../../calendar';
 import { insuranceOf, insuranceRates } from './insurance';
-import { isMonth, lastOf, mayApprove, monthAfter, payOf, serviceDays, type PayAsked } from './pay';
+import { mayApprove, payOf, serviceDays, type PayAsked } from './pay';
 import { serviceAward } from './service';
 
 const asked: PayAsked = {

@@ -1,9 +1,8 @@
 import 'server-only';
-import { isDay, riyadhDay, type Day } from '@/domain/calendar';
+import { type Day, firstOf, isDay, monthOf, riyadhDay } from '@/domain/calendar';
 import type { DayRecord } from '@/domain/modules/team/attendance';
 import { readFile, type FileField, type FileInput, type FileProblem } from '@/domain/modules/team/file';
 import { serviceAward } from '@/domain/modules/team/service';
-import { firstOf, monthOf } from '@/domain/modules/team/pay';
 import { PAPERS, paperState, type PaperKind, type PaperState } from '@/domain/modules/team/papers';
 import { audit } from '../../audit';
 import { isUuid } from '../../ids';

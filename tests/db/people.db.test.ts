@@ -5,8 +5,7 @@
  */
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addDays, riyadhDay, riyadhMoment } from '@/domain/calendar';
-import { firstOf, lastOf, monthAfter, monthOf } from '@/domain/modules/team/pay';
+import { addDays, firstOf, lastOf, monthAfter, monthOf, riyadhDay, riyadhMoment } from '@/domain/calendar';
 import { drawerSource } from '@/domain/payout';
 import { ROLES, type Role } from '@/domain/roles';
 import { activityLog } from '@/server/activity';

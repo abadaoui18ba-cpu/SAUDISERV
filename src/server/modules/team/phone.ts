@@ -1,9 +1,8 @@
 import 'server-only';
-import { riyadhDay, riyadhMoment, type Day } from '@/domain/calendar';
+import { type Day, type Month, monthOf, riyadhDay, riyadhMoment } from '@/domain/calendar';
 import { zoneCheck, isSpot, type DayRecord, type MarkKind } from '@/domain/modules/team/attendance';
 import { isWorkerLanguage, type WorkerLanguage } from '@/domain/modules/team/file';
 import { planOf, type Stretch } from '@/domain/modules/team/hours';
-import { monthOf, type Month } from '@/domain/modules/team/pay';
 import { paperState, type PaperKind } from '@/domain/modules/team/papers';
 import type { WorkerWords } from '@/domain/modules/team/words';
 import { readAmount } from '@/domain/payout';

@@ -6,7 +6,7 @@ import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { Rows } from '@/components/ui/Rows';
-import { monthAfter, monthOf } from '@/domain/modules/team/pay';
+import { monthAfter, monthOf } from '@/domain/calendar';
 import { formatDayMonth, formatMoney, signedMoney } from '@/i18n/format';
 import { isolate } from '@/i18n/text';
 import type { AdvanceRow, AdvancesBoard } from '@/server/modules/team/advances';
