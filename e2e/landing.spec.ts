@@ -57,7 +57,7 @@ test('a visitor gets the landing page in Arabic, with the demo shop’s screens,
   await expectNoSidewaysScroll(page);
 
   // The screens are pictures of the demo shop, one per tab.
-  const panel = page.getByRole('tabpanel');
+  const panel = page.locator('#screens').getByRole('tabpanel');
   await panel.scrollIntoViewIfNeeded();
   const dashboard = panel.getByRole('img', { name: 'لوحة المتابعة' });
   await expect.poll(() => dashboard.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(1700);
@@ -72,9 +72,50 @@ test('a visitor gets the landing page in Arabic, with the demo shop’s screens,
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('From the first measure to the last stitch, one thread.');
   for (const name of SECTIONS_EN) await expect(page.getByRole('heading', { level: 2, name })).toBeAttached();
   // The screen chosen stays chosen, in the other language's pictures.
-  const shot = page.getByRole('tabpanel').getByRole('img', { name: 'Production board' });
+  const shot = page.locator('#screens').getByRole('tabpanel').getByRole('img', { name: 'Production board' });
   await shot.scrollIntoViewIfNeeded();
   await expect.poll(() => shot.evaluate((img) => (img as HTMLImageElement).currentSrc)).toMatch(/\/landing\/shots\/board-en\.webp$/);
+  await expectNoSidewaysScroll(page);
+});
+
+test('Khayt’s sections open one at a time, each with its own screens of the demo shop', async ({ page }) => {
+  await openLanding(page);
+  const all = page.getByRole('region', { name: 'من أول مقاس إلى آخر قيد في الحسابات.' });
+  await all.scrollIntoViewIfNeeded();
+  // What every shop has, then the sections: e-invoicing only where the server is set up for it.
+  await expect(all.getByRole('list', { name: 'في كل محل' }).getByRole('listitem')).toHaveCount(7);
+  const tabs = all.getByRole('tablist', { name: 'أقسام خيط' }).getByRole('tab');
+  const count = await tabs.count();
+  expect([5, 6]).toContain(count);
+  await expect(page.getByRole('region', { name: 'خيط بالأرقام' }).getByRole('listitem').nth(2)).toContainText(String(count));
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  const panel = all.getByRole('tabpanel');
+  await expect(panel.getByRole('heading', { level: 3, name: 'المخزون' })).toBeVisible();
+  await expect(panel.getByRole('listitem')).toHaveCount(5);
+  const loaded = (name: string, file: RegExp) => async () => {
+    const shot = panel.getByRole('img', { name });
+    await shot.scrollIntoViewIfNeeded();
+    await expect.poll(() => shot.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(1700);
+    await expect.poll(() => shot.evaluate((img) => (img as HTMLImageElement).currentSrc)).toMatch(file);
+  };
+  await loaded('المخزون: الأقمشة بالطاقة', /\/landing\/sections\/stock-1-ar\.webp$/)();
+
+  // Another section, then another of its screens.
+  await all.getByRole('tab', { name: 'المحاسبة' }).click();
+  await expect(all.getByRole('tab', { name: 'المحاسبة' })).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.getByText('خيط لا يقدّم الإقرار عنك.', { exact: false })).toBeVisible();
+  await loaded('المحاسبة: هذا الشهر', /\/landing\/sections\/books-1-ar\.webp$/)();
+  const views = panel.getByRole('group', { name: 'شاشات هذا القسم' });
+  await views.getByRole('button', { name: 'الإقرار الضريبي' }).click();
+  await expect(views.getByRole('button', { name: 'الإقرار الضريبي' })).toHaveAttribute('aria-pressed', 'true');
+  await loaded('المحاسبة: الإقرار الضريبي', /\/landing\/sections\/books-3-ar\.webp$/)();
+  await expectNoSidewaysScroll(page);
+
+  // In English, the section stays chosen and its pictures are the English ones.
+  await page.getByRole('button', { name: 'English' }).click();
+  await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+  const english = page.getByRole('region', { name: 'From the first measure to the last line in the accounts.' }).getByRole('tabpanel');
+  await expect(english.getByRole('img', { name: /^Accounts: / })).toHaveAttribute('src', /\/landing\/sections\/books-\d-en\.webp$/);
   await expectNoSidewaysScroll(page);
 });
 

@@ -1,7 +1,9 @@
 /**
- * The landing page's pictures of the product (public/landing/shots): six screens of the demo shop
- * on the counter computer and its home on the owner's phone, in Arabic and English, photographed
- * from the running app. Take them again after a change to those screens, on a freshly seeded
+ * The landing page's pictures of the product: six screens of the demo shop on the counter computer
+ * and its home on the owner's phone (public/landing/shots), and the screens of Khayt's sections
+ * (public/landing/sections), in Arabic and English, photographed from the running app. A section
+ * this server isn't set up for, or that the demo shop hasn't switched on (e-invoicing), answers
+ * "not found": its pictures are then left as they are, and the script says so. Take them again after a change to those screens, on a freshly seeded
  * database (the browser tests leave their customers in the demo shop):
  *
  *   pnpm db:seed && pnpm landing:shots [the app's address, default http://localhost:3000]
@@ -15,7 +17,7 @@ import 'dotenv/config';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { PHONE_SHOT, SCREENS, SHOT, shotPath, type Screen } from '@/components/landing/content';
+import { LANDING_SECTIONS, PHONE_SHOT, SCREENS, SECTION_PAGES, sectionShotPath, SHOT, shotPath, type Screen } from '@/components/landing/content';
 import { LOCALE_COOKIE, LOCALES, THEME_COOKIE, type Locale } from '@/i18n/config';
 import { asOwner, DEMO_TENANT_ID, demoOwnerSession } from '../e2e/support/db';
 
@@ -68,9 +70,13 @@ async function addresses(): Promise<Record<Screen, string>> {
   };
 }
 
+/** A page this server doesn't have: a section it isn't set up for, or one the demo shop hasn't switched on. */
+class NotThere extends Error {}
+
 /** The page as a picture of the window, without the development tools' badge. */
 async function photograph(page: Page, address: string, inView?: string): Promise<Buffer> {
   const response = await page.goto(`${BASE}${address}`, { waitUntil: 'networkidle' });
+  if (response?.status() === 404) throw new NotThere(address);
   if (!response?.ok()) throw new Error(`${address} answered ${response?.status()}`);
   if (new URL(page.url()).pathname !== new URL(`${BASE}${address}`).pathname) throw new Error(`${address} went to ${page.url()}: is the demo owner signed in?`);
   await page.addStyleTag({ content: 'nextjs-portal { display: none !important; } * { caret-color: transparent !important; }' });
@@ -114,6 +120,7 @@ async function main() {
   const pages = await addresses();
   const session = await demoOwnerSession();
   await mkdir(path.join(PUBLIC, 'landing', 'shots'), { recursive: true });
+  await mkdir(path.join(PUBLIC, 'landing', 'sections'), { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
     for (const locale of LOCALES) {
@@ -127,6 +134,16 @@ async function main() {
       await desktop.addCookies(cookies(locale));
       const page = await desktop.newPage();
       for (const screen of SCREENS) await save(browser, await photograph(page, pages[screen], IN_VIEW[screen]), shotPath(screen, locale));
+      for (const section of LANDING_SECTIONS) {
+        for (const [i, address] of SECTION_PAGES[section].entries()) {
+          try {
+            await save(browser, await photograph(page, address), sectionShotPath(section, i + 1, locale));
+          } catch (error) {
+            if (!(error instanceof NotThere)) throw error;
+            console.log(`${sectionShotPath(section, i + 1, locale)}  kept: ${address} isn't there`);
+          }
+        }
+      }
       await desktop.close();
 
       const phone = await browser.newContext({
