@@ -82,6 +82,11 @@ export const TENANT_MODELS = [
   'BooksClose',
   'BooksReminder',
   'BooksFigures',
+  'ReachSeason',
+  'ReachCampaign',
+  'ReachOffer',
+  'ReachUse',
+  'ReachOccasion',
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**

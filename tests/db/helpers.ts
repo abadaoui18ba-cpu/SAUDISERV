@@ -241,6 +241,11 @@ export async function createShop(label: string): Promise<TestShop> {
     await tx.booksClose.create({ data: { month: '2025-01', staffId: staff.id, reopenedAt: new Date() } });
     await tx.booksReminder.create({ data: { orderId: order.id, staffId: staff.id } });
     await tx.booksFigures.create({ data: {} });
+    await tx.reachSeason.create({ data: { year: 1440, eid: 'fitr' } });
+    await tx.reachCampaign.create({ data: { group: 'all', name: 'أقمشة جديدة', bodyAr: 'حياك الله {name}', people: 1, createdById: staff.id, createdAt: new Date('2025-01-01') } });
+    const offer = await tx.reachOffer.create({ data: { kind: 'family', nameAr: 'الأب وأولاده', percent: 15, since: new Date('2025-01-01'), active: false }, select: { id: true } });
+    await tx.reachUse.create({ data: { offerId: offer.id, orderId: order.id, pieces: 1, amount: 100 } });
+    await tx.reachOccasion.create({ data: { customerId: customer.id, kind: 'wedding', day: new Date('2025-01-01'), pieces: 2, remind: false, createdById: staff.id } });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {

@@ -132,6 +132,11 @@ model Tenant {
   booksCloses       BooksClose[]
   booksReminders    BooksReminder[]
   booksFigures      BooksFigures?
+  reachSeasons      ReachSeason[]
+  reachCampaigns    ReachCampaign[]
+  reachOffers       ReachOffer[]
+  reachUses         ReachUse[]
+  reachOccasions    ReachOccasion[]
   pageViews         PageView[]
   adminNotes        AdminNote[]
   adminEvents       AdminEvent[]
@@ -271,6 +276,8 @@ model Staff {
   booksMoves      BooksMove[]
   booksCloses     BooksClose[]
   booksReminders  BooksReminder[]
+  reachCampaigns  ReachCampaign[]
+  reachOccasions  ReachOccasion[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -404,6 +411,7 @@ model Customer {
   designs    Design[]
   orders     Order[]
   messages   OutboundMessage[]
+  occasions  ReachOccasion[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -784,6 +792,7 @@ model Order {
   links     OrderLink[]
   messages  OutboundMessage[]
   reminders BooksReminder[]
+  offerUse  ReachUse?
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -809,6 +818,10 @@ model OrderItem {
   quantity        Int
   /// One piece in halalas, VAT, add-ons and rush included
   unitPrice       Int        @map("unit_price")
+  /// What an offer took off the line, VAT included (decision 476), and its name: {ar, en}
+  discount        Int        @default(0)
+  discountName    Json?      @map("discount_name")
+  /// quantity × unitPrice, less the discount
   total           Int
   /// The piece goes through the embroidery stage
   needsEmbroidery Boolean    @map("needs_embroidery")
@@ -2890,4 +2903,132 @@ model BooksFigures {
 
   @@unique([tenantId, id])
   @@map("books_figures")
+}
+
+/// The module "reach" (customers and marketing, decisions 471 to 482). An Eid as the shop plans it: the last day the
+/// front desk takes an order for it, and what the owner expects.
+model ReachSeason {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// The Hijri year, and which of its two: the day itself may still move with the moon (hijri_months)
+  year       Int
+  /// fitr | adha
+  eid        String
+  /// After it, only the owner promises a day before Eid; null while nobody chose one
+  lastDay    DateTime? @map("last_day") @db.Date
+  /// Pieces the owner said are still to come before Eid, counted from the moment they said it
+  expected   Int?
+  expectedAt DateTime? @map("expected_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, year, eid])
+  @@map("reach_seasons")
+}
+
+/// A message the owner wrote for one of the shop's groups (decision 474). Each customer's own is an outbound message
+/// whose batch_id is this row's id.
+model ReachCampaign {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// eid | kids | away | winter | best | all (src/domain/modules/reach/groups.ts)
+  group       String
+  name        String
+  bodyAr      String    @map("body_ar")
+  /// None when nobody it was written for reads English
+  bodyEn      String?   @map("body_en")
+  /// How many customers it was written for
+  people      Int
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Stopped for those it hadn't gone to
+  stoppedAt   DateTime? @map("stopped_at") @db.Timestamptz(3)
+
+  tenant    Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy Staff  @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdAt])
+  @@map("reach_campaigns")
+}
+
+/// An offer of the shop's, or its loyalty card (decisions 476 and 477). Never deleted: the orders that took it say so.
+model ReachOffer {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// every | family | until | back | card (src/domain/modules/reach/card.ts)
+  kind      String
+  nameAr    String    @map("name_ar")
+  nameEn    String?   @map("name_en")
+  /// 1 to 100
+  percent   Int
+  /// One of every so many (every, card)
+  every     Int?
+  /// Its last day
+  until     DateTime? @db.Date
+  /// A card counts what is handed over from this day on
+  since     DateTime  @db.Date
+  active    Boolean   @default(true)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  uses   ReachUse[]
+
+  @@unique([tenantId, id])
+  @@map("reach_offers")
+}
+
+/// The offer an order took. A cancelled order's doesn't count (its order says so).
+model ReachUse {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  offerId   String   @map("offer_id") @db.Uuid
+  orderId   String   @map("order_id") @db.Uuid
+  /// The pieces that got it
+  pieces    Int
+  /// Halalas, VAT included
+  amount    Int
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  offer  ReachOffer @relation(fields: [tenantId, offerId], references: [tenantId, id], onDelete: NoAction)
+  order  Order      @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, orderId])
+  @@index([tenantId, offerId])
+  @@map("reach_uses")
+}
+
+/// A wedding, a graduation: a day a customer's family needs thobes by (decision 478).
+model ReachOccasion {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  customerId  String    @map("customer_id") @db.Uuid
+  /// wedding | graduation | other
+  kind        String
+  day         DateTime  @db.Date
+  /// The thobes it may need
+  pieces      Int
+  /// Who they are for, as the front desk wrote it
+  note        String?
+  /// They asked to be reminded
+  remind      Boolean
+  remindedAt  DateTime? @map("reminded_at") @db.Timestamptz(3)
+  /// Put aside: they won't need thobes for it
+  closedAt    DateTime? @map("closed_at") @db.Timestamptz(3)
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  customer  Customer @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: Cascade)
+  createdBy Staff    @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, day])
+  @@index([tenantId, customerId])
+  @@map("reach_occasions")
 }
