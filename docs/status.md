@@ -28,13 +28,13 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Reaching Khayt from the dashboard, on WhatsApp and by email (the owner's request) | Done; live |
 | Seven free days instead of three (the owner's request) | Done; live |
 | A knowledge center and search engines (the owner's request) | Done; live |
-| The foundation of the business modules (the owner's request) | Done; nothing of it shows in a shop; on the live site once merged into `main` and the server updated |
+| The foundation of the business modules (the owner's request) | Done and merged into `main` (87ab29b); nothing of it shows in a shop; on the live site once the server is updated |
 | E-invoicing with ZATCA, the integration phase (the owner’s request) | Built, and accepted by ZATCA's sandbox; off until the server is set up; to try in ZATCA's simulation with one real shop |
 | Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done and merged into `main` (87ab29b); on the live site once the server is updated; then tick it in the plans that should have it |
-| Purchasing: suppliers, purchase orders, their invoices, what the shop owes (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
-| People: attendance, pay, leave, advances, papers (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
-| Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
-| Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
+| Purchasing: suppliers, purchase orders, their invoices, what the shop owes (the owner’s request) | Done and merged into `main` (26 December 2026); on the live site once the server is updated; then tick it in the middle and top plans |
+| People: attendance, pay, leave, advances, papers (the owner’s request) | Done and merged into `main` (26 December 2026); on the live site once the server is updated; then tick it in the top plan |
+| Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done and merged into `main` (26 December 2026); on the live site once the server is updated; then tick it in the middle and top plans |
+| Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done and merged into `main` (26 December 2026); on the live site once the server is updated; then tick it in the top plan |
 
 The live server runs `main` as it was on 24 December 2026 (ef31faf, or 6dddf67, which differs only in a test): its public pages said so on 25 December. Nothing else of it has been opened from here.
 
