@@ -14,6 +14,7 @@ import { MONTH_DAYS } from '@/domain/modules/team/pay';
 import { isLeaving, LEAVING, serviceAward } from '@/domain/modules/team/service';
 import { formatMoney, signedMoney } from '@/i18n/format';
 import { personPage } from '@/server/modules/team/files';
+import { leaveLeftOf } from '@/server/modules/team/load';
 import { requireModule } from '@/server/viewer';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -29,7 +30,8 @@ export default async function SettlePage({ params, searchParams }: { params: Pro
   const { file, today, service } = person, joined = file.joinedOn, money = (n: number) => formatMoney(n, locale);
   const why = isLeaving(search.why) ? search.why : 'ended', typed = typeof search.day === 'string' && isDay(search.day) ? search.day : null, day = typed && joined && typed >= joined ? typed : (file.leftOn ?? today);
   const award = joined && service ? serviceAward(service.wage, joined, day, why) : null;
-  const leaveDays = Math.max(0, person.leaveLeft ?? 0), leave = service ? Math.round((service.wage / MONTH_DAYS) * leaveDays) : 0;
+  // What is left on the last day chosen: until then it grows, and leave after it isn't taken.
+  const leaveDays = Math.max(0, leaveLeftOf({ ...person, file }, person.leaves, day, true) ?? 0), leave = service ? Math.round((service.wage / MONTH_DAYS) * leaveDays) : 0;
   return (
     <>
       <BackLink href={`/people/${person.id}`} label={nameOf(person, locale)} />

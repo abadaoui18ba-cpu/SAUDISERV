@@ -52,9 +52,10 @@ export async function TodayTab({ board, locale, t }: TabProps & { board: TodayBo
           <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
             <h3 id={`branch-${b.id}`} className="m-0 text-[15px] font-bold">{localName(locale, b.nameAr, b.nameEn)}</h3>
             <p className="m-0 text-[12.5px] text-muted">
-              {b.place ? (
+              {b.closed ? `${t('today.closed', { why: t(`closed.kinds.${b.closed}`) })} · ` : null}
+              {b.place && b.periods ? (
                 <>
-                  {t('today.hours', { hours: periodsText((board.ramadan && b.place.ramadan) || b.place.periods) })}
+                  {t('today.hours', { hours: periodsText(b.periods) })}
                   {b.place.spot ? <> · {t('today.zone', { metres: isolate(formatMetres(b.place.radius * 100, locale)) })}</> : null}
                 </>
               ) : (
@@ -71,7 +72,7 @@ export async function TodayTab({ board, locale, t }: TabProps & { board: TodayBo
             label={localName(locale, b.nameAr, b.nameEn)}
             columns={[{ key: 'person', head: t('columns.person') }, { key: 'time', head: t('columns.time') }, { key: 'state', head: t('columns.state') }]}
             rows={b.people.map((p) => {
-              const chip = <StateChip record={p.record} t={t} />, times = <Times person={p} t={t} />, action = <Doing person={p} day={board.day} now={now} locale={locale} t={t} />;
+              const chip = <StateChip record={p.record} unbegun={p.unbegun} t={t} />, times = <Times person={p} t={t} />, action = <Doing person={p} day={board.day} now={now} locale={locale} t={t} />;
               return {
                 key: p.id, name: <Who person={p} locale={locale} role={tr(p.role)} />, cells: [times], chip, action,
                 brief: (
@@ -94,7 +95,7 @@ export async function TodayTab({ board, locale, t }: TabProps & { board: TodayBo
 function Doing({ person: p, day, now, locale, t }: { person: TodayPerson; day: string; now: boolean; locale: string; t: TabProps['t'] }) {
   return (
     <span className="flex flex-wrap items-start justify-end gap-2">
-      {now && (p.record.state === 'missing' || p.record.state === 'waiting' || p.record.state === 'off') && p.attends ? (
+      {now && !p.record.inAt && p.record.state !== 'leave' && p.attends ? (
         <ActionForm action={hereNowAction.bind(null, p.id)} className="flex flex-col items-end gap-2">
           <FormMessage />
           <SubmitButton variant="secondary" size="sm" label={t('today.hereNowOf', { name: nameOf(p, locale) })}>

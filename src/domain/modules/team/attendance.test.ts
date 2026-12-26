@@ -46,11 +46,38 @@ describe('how a day is judged', () => {
     expect(judge({ day: TODAY, marks: marks(TODAY, ['in', '08:00'], ['out', '08:30']) }, at(TODAY, '09:00'))).toMatchObject({ inNow: false, outAt: at(TODAY, '08:30') });
   });
 
-  it('gives a mark after midnight to the shift it ends', () => {
-    const night = { day: DAY, plan: planOf({ ...HOURS, periods: [{ from: '20:00', to: '02:00' }] }, DAY, false) };
-    expect(dayOfMark(at('2026-12-21', '01:55'), '2026-12-21', night)).toBe(DAY);
-    expect(dayOfMark(at('2026-12-21', '19:50'), '2026-12-21', night)).toBe('2026-12-21');
-    expect(dayOfMark(at('2026-12-21', '01:55'), '2026-12-21', { day: DAY, plan: planOf(HOURS, DAY, false) })).toBe('2026-12-21');
+});
+
+describe('the working day of a mark', () => {
+  const NEXT = '2026-12-21', plan = (periods: PlaceHours['periods'] = HOURS.periods, day = DAY) => ({ day, plan: planOf({ ...HOURS, periods }, day, false) });
+  const night = plan([{ from: '20:00', to: '02:00' }]);
+  const last = (kind: Mark['kind'], day: string, time: string, of = day) => ({ kind, at: at(day, time), day: of });
+  const mark = (kind: Mark['kind'], time: string, before: Parameters<typeof dayOfMark>[2], previous: Parameters<typeof dayOfMark>[3] = null, day = NEXT) => dayOfMark({ kind, at: at(day, time) }, day, before, previous);
+
+  it('is that of the shift it ends, where the branch’s hours go past midnight', () => {
+    expect(mark('out', '01:55', night)).toBe(DAY);
+    expect(mark('in', '19:50', night)).toBe(NEXT);
+    expect(mark('in', '00:30', night)).toBe(DAY);
+  });
+
+  it('is that of the evening they came in on, however late they go: that is overtime, not a new day', () => {
+    expect(mark('out', '01:30', plan(), last('in', DAY, '16:02'))).toBe(DAY);
+    // Going out ends the same day in the ordinary way too.
+    expect(mark('out', '20:05', plan(), last('in', NEXT, '16:00'))).toBe(NEXT);
+    // They forgot to go out the day before: what they mark today is of today.
+    expect(mark('out', '20:00', plan(), last('in', DAY, '08:00'))).toBe(NEXT);
+    expect(mark('out', '01:30', plan())).toBe(NEXT);
+    const evening = judge({ marks: [...marks(DAY, ['in', '08:00'], ['out', '12:00'], ['in', '16:00']), { kind: 'out', at: at(NEXT, '01:30') }] });
+    expect(evening).toMatchObject({ state: 'present', overtime: 330, outAt: at(NEXT, '01:30') });
+  });
+
+  it('stays that evening’s when they are back from a break in the night, and the morning is a day of its own', () => {
+    expect(mark('in', '00:40', plan(), last('out', DAY, '23:50'))).toBe(DAY);
+    expect(mark('in', '00:40', plan(), last('out', NEXT, '00:10', DAY))).toBe(DAY);
+    expect(mark('in', '04:30', plan(), last('out', DAY, '20:00'))).toBe(NEXT);
+    expect(mark('in', '07:55', plan(), last('out', NEXT, '05:00', DAY))).toBe(NEXT);
+    // The last time they went out was two days before.
+    expect(mark('in', '00:40', plan(), last('out', '2026-12-19', '23:50'))).toBe(NEXT);
   });
 });
 

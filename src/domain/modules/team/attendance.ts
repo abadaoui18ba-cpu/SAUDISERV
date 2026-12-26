@@ -85,11 +85,26 @@ function overtimeOf(marks: readonly Mark[], plan: DayPlan | null, end: number | 
   return minutes >= OVERTIME_FROM ? minutes : 0;
 }
 
-/** The working day a mark belongs to: a shift that goes past midnight is the day's before. */
-export function dayOfMark(at: Date, calendarDay: Day, before: { day: Day; plan: DayPlan | null }): Day {
+/** Somebody who came in is in until they go out, and for this long at most: after it, nobody said when they left. */
+export const SHIFT_MAX = 14 * 60 * MINUTE;
+/** Back from a break after midnight, and before this hour of the day, the evening's work goes on. */
+const NIGHT_ENDS = 5 * 60;
+const BREAK_MAX = 4 * 60 * MINUTE;
+
+/**
+ * The working day a mark belongs to. Going out ends the day they came in on, however late it is: an evening before
+ * the Eid ends after midnight, and is overtime of its own day. Coming in is of the day it is on the calendar, unless
+ * the branch's hours of the day before go past midnight, or they are back from a break of that evening.
+ * `last`: their mark before this one; `before`: the calendar's day before.
+ */
+export function dayOfMark(mark: Mark, calendarDay: Day, before: { day: Day; plan: DayPlan | null }, last: (Mark & { day: Day }) | null): Day {
+  const since = last ? mark.at.getTime() - last.at.getTime() : Infinity;
+  if (mark.kind === 'out' && last?.kind === 'in' && since < SHIFT_MAX) return last.day;
+  const midnight = (day: Day) => riyadhMoment(day).getTime();
+  if (mark.kind === 'in' && last?.kind === 'out' && last.day === before.day && since < BREAK_MAX && mark.at.getTime() - midnight(calendarDay) < NIGHT_ENDS * MINUTE) return before.day;
   const end = before.plan?.off ? null : (before.plan?.stretches.at(-1)?.end ?? null);
   if (end === null || end <= 24 * 60) return calendarDay;
-  return (at.getTime() - riyadhMoment(before.day).getTime()) / MINUTE <= end ? before.day : calendarDay;
+  return (mark.at.getTime() - midnight(before.day)) / MINUTE <= end ? before.day : calendarDay;
 }
 
 /* ------------------------------------------------------------------ The zone */

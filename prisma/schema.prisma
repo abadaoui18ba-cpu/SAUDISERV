@@ -118,6 +118,9 @@ model Tenant {
   teamFiles         TeamFile[]
   teamPapers        TeamPaper[]
   teamPlaces        TeamPlace[]
+  teamOldHours      TeamOldHours[]
+  teamOldPays       TeamOldPay[]
+  teamClosures      TeamClosure[]
   teamPhones        TeamPhone[]
   teamMarks         TeamMark[]
   teamLeaves        TeamLeave[]
@@ -165,23 +168,25 @@ model Branch {
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  staff       Staff[]
-  customers   Customer[]
-  orders      Order[]
-  payments    Payment[]
-  cashCloses  CashClose[]
-  invoices    Invoice[]
-  einvUnits   EinvUnit[]
-  drawerMoves DrawerMove[]
-  buyOrders   BuyOrder[]
-  buyPayments BuyPayment[]
-  teamPlaces  TeamPlace[]
-  teamMarks   TeamMark[]
-  booksLines  BooksLine[]
-  booksDrawer BooksExpense[] @relation("ExpenseDrawer")
-  booksSpent  BooksExpense[] @relation("ExpenseFor")
-  booksMoves  BooksMove[]
+  tenant       Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff        Staff[]
+  customers    Customer[]
+  orders       Order[]
+  payments     Payment[]
+  cashCloses   CashClose[]
+  invoices     Invoice[]
+  einvUnits    EinvUnit[]
+  drawerMoves  DrawerMove[]
+  buyOrders    BuyOrder[]
+  buyPayments  BuyPayment[]
+  teamPlaces   TeamPlace[]
+  teamOldHours TeamOldHours[]
+  teamClosures TeamClosure[]
+  teamMarks    TeamMark[]
+  booksLines   BooksLine[]
+  booksDrawer  BooksExpense[] @relation("ExpenseDrawer")
+  booksSpent   BooksExpense[] @relation("ExpenseFor")
+  booksMoves   BooksMove[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -262,6 +267,7 @@ model Staff {
   buyBills        BuyBill[]
   buyPayments     BuyPayment[]
   teamFile        TeamFile?
+  teamOldPays     TeamOldPay[]
   teamPapers      TeamPaper[]
   teamPhones      TeamPhone[]
   teamMarks       TeamMark[]        @relation("MarkOf")
@@ -2457,6 +2463,8 @@ model TeamFile {
   insurance      String
   /// They check in; without it no day of theirs is judged
   attends        Boolean   @default(true)
+  /// The day the owner said so: their days are judged from their own first check-in on or after it (decision 483)
+  attendsFrom    DateTime? @map("attends_from") @db.Date
   /// What their own page speaks: ar, en, ur, bn, hi
   language       String    @default("ar")
   /// Half days of the yearly leave that were left on a day, as the owner typed them
@@ -2520,6 +2528,67 @@ model TeamPlace {
   @@unique([tenantId, id])
   @@unique([tenantId, branchId])
   @@map("team_places")
+}
+
+/// The hours a branch had up to a day, before they were changed: a day keeps the hours it was worked by (decision 484).
+model TeamOldHours {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  branchId String   @map("branch_id") @db.Uuid
+  untilDay DateTime @map("until_day") @db.Date
+  hours    Json
+  ramadan  Json?
+  offDays  Int[]    @map("off_days")
+  grace    Int
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, branchId, untilDay])
+  @@map("team_old_hours")
+}
+
+/// How a person was paid up to a month, before it was changed: a month keeps the wage it was worked for (decision 484).
+model TeamOldPay {
+  id         String @id @default(uuid(7)) @db.Uuid
+  tenantId   String @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  staffId    String @map("staff_id") @db.Uuid
+  /// 2026-12
+  untilMonth String @map("until_month")
+  pay        String
+  basic      Int
+  housing    Int
+  other      Int
+  insurance  String
+  /// Halalas for a piece
+  rate       Int?
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff  Staff  @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, staffId, untilMonth])
+  @@map("team_old_pays")
+}
+
+/// Days a branch, or the whole shop, was closed: an Eid, a national day (decision 485). Nobody is absent on them.
+model TeamClosure {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// Null: every branch
+  branchId String?  @map("branch_id") @db.Uuid
+  /// fitr, adha, national, founding, other
+  kind     String
+  fromDay  DateTime @map("from_day") @db.Date
+  toDay    DateTime @map("to_day") @db.Date
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, toDay])
+  @@map("team_closures")
 }
 
 /// The private link by which a worker opens their own page, and the phone tied to it (decision 450). Its token
@@ -2727,6 +2796,8 @@ model TeamPayslip {
   absentDays      Int            @map("absent_days")
   absence         Int
   unpaidDays      Int            @map("unpaid_days")
+  /// Of them, the days still to come when the month was agreed to: the next month puts right what became of them
+  unpaidAhead     Int            @default(0) @map("unpaid_ahead")
   unpaid          Int
   added           Int
   addedWhy        String?        @map("added_why")

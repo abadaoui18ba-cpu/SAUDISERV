@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hoursNotes, minutesIn, planOf, readPeriods, stretchOf, type PlaceHours } from './hours';
+import { hoursNotes, hoursOn, minutesIn, periodsOn, planOf, readPeriods, sameHours, stretchOf, type OldHours, type PlaceHours } from './hours';
 
 const split = [{ from: '08:00', to: '12:00' }, { from: '16:00', to: '20:00' }];
 
@@ -39,5 +39,15 @@ describe('a branch’s working hours', () => {
     expect(planOf(hours, '2026-12-20', true)?.stretches).toEqual([{ start: 1260, end: 1560 }]);
     expect(planOf({ ...hours, ramadan: null }, '2026-12-20', true)?.stretches).toHaveLength(2);
     expect(planOf(null, '2026-12-20', false)).toBeNull();
+    expect([periodsOn(hours, true), periodsOn(hours, false), periodsOn({ ...hours, ramadan: null }, true)]).toEqual([hours.ramadan, split, split]);
+  });
+
+  it('keeps the hours each day was worked by, when they change', () => {
+    const now: PlaceHours = { periods: split, ramadan: null, offDays: [5], grace: 10 };
+    const old: OldHours[] = [{ ...now, grace: 5, until: '2026-11-30' }, { ...now, offDays: [], until: '2026-12-14' }];
+    expect([hoursOn(now, old, '2026-11-30')?.grace, hoursOn(now, old, '2026-12-01')?.offDays, hoursOn(now, old, '2026-12-15')]).toEqual([5, [], now]);
+    expect([hoursOn(null, [], '2026-12-15'), hoursOn(now, [], '2020-01-01')]).toEqual([null, now]);
+    expect(sameHours({ ...now, offDays: [5, 6] }, { ...now, offDays: [6, 5] })).toBe(true);
+    for (const other of [{ ...now, grace: 11 }, { ...now, offDays: [] }, { ...now, ramadan: [] }, { ...now, periods: [{ from: '08:00', to: '12:00' }] }]) expect(sameHours(now, other)).toBe(false);
   });
 });

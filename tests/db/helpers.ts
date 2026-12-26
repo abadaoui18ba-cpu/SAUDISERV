@@ -218,6 +218,9 @@ export async function createShop(label: string): Promise<TestShop> {
     await tx.teamFile.create({ data: { staffId: staff.id, pay: 'month', basic: 200_000, housing: 0, other: 0, insurance: 'none', joinedOn: new Date('2025-01-01'), leftOn: new Date('2025-01-31') } });
     await tx.teamPaper.create({ data: { staffId: staff.id, kind: 'passport', endsOn: new Date('2030-01-01') } });
     await tx.teamPlace.create({ data: { branchId: branch.id, radius: 80, hours: [{ from: '08:00', to: '12:00' }], offDays: [5], grace: 10 } });
+    await tx.teamOldHours.create({ data: { branchId: branch.id, untilDay: new Date('2025-01-01'), hours: [{ from: '09:00', to: '12:00' }], offDays: [5], grace: 10 } });
+    await tx.teamOldPay.create({ data: { staffId: staff.id, untilMonth: '2024-12', pay: 'month', basic: 190_000, housing: 0, other: 0, insurance: 'none' } });
+    await tx.teamClosure.create({ data: { kind: 'national', fromDay: new Date('2025-01-06'), toDay: new Date('2025-01-06') } });
     await tx.teamPhone.create({ data: { staffId: staff.id, tokenHash: createHash('sha256').update(randomUUID()).digest('hex'), revokedAt: new Date() } });
     await tx.teamMark.create({ data: { staffId: staff.id, branchId: branch.id, kind: 'in', at: new Date('2025-01-01T05:00:00Z'), day: new Date('2025-01-01'), via: 'hand', byId: staff.id, undoneAt: new Date() } });
     await tx.teamLeave.create({ data: { staffId: staff.id, kind: 'annual', fromDay: new Date('2025-01-05'), toDay: new Date('2025-01-06'), state: 'cancelled', byWorker: false, decidedAt: new Date() } });

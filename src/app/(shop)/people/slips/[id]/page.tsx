@@ -46,7 +46,7 @@ export default async function PayslipPage({ params }: { params: Promise<{ id: st
           <DefinitionList
             items={[
               ...(slip.idNumber ? [{ key: 'id', term: t('person.id'), value: ltr(slip.idNumber) }] : []), ...(slip.joinedOn ? [{ key: 'joined', term: t('person.joined'), value: dateText(slip.joinedOn, locale) }] : []),
-              ...(slip.days < MONTH_DAYS ? [{ key: 'days', term: t('slip.title'), value: t('slip.part', { days: t('days', { count: slip.days }) }) }] : []),
+              ...(slip.days !== MONTH_DAYS ? [{ key: 'days', term: t('slip.title'), value: t(slip.days < MONTH_DAYS ? 'slip.part' : 'slip.more', { days: t('days', { count: slip.days }) }) }] : []),
               { key: 'shop', term: t('slip.shop'), value: slip.shopInsurance ? formatMoney(slip.shopInsurance, locale) : '—' },
             ]}
           />

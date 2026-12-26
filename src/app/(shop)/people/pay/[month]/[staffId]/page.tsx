@@ -9,6 +9,7 @@ import { BackLink } from '@/components/ui/BackLink';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { runsPeople } from '@/domain/modules/team/access';
+import { formatDayMonth } from '@/i18n/format';
 import { payMonth, WHY_MAX } from '@/server/modules/team/pay';
 import { requireModule } from '@/server/viewer';
 import { adjustAction } from '../../../actions';
@@ -25,6 +26,7 @@ export default async function AdjustPage({ params }: { params: Promise<{ month: 
   const [pay, locale, t] = await Promise.all([payMonth(viewer, month), getLocale(), getTranslations('people')]);
   const line = pay?.draft?.lines.find((l) => l.staffId === staffId);
   if (!line) notFound();
+  const absent = line.said.absent, listed = absent.slice(0, 10).map((d) => formatDayMonth(d, locale)).join(locale === 'en' ? ', ' : '، ') + (absent.length > 10 ? '…' : '');
   const a = line.adjust, money = { inputMode: 'decimal', dir: 'ltr', autoComplete: 'off', maxLength: 12 } as const;
   return (
     <>
@@ -34,7 +36,7 @@ export default async function AdjustPage({ params }: { params: Promise<{ month: 
         <Card>
           <ActionForm action={adjustAction.bind(null, staffId, month)} className="flex flex-col gap-4">
             <div className="grid gap-4 wide:grid-cols-2">
-              <TextField name="absentDays" label={t('adjust.absentDays')} hint={t('adjust.absentHint', { days: t('days', { count: line.said.absentDays }) })} defaultValue={a.absentDays === null ? '' : String(a.absentDays)} inputMode="numeric" dir="ltr" autoComplete="off" maxLength={2} />
+              <TextField name="absentDays" label={t('adjust.absentDays')} hint={t('adjust.absentHint', { days: `${t('days', { count: absent.length })}${listed ? ` (${listed})` : ''}` })} defaultValue={a.absentDays === null ? '' : String(a.absentDays)} inputMode="numeric" dir="ltr" autoComplete="off" maxLength={2} />
               {line.kind === 'month' ? <TextField name="overtimeHours" label={t('adjust.overtime')} hint={t('adjust.overtimeHint', { time: spanText(t, line.said.overtimeMinutes) })} defaultValue={a.overtimeMinutes === null ? '' : String(Math.round((a.overtimeMinutes / 60) * 100) / 100)} {...money} maxLength={6} /> : null}
             </div>
             <div className="grid gap-4 wide:grid-cols-[180px_minmax(0,1fr)]">

@@ -5,21 +5,26 @@
  */
 import { createHash, generateKeyPairSync, randomBytes, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addDays, firstOf, lastOf, monthAfter, monthOf, riyadhDay, riyadhMoment } from '@/domain/calendar';
+import { addDays, type Day, firstOf, lastOf, type Month, monthAfter, monthOf, riyadhDay, riyadhMoment } from '@/domain/calendar';
+import { serviceDays } from '@/domain/modules/team/pay';
 import { drawerSource } from '@/domain/payout';
 import { ROLES, type Role } from '@/domain/roles';
 import { activityLog } from '@/server/activity';
+import { db } from '@/server/db';
 import { cashDrawer } from '@/server/drawer';
 import { moduleAlerts, ModuleOffError, switchModule } from '@/server/modules/gate';
 import { advanceBack, advancesBoard, giveAdvance, refuseAsk, undoAdvance, type AdvanceInput } from '@/server/modules/team/advances';
 import { dayBoard, markByHand, undoMark } from '@/server/modules/team/attendance';
+import { addClosed, closedBoard, removeClosed, type ClosedInput } from '@/server/modules/team/closures';
 import { papersBoard, peopleList, personPage, savePerson, type PaperInput } from '@/server/modules/team/files';
-import { decideLeave, leaveBoard, recordLeave } from '@/server/modules/team/leave';
+import { changeLeave, decideLeave, leaveBoard, leavePage, recordLeave } from '@/server/modules/team/leave';
 import { lineBoard } from '@/server/modules/team/line';
+import { isFiled, leaveLeftOf, loadLeaves, loadPeople } from '@/server/modules/team/load';
 import { approveMonth, payMonth, payslipPage, payWages, saveAdjust, undoMonth, undoWage, wageFile, type AdjustInput } from '@/server/modules/team/pay';
 import { acceptNotice, askAdvance, askLeave, askPhone, bindPhone, checkFromPhone, openWorkerPage, setWorkerLanguage, stopLink, workerLink, type WorkerPage } from '@/server/modules/team/phone';
 import { listPlaces, savePlace, type PlaceInput } from '@/server/modules/team/places';
 import { PermissionError, type Viewer } from '@/server/permissions';
+import { saveStaff } from '@/server/team';
 import { withTenant } from '@/server/tenant';
 import { clockWorker, setWorkerPin, tabletClock } from '@/server/workshop';
 import { asAppRole, asOwner, createShop, dropShops, type TestShop } from './helpers';
@@ -48,10 +53,16 @@ async function newShop(label: string): Promise<Shop> {
   shops.push(shop.tenantId);
   const owner = viewerOf(shop, await addStaff(shop, 'owner', 'المالك'), 'owner');
   expect(await switchModule(owner, 'team', true)).toEqual({ ok: true });
+  // As a new shop is: its hours aren't said yet, and the tailor that every test shop has isn't of the team any more.
+  await withTenant(shop.tenantId, async (tx) => {
+    await tx.teamOldHours.deleteMany();
+    await tx.teamPlace.deleteMany();
+    await tx.staff.update({ where: { id: shop.staffId }, data: { active: false } });
+  });
   return { ...shop, owner };
 }
 
-const FILE = { idNumber: '2412345678', iban: 'SA0380000000608010167519', joinedOn: '2020-01-01', leftOn: '', pay: 'month', basic: '3000', housing: '1000', other: '', insurance: 'foreign', attends: false, language: 'ar', leaveLeft: '' };
+const FILE = { idNumber: '2412345678', iban: 'SA0380000000608010167519', joinedOn: '2020-01-01', leftOn: '', pay: 'month', basic: '3000', housing: '1000', other: '', rate: '', payFrom: '', insurance: 'foreign', attends: false, language: 'ar', leaveLeft: '' };
 type FileOver = Partial<Omit<typeof FILE, 'attends'>> & { attends?: boolean };
 
 async function person(shop: Shop, role: Role, name: string, over: FileOver = {}, more: { nameEn?: string; pieceRate?: number; mobile?: string } = {}, papers: PaperInput = {}): Promise<string> {
@@ -62,12 +73,17 @@ async function person(shop: Shop, role: Role, name: string, over: FileOver = {},
 
 const SHOP_SPOT = { lat: 24.7136, lng: 46.6753 };
 /** From eight to eight with four hours between, every day of the week. */
-const PLACE: PlaceInput = { spot: '24.7136, 46.6753', radius: '80', periods: [{ from: '08:00', to: '12:00' }, { from: '16:00', to: '20:00' }], ramadan: null, offDays: [], grace: '10' };
+const PLACE: PlaceInput = { spot: '24.7136, 46.6753', radius: '80', periods: [{ from: '08:00', to: '12:00' }, { from: '16:00', to: '20:00' }], ramadan: null, offDays: [], grace: '10', from: '' };
 const HERE = { ...SHOP_SPOT, accuracy: 12 }, FAR = { lat: 24.7181, lng: 46.6753, accuracy: 12 };
 
 /** A piece of the shop's order whose sewing this worker finished at that moment. */
 const finish = (shop: TestShop, workerId: string, when: Date) =>
   withTenant(shop.tenantId, (tx) => tx.orderEvent.create({ data: { orderId: shop.orderId, itemId: shop.orderItemId, kind: 'stage_done', stage: 'sew', staffId: workerId, workerId, at: when } }));
+/** What became of that piece's sewing after: moved back on the board, or finished again by somebody. */
+const later = (shop: TestShop, kind: 'stage_back' | 'stage_redone', workerId: string | null, when: Date) =>
+  withTenant(shop.tenantId, (tx) => tx.orderEvent.create({ data: { orderId: shop.orderId, itemId: shop.orderItemId, kind, stage: 'sew', staffId: shop.staffId, workerId, at: when } }));
+/** The shop goes on past its free days, for a test that lives in the months ahead. */
+const paidOn = (shop: TestShop) => asOwner((c) => c.query("UPDATE tenants SET trial_ends_at = '2099-01-01' WHERE id = $1", [shop.tenantId]));
 const logged = (shop: Shop) => activityLog(shop.owner, 'team', null).then((l) => l.entries.map((e) => e.action));
 
 describe('who opens People', () => {
@@ -78,7 +94,7 @@ describe('who opens People', () => {
     const id = await person(shop, 'tailor', 'سالم');
     const doors: ((v: Viewer) => Promise<unknown>)[] = [
       (v) => peopleList(v), (v) => personPage(v, id), (v) => savePerson(v, id, FILE, {}), (v) => papersBoard(v), (v) => dayBoard(v, null), (v) => markByHand(v, id, { kind: 'in', day: TODAY, time: '00:01' }), (v) => undoMark(v, id),
-      (v) => listPlaces(v), (v) => savePlace(v, shop.branchId, PLACE), (v) => leaveBoard(v), (v) => recordLeave(v, id, { kind: 'annual', from: TODAY, to: TODAY }), (v) => decideLeave(v, id, 'agreed'),
+      (v) => listPlaces(v), (v) => savePlace(v, shop.branchId, PLACE), (v) => closedBoard(v), (v) => addClosed(v, { kind: 'other', from: TODAY, to: TODAY, branchId: '' }), (v) => removeClosed(v, id), (v) => leavePage(v, id), (v) => changeLeave(v, id, TODAY), (v) => leaveBoard(v), (v) => recordLeave(v, id, { kind: 'annual', from: TODAY, to: TODAY }), (v) => decideLeave(v, id, 'agreed'),
       (v) => advancesBoard(v), (v) => giveAdvance(v, id, { amount: '100', monthly: '10', agreed: false, from: 'bank_transfer', day: TODAY, askId: null }), (v) => advanceBack(v, id, { amount: '1', from: 'bank_transfer', day: TODAY }), (v) => undoAdvance(v, id), (v) => refuseAsk(v, id),
       (v) => payMonth(v, null), (v) => saveAdjust(v, id, MONTH, NO_CHANGE), (v) => approveMonth(v, MONTH, ''), (v) => undoMonth(v, id), (v) => payWages(v, id, { slips: [], from: 'bank_transfer', day: TODAY }), (v) => undoWage(v, id),
       (v) => payslipPage(v, id), (v) => wageFile(v, id, [], (ar) => ar), (v) => workerLink(v, id, false), (v) => stopLink(v, id), (v) => lineBoard(v),
@@ -149,8 +165,16 @@ describe('attendance', () => {
   });
   const today = async (now: Date, day: string | null = null) => (await dayBoard(shop.owner, day, now)).branches.flatMap((b) => b.people).find((p) => p.id === id)?.record;
 
-  it('asks nothing of anybody before the shop’s first mark', async () => {
-    expect((await today(at(TODAY, '09:00'), YESTERDAY))?.state).toBe('none');
+  it('asks nothing of anybody before they checked in once themselves, whatever the others did', async () => {
+    const now = at(TODAY, '09:00'), other = await person(shop, 'tailor', 'كمال', { attends: true }), of = async (who: string, day: Day = YESTERDAY) => (await dayBoard(shop.owner, day, now)).branches.flatMap((b) => b.people).find((p) => p.id === who);
+    expect(await markByHand(shop.owner, other, { kind: 'in', day: addDays(TODAY, -3), time: '08:00' }, now)).toEqual({ ok: true });
+    expect([await of(id), await of(other), await of(other, addDays(TODAY, -4))]).toMatchObject([{ unbegun: true, record: { state: 'none' } }, { unbegun: false, record: { state: 'absent' } }, { unbegun: true, record: { state: 'none' } }]);
+    // Not followed for a while, and followed again: from the day they check in after that, not from the old one.
+    for (const attends of [false, true]) expect(await savePerson(shop.owner, other, { ...FILE, attends }, {}, now)).toEqual({ ok: true });
+    expect(await of(other)).toMatchObject({ unbegun: true, record: { state: 'none' } });
+    expect((await personPage(shop.owner, other, now))?.since).toBeNull();
+    expect(await markByHand(shop.owner, other, { kind: 'in', day: TODAY, time: '08:00' }, now)).toEqual({ ok: true });
+    expect([(await personPage(shop.owner, other, now))?.since, (await of(other))?.record.state]).toEqual([TODAY, 'none']);
   });
 
   it('is judged by the branch’s hours, and put right by the owner', async () => {
@@ -189,6 +213,67 @@ describe('attendance', () => {
     // Nobody follows somebody without a file.
     const free = { tenantId: shop.tenantId, staffId: await addStaff(shop, 'tailor', 'حر') };
     expect([await tabletClock(free), await clockWorker(free, 'in')]).toEqual([null, false]);
+  });
+
+  it('counts an evening that ends after midnight as that evening’s, from the tablet too', async () => {
+    const worker = { tenantId: shop.tenantId, staffId: await person(shop, 'tailor', 'سهران', { attends: true }) }, night = at(TODAY, '01:30');
+    const on = async (day: Day) => (await dayBoard(shop.owner, day, at(TODAY, '02:00'))).branches.flatMap((b) => b.people).find((p) => p.id === worker.staffId)?.record;
+    expect(await clockWorker(worker, 'in', at(YESTERDAY, '16:00'))).toBe(true);
+    expect(await tabletClock(worker, night)).toEqual({ inNow: true, at: at(YESTERDAY, '16:00') });
+    expect(await clockWorker(worker, 'out', night)).toBe(true);
+    expect(await on(YESTERDAY)).toMatchObject({ overtime: 330, outAt: night });
+    expect(await on(TODAY)).toMatchObject({ state: 'waiting', inAt: null, outAt: null });
+    // Back at eight in the morning: the day after is its own.
+    expect(await clockWorker(worker, 'in', at(TODAY, '08:00'))).toBe(true);
+    expect(await on(TODAY)).toMatchObject({ state: 'present', inAt: at(TODAY, '08:00') });
+  });
+
+  it('leaves the days before a change of the hours on those they were worked by', async () => {
+    const own = await newShop('T3B'), who = await person(own, 'reception', 'سلمى', { attends: true }), now = at(TODAY, '21:00'), later: PlaceInput = { ...PLACE, periods: [{ from: '09:00', to: '13:00' }, { from: '16:00', to: '20:00' }] };
+    const states = async (view: Shop = own) => Promise.all([addDays(TODAY, -4), addDays(TODAY, -2), YESTERDAY].map(async (d) => (await dayBoard(view.owner, d, now)).branches[0]?.people[0]?.record.state));
+    expect(await savePlace(own.owner, own.branchId, PLACE, now)).toEqual({ ok: true });
+    for (const back of [4, 2, 1]) expect(await markByHand(own.owner, who, { kind: 'in', day: addDays(TODAY, -back), time: '09:00' }, now)).toEqual({ ok: true });
+    expect(await states()).toEqual(['late', 'late', 'late']);
+    expect(await savePlace(own.owner, own.branchId, { ...later, from: addDays(TODAY, 1) }, now)).toEqual({ ok: false, reason: 'invalid', problems: { from: 'invalid' } });
+    expect(await savePlace(own.owner, own.branchId, { ...later, from: addDays(TODAY, -46) }, now)).toEqual({ ok: false, reason: 'invalid', problems: { from: 'invalid' } });
+    // Later from today: what was worked before it is as it was.
+    expect(await savePlace(own.owner, own.branchId, later, now)).toEqual({ ok: true });
+    expect([await states(), (await listPlaces(own.owner))[0]?.since]).toEqual([['late', 'late', 'late'], TODAY]);
+    expect((await dayBoard(own.owner, YESTERDAY, now)).branches[0]?.periods).toEqual(PLACE.periods);
+    // They were later since the day before yesterday, in truth; then from the start: the old ones are wrong.
+    expect(await savePlace(own.owner, own.branchId, { ...later, from: addDays(TODAY, -2) }, now)).toEqual({ ok: true });
+    expect([await states(), (await listPlaces(own.owner))[0]?.since]).toEqual([['late', 'present', 'present'], addDays(TODAY, -2)]);
+    expect(await savePlace(own.owner, own.branchId, { ...later, from: addDays(TODAY, -30) }, now)).toEqual({ ok: true });
+    expect([await states(), (await listPlaces(own.owner))[0]?.since]).toEqual([['present', 'present', 'present'], addDays(TODAY, -30)]);
+    // The zone alone is another: the hours didn't change.
+    expect(await savePlace(own.owner, own.branchId, { ...later, radius: '120' }, now)).toEqual({ ok: true });
+    expect((await listPlaces(own.owner))[0]).toMatchObject({ since: addDays(TODAY, -30), place: { radius: 120 } });
+  });
+
+  it('counts nobody absent on the days the shop is closed, and what is worked on them as overtime', async () => {
+    const own = await newShop('T3C'), a = await person(own, 'tailor', 'رمضان', { attends: true }), b = await person(own, 'finisher', 'شعبان', { attends: true }), now = at(TODAY, '09:00'), day = (n: number) => addDays(TODAY, -n);
+    const of = async (who: string, d: Day) => (await dayBoard(own.owner, d, now)).branches[0]?.people.find((p) => p.id === who)?.record;
+    const say = (more: Partial<ClosedInput>) => addClosed(own.owner, { kind: 'other', from: day(4), to: day(3), branchId: '', ...more }, null, now);
+    expect(await savePlace(own.owner, own.branchId, PLACE, now)).toEqual({ ok: true });
+    for (const who of [a, b]) await markByHand(own.owner, who, { kind: 'in', day: day(6), time: '08:00' }, now);
+    for (const [kind, time] of [['in', '17:00'], ['out', '20:00']] as const) await markByHand(own.owner, b, { kind, day: day(3), time }, now);
+    expect([(await of(a, day(4)))?.state, await of(b, day(3))]).toMatchObject(['absent', { state: 'late', overtime: 0 }]);
+    expect(await say({})).toEqual({ ok: true });
+    expect([(await of(a, day(4)))?.state, (await of(a, day(3)))?.state, (await of(a, day(2)))?.state, await of(b, day(3))]).toMatchObject(['off', 'off', 'absent', { state: 'present', late: 0, overtime: 180 }]);
+    expect((await dayBoard(own.owner, day(4), now)).branches[0]?.closed).toBe('other');
+    // Said once, for one branch or for all; and nothing that can't be.
+    for (const branchId of ['', own.branchId]) expect(await say({ from: day(3), to: day(2), branchId })).toEqual({ ok: false, reason: 'invalid', field: 'from', problem: 'overlap' });
+    expect(await say({ kind: 'party' })).toMatchObject({ field: 'kind' });
+    expect(await say({ from: day(1), to: day(2) })).toMatchObject({ field: 'to', problem: 'order' });
+    expect(await say({ from: day(91), to: day(90) })).toMatchObject({ field: 'from', problem: 'old' });
+    expect(await say({ from: addDays(TODAY, 380), to: addDays(TODAY, 381) })).toMatchObject({ field: 'to', problem: 'far' });
+    expect(await say({ from: day(1), to: day(1), branchId: shop.branchId })).toMatchObject({ field: 'branch' });
+    const board = await closedBoard(own.owner, now);
+    expect(board.closed).toMatchObject([{ kind: 'other', fromDay: day(4), toDay: day(3), branchId: null }]);
+    expect(board.next.every((h) => h.toDay >= day(14))).toBe(true);
+    expect([await removeClosed(own.owner, board.closed[0]?.id ?? '', now), await removeClosed(own.owner, board.closed[0]?.id ?? '', now)]).toEqual([true, false]);
+    expect((await of(a, day(4)))?.state).toBe('absent');
+    expect((await logged(own)).filter((x) => x.startsWith('team.closed'))).toEqual(['team.closed_undone', 'team.closed_said']);
   });
 
   it('refuses hours and a zone that can’t be', async () => {
@@ -248,7 +333,7 @@ describe('the worker’s own page', () => {
   });
 
   it('says first what is kept about them, and does nothing until they read it', async () => {
-    const id = await person(shop, 'tailor', 'نور', { language: 'bn', pay: 'piece', basic: '800', attends: true }, { pieceRate: 25_00 }), token = await tokenOf(shop, id);
+    const id = await person(shop, 'tailor', 'نور', { language: 'bn', pay: 'piece', basic: '800', rate: '25', attends: true }), token = await tokenOf(shop, id);
     expect(await opened(token)).toMatchObject({ state: 'notice', language: 'bn', nameAr: 'نور', slips: [], pay: null });
     expect(await askPhone(token)).toBeNull();
     expect(await askAdvance(token, '100')).toEqual({ ok: false, reason: 'stopped' });
@@ -384,6 +469,31 @@ describe('leave', () => {
     expect(entries).toHaveLength(1);
     expect(JSON.stringify(entries)).not.toContain('sick');
   });
+
+  it('ends on another day when they come back early or stay longer, and the days left with it', async () => {
+    const own = await newShop('T5B'), who = await person(own, 'cutter', 'رشيد', { leaveLeft: '10' }), rest = async () => (await leaveBoard(own.owner)).people[0]?.rest;
+    expect(await recordLeave(own.owner, who, { kind: 'annual', from: addDays(TODAY, 1), to: addDays(TODAY, 6) })).toMatchObject({ ok: true });
+    expect(await recordLeave(own.owner, who, { kind: 'sick', from: addDays(TODAY, 9), to: addDays(TODAY, 9) })).toMatchObject({ ok: true });
+    const { leaves } = await leaveBoard(own.owner), leave = leaves.find((l) => l.kind === 'annual')?.id ?? '';
+    expect(await rest()).toBe(4);
+    expect(await leavePage(own.owner, leave)).toMatchObject({ nameAr: 'رشيد', days: 6, toDay: addDays(TODAY, 6) });
+    expect(await changeLeave(own.owner, leave, addDays(TODAY, 3))).toEqual({ ok: true });
+    expect(await rest()).toBe(7);
+    expect(await changeLeave(own.owner, leave, addDays(TODAY, 9))).toEqual({ ok: false, reason: 'invalid', problem: 'overlap' });
+    expect(await changeLeave(own.owner, leave, TODAY)).toEqual({ ok: false, reason: 'invalid', problem: 'order' });
+    expect(await changeLeave(own.owner, leave, '')).toEqual({ ok: false, reason: 'invalid', problem: 'invalid' });
+    expect(await decideLeave(own.owner, leave, 'cancelled')).toBe(true);
+    expect([await rest(), await leavePage(own.owner, leave), await changeLeave(own.owner, leave, addDays(TODAY, 2))]).toEqual([10, null, { ok: false, reason: 'notFound' }]);
+    expect((await logged(own)).filter((x) => x === 'team.leave_changed')).toHaveLength(1);
+  });
+
+  it('is paid for on the last day by what is left then: it grows until it, and what lies after it isn’t taken', async () => {
+    const own = await newShop('T5C'), who = await person(own, 'cutter', 'مودّع', { leaveLeft: '10', joinedOn: addDays(TODAY, -400) });
+    expect(await recordLeave(own.owner, who, { kind: 'annual', from: addDays(TODAY, 20), to: addDays(TODAY, 29) })).toMatchObject({ ok: true });
+    const left = (day: Day, leaving: boolean) => withTenant(own.tenantId, async (tx) => { const [p] = (await loadPeople(tx, null, [who])).filter(isFiled); return p ? leaveLeftOf(p, await loadLeaves(tx), day, leaving) : null; });
+    // Twenty-one days a year: five more in ninety, less the ten of the leave that they went on.
+    expect([await left(TODAY, false), await left(TODAY, true), await left(addDays(TODAY, 24), true), await left(addDays(TODAY, 90), true)]).toEqual([0, 10, 6, 5]);
+  });
 });
 
 describe('advances', () => {
@@ -452,7 +562,7 @@ describe('a month’s pay', () => {
   beforeAll(async () => {
     shop = await newShop('T7');
     monthly = await person(shop, 'reception', 'ليلى', { insurance: 'saudi', idNumber: '1012345678' });
-    piece = await person(shop, 'tailor', 'سالم', { pay: 'piece', basic: '800', housing: '' }, { pieceRate: 25_00 });
+    piece = await person(shop, 'tailor', 'سالم', { pay: 'piece', basic: '800', housing: '', rate: '25' });
     followed = await person(shop, 'finisher', 'بلال', { attends: true, housing: '' });
     expect(await savePlace(shop.owner, shop.branchId, PLACE)).toEqual({ ok: true });
   });
@@ -552,10 +662,15 @@ describe('a month’s pay', () => {
       expect(Math.round((basic + housing + other - less) * 100)).toBe(Math.round(net * 100));
     }
     expect(rows[0]?.[0]).toBe('1012345678');
+    // Who was paid in cash isn't asked of the bank too.
+    const cash = (await payMonth(shop.owner, MONTH))?.approved?.slips.find((s) => s.staffId === piece);
+    expect(await payWages(shop.owner, id, { slips: [cash?.id ?? ''], from: drawerSource(shop.branchId), day: TODAY })).toMatchObject({ ok: true });
+    const rest = await wageFile(shop.owner, id, ['name'], (ar) => ar);
+    expect([rest?.csv.includes('ليلى'), rest?.csv.includes('بلال'), rest?.csv.includes('سالم')]).toEqual([true, true, false]);
   });
 
   it('counts a piece made after the month was agreed to in the next, once', async () => {
-    const other = await newShop('T8'), worker = await person(other, 'tailor', 'رفيق', { pay: 'piece', basic: '', housing: '' }, { pieceRate: 10_00 });
+    const other = await newShop('T8'), worker = await person(other, 'tailor', 'رفيق', { pay: 'piece', basic: '', housing: '', rate: '10' });
     // The month is agreed to five days before it ends.
     const early = at(addDays(lastOf(MONTH), -5), '18:00');
     await finish(other, worker, at(addDays(lastOf(MONTH), -6), '12:00'));
@@ -564,6 +679,115 @@ describe('a month’s pay', () => {
     expect(await approveMonth(other.owner, MONTH, '', null, at(addDays(lastOf(MONTH), -7), '10:00'))).toEqual({ ok: false, reason: 'early' });
     expect(await approveMonth(other.owner, MONTH, (await line(MONTH, early))?.seen ?? '', null, early)).toMatchObject({ ok: true, net: 10_00 });
     expect((await line(monthAfter(MONTH), NOW))?.lines[0]).toMatchObject({ pieces: 1, piecePay: 10_00 });
+  });
+
+  it('keeps each month on the wage it was worked for, when it changes', async () => {
+    const own = await newShop('T11'), who = await person(own, 'reception', 'ريم', { housing: '', insurance: 'none' }), THIS = monthOf(TODAY), NEXT = monthAfter(THIS), now = at(firstOf(NEXT), '10:00');
+    await paidOn(own);
+    const file = { ...FILE, housing: '', insurance: 'none' }, wage = async (month: Month) => (await payMonth(own.owner, month, now))?.draft?.lines[0]?.basic, starts = async () => (await personPage(own.owner, who, now))?.payFrom;
+    // Made this month and never used: what is typed puts it right, whatever the month.
+    expect((await personPage(own.owner, who))?.payFrom).toBeNull();
+    expect(await savePerson(own.owner, who, { ...file, basic: '2500' }, {})).toEqual({ ok: true });
+    expect([await wage(MONTH), await wage(THIS), await wage(NEXT)]).toEqual([2_500_00, 2_500_00, 2_500_00]);
+    // Once a month went by, a new wage starts with the month it is typed in.
+    expect(await starts()).toEqual([NEXT, monthAfter(NEXT), THIS]);
+    expect(await savePerson(own.owner, who, { ...file, basic: '3000' }, {}, now)).toEqual({ ok: true });
+    expect([await wage(MONTH), await wage(THIS), await wage(NEXT)]).toEqual([2_500_00, 2_500_00, 3_000_00]);
+    // It was meant for the month before too: put right while its pay isn't agreed to.
+    expect(await savePerson(own.owner, who, { ...file, basic: '3000', payFrom: THIS }, {}, now)).toEqual({ ok: true });
+    expect([await wage(MONTH), await wage(THIS), await wage(NEXT)]).toEqual([2_500_00, 3_000_00, 3_000_00]);
+    const page = await payMonth(own.owner, THIS, now);
+    expect(await approveMonth(own.owner, THIS, page?.draft?.seen ?? '', null, now)).toMatchObject({ ok: true, net: 3_000_00 });
+    expect(await savePerson(own.owner, who, { ...file, basic: '9000', payFrom: THIS }, {}, now)).toEqual({ ok: false, reason: 'invalid', problems: { payFrom: 'invalid' }, papers: {} });
+    // From the month after: until then the page says what they are paid now, and what waits.
+    expect(await savePerson(own.owner, who, { ...file, basic: '3500', payFrom: monthAfter(NEXT) }, {}, now)).toEqual({ ok: true });
+    expect([await wage(NEXT), await starts(), (await personPage(own.owner, who, now))?.file]).toMatchObject([3_000_00, [monthAfter(NEXT), NEXT], { basic: 3_000_00, last: { basic: 3_500_00 } }]);
+    // Thought over: as it was. Nothing waits any more.
+    expect(await savePerson(own.owner, who, { ...file, basic: '3000' }, {}, now)).toEqual({ ok: true });
+    expect((await personPage(own.owner, who, now))?.file?.old.map((o) => [o.until, o.basic])).toEqual([[MONTH, 2_500_00]]);
+  });
+
+  it('takes a thirtieth for a day of leave without pay, and all of a month they were away', async () => {
+    const own = await newShop('T12'), who = await person(own, 'reception', 'مسافر', { housing: '' }), line = async () => (await payMonth(own.owner, MONTH))?.draft?.lines[0];
+    expect(await recordLeave(own.owner, who, { kind: 'unpaid', from: firstOf(MONTH), to: lastOf(MONTH) })).toMatchObject({ ok: true });
+    expect(await line()).toMatchObject({ unpaidDays: 30, unpaid: 3_000_00, gross: 0, net: 0 });
+    const id = (await leaveBoard(own.owner)).leaves[0]?.id ?? '';
+    expect(await changeLeave(own.owner, id, addDays(firstOf(MONTH), 9))).toEqual({ ok: true });
+    expect(await line()).toMatchObject({ unpaidDays: 10, unpaid: 1_000_00, net: 2_000_00 });
+  });
+
+  it('agreed to before its end, leaves what comes after to the next month: absence, leave, and who joins', async () => {
+    const own = await newShop('T13'), THIS = monthOf(TODAY), last = lastOf(MONTH), day = (n: number) => addDays(last, -n), early = at(day(5), '18:00'), now = at(addDays(firstOf(THIS), 4), '10:00');
+    await paidOn(own);
+    const [away, absent, joined] = [await person(own, 'reception', 'عائد', { housing: '' }), await person(own, 'finisher', 'غائب', { housing: '', attends: true }), await person(own, 'cutter', 'جديد', { housing: '', joinedOn: addDays(day(3), -1) })];
+    expect(await savePlace(own.owner, own.branchId, PLACE, early)).toEqual({ ok: true });
+    expect(await recordLeave(own.owner, away, { kind: 'unpaid', from: day(3), to: day(0) }, null, early)).toMatchObject({ ok: true });
+    for (const [kind, time] of [['in', '08:00'], ['out', '20:00']] as const) expect(await markByHand(own.owner, absent, { kind, day: day(6), time }, early)).toEqual({ ok: true });
+    // Who joins two days later isn't in what is agreed to: the owner has no file of theirs yet.
+    await withTenant(own.tenantId, (tx) => tx.teamFile.updateMany({ where: { staffId: joined }, data: { joinedOn: new Date(`${addDays(last, 40)}T00:00:00Z`) } }));
+    const draft = (await payMonth(own.owner, MONTH, early))?.draft;
+    expect(draft?.lines.map((l) => [l.staffId, l.unpaidDays, l.absentDays])).toEqual([[away, 4, 0], [absent, 0, 0]]);
+    expect(await approveMonth(own.owner, MONTH, draft?.seen ?? '', null, early)).toMatchObject({ ok: true, net: 5_600_00 });
+    await withTenant(own.tenantId, (tx) => tx.teamFile.updateMany({ where: { staffId: joined }, data: { joinedOn: new Date(`${day(2)}T00:00:00Z`) } }));
+    // Back three days early, and absent for the six days that were left and the four of this month.
+    const leave = (await leaveBoard(own.owner, now)).leaves[0]?.id ?? '';
+    expect(await changeLeave(own.owner, leave, day(3), now)).toEqual({ ok: true });
+    const next = (await payMonth(own.owner, THIS, now))?.draft, of = (id: string) => next?.lines.find((l) => l.staffId === id);
+    expect(next?.since).toBe(day(5));
+    expect(of(away)).toMatchObject({ unpaidDays: -3, unpaid: -300_00, gross: 3_300_00 });
+    expect(of(absent)).toMatchObject({ absentDays: 10, said: { absent: [5, 4, 3, 2, 1, 0].map(day).concat([0, 1, 2, 3].map((n) => addDays(firstOf(THIS), n))) } });
+    const before = serviceDays(MONTH, day(2), null);
+    expect(of(joined)).toMatchObject({ daysBefore: before, days: 30 + before, basic: 3_000_00 + before * 100_00 });
+    // The next is agreed to: the one before it stays as it is until that is taken back.
+    const end = at(lastOf(THIS), '12:00'), seen = (await payMonth(own.owner, THIS, end))?.draft?.seen ?? '', first = (await payMonth(own.owner, MONTH, end))?.approved?.id ?? '', second = await approveMonth(own.owner, THIS, seen, null, end);
+    expect(second).toMatchObject({ ok: true });
+    // On their own phone too: the days given back are said as that, not as leave taken off.
+    const link = await workerLink(own.owner, away, false, end), token = link.ok ? (link.url.split('/').pop() ?? '') : '';
+    expect(await acceptNotice(token, end)).toBe(true);
+    const phone = await openWorkerPage(token, true, end);
+    expect(phone.state === 'open' ? phone.slips.map((s) => s.lines.filter((l) => l.key.startsWith('unpaid'))) : null).toEqual([[{ key: 'unpaidBack', amount: 300_00, detail: '3' }], [{ key: 'unpaid', amount: -400_00, detail: '4' }]]);
+    expect(await undoMonth(own.owner, first, end)).toEqual({ ok: false, reason: 'later' });
+    expect(await undoMonth(own.owner, 'id' in second ? second.id : '', end)).toEqual({ ok: true, month: THIS });
+    expect(await undoMonth(own.owner, first, end)).toEqual({ ok: true, month: MONTH });
+  });
+
+  it('says which days nobody came, so that a holiday nobody said isn’t taken off their pay', async () => {
+    const own = await newShop('T14'), people = [await person(own, 'tailor', 'أول', { attends: true }), await person(own, 'tailor', 'ثان', { attends: true })], day = (n: number) => addDays(firstOf(MONTH), n), empty = async () => (await payMonth(own.owner, MONTH))?.draft?.empty;
+    expect(await savePlace(own.owner, own.branchId, PLACE)).toEqual({ ok: true });
+    await withTenant(own.tenantId, (tx) => tx.teamMark.createMany({ data: people.flatMap((staffId) => Array.from({ length: 31 }, (_, n) => day(n)).filter((d) => d <= lastOf(MONTH) && ![10, 11, 12].map(day).includes(d)).map((d) => ({ staffId, branchId: own.branchId, kind: 'in', at: at(d, '08:00'), day: new Date(`${d}T00:00:00Z`), via: 'tablet' }))) }));
+    expect(await empty()).toEqual([{ branchId: null, fromDay: day(10), toDay: day(12), nameAr: null, nameEn: null }]);
+    expect((await payMonth(own.owner, MONTH))?.draft?.lines.map((l) => l.absentDays)).toEqual([3, 3]);
+    expect(await addClosed(own.owner, { kind: 'other', from: day(10), to: day(12), branchId: '' })).toEqual({ ok: true });
+    expect([await empty(), (await payMonth(own.owner, MONTH))?.draft?.lines.map((l) => l.absentDays)]).toEqual([[], [0, 0]]);
+  });
+
+  it('pays a piece that was moved back to whoever finished it in the end, and once', async () => {
+    const own = await newShop('T15'), file = { pay: 'piece', basic: '', housing: '', rate: '10' }, a = await person(own, 'tailor', 'الأول', file), b = await person(own, 'tailor', 'الآخر', file), day = (n: number) => at(addDays(firstOf(MONTH), n), '10:00');
+    const pieces = async () => Object.fromEntries(((await payMonth(own.owner, MONTH))?.draft?.lines ?? []).map((l) => [l.staffId, l.pieces]));
+    await finish(own, a, day(2));
+    // Mended after the check: still the first one's.
+    await later(own, 'stage_redone', b, day(3));
+    expect(await pieces()).toEqual({ [a]: 1, [b]: 0 });
+    await later(own, 'stage_back', null, day(4));
+    expect(await pieces()).toEqual({ [a]: 0, [b]: 0 });
+    await later(own, 'stage_redone', b, day(5));
+    expect(await pieces()).toEqual({ [a]: 0, [b]: 1 });
+  });
+
+  it('follows the team’s own switch: off is their last day, and on again in the same month is as if they never left', async () => {
+    const own = await newShop('T16'), who = await person(own, 'reception', 'منصرف'), left = async () => (await personPage(own.owner, who))?.file?.leftOn;
+    // A team changes only while an owner who signs in stays on it.
+    const account = await db().user.create({ data: { email: `p-${randomUUID()}@example.com` }, select: { id: true } });
+    await withTenant(own.tenantId, (tx) => tx.staff.update({ where: { id: own.owner.staffId }, data: { userId: account.id } }));
+    const seat = (active: boolean) => saveStaff(own.owner, who, { nameAr: 'منصرف', nameEn: null, mobile: null, role: 'reception', branchId: own.branchId, dailyCapacity: null, active });
+    expect(await seat(false)).toMatchObject({ ok: true });
+    expect([await left(), (await payMonth(own.owner, null))?.draft?.lines[0]?.days]).toEqual([TODAY, serviceDays(monthOf(TODAY), null, TODAY)]);
+    expect(await seat(true)).toMatchObject({ ok: true });
+    expect(await left()).toBeNull();
+    // Working again after another month: their file still says that they left, and the pages say so.
+    await withTenant(own.tenantId, (tx) => tx.teamFile.updateMany({ where: { staffId: who }, data: { leftOn: new Date(`${lastOf(MONTH)}T00:00:00Z`) } }));
+    for (const active of [false, true]) expect(await seat(active)).toMatchObject({ ok: true });
+    expect([await left(), (await payMonth(own.owner, null))?.unfiled, (await dayBoard(own.owner, null)).unfiled]).toEqual([lastOf(MONTH), 1, 1]);
   });
 
   it('reminds the owner of a month that nobody agreed to, and of wages not paid', async () => {

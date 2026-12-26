@@ -22,8 +22,10 @@ import { runsPeople } from '@/domain/modules/team/access';
 import type { DayRecord } from '@/domain/modules/team/attendance';
 import { insuranceRates } from '@/domain/modules/team/insurance';
 import { leaveDays, yearlyLeave } from '@/domain/modules/team/leave';
+import { heldFrom, sameTerms } from '@/domain/modules/team/terms';
 import { formatDay, formatMetres, formatMoney } from '@/i18n/format';
 import { isolate, localName, ltr } from '@/i18n/text';
+import { HAND_MAX_DAYS } from '@/server/modules/team/attendance';
 import { personPage } from '@/server/modules/team/files';
 import { requireModule } from '@/server/viewer';
 import { linkAction, markAction, stopLinkAction, undoMarkAction } from '../actions';
@@ -43,6 +45,8 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
   const file = person.file, today = person.today, money = (n: number) => formatMoney(n, locale), done = typeof search.done === 'string' && search.done in DONE ? DONE[search.done as keyof typeof DONE] : null;
   const late = person.month.filter((d) => d.state === 'late').length, handDay = typeof search.day === 'string' && isDay(search.day) && search.day <= today ? search.day : today;
   const rates = file && insuranceRates(file.insurance, today), left = Boolean(file?.leftOn && file.leftOn < today) || !person.active;
+  // A change of their pay that waits for its month.
+  const waits = file && !sameTerms(file, file.last) ? heldFrom(file.old) : null;
   return (
     <>
       <BackLink href="/people?tab=people" label={t('title')} />
@@ -52,7 +56,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
       />
       {done ? <Note tone="good" icon="check"><span role="status">{t(done)}</span></Note> : null}
       {!file || !rates ? (
-        <Card><p className="m-0 text-muted">{t('start.unfiled', { count: 1 })}</p></Card>
+        <Card><p className="m-0 text-muted">{t('person.noFile')}</p></Card>
       ) : (
         <>
           <KpiList label={localName(locale, person.nameAr, person.nameEn)}>
@@ -65,7 +69,7 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
             <Card title={t('person.contract')} titleId="contract">
               <DefinitionList
                 items={[
-                  { key: 'pay', term: t('columns.pay'), value: payText(t, file, person.pieceRate, locale) },
+                  { key: 'pay', term: t('columns.pay'), value: <>{payText(t, file, locale)}{waits ? <small className="block font-normal text-muted">{t('person.payFrom', { month: monthText(waits, locale), pay: payText(t, file.last, locale) })}</small> : null}</> },
                   ...(file.basic ? [{ key: 'basic', term: t('person.basic'), value: money(file.basic) }] : []), ...(file.housing ? [{ key: 'housing', term: t('person.housing'), value: money(file.housing) }] : []), ...(file.other ? [{ key: 'other', term: t('person.other'), value: money(file.other) }] : []),
                   { key: 'id', term: t('person.id'), value: file.idNumber ? ltr(file.idNumber) : <span className="text-late">{t('person.none')}</span> },
                   { key: 'iban', term: t('person.iban'), value: file.iban ? <span dir="ltr" className="text-[13px]">{ibanGroups(file.iban)}</span> : <span className="text-late">{t('person.none')}</span> },
@@ -116,26 +120,29 @@ export default async function PersonPage({ params, searchParams }: { params: Pro
             )}
             <Card title={t('person.attendance', { month: monthText(monthOf(today), locale) })} titleId="attendance" id="hand">
               {file.attends ? <MonthGrid days={person.month} t={t} /> : <p className="m-0 text-muted">{t('list.notFollowed')}</p>}
+              {file.attends && !person.since && !left ? <p className="m-0 text-[12.5px] text-muted">{t('person.unbegun')}</p> : null}
               {person.marks.length ? (
                 <details open={search.done === 'marked' || search.done === 'markUndone' || undefined}>
                   <summary className="cursor-pointer font-semibold">{t('person.marks')}</summary>
                   <ul className="m-0 mt-2 flex max-h-80 list-none flex-col overflow-y-auto p-0">
-                    {[...person.marks].reverse().map((m) => (
+                    {person.marks.map((m) => (
                       <li key={m.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-1.5 last:border-b-0">
                         <span className="min-w-0 flex-1">
-                          {t(`person.${m.kind}`)} {timeOf(m.at)}
+                          <span className={m.undone ? 'text-muted line-through' : undefined}>{t(`person.${m.kind}`)} {timeOf(m.at)}</span>
                           <small className="block text-[12.5px] text-muted">{[formatDay(m.day, locale), t(`via.${m.via}`), ...(m.distance === null ? [] : [t('today.metres', { metres: isolate(formatMetres(m.distance * 100, locale)) })])].join(' · ')}</small>
                         </span>
-                        <ActionForm action={undoMarkAction.bind(null, m.id, person.id)} className="flex flex-col items-end gap-2">
-                          <FormMessage />
-                          <SubmitButton variant="quiet" size="sm" label={`${t('person.undoMark')}: ${t(`person.${m.kind}`)} ${formatDay(m.day, locale)} ${timeOf(m.at)}`}>{t('person.undoMark')}</SubmitButton>
-                        </ActionForm>
+                        {m.undone ? <Chip>{t('person.undone')}</Chip> : (
+                          <ActionForm action={undoMarkAction.bind(null, m.id, person.id)} className="flex flex-col items-end gap-2">
+                            <FormMessage />
+                            <SubmitButton variant="quiet" size="sm" label={`${t('person.undoMark')}: ${t(`person.${m.kind}`)} ${formatDay(m.day, locale)} ${timeOf(m.at)}`}>{t('person.undoMark')}</SubmitButton>
+                          </ActionForm>
+                        )}
                       </li>
                     ))}
                   </ul>
                 </details>
-              ) : <p className="m-0 text-[12.5px] text-muted">{t('person.marksNone')}</p>}
-              <DayNote records={person.month} day={handDay} locale={locale} t={t} />
+              ) : <p className="m-0 text-[12.5px] text-muted">{t('person.marksNone', { days: t('days', { count: HAND_MAX_DAYS }) })}</p>}
+              <DayNote records={person.days} day={handDay} locale={locale} t={t} />
               {file.attends ? (
                 <ActionForm action={markAction.bind(null, person.id)} className="flex flex-col gap-3 border-t border-line pt-3">
                   <h3 className="m-0 text-[14px] font-bold">{t('person.byHand')}</h3>

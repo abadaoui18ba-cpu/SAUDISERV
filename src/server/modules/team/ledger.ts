@@ -4,7 +4,9 @@ import { moneyAccount, type LedgerEntry, type LedgerLine } from '@/domain/ledger
 import type { EventKind } from '@/domain/modules';
 import { MONTH_DAYS, payOf, serviceDays } from '@/domain/modules/team/pay';
 import type { TenantDb } from '../../tenant';
-import { advancesLeft, dayOf, isFiled, loadPeople, piecesBetween } from './load';
+import { paidFor } from '@/domain/modules/team/pieces';
+import { termsIn } from '@/domain/modules/team/terms';
+import { advancesLeft, dayOf, isFiled, loadPeople, piecesBetween, stagesOf } from './load';
 import { draftLines, MONTHS_BACK } from './pay';
 
 /* What people's pay means in the shop's accounts (decision 459): a month's wages count in that month, whenever they are paid. */
@@ -76,13 +78,17 @@ export async function wagesSoFar(tx: TenantDb, now: Date): Promise<WagesSoFar[]>
   return rows;
 }
 
-/** What the workshop is paid for each of these pieces, by what each worker gets for one: nothing for who has a monthly wage. */
+/** What the workshop is paid for each of these pieces, by what each worker got for one in that month: nothing for who has a monthly wage. */
 export async function workOf(tx: TenantDb, itemIds: readonly string[]): Promise<Map<string, number>> {
   if (!itemIds.length) return new Map();
-  const rate = new Map((await loadPeople(tx)).filter(isFiled).map((p) => [p.id, p.file.pay === 'piece' ? (p.pieceRate ?? 0) : 0]));
-  const done = await tx.orderEvent.findMany({ where: { kind: 'stage_done', itemId: { in: [...itemIds] }, workerId: { not: null } }, select: { itemId: true, workerId: true, item: { select: { quantity: true } } } });
-  const work = new Map<string, number>();
-  for (const e of done) if (e.itemId && e.workerId) work.set(e.itemId, (work.get(e.itemId) ?? 0) + (rate.get(e.workerId) ?? 0) * (e.item?.quantity ?? 0));
+  const files = new Map((await loadPeople(tx, null)).filter(isFiled).map((p) => [p.id, p.file])), work = new Map<string, number>();
+  for (const [itemId, { quantity, events }] of await stagesOf(tx, itemIds)) {
+    const paid = [...paidFor(events).values()].map(({ workerId, at }) => {
+      const file = files.get(workerId), terms = file && termsIn(file.last, file.old, monthOf(riyadhDay(at)));
+      return terms?.pay === 'piece' ? (terms.rate ?? 0) : 0;
+    });
+    work.set(itemId, quantity * paid.reduce((sum, rate) => sum + rate, 0));
+  }
   return work;
 }
 
@@ -121,11 +127,11 @@ export async function payAhead(tx: TenantDb, now: Date): Promise<PayAhead> {
 
 /** The pay of a month that hasn't begun, as far as anybody knows: the wages of whoever will be there, and pieces as this month's go. */
 async function monthToCome(tx: TenantDb, month: Month, gone: number, now: Date) {
-  const people = (await loadPeople(tx)).filter(isFiled).filter((p) => p.active && serviceDays(month, p.file.joinedOn, p.file.leftOn) > 0), left = await advancesLeft(tx);
+  const people = (await loadPeople(tx, month)).filter(isFiled).filter((p) => p.active && serviceDays(month, p.file.joinedOn, p.file.leftOn) > 0), left = await advancesLeft(tx);
   const pieces = await piecesBetween(tx, people.map((p) => ({ staffId: p.id, from: riyadhMoment(firstOf(monthAfter(month, -1))), to: now })));
-  return people.map(({ id, pieceRate, file: f }) => payOf({
+  return people.map(({ id, file: f }) => payOf({
     kind: f.pay, basic: f.basic, housing: f.housing, other: f.other, insurance: f.insurance, days: serviceDays(month, f.joinedOn, f.leftOn), absentDays: 0, unpaidDays: 0, overtimeMinutes: 0,
-    pieces: Math.round(((pieces.get(id) ?? 0) * MONTH_DAYS) / gone), rate: pieceRate ?? 0, added: 0, taken: 0,
+    pieces: Math.round((Math.max(0, pieces.get(id) ?? 0) * MONTH_DAYS) / gone), rate: f.rate ?? 0, added: 0, taken: 0,
     advance: f.advanceMonthly && (left.get(id) ?? 0) > 0 ? { rest: left.get(id) ?? 0, monthly: f.advanceMonthly, agreed: f.advanceAgreed } : null, on: firstOf(month),
   }));
 }

@@ -1,5 +1,5 @@
 import 'server-only';
-import { riyadhDay, type Day } from '@/domain/calendar';
+import { monthOf, riyadhDay, type Day } from '@/domain/calendar';
 import { MONTH_DAYS } from '@/domain/modules/team/pay';
 import { readAmount, readSource, type SourceProblems } from '@/domain/payout';
 import type { PaymentMethod } from '@/domain/order';
@@ -31,7 +31,7 @@ export async function usualWage(tx: TenantDb, p: FiledPerson, now: Date): Promis
   const slips = await tx.teamPayslip.findMany({ where: { staffId: p.id, payroll: { undoneAt: null } }, orderBy: { payroll: { month: 'desc' } }, take: 3, select: { piecePay: true } });
   const average = slips.length ? Math.round(slips.reduce((sum, s) => sum + s.piecePay, 0) / slips.length) : 0;
   const pieces = (await piecesBetween(tx, [{ staffId: p.id, from: new Date(now.getTime() - MONTH_DAYS * 86_400_000), to: now }])).get(p.id) ?? 0;
-  return fixed + Math.max(average, pieces * (p.pieceRate ?? 0));
+  return fixed + Math.max(average, pieces * (p.file.rate ?? 0));
 }
 
 export interface AdvanceRow {
@@ -59,7 +59,7 @@ export async function advancesBoard(viewer: Viewer, now: Date = new Date()): Pro
   const today = riyadhDay(now);
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'team', now);
-    const people = (await loadPeople(tx)).filter(isFiled);
+    const people = (await loadPeople(tx, monthOf(today))).filter(isFiled);
     const moves = await tx.teamAdvance.findMany({
       orderBy: [{ at: 'desc' }, { id: 'desc' }],
       select: { id: true, staffId: true, kind: true, amount: true, method: true, day: true, correctsId: true, correctedBy: { select: { id: true } }, payslip: { select: { payroll: { select: { month: true } } } } },
@@ -106,7 +106,7 @@ export async function giveAdvance(viewer: Viewer, staffId: string, input: Advanc
   return saveOnce(viewer.tenantId, send, `team.advance:${staffId}`, async (tx): Promise<Saved | AdvanceRefusal> => {
     await assertModule(tx, 'team', now);
     if (!(await lockPerson(tx, staffId))) return { ok: false, reason: 'notFound' };
-    const [person] = (await loadPeople(tx, [staffId])).filter(isFiled);
+    const [person] = (await loadPeople(tx, monthOf(riyadhDay(now)), [staffId])).filter(isFiled);
     if (!person) return { ok: false, reason: 'notFound' };
     const ask = input.askId ? await tx.teamAsk.findFirst({ where: { id: input.askId, staffId, state: 'asked' }, select: { id: true } }) : null;
     if (input.askId && !ask) return { ok: false, reason: 'notFound' };
@@ -138,7 +138,7 @@ export async function advanceBack(viewer: Viewer, staffId: string, input: { amou
   return saveOnce(viewer.tenantId, send, `team.advance_back:${staffId}`, async (tx): Promise<Saved | AdvanceRefusal> => {
     await assertModule(tx, 'team', now);
     if (!(await lockPerson(tx, staffId))) return { ok: false, reason: 'notFound' };
-    const [person] = await loadPeople(tx, [staffId]);
+    const [person] = await loadPeople(tx, null, [staffId]);
     if (!person) return { ok: false, reason: 'notFound' };
     const left = (await tx.teamAdvance.aggregate({ where: { staffId }, _sum: { amount: true } }))._sum.amount ?? 0;
     if (amount.amount > left) return { ok: false, reason: 'invalid', problems: { amount: 'tooMuch' }, most: left };

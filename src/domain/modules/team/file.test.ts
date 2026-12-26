@@ -4,7 +4,7 @@ import { directionOf, LANGUAGE_NAMES, said, WORDS } from './words';
 
 const TODAY = '2026-12-26';
 const typed: FileInput = {
-  idNumber: '2412345678', iban: '', joinedOn: '2024-03-01', leftOn: '', pay: 'month', basic: '1,500', housing: '', other: '', insurance: 'foreign', attends: true, language: 'ur', leaveLeft: '',
+  idNumber: '2412345678', iban: '', joinedOn: '2024-03-01', leftOn: '', pay: 'month', basic: '1,500', housing: '', other: '', rate: '', payFrom: '', insurance: 'foreign', attends: true, language: 'ur', leaveLeft: '',
 };
 const problems = (more: Partial<FileInput>) => readFile({ ...typed, ...more }, TODAY).problems;
 
@@ -12,7 +12,7 @@ describe('a person’s file as typed', () => {
   it('reads it, Arabic digits and all', () => {
     expect(readFile({ ...typed, idNumber: '٢٤١٢٣٤٥٦٧٨', basic: '١٬٥٠٠', leaveLeft: '٤٫٥' }, TODAY)).toEqual({
       problems: {},
-      data: { idNumber: '2412345678', iban: null, joinedOn: '2024-03-01', leftOn: null, pay: 'month', basic: 1_500_00, housing: 0, other: 0, insurance: 'foreign', attends: true, language: 'ur', leaveLeft: 4.5 },
+      data: { idNumber: '2412345678', iban: null, joinedOn: '2024-03-01', leftOn: null, pay: 'month', basic: 1_500_00, housing: 0, other: 0, rate: null, insurance: 'foreign', attends: true, language: 'ur', leaveLeft: 4.5 },
     });
   });
 
@@ -25,11 +25,18 @@ describe('a person’s file as typed', () => {
 
   it('refuses what it can’t pay by', () => {
     expect(problems({ basic: '' })).toEqual({ basic: 'required' });
-    expect(problems({ basic: '', pay: 'piece' })).toEqual({});
+    expect(problems({ basic: '', pay: 'piece', rate: '25' })).toEqual({});
+    expect(problems({ basic: '', pay: 'piece' })).toEqual({ rate: 'required' });
+    for (const rate of ['0', '-3', '5000.01', 'x']) expect(problems({ pay: 'piece', rate }), rate).toEqual({ rate: 'invalid' });
     expect(problems({ basic: '-5' })).toEqual({ basic: 'invalid' });
     expect(problems({ other: '200000' })).toEqual({ other: 'invalid' });
     expect(problems({ pay: 'day', insurance: '' })).toMatchObject({ pay: 'required', insurance: 'required' });
     expect(problems({ iban: 'SA00 1234' })).toEqual({ iban: 'invalid' });
+  });
+
+  it('keeps a rate for a piece that was typed while they are paid by the month', () => {
+    expect(readFile({ ...typed, pay: 'piece', basic: '', rate: '٢٥٫٥' }, TODAY).data).toMatchObject({ pay: 'piece', basic: 0, rate: 25_50 });
+    expect(readFile({ ...typed, rate: '25' }, TODAY)).toMatchObject({ problems: {}, data: { pay: 'month', rate: 25_00 } });
   });
 
   it('keeps the days in order', () => {

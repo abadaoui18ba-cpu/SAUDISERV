@@ -2,7 +2,7 @@ import 'server-only';
 import { type Day, type Month, monthOf, riyadhDay, riyadhMoment } from '@/domain/calendar';
 import { zoneCheck, isSpot, type DayRecord, type MarkKind } from '@/domain/modules/team/attendance';
 import { isWorkerLanguage, type WorkerLanguage } from '@/domain/modules/team/file';
-import { planOf, type Stretch } from '@/domain/modules/team/hours';
+import type { Stretch } from '@/domain/modules/team/hours';
 import { paperState, type PaperKind } from '@/domain/modules/team/papers';
 import type { WorkerWords } from '@/domain/modules/team/words';
 import { readAmount } from '@/domain/payout';
@@ -21,7 +21,7 @@ import { ADVANCE_MAX } from './advances';
 import { addMark } from './attendance';
 import { clockOf } from './desk';
 import { addLeave } from './leave';
-import { advancesLeft, attendanceOf, dayOf, isFiled, leaveLeftOf, loadLeaves, loadPeople, loadPlaces, lockPerson, piecesBetween, ramadanDays, worksOn, type FiledPerson } from './load';
+import { advancesLeft, attendanceOf, dayOf, isFiled, leaveLeftOf, loadLeaves, loadPeople, loadPlaces, lockPerson, piecesBetween, plansOf, worksOn, type FiledPerson } from './load';
 import { ALGORITHMS, CHALLENGE_MS, checkSigned, newChallenge, readNewKey, relyingParty, type NewKey, type Signed } from './passkey';
 import { draftLines } from './pay';
 
@@ -43,7 +43,7 @@ export async function workerLink(viewer: Viewer, staffId: string, renew: boolean
   return withTenant(viewer.tenantId, async (tx): Promise<LinkResult> => {
     await assertModule(tx, 'team', now);
     if (!(await lockPerson(tx, staffId))) return { ok: false, reason: 'notFound' };
-    const [person] = (await loadPeople(tx, [staffId])).filter(isFiled);
+    const [person] = (await loadPeople(tx, null, [staffId])).filter(isFiled);
     if (!person) return { ok: false, reason: 'notFound' };
     if (!person.active || !worksOn(person, riyadhDay(now))) return { ok: false, reason: 'left' };
     const live = await tx.teamPhone.findFirst({ where: { staffId, revokedAt: null }, select: { id: true, tokenHash: true } });
@@ -105,7 +105,7 @@ async function asWorker<T>(token: string, now: Date, work: (tx: TenantDb, phone:
     if (!row || row.revokedAt || (hold && !(await lockPerson(tx, row.staffId)))) return null;
     // Read again once it is held: a challenge is used once, whoever comes second.
     const held = hold ? await tx.teamPhone.findUniqueOrThrow({ where: { id: found.id } }) : row;
-    const [person] = (await loadPeople(tx, [row.staffId])).filter(isFiled);
+    const [person] = (await loadPeople(tx, monthOf(riyadhDay(now)), [row.staffId])).filter(isFiled);
     if (held.revokedAt || !person?.active || !worksOn(person, riyadhDay(now))) return null;
     const fresh = held.challengeAt !== null && now.getTime() - held.challengeAt.getTime() < CHALLENGE_MS;
     return work(tx, {
@@ -163,7 +163,7 @@ export async function openWorkerPage(token: string, byPerson = true, now: Date =
       pin: (await tx.staff.count({ where: { id: person.id, pinHash: { not: null } } })) > 0,
     };
     if (!phone.accepted) return { ...base, state: 'notice', hours: null, record: null, clock: null, placed: false, pieces: null, pay: null, slips: [], leaveLeft: null, advanceLeft: 0, asks: [], papers: [] };
-    const place = (await loadPlaces(tx)).get(person.branchId) ?? null, plan = planOf(place, today, (await ramadanDays(today, today))(today));
+    const place = (await loadPlaces(tx)).get(person.branchId) ?? null, { plan } = (await plansOf(tx, today, today))(person.branchId, today);
     const record = (await attendanceOf(tx, [person], today, today, now)).get(person.id)?.records[0] ?? null;
     const leaves = await loadLeaves(tx, { staffId: person.id });
     const roll = await tx.teamPayroll.count({ where: { month, undoneAt: null } }), [draft] = roll ? [] : await draftLines(tx, month, now, [person.id]);
@@ -173,12 +173,12 @@ export async function openWorkerPage(token: string, byPerson = true, now: Date =
     const papers = await tx.teamPaper.findMany({ where: { staffId: person.id }, orderBy: { endsOn: 'asc' }, select: { kind: true, endsOn: true } });
     return {
       ...base, state: 'open', hours: plan && { off: plan.off, stretches: plan.stretches }, record, clock: await clockOf(tx, person.id, now), placed: Boolean(place?.spot),
-      pieces: person.file.pay === 'piece' ? { today: done.get(person.id) ?? 0, month: draft?.pieces ?? slips.find((s) => s.payroll.month === month)?.pieces ?? 0 } : null, pay: draft?.net ?? null,
+      pieces: person.file.pay === 'piece' ? { today: Math.max(0, done.get(person.id) ?? 0), month: draft?.pieces ?? slips.find((s) => s.payroll.month === month)?.pieces ?? 0 } : null, pay: draft?.net ?? null,
       slips: slips.map((s) => ({
         id: s.id, month: s.payroll.month, paidOn: s.paidOn && dayOf(s.paidOn), net: s.net,
         lines: ([
           ['basic', s.basic, null], ['housing', s.housing, null], ['other', s.other, null], ['pieces', s.piecePay, s.pieces ? `${s.pieces} × ${s.rate / 100}` : null], ['overtime', s.overtime, null], ['added', s.added, s.addedWhy],
-          ['absence', -s.absence, s.absentDays ? String(s.absentDays) : null], ['unpaid', -s.unpaid, s.unpaidDays ? String(s.unpaidDays) : null], ['insurance', -s.insurance, null], ['instalment', -s.instalment, null], ['taken', -s.taken, s.takenWhy],
+          ['absence', -s.absence, s.absentDays ? String(s.absentDays) : null], [s.unpaidDays < 0 ? 'unpaidBack' : 'unpaid', -s.unpaid, s.unpaidDays ? String(Math.abs(s.unpaidDays)) : null], ['insurance', -s.insurance, null], ['instalment', -s.instalment, null], ['taken', -s.taken, s.takenWhy],
         ] as const).filter(([, amount]) => amount !== 0).map(([key, amount, detail]) => ({ key, amount, detail })),
       })),
       leaveLeft: leaveLeftOf(person, leaves, today), advanceLeft: (await advancesLeft(tx)).get(person.id) ?? 0,

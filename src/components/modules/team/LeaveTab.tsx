@@ -72,12 +72,7 @@ export function LeaveTab({ leave, advances, locale, t }: TabProps & { leave: Lea
               columns={[{ key: 'person', head: t('columns.person') }, { key: 'dates', head: t('columns.dates') }, { key: 'state', head: t('columns.state') }]}
               rows={rest.map((l) => ({
                 key: l.id, name: <span className="font-semibold">{who(l.staffId)}</span>, cells: [<Dates key="dates" leave={l} locale={locale} t={t} />], chip: <LeaveChip leave={l} today={today} t={t} />,
-                action: l.state === 'agreed' && l.toDay >= today ? (
-                  <ActionForm action={decideLeaveAction.bind(null, l.id, 'cancelled')} className="flex flex-col items-end gap-2">
-                    <FormMessage />
-                    <SubmitButton variant="quiet" size="sm" label={t('leave.cancelOf', { name: who(l.staffId) })}>{t('leave.cancel')}</SubmitButton>
-                  </ActionForm>
-                ) : null,
+                action: l.state === 'agreed' ? <ButtonLink href={`/people/leave/${l.id}`} size="sm" variant="quiet" prefetch={false} aria-label={t('leave.changeOf', { name: who(l.staffId) })}>{t('leave.change')}</ButtonLink> : null,
               }))}
               fit
             />

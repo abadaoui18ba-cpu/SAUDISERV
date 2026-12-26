@@ -276,6 +276,8 @@ export interface ModulePort {
   cameWith?: (tx: TenantDb, rolls: readonly number[]) => Promise<Map<number, { number: number; supplierAr: string; supplierEn: string | null }>>;
   /** Whether this worker came in today, for the workshop's tablet; null when nobody follows their attendance. */
   clockOf?: (tx: TenantDb, staffId: string, now: Date) => Promise<{ inNow: boolean; at: Date | null } | null>;
+  /** The base switched somebody of the team off, or on again. Told whether the module is on or off: a file that says they are still here would go on being paid. */
+  personChanged?: (tx: TenantDb, staffId: string, active: boolean, actorId: string, now: Date) => Promise<void>;
   /** The worker, whose PIN the tablet just checked, came in or goes out. */
   clock?: (tx: TenantDb, staffId: string, kind: 'in' | 'out', now: Date) => Promise<boolean>;
   /**

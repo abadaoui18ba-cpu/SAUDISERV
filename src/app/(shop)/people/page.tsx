@@ -20,6 +20,7 @@ import { formatMoney } from '@/i18n/format';
 import { isolate } from '@/i18n/text';
 import { advancesBoard } from '@/server/modules/team/advances';
 import { dayBoard } from '@/server/modules/team/attendance';
+import { closedBoard } from '@/server/modules/team/closures';
 import { papersBoard, peopleList } from '@/server/modules/team/files';
 import { leaveBoard } from '@/server/modules/team/leave';
 import { lineBoard } from '@/server/modules/team/line';
@@ -72,7 +73,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
       body = <PapersTab {...at} board={await papersBoard(viewer)} />;
       break;
     case 'hours':
-      body = <HoursTab {...at} places={await listPlaces(viewer)} />;
+      body = <HoursTab {...at} places={await listPlaces(viewer)} closed={await closedBoard(viewer)} />;
       break;
     default:
       body = <LineTab {...at} board={await lineBoard(viewer)} />;
@@ -100,7 +101,10 @@ function doneText(t: PeopleT, done: string | null, amount: string | null, count:
   switch (done) {
     case 'marked': return t('today.marked');
     case 'placeSaved': return t('hours.saved');
+    case 'closedSaved': return t('closed.saved');
+    case 'closedUndone': return t('closed.undone');
     case 'leaveSaved': return t('leave.saved');
+    case 'leaveChanged': return t('leave.changed');
     case 'leave.agreed': case 'leave.refused': case 'leave.cancelled': return t(`leave.done.${done.slice(6) as 'agreed' | 'refused' | 'cancelled'}`);
     case 'advanceSaved': return t('advances.saved', { amount: money });
     case 'backSaved': return t('advances.backSaved', { amount: money });

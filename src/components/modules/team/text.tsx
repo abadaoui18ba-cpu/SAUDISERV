@@ -38,9 +38,10 @@ export function Who({ person, locale, role, href }: { person: Named; locale: str
 
 const STATE_TONE: Record<DayState, ChipTone> = { present: 'good', late: 'late', absent: 'bad', missing: 'bad', waiting: 'idle', off: 'idle', leave: 'info', none: 'idle' };
 
-/** How somebody's day stands. Once they went home, that. */
-export function StateChip({ record, t }: { record: DayRecord; t: PeopleT }) {
+/** How somebody's day stands. Once they went home, that. `unbegun`: they haven't checked in even once yet, so nothing is asked of them. */
+export function StateChip({ record, unbegun = false, t }: { record: DayRecord; unbegun?: boolean; t: PeopleT }) {
   const gone = (record.state === 'present' || record.state === 'late') && record.outAt !== null;
+  if (unbegun && record.state === 'none') return <Chip>{t('states.unbegun')}</Chip>;
   return (
     <span className="inline-flex flex-wrap gap-1">
       {record.state === 'late' || !gone ? <Chip tone={STATE_TONE[record.state]}>{t(`states.${record.state}`)}</Chip> : null}

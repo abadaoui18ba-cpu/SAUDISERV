@@ -107,6 +107,11 @@ export function formatDayMonth(day: string, locale: string): string {
   return new Intl.DateTimeFormat(tag(locale), { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(noonOf(day));
 }
 
+/** Days that follow each other: "9–12 مارس 2027" / "9 – 12 March 2027". One day alone is written as a date. */
+export function formatDays(from: string, to: string, locale: string): string {
+  return new Intl.DateTimeFormat(tag(locale), { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).formatRange(noonOf(from), noonOf(to));
+}
+
 /** A time of day ("17:00") as "5:00 م" / "5:00 pm". */
 export function formatTime(time: string, locale: string): string {
   const [h = 0, m = 0] = time.split(':').map(Number);

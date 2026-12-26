@@ -11,7 +11,7 @@ export function SlipLines({ slip: s, locale, t }: { slip: Slip; locale: string; 
   const earned = [
     ['basic', t('slip.basic'), s.basic], ['housing', t('slip.housing'), s.housing], ['other', t('slip.other'), s.other], ['pieces', t('slip.pieces', { pieces: ltr(String(s.pieces)), rate: money(s.rate) }), s.piecePay],
     ['overtime', t('slip.overtime', { time: spanText(t, s.overtimeMinutes) }), s.overtime], ['added', t('slip.added', { why: isolate(s.addedWhy ?? '') }), s.added], ['absence', t('slip.absence', { days: days(s.absentDays) }), -s.absence],
-    ['unpaid', t('slip.unpaid', { days: days(s.unpaidDays) }), -s.unpaid],
+    ['unpaid', t(s.unpaidDays < 0 ? 'slip.unpaidBack' : 'slip.unpaid', { days: days(Math.abs(s.unpaidDays)) }), -s.unpaid],
   ] as const;
   const off = [['insurance', t('slip.insurance', { rate: percentText(s.insuranceRate) }), -s.insurance], ['instalment', t('slip.instalment'), -s.instalment], ['taken', t('slip.taken', { why: isolate(s.takenWhy ?? '') }), -s.taken]] as const;
   const line = ([key, term, amount]: readonly [string, string, number]) =>

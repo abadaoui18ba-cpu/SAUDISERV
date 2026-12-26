@@ -3243,7 +3243,10 @@
         "payUndone": "Approval of the pay for {month} taken back",
         "wagesPaid": "Wages for {month} paid: {count, plural, one {# person} other {# people}}, {amount} {method}",
         "wageUndone": "Payment of a wage taken back: {amount}",
-        "placeSaved": "Hours and zone of {branch} changed"
+        "placeSaved": "Hours and zone of {branch} changed",
+        "leaveChanged": "{name}’s leave changed",
+        "closedSaid": "Closed days recorded: {kind, select, fitr {Eid al-Fitr} adha {Eid al-Adha} national {National Day} founding {Founding Day} other {other days}}",
+        "closedUndone": "Closed days taken out: {kind, select, fitr {Eid al-Fitr} adha {Eid al-Adha} national {National Day} founding {Founding Day} other {other days}}"
       },
       "books": {
         "spent": "Expense, {kind}: {amount} {method}",
@@ -6202,7 +6205,8 @@
       "waiting": "Not started yet",
       "off": "Day off",
       "leave": "On leave",
-      "none": "Not followed"
+      "none": "Not followed",
+      "unbegun": "Hasn’t started checking in"
     },
     "via": {
       "phone": "From their phone",
@@ -6215,7 +6219,7 @@
       "body": "Their names and roles are already in Team and roles. Add each person’s pay, contract and papers, then set the branch’s hours and zone, then send each worker their link.",
       "nobody": "There is nobody in your team but you yet. Add your people first.",
       "addPeople": "Add your people",
-      "unfiled": "{count, plural, one {One person has no file: their pay and attendance aren’t counted.} other {# people have no file: their pay and attendance aren’t counted.}}",
+      "unfiled": "{count, plural, one {One person has no file, or their file says they left: their pay and attendance aren’t counted.} other {# people have no file, or their file says they left: their pay and attendance aren’t counted.}}",
       "fill": "Make the files"
     },
     "today": {
@@ -6241,7 +6245,8 @@
       "ramadan": "Ramadan: the day is judged by Ramadan’s hours in the branches that have them. The labour law makes it 6 hours a day for Muslims.",
       "nobody": "Nobody was due at work that day.",
       "marked": "Recorded under your name; the record says it was by hand.",
-      "metres": "{metres} away"
+      "metres": "{metres} away",
+      "closed": "Closed: {why}"
     },
     "list": {
       "noFile": "No file",
@@ -6290,7 +6295,7 @@
       "attendance": "Attendance in {month}",
       "lateTimes": "{count, plural, =0 {Never} one {Once} two {Twice} other {# times}}",
       "marks": "What was recorded",
-      "marksNone": "Nothing recorded this month.",
+      "marksNone": "Nothing recorded in the last {days}.",
       "in": "In",
       "out": "Out",
       "undoMark": "Take it out",
@@ -6311,7 +6316,11 @@
       "slipsNone": "No pay approved for them yet.",
       "saved": "The file is saved.",
       "newLeave": "Record leave",
-      "newAdvance": "Record an advance"
+      "newAdvance": "Record an advance",
+      "noFile": "They have no file yet: their pay and attendance aren’t counted.",
+      "unbegun": "No day counts as absent before the first time they check in.",
+      "payFrom": "From {month}: {pay}",
+      "undone": "Taken out"
     },
     "insurances": {
       "foreign": "Not Saudi",
@@ -6335,8 +6344,6 @@
       "basic": "Basic a month",
       "housing": "Housing",
       "other": "Other allowances",
-      "rateNote": "The rate for a piece is {rate}.",
-      "rateMissing": "No rate for a piece yet.",
       "idNumber": "ID or residence number",
       "idHint": "10 digits: a citizen’s starts with 1, a resident’s with 2.",
       "iban": "IBAN of the wage account",
@@ -6358,8 +6365,10 @@
         "contract": "Identity and contract",
         "work": "Attendance and leave"
       },
-      "rateChange": "Change it in Team and roles",
-      "rateSet": "Set it in Team and roles"
+      "rate": "Rate for a piece",
+      "rateHint": "In riyals, for each piece they finish on the workshop screen. A piece sent back isn’t paid twice.",
+      "payFrom": "The pay written here counts from",
+      "payFromHint": "The months before it keep the pay they had. Choose an earlier month only to put a mistake right."
     },
     "papers": {
       "iqama": "Residence permit",
@@ -6393,13 +6402,13 @@
       "months": "Pay month",
       "list": "Pay for {month}",
       "sofar": "The month isn’t over: these are the figures so far, and they change with each piece and day. You approve them in its last week.",
-      "notYet": "The month isn’t over. What is finished after you approve is counted in the next month, and no piece is lost.",
+      "notYet": "The month isn’t over. The pieces, overtime and absences after you approve are counted in the next month, so nothing is lost.",
       "approve": "Approve the pay: {amount}",
       "approveWhat": "The figures are kept as they are, each person sees their payslip on their phone, and the advance instalments are taken. Then you record the payment.",
       "approved": "The pay for {month} was approved on {date}.",
       "approvedNow": "The pay is approved. Download the wage file and upload it at your bank or on Mudad, then record the payment here.",
       "file": "Wage file",
-      "fileWhat": "A spreadsheet with the columns the bank and Mudad ask for: ID, name, IBAN, basic, housing, other earnings, deductions, net. Khayt moves no money.",
+      "fileWhat": "A spreadsheet with the columns the bank and Mudad ask for: ID, name, IBAN, basic, housing, other earnings, deductions, net. Who was paid in cash isn’t in it. Khayt moves no money.",
       "undo": "Take the approval back",
       "undoWhat": "To change something before paying. The advance instalments go back.",
       "undone": "The approval is taken back. Check the figures and approve them again.",
@@ -6434,7 +6443,14 @@
       "ruleDays": "A day of absence is a thirtieth of the wage. Lateness is shown to you and never deducted.",
       "ruleOvertime": "An hour of overtime is paid as an hour of the wage and half the basic one. For someone paid by the piece, add it by hand if you wish.",
       "ruleLimits": "An advance instalment is at most 10% of the wage without written consent, and all deductions at most half of it.",
-      "ruleGosi": "The insurance is Khayt’s estimate on the wage typed here; GOSI’s bill is the authority."
+      "ruleGosi": "The insurance is Khayt’s estimate on the wage typed here; GOSI’s bill is the authority.",
+      "empty": "Nobody came on {days}. If the shop was closed, say so, and nobody is absent on those days.",
+      "emptyAt": "Nobody came to {branch} on {days}. If it was closed, say so, and nobody is absent on those days.",
+      "emptySay": "Record closed days",
+      "since": "The pay for {month} was approved on {date}, before the month was over: the pieces, overtime and absences after that are counted here.",
+      "daysBefore": "With {days} of the month before",
+      "unpaidDays": "Unpaid leave {days}",
+      "unpaidBack": "{days} of unpaid leave given back"
     },
     "adjust": {
       "title": "{name}’s pay for {month}",
@@ -6471,7 +6487,9 @@
       "shop": "Insurance the shop pays for them",
       "part": "For {days} of the month",
       "counted": "Pieces finished from {from} to {to}",
-      "print": "Print it"
+      "print": "Print it",
+      "unpaidBack": "Unpaid leave not taken ({days})",
+      "more": "For {days}: with days of the month before"
     },
     "leave": {
       "new": "Record leave",
@@ -6485,7 +6503,7 @@
       "over": "Over",
       "agree": "Agree",
       "refuse": "Refuse",
-      "cancel": "Cancel it",
+      "cancel": "Cancel the leave",
       "cancelOf": "Cancel {name}’s leave",
       "askedBy": "{name} asks for leave",
       "askedWhat": "{kind}, {days}: from {from} to {to}.",
@@ -6512,7 +6530,18 @@
         "other": "Other, paid",
         "otherHint": "A marriage, a death, a birth, an exam or Hajj."
       },
-      "balance": "{days} left"
+      "balance": "{days} left",
+      "change": "Change",
+      "changeOf": "Change {name}’s leave",
+      "changeTitle": "Change the leave",
+      "last": "Back early, or later",
+      "lastHint": "If they came back early, the day before they came back.",
+      "changePay": "A month whose pay is approved already keeps its figures: put the difference right by hand in the next one.",
+      "changeSave": "Save the last day",
+      "changed": "The leave is changed.",
+      "cancelWhat": "The leave is taken out, and its days go back to their balance.",
+      "lastDay": "Last day of the leave",
+      "never": "They never went"
     },
     "advances": {
       "title": "Advances",
@@ -6585,15 +6614,19 @@
       "sameRamadan": "As on ordinary days",
       "noOff": "No day off",
       "perDay": "{time} a day",
-      "long": "More than 8 hours a day: what is over is overtime and is paid as such.",
-      "longRamadan": "More than 6 hours in Ramadan: what is over is overtime for a Muslim.",
+      "long": "More than 8 hours a day: the law pays what is over as overtime. Khayt counts only what is worked after closing, so add the rest by hand in Pay.",
+      "longRamadan": "More than 6 hours in Ramadan: for a Muslim, the law pays what is over as overtime. Khayt counts only what is worked after closing, so add the rest by hand in Pay.",
       "straight": "More than 5 hours in a row: the law asks for a break of at least half an hour.",
       "how": "How it works, and what it doesn’t do",
       "how1": "The worker opens their private link on their phone (no app to install) and presses “Check in”.",
       "how2": "The phone checks that it is them, with their fingerprint, face or lock code. The fingerprint never leaves the phone; neither the shop nor Khayt receives it.",
       "how3": "The location is read at that moment only, and what is kept is how many metres away it was, not where. Nobody is followed after.",
       "how4": "Someone without a phone checks in with their PIN on the workshop tablet.",
-      "how5": "It doesn’t stop every trick: someone who knows how can fool their phone’s location. If in doubt, look at who is really there."
+      "how5": "It doesn’t stop every trick: someone who knows how can fool their phone’s location. If in doubt, look at who is really there.",
+      "start": "From when",
+      "startDay": "These hours hold from",
+      "startHint": "The days before keep the hours they had. If those were wrong from the start, choose the first day.",
+      "since": "These hours hold from {date}. The days before keep theirs."
     },
     "line": {
       "title": "The workshop’s line: where a thobe waits",
@@ -6684,7 +6717,38 @@
       "leaveOld": "Those days are too long ago.",
       "leaveKind": "Choose the kind of leave.",
       "left": "They have left the shop, so they have no link.",
-      "chooseDay": "Choose the day."
+      "chooseDay": "Choose the day.",
+      "rate": "Type the rate for a piece.",
+      "payFrom": "Choose the month it counts from.",
+      "later": "The pay of the month after was approved too, and it starts where this one ended. Take that approval back first.",
+      "closedKind": "Choose why.",
+      "closedLong": "60 days at most at a time.",
+      "closedFar": "A year ahead at most.",
+      "closedOverlap": "Some of these days are recorded as closed already."
+    },
+    "closed": {
+      "title": "Days the shop is closed",
+      "lead": "Nobody is absent on these days, and what is worked on them is overtime.",
+      "new": "Record closed days",
+      "next": "Coming holidays",
+      "why": "Why",
+      "kinds": {
+        "fitr": "Eid al-Fitr",
+        "adha": "Eid al-Adha",
+        "national": "National Day",
+        "founding": "Founding Day",
+        "other": "Other days"
+      },
+      "from": "First day",
+      "to": "Last day",
+      "moon": "An Eid may move by a day with the moon: check its days once it is announced.",
+      "every": "Every branch",
+      "what": "A month whose pay is approved already keeps its figures.",
+      "save": "Save the days",
+      "saved": "The days are saved: nobody is absent on them.",
+      "undo": "Take them out",
+      "undoOf": "Take out: {why}, {days}",
+      "undone": "The days are taken out."
     }
   },
   "books": {

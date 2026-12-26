@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isMonth, lastOf, monthAfter } from '../../calendar';
 import { insuranceOf, insuranceRates } from './insurance';
-import { mayApprove, payOf, serviceDays, type PayAsked } from './pay';
+import { mayApprove, payOf, serviceDays, unpaidThirtieths, type PayAsked } from './pay';
 import { serviceAward } from './service';
 
 const asked: PayAsked = {
@@ -24,6 +24,12 @@ describe('a month’s pay', () => {
     expect(pay({ days: 0, insurance: 'saudi' })).toMatchObject({ net: 0, insurance: 0, shopInsurance: 0 });
   });
 
+  it('adds days of the month before that nobody paid, and gives back leave that was taken off for nothing', () => {
+    expect(pay({ days: 36 })).toMatchObject({ basic: 3_600_00, housing: 1_200_00, gross: 4_800_00 });
+    expect(pay({ unpaidDays: -3 })).toMatchObject({ unpaid: -400_00, gross: 4_400_00, net: 4_400_00 });
+    expect(pay({ unpaidDays: -3, absentDays: 40 })).toMatchObject({ absence: 4_400_00, net: 0 });
+  });
+
   it('counts pieces only for somebody paid by them, and no overtime', () => {
     expect(pay({ kind: 'piece', basic: 800_00, housing: 0, pieces: 64, rate: 25_00, overtimeMinutes: 600 })).toMatchObject({ piecePay: 1_600_00, overtime: 0, net: 2_400_00 });
     expect(pay({ pieces: 64, rate: 25_00 })).toMatchObject({ piecePay: 0, pieces: 0, rate: 0 });
@@ -41,6 +47,19 @@ describe('a month’s pay', () => {
     expect(pay({ taken: 1_800_00, advance: { rest: 5_000_00, monthly: 500_00, agreed: true } })).toMatchObject({ instalment: 200_00, tooMuch: false });
     expect(pay({ taken: 2_100_00 })).toMatchObject({ tooMuch: true });
     expect(pay({ insurance: 'saudi', taken: 1_700_00 })).toMatchObject({ insurance: 390_00, tooMuch: true });
+  });
+});
+
+describe('leave without pay', () => {
+  it('takes a thirtieth for a day, all of a month they were away, and never a day that was worked', () => {
+    expect(unpaidThirtieths(30, 31, 0)).toBe(0);
+    expect(unpaidThirtieths(30, 31, 5)).toBe(5);
+    expect(unpaidThirtieths(30, 31, 31)).toBe(30);
+    expect(unpaidThirtieths(30, 28, 28)).toBe(30);
+    // One day worked of 31: a day is paid.
+    expect(unpaidThirtieths(30, 31, 30)).toBe(29);
+    expect(unpaidThirtieths(10, 10, 10)).toBe(10);
+    expect(unpaidThirtieths(1, 2, 1)).toBe(0);
   });
 });
 

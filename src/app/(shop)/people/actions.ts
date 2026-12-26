@@ -17,8 +17,9 @@ import { isolate, localName } from '@/i18n/text';
 import { FormReader } from '@/server/form';
 import { advanceBack, giveAdvance, refuseAsk, undoAdvance, type AdvanceRefusal } from '@/server/modules/team/advances';
 import { HAND_MAX_DAYS, markByHand, undoMark } from '@/server/modules/team/attendance';
+import { addClosed, removeClosed } from '@/server/modules/team/closures';
 import { savePerson, type PaperInput } from '@/server/modules/team/files';
-import { decideLeave, recordLeave } from '@/server/modules/team/leave';
+import { changeLeave, decideLeave, recordLeave, type LeaveRefusal } from '@/server/modules/team/leave';
 import { approveMonth, payWages, saveAdjust, undoMonth, undoWage, WHY_MAX } from '@/server/modules/team/pay';
 import { stopLink, workerLink } from '@/server/modules/team/phone';
 import { savePlace } from '@/server/modules/team/places';
@@ -97,7 +98,8 @@ function fileProblem(t: Words, field: FileField, problem: FileProblem): string {
   if (field === 'iban') return t('iban');
   if (field === 'joinedOn') return t(problem === 'future' ? 'future' : problem === 'required' ? 'joined' : 'day');
   if (field === 'leftOn') return t(problem === 'order' ? 'leftFirst' : problem === 'required' ? 'joined' : 'day');
-  if (field === 'pay' || field === 'insurance') return t(field);
+  if (field === 'pay' || field === 'insurance' || field === 'payFrom') return t(field);
+  if (field === 'rate') return t(problem === 'required' ? 'rate' : 'amount');
   if (field === 'leaveLeft') return t(problem === 'required' ? 'joined' : 'leaveLeft');
   return t(field === 'basic' && problem === 'required' ? 'basic' : 'amount');
 }
@@ -110,7 +112,7 @@ export async function savePersonAction(id: string, _: FormState, formData: FormD
   const result = await savePerson(
     viewer, id,
     {
-      idNumber: form.raw('idNumber'), iban: form.raw('iban'), joinedOn: form.raw('joinedOn'), leftOn: form.raw('leftOn'), pay: form.raw('pay'), basic: form.raw('basic'), housing: form.raw('housing'), other: form.raw('other'),
+      idNumber: form.raw('idNumber'), iban: form.raw('iban'), joinedOn: form.raw('joinedOn'), leftOn: form.raw('leftOn'), pay: form.raw('pay'), basic: form.raw('basic'), housing: form.raw('housing'), other: form.raw('other'), rate: form.raw('rate'), payFrom: form.raw('payFrom'),
       insurance: form.raw('insurance'), attends: form.checkbox('attends'), language: form.raw('language'), leaveLeft: form.raw('leaveLeft'),
     },
     papers,
@@ -151,35 +153,72 @@ export async function savePlaceAction(branchId: string, _: FormState, formData: 
   const periods = (name: string): Period[] => Array.from({ length: PERIODS_MAX }, (_x, i) => ({ from: form.raw(`${name}:${i}:from`), to: form.raw(`${name}:${i}:to`) }));
   const result = await savePlace(viewer, branchId, {
     spot: form.raw('spot'), radius: form.raw('radius'), grace: form.raw('grace'), periods: periods('hours'), ramadan: form.checkbox('hasRamadan') ? periods('ramadan') : null,
-    offDays: Array.from({ length: 7 }, (_x, d) => d).filter((d) => form.checkbox(`off:${d}`)),
+    offDays: Array.from({ length: 7 }, (_x, d) => d).filter((d) => form.checkbox(`off:${d}`)), from: form.raw('from'),
   });
   if (result.ok) finish('/people?tab=hours&done=placeSaved');
   if (result.reason === 'notFound') return gone(form);
-  const { spot, radius, grace, periods: hours, ramadan } = result.problems;
+  const { spot, radius, grace, periods: hours, ramadan, from } = result.problems;
   const said = (problem: PeriodsProblem | 'invalid') => t(problem === 'required' ? 'periodsRequired' : problem === 'overlap' ? 'periodsOverlap' : 'periodsInvalid');
   if (hours) form.fail('hours:0:from', said(hours));
   if (ramadan) form.fail('ramadan:0:from', said(ramadan));
   if (spot) form.fail('spot', t('spot'));
   if (radius) form.fail('radius', t('radius', { min: RADIUS_MIN, max: RADIUS_MAX }));
   if (grace) form.fail('grace', t('grace', { max: GRACE_MAX }));
+  if (from) form.fail('from', t('markOld', { days: (await getTranslations('people'))('days', { count: HAND_MAX_DAYS }) }));
   return form.refused();
+}
+
+/* ---------- the days the shop is closed ---------- */
+
+export async function closedAction(_: FormState, formData: FormData): Promise<FormState> {
+  const { viewer, no } = await allowed();
+  if (no) return no;
+  const [form, t] = await Promise.all([FormReader.from(formData), words()]);
+  const result = await addClosed(viewer, { kind: form.raw('kind'), from: form.raw('from'), to: form.raw('to'), branchId: form.raw('branch') }, form.send());
+  if (result.ok) finish('/people?tab=hours&done=closedSaved');
+  if (result.reason === 'savedBefore') return form.savedBefore('/people?tab=hours');
+  const { field, problem } = result;
+  if (field === 'kind') form.fail('kind', t('closedKind'));
+  else if (field === 'branch') form.fail('branch', t('gone'));
+  else form.fail(field, t(({ invalid: 'chooseDay', order: 'leaveOrder', long: 'closedLong', old: 'leaveOld', far: 'closedFar', overlap: 'closedOverlap' } as const)[problem]));
+  return form.refused();
+}
+
+export async function removeClosedAction(id: string, _: FormState, formData: FormData): Promise<FormState> {
+  const { viewer, no } = await allowed();
+  if (no) return no;
+  if (await removeClosed(viewer, id)) finish('/people?tab=hours&done=closedUndone');
+  return gone(await FormReader.from(formData));
 }
 
 /* ---------- leave ---------- */
 
-export async function leaveAction(_: FormState, formData: FormData): Promise<FormState> {
-  const { viewer, no } = await allowed();
-  if (no) return no;
-  const [form, t] = await Promise.all([FormReader.from(formData), words()]);
-  const result = await recordLeave(viewer, form.raw('person'), { kind: form.raw('kind'), from: form.raw('from'), to: form.raw('to') }, form.send());
-  if (result.ok) finish('/people?tab=leave&done=leaveSaved');
-  if (result.reason === 'savedBefore') return form.savedBefore('/people?tab=leave');
+/** `whole`: the form asks for the first day too. */
+async function leaveRefused(form: FormReader, result: LeaveRefusal, whole = true): Promise<FormState> {
   if (result.reason === 'notFound') return gone(form);
+  const t = await words();
   if (result.problem === 'kind') form.fail('kind', t('leaveKind'));
-  else if (result.problem === 'invalid') form.fail(isDay(form.raw('from')) ? 'to' : 'from', t('chooseDay'));
+  else if (result.problem === 'invalid') form.fail(whole && !isDay(form.raw('from')) ? 'from' : 'to', t('chooseDay'));
   else if (result.problem === 'old') form.fail('from', t('leaveOld'));
   else form.fail('to', t(result.problem === 'order' ? 'leaveOrder' : result.problem === 'long' ? 'leaveLong' : 'leaveOverlap'));
   return form.refused();
+}
+
+export async function leaveAction(_: FormState, formData: FormData): Promise<FormState> {
+  const { viewer, no } = await allowed();
+  if (no) return no;
+  const form = await FormReader.from(formData);
+  const result = await recordLeave(viewer, form.raw('person'), { kind: form.raw('kind'), from: form.raw('from'), to: form.raw('to') }, form.send());
+  if (result.ok) finish('/people?tab=leave&done=leaveSaved');
+  return result.reason === 'savedBefore' ? form.savedBefore('/people?tab=leave') : leaveRefused(form, result);
+}
+
+export async function changeLeaveAction(id: string, _: FormState, formData: FormData): Promise<FormState> {
+  const { viewer, no } = await allowed();
+  if (no) return no;
+  const form = await FormReader.from(formData), result = await changeLeave(viewer, id, form.raw('to'));
+  if (result.ok) finish('/people?tab=leave&done=leaveChanged');
+  return leaveRefused(form, result, false);
 }
 
 export async function decideLeaveAction(id: string, answer: 'agreed' | 'refused' | 'cancelled', _: FormState, formData: FormData): Promise<FormState> {
@@ -277,7 +316,7 @@ export async function undoMonthAction(id: string, _: FormState, formData: FormDa
   if (no) return no;
   const result = await undoMonth(viewer, id);
   if (result.ok) finish(payHref(result.month, 'undone'));
-  return gone(await FormReader.from(formData), (await words())(result.reason === 'paid' ? 'paid' : 'gone'));
+  return gone(await FormReader.from(formData), (await words())(result.reason === 'notFound' ? 'gone' : result.reason));
 }
 
 export async function payWagesAction(id: string, month: string, _: FormState, formData: FormData): Promise<FormState> {

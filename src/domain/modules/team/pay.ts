@@ -26,10 +26,10 @@ export interface PayAsked {
   housing: number;
   other: number;
   insurance: Insurance;
-  /** The month's days they were with the shop: 30 for all of it */
+  /** The month's days they were with the shop: 30 for all of it, and more with days of the month before that nobody paid */
   days: number;
   absentDays: number;
-  /** Days of leave without pay */
+  /** Days of leave without pay; less than nothing gives back those that the month before took too many */
   unpaidDays: number;
   overtimeMinutes: number;
   pieces: number;
@@ -71,7 +71,7 @@ export interface PayFigures {
 }
 
 export function payOf(p: PayAsked): PayFigures {
-  const part = (amount: number) => Math.round((amount * Math.min(MONTH_DAYS, Math.max(0, p.days))) / MONTH_DAYS);
+  const part = (amount: number) => Math.round((amount * Math.max(0, p.days)) / MONTH_DAYS);
   const basic = part(p.basic), housing = part(p.housing), other = part(p.other);
   const fixed = basic + housing + other, month = p.basic + p.housing + p.other;
   const lost = (days: number, room: number) => Math.min(room, Math.round((month * days) / MONTH_DAYS));
@@ -101,6 +101,16 @@ export function serviceDays(month: Month, joinedOn: Day | null, leftOn: Day | nu
   const from = joinedOn && joinedOn > first ? Number(joinedOn.slice(8)) : 1;
   const to = leftOn && leftOn < last ? Number(leftOn.slice(8)) : MONTH_DAYS;
   return Math.max(1, Math.min(MONTH_DAYS, to) - from + 1);
+}
+
+/**
+ * How many thirtieths leave without pay takes of a month: a day of it is one. Away all the days they were with the
+ * shop, nothing of them is paid, whatever the month's length; and one day of work is never paid nothing.
+ * `service`: thirtieths they were with the shop; `calendar`: those days on the calendar; `away`: the days on leave.
+ */
+export function unpaidThirtieths(service: number, calendar: number, away: number): number {
+  if (!away) return 0;
+  return away >= calendar ? service : Math.min(away, Math.max(0, service - 1));
 }
 
 /** The last days of a month, when its pay can be agreed to already: what is made after goes to the next. */

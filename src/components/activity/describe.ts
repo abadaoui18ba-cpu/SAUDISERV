@@ -556,7 +556,8 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       return done(t('entries.team.marked', { name: staff(id), kind }), id ? `/people/${id}` : null, [`${f.day(str(after.day) ?? '')} ${f.time(str(after.time) ?? '')}`]);
     }
     case 'team.leave_recorded':
-      return done(t('entries.team.leaveRecorded', { name: staff(id) }), id ? `/people/${id}` : null, [change(f.day(str(after.from) ?? ''), f.day(str(after.to) ?? ''))]);
+    case 'team.leave_changed':
+      return done(t(entry.action === 'team.leave_recorded' ? 'entries.team.leaveRecorded' : 'entries.team.leaveChanged', { name: staff(id) }), id ? `/people/${id}` : null, [change(f.day(str(after.from) ?? ''), f.day(str(after.to) ?? ''))]);
     case 'team.advance_given':
     case 'team.advance_back':
     case 'team.advance_undone': {
@@ -574,6 +575,11 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       const month = str(after.month), what = { month: month ? f.month(month) : '', count: num(after.people) ?? 0, amount: f.money(num(after.net) ?? num(after.amount) ?? 0), method: str(after.method) ? t(`methods.${str(after.method)}`) : '' };
       const keys: Record<string, string> = { 'team.pay_approved': 'payApproved', 'team.pay_undone': 'payUndone', 'team.wages_paid': 'wagesPaid', 'team.wage_undone': 'wageUndone' };
       return done(t(`entries.team.${keys[entry.action]}`, what), month ? `/people?tab=pay&month=${month}` : '/people?tab=pay');
+    }
+    case 'team.closed_said':
+    case 'team.closed_undone': {
+      const branch = names.branches[str(after.branchId) ?? ''], from = f.day(str(after.from) ?? ''), to = f.day(str(after.to) ?? '');
+      return done(t(entry.action === 'team.closed_said' ? 'entries.team.closedSaid' : 'entries.team.closedUndone', { kind: str(after.kind) ?? 'other' }), '/people?tab=hours', [from === to ? from : change(from, to), ...(branch ? [isolate(local(branch))] : [])]);
     }
     case 'team.place_saved': {
       const branch = names.branches[str(after.branchId) ?? ''], zone = num(after.zone);

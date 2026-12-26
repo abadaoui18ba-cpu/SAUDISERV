@@ -8,12 +8,13 @@ import { SpotField } from '@/components/modules/team/SpotField';
 import { BackLink } from '@/components/ui/BackLink';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
-import { addDays, WEEK, type Weekday } from '@/domain/calendar';
+import { addDays, riyadhDay, WEEK, type Weekday } from '@/domain/calendar';
 import { runsPeople } from '@/domain/modules/team/access';
 import { RADIUS_DEFAULT } from '@/domain/modules/team/attendance';
 import { GRACE_DEFAULT, PERIODS_MAX, type Period } from '@/domain/modules/team/hours';
 import { formatWeekday } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
+import { HAND_MAX_DAYS } from '@/server/modules/team/attendance';
 import { listPlaces } from '@/server/modules/team/places';
 import { requireModule } from '@/server/viewer';
 import { savePlaceAction } from '../../actions';
@@ -34,7 +35,7 @@ export default async function PlacePage({ params }: { params: Promise<{ branchId
   const [{ branchId }, places, locale, t] = await Promise.all([params, listPlaces(viewer), getLocale(), getTranslations('people')]);
   const branch = places.find((b) => b.branchId === branchId);
   if (!branch) notFound();
-  const p = branch.place, name = isolate(localName(locale, branch.nameAr, branch.nameEn));
+  const p = branch.place, today = riyadhDay(new Date()), name = isolate(localName(locale, branch.nameAr, branch.nameEn));
   const periods = (field: string, kept: readonly Period[]) =>
     Array.from({ length: PERIODS_MAX }, (_, i) => (
       <div key={i} className="grid grid-cols-2 gap-3">
@@ -66,6 +67,11 @@ export default async function PlacePage({ params }: { params: Promise<{ branchId
           <SpotField spot={p?.spot ? `${p.spot.lat}, ${p.spot.lng}` : ''} />
           <TextField name="radius" label={t('hours.radius')} hint={t('hours.radiusHint')} defaultValue={String(p?.radius ?? RADIUS_DEFAULT)} inputMode="numeric" dir="ltr" autoComplete="off" maxLength={3} className="max-w-[320px]" />
         </Card>
+        {p ? (
+          <Card title={t('hours.start')} titleId="start">
+            <TextField name="from" label={t('hours.startDay')} hint={t('hours.startHint')} type="date" defaultValue={today} min={addDays(today, -HAND_MAX_DAYS)} max={today} className="max-w-[420px]" />
+          </Card>
+        ) : null}
         <FormMessage />
         <SubmitButton className="self-start">{t('hours.save')}</SubmitButton>
       </ActionForm>

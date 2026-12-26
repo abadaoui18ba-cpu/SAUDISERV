@@ -9,6 +9,7 @@ import { db } from './db';
 import { env } from './env';
 import { isUuid } from './ids';
 import { overLimit, type PlanLimit } from './limits';
+import { builtPort } from './modules/gate';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { releaseStages } from './production';
 import { withTenant, type TenantDb } from './tenant';
@@ -171,6 +172,7 @@ export async function saveStaff(viewer: Viewer, id: string | null, input: StaffI
       await audit(tx, { actorId: viewer.staffId, action: 'staff.created', entity: 'staff', entityId: created.id, after: { ...data } });
       return { ok: true, id: created.id };
     }
+    if (existing.active !== input.active) await builtPort('team')?.personChanged?.(tx, id, input.active, viewer.staffId, new Date());
     await tx.staff.update({ where: { id }, data });
     const { userId: _userId, ...before } = existing;
     const action = existing.role !== input.role ? 'staff.role_changed' : existing.active && !input.active ? 'staff.deactivated' : 'staff.updated';

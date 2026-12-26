@@ -57,7 +57,7 @@ async function names(tx: TenantDb, entries: ActivityEntry[]): Promise<ActivityNa
   const staffIds = idsOf([...entries.map((e) => e.actorId), ...of('staff')]);
   const customerIds = idsOf([...of('customer'), ...fromAfter('customerId')]);
   const profileIds = idsOf([...of('customer_profile'), ...fromAfter('profileId')]);
-  const branchIds = idsOf([...of('branch'), ...entries.filter((e) => e.entity === 'team_place').map((e) => record(e.after).branchId as string)]);
+  const branchIds = idsOf([...of('branch'), ...entries.filter((e) => e.entity === 'team_place' || e.entity === 'team_closure').map((e) => record(e.after).branchId as string)]);
   const orderIds = idsOf(of('order'));
   const designIds = idsOf(of('design'));
   const garmentIds = idsOf(of('garment_type'));

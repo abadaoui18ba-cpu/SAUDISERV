@@ -20,6 +20,22 @@ export interface PlaceHours {
   grace: number;
 }
 
+/** The hours a branch had up to a day, before they were changed. */
+export interface OldHours extends PlaceHours {
+  until: Day;
+}
+
+/** The hours of a day: those that were changed after it, or today's. `old` is in the order of its days. */
+export const hoursOn = (now: PlaceHours | null, old: readonly OldHours[], day: Day): PlaceHours | null => old.find((o) => o.until >= day) ?? now;
+
+/** The periods of a day: Ramadan's, where the branch keeps others then. */
+export const periodsOn = (hours: PlaceHours, ramadan: boolean): readonly Period[] => (ramadan && hours.ramadan) || hours.periods;
+
+export const sameHours = (a: PlaceHours, b: PlaceHours): boolean => {
+  const periods = (list: readonly Period[] | null) => list?.map((p) => `${p.from}-${p.to}`).join() ?? 'none';
+  return periods(a.periods) === periods(b.periods) && periods(a.ramadan) === periods(b.ramadan) && [...a.offDays].sort().join() === [...b.offDays].sort().join() && a.grace === b.grace;
+};
+
 export const PERIODS_MAX = 2;
 export const GRACE_MAX = 60;
 export const GRACE_DEFAULT = 10;
@@ -75,5 +91,5 @@ export interface DayPlan {
 
 export function planOf(hours: PlaceHours | null, day: Day, ramadan: boolean): DayPlan | null {
   if (!hours) return null;
-  return { off: hours.offDays.includes(weekdayOf(day)), stretches: ((ramadan && hours.ramadan) || hours.periods).map(stretchOf) };
+  return { off: hours.offDays.includes(weekdayOf(day)), stretches: periodsOn(hours, ramadan).map(stretchOf) };
 }

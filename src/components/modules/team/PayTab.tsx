@@ -10,11 +10,13 @@ import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { MonthNav } from '@/components/ui/MonthNav';
 import { Note } from '@/components/ui/Note';
 import { Rows } from '@/components/ui/Rows';
+import { monthAfter } from '@/domain/calendar';
 import type { PayFigures } from '@/domain/modules/team/pay';
 import { formatDayMonth, formatMoney, signedMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import type { PayLine, PayMonth, SlipLine } from '@/server/modules/team/pay';
-import { LINK, monthText, nameOf, spanText, type PeopleT, type TabProps } from './text';
+import { closedHref, closedText } from './HoursTab';
+import { dateText, LINK, monthText, nameOf, spanText, type PeopleT, type TabProps } from './text';
 import { WagesPaid } from './WagesPaid';
 
 /** A month's pay: worked out while it runs, agreed to in its last week, then recorded as paid. */
@@ -36,6 +38,13 @@ export function PayTab({ pay, locale, t }: TabProps & { pay: PayMonth }) {
       </KpiList>
       {pay.unfiled ? <Note>{t('start.unfiled', { count: pay.unfiled })}{' '}<Link href="/people?tab=people" className="text-inherit underline underline-offset-[3px]">{t('start.fill')}</Link></Note> : null}
       {pay.draft && !pay.draft.may && lines.length ? <Note tone="info">{t('pay.sofar')}</Note> : null}
+      {pay.draft?.empty.map((e) => (
+        <Note key={`${e.branchId} ${e.fromDay}`}>
+          {t(e.branchId ? 'pay.emptyAt' : 'pay.empty', { days: closedText(e, locale), branch: isolate(localName(locale, e.nameAr ?? '', e.nameEn)) })}{' '}
+          <Link href={closedHref(e)} prefetch={false} className="text-inherit underline underline-offset-[3px]">{t('pay.emptySay')}</Link>
+        </Note>
+      ))}
+      {pay.draft?.since ? <Note tone="info">{t('pay.since', { month: monthText(monthAfter(pay.month, -1), locale), date: dateText(pay.draft.since, locale) })}</Note> : null}
       {pay.approved ? <Note tone="good" icon="check">{unpaid.length ? t('pay.approvedNow') : t('pay.allPaid', { month })}</Note> : null}
       {lines.length ? (
         <Rows
@@ -117,12 +126,14 @@ export function PayTab({ pay, locale, t }: TabProps & { pay: PayMonth }) {
 /** The figures of a line. What is taken off is one figure, and under it what it is made of; a dash is nothing. */
 function cellsOf(l: Omit<PayFigures, 'tooMuch'>, locale: string, t: PeopleT) {
   const on = (n: number) => (n ? formatMoney(n, locale) : '—'), under = (key: string, words: string) => <small key={key} className="text-[12px] text-muted">{words}</small>;
-  const parts = ([['insurance', l.insurance], ['advance', l.instalment], ['less', l.absence + l.unpaid + l.taken]] as const).filter(([, n]) => n > 0);
+  // Days of leave without pay that weren't taken after all are given back: they are earned.
+  const back = Math.max(0, -l.unpaid);
+  const parts = ([['insurance', l.insurance], ['advance', l.instalment], ['less', l.absence + l.unpaid + back + l.taken]] as const).filter(([, n]) => n > 0);
   const off = parts.reduce((sum, [, n]) => sum + n, 0);
   return [
     on(l.basic + l.housing + l.other),
     l.piecePay ? <span key="pieces" className="flex flex-col">{formatMoney(l.piecePay, locale)}{under('n', t('pieces', { count: l.pieces }))}</span> : '—',
-    on(l.overtime + l.added),
+    on(l.overtime + l.added + back),
     off ? <span key="off" className="flex flex-col">{signedMoney(-off, locale)}{parts.map(([k, n]) => under(k, parts.length > 1 ? `${t(`columns.${k}`)} ${isolate(formatMoney(n, locale))}` : t(`columns.${k}`)))}</span> : '—',
     <b key="net">{formatMoney(l.net, locale)}</b>,
   ];
@@ -132,6 +143,8 @@ function cellsOf(l: Omit<PayFigures, 'tooMuch'>, locale: string, t: PeopleT) {
 function Said({ line, t, locale }: { line: PayLine; t: PeopleT; locale: string }) {
   const a = line.adjust;
   const said = [
+    ...(line.daysBefore ? [t('pay.daysBefore', { days: t('days', { count: line.daysBefore }) })] : []),
+    ...(line.unpaidDays ? [t(line.unpaidDays > 0 ? 'pay.unpaidDays' : 'pay.unpaidBack', { days: t('days', { count: Math.abs(line.unpaidDays) }) })] : []),
     ...(line.absentDays ? [`${t('states.absent')} ${t('days', { count: line.absentDays })}`] : []), ...(line.overtimeMinutes ? [t('today.overtime', { time: spanText(t, line.overtimeMinutes) })] : []),
     ...(a.added ? [`${a.addedWhy ?? ''} ${isolate(formatMoney(a.added, locale))}`] : []), ...(a.taken ? [`${a.takenWhy ?? ''} ${isolate(signedMoney(-a.taken, locale))}`] : []),
   ];

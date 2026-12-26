@@ -7,7 +7,8 @@ import { expect, test } from './support/test';
  * People and pay (decisions 447 to 458) in a new shop: the owner switches the section on, says when and where
  * the shop works, fills in a tailor's file and sends them their link. On their own phone, in Urdu, the tailor
  * ties it with its lock and checks in: at the shop, never from away. They ask for leave and an advance, the
- * owner answers, agrees to last month's pay and records it as paid; the tailor reads their payslip.
+ * owner answers, changes the leave, says a holiday, agrees to last month's pay and records it as paid; the
+ * tailor reads their payslip.
  */
 
 const SHOP = { latitude: 24.7136, longitude: 46.6753, accuracy: 12 };
@@ -22,8 +23,8 @@ const day = (daysFromNow: number) => new Date(Date.now() + 3 * 3_600_000 + daysF
 async function withTailor(e164: string): Promise<{ shopId: string; tailorId: string; branchId: string }> {
   const { rows } = await asOwner((c) =>
     c.query<{ shopId: string; tailorId: string; branchId: string }>(
-      `INSERT INTO staff (id, tenant_id, branch_id, name_ar, name_en, role, piece_rate, daily_capacity, created_at, updated_at)
-       SELECT gen_random_uuid(), o.tenant_id, o.branch_id, 'رشيد خان', 'Rashid Khan', 'tailor', 2500, 5, now() - interval '400 days', now() FROM staff o JOIN users u ON u.id = o.user_id WHERE u.mobile = $1
+      `INSERT INTO staff (id, tenant_id, branch_id, name_ar, name_en, role, daily_capacity, created_at, updated_at)
+       SELECT gen_random_uuid(), o.tenant_id, o.branch_id, 'رشيد خان', 'Rashid Khan', 'tailor', 5, now() - interval '400 days', now() FROM staff o JOIN users u ON u.id = o.user_id WHERE u.mobile = $1
        RETURNING tenant_id AS "shopId", id AS "tailorId", branch_id AS "branchId"`,
       [e164],
     ),
@@ -81,10 +82,14 @@ test('a tailor checks in from their own phone at the shop, asks for leave, and i
   await page.getByRole('button', { name: 'احفظ الملف' }).click();
   await expect(page.getByLabel('رقم الهوية أو الإقامة')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByLabel('الأساسي في الشهر')).toHaveValue('٣٠٠٠');
+  // By the piece, without saying how much for one: asked for beside it.
+  await expect(page.getByLabel('أجر القطعة')).toHaveAttribute('aria-invalid', 'true');
+  await page.getByLabel('أجر القطعة').fill('٢٥');
   await page.getByLabel('رقم الهوية أو الإقامة').fill('٢٢٩٨١١٤٣٧٦');
   await page.getByRole('button', { name: 'احفظ الملف' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'حُفظ الملف.' })).toBeVisible();
   await expect(fact(page, 'رقم الهوية أو الإقامة')).toContainText('2298114376');
+  await expect(page.getByRole('main')).toContainText(/25\D{1,12}للقطعة/);
   await expect(page.getByRole('main')).toContainText('تنتهي بعد 10 أيام');
 
   // Their link, in their language, for the owner to send.
@@ -141,6 +146,25 @@ test('a tailor checks in from their own phone at the shop, asks for leave, and i
   await page.getByLabel('القسط الشهري').fill('250');
   await page.getByRole('button', { name: 'سجّل السلفة' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'سُجّلت سلفة' })).toBeVisible();
+
+  // Their leave ends two days earlier; and the coming holiday is said, then taken back.
+  await page.goto('/people?tab=leave');
+  await page.getByRole('link', { name: `عدّل إجازة ${iso('رشيد خان')}` }).filter({ visible: true }).click();
+  await page.getByLabel('آخر يوم في الإجازة').fill(day(19));
+  await page.getByRole('button', { name: 'احفظ آخر يوم' }).click();
+  await expect(page.getByLabel('آخر يوم في الإجازة')).toHaveAttribute('aria-invalid', 'true');
+  await page.getByLabel('آخر يوم في الإجازة').fill(day(24));
+  await page.getByRole('button', { name: 'احفظ آخر يوم' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'عُدّلت الإجازة.' })).toBeVisible();
+  await expect(page.getByRole('main').getByText(/5 أيام/).filter({ visible: true }).first()).toBeVisible();
+  await page.goto('/people?tab=hours');
+  await page.getByRole('main').getByRole('link', { name: /^(يوم التأسيس|عيد الفطر|عيد الأضحى|اليوم الوطني):/ }).first().click();
+  await expect(page.getByLabel('أول يوم')).toHaveValue(/^20\d\d-\d\d-\d\d$/);
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: 'احفظ الأيام' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'حُفظت الأيام' })).toBeVisible();
+  await page.getByRole('button', { name: /^أزل:/ }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'أُزيلت الأيام.' })).toBeVisible();
 
   // Last month's pay: agreed to, then paid from the bank, and read on the phone.
   await page.goto('/people?tab=pay');

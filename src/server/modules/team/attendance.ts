@@ -1,7 +1,8 @@
 import 'server-only';
 import { addDays, daysBetween, isDay, parseTime, riyadhDay, riyadhMoment, type Day } from '@/domain/calendar';
 import { dayOfMark, type DayRecord, type MarkKind } from '@/domain/modules/team/attendance';
-import { planOf } from '@/domain/modules/team/hours';
+import type { ClosureKind } from '@/domain/modules/team/closures';
+import type { Period } from '@/domain/modules/team/hours';
 import type { Role } from '@/domain/roles';
 import { audit } from '../../audit';
 import { isUuid } from '../../ids';
@@ -9,7 +10,7 @@ import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
 import { assertModule } from '../gate';
 import { assertRunsPeople } from './access';
-import { attendanceOf, dateOf, dayOf, isFiled, loadPeople, loadPlaces, lockPerson, ramadanDays, worksOn, type MarkRow, type Place } from './load';
+import { attendanceOf, dateOf, dayOf, isFiled, loadPeople, loadPlaces, lockPerson, plansOf, ramadanDays, unfiledOf, worksOn, type MarkRow, type Place } from './load';
 
 /*
  * Who came in and who went out (decisions 448 to 451): from their own phone inside the zone, on the workshop's
@@ -25,6 +26,8 @@ export interface TodayPerson {
   nameEn: string | null;
   role: Role;
   attends: boolean;
+  /** They hadn't checked in even once by that day: nothing is asked of them yet */
+  unbegun: boolean;
   record: DayRecord;
   marks: MarkRow[];
 }
@@ -34,8 +37,9 @@ export interface TodayBoard {
   today: Day;
   /** The day is of Ramadan */
   ramadan: boolean;
-  branches: { id: string; nameAr: string; nameEn: string | null; place: Place | null; people: TodayPerson[] }[];
-  /** People of the team without a file yet */
+  /** `periods`: the hours it had that day */
+  branches: { id: string; nameAr: string; nameEn: string | null; place: Place | null; periods: readonly Period[] | null; closed: ClosureKind | null; people: TodayPerson[] }[];
+  /** People of the team without a file yet, or whose file says that they left */
   unfiled: number;
 }
 
@@ -44,16 +48,17 @@ export async function dayBoard(viewer: Viewer, typedDay: string | null, now: Dat
   const today = riyadhDay(now), day = typedDay && isDay(typedDay) && typedDay <= today ? typedDay : today;
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'team', now);
-    const people = await loadPeople(tx), here = people.filter(isFiled).filter((p) => worksOn(p, day));
-    const days = await attendanceOf(tx, here, day, day, now), places = await loadPlaces(tx);
+    const people = await loadPeople(tx, null), here = people.filter(isFiled).filter((p) => worksOn(p, day));
+    const days = await attendanceOf(tx, here, day, day, now), places = await loadPlaces(tx), planned = await plansOf(tx, day, day);
     const branches = await tx.branch.findMany({ orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true } });
     return {
-      day, today, ramadan: (await ramadanDays(day, day))(day), unfiled: people.filter((p) => p.active && !p.file).length,
+      day, today, ramadan: (await ramadanDays(day, day))(day), unfiled: unfiledOf(people, today),
       branches: branches.map((b) => ({
-        ...b, place: places.get(b.id) ?? null,
-        people: here.filter((p) => p.branchId === b.id).flatMap((p) => {
+        ...b, place: places.get(b.id) ?? null, periods: planned(b.id, day).periods, closed: planned(b.id, day).closed,
+        people: here.flatMap((p) => {
           const of = days.get(p.id), record = of?.records[0];
-          return record ? [{ id: p.id, nameAr: p.nameAr, nameEn: p.nameEn, role: p.role, attends: p.file.attends, record, marks: of.marks }] : [];
+          if (!record || of.branches[0] !== b.id) return [];
+          return [{ id: p.id, nameAr: p.nameAr, nameEn: p.nameEn, role: p.role, attends: p.file.attends, unbegun: p.file.attends && (of.since === null || of.since > day), record, marks: of.marks }];
         }),
       })).filter((b) => b.people.length),
     };
@@ -75,17 +80,17 @@ export interface NewMark {
 const TWICE_MS = 60_000;
 
 /**
- * Writes a mark, with the person's row held. The working day it belongs to is worked out from the branch's hours,
- * unless the owner says it. Null: the same mark was there already.
+ * Writes a mark, with the person's row held. The working day it belongs to is worked out from their mark before it
+ * and the branch's hours, unless the owner says it. Null: the same mark was there already.
  */
 export async function addMark(tx: TenantDb, mark: NewMark, day?: Day): Promise<{ id: string; day: Day } | null> {
-  const calendarDay = riyadhDay(mark.at), before = addDays(calendarDay, -1);
-  if (!day) {
-    const place = (await loadPlaces(tx)).get(mark.branchId) ?? null, ramadan = await ramadanDays(before, calendarDay);
-    day = dayOfMark(mark.at, calendarDay, { day: before, plan: planOf(place, before, ramadan(before)) });
-  }
-  const last = await tx.teamMark.findFirst({ where: { staffId: mark.staffId, undoneAt: null, day: dateOf(day), at: { lte: mark.at } }, orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { kind: true, at: true } });
+  const row = await tx.teamMark.findFirst({ where: { staffId: mark.staffId, undoneAt: null, at: { lte: mark.at } }, orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { kind: true, at: true, day: true } });
+  const last = row && { kind: row.kind as MarkKind, at: row.at, day: dayOf(row.day) };
   if (last && last.kind === mark.kind && mark.via !== 'hand' && mark.at.getTime() - last.at.getTime() < TWICE_MS) return null;
+  if (!day) {
+    const calendarDay = riyadhDay(mark.at), before = addDays(calendarDay, -1);
+    day = dayOfMark(mark, calendarDay, { day: before, plan: (await plansOf(tx, before, before))(mark.branchId, before).plan }, last);
+  }
   const { id } = await tx.teamMark.create({ data: { ...mark, day: dateOf(day) }, select: { id: true } });
   return { id, day };
 }
@@ -104,7 +109,7 @@ export async function markByHand(viewer: Viewer, staffId: string, input: { kind:
   return withTenant(viewer.tenantId, async (tx): Promise<HandResult> => {
     await assertModule(tx, 'team', now);
     if (!(await lockPerson(tx, staffId))) return { ok: false, reason: 'notFound' };
-    const [person] = await loadPeople(tx, [staffId]);
+    const [person] = await loadPeople(tx, null, [staffId]);
     if (!person) return { ok: false, reason: 'notFound' };
     // Going out after midnight is still of the day they came in on.
     const marks = await tx.teamMark.findMany({ where: { staffId, undoneAt: null, day: dateOf(day), kind: 'in' }, orderBy: { at: 'asc' }, select: { at: true }, take: 1 });

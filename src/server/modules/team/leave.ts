@@ -10,7 +10,7 @@ import { assertModule } from '../gate';
 import { assertRunsPeople } from './access';
 import { dateOf, isFiled, leaveLeftOf, loadLeaves, loadPeople, lockPerson, worksOn, type LeaveRow } from './load';
 
-/** Leave: asked for from a worker's page and answered here, or put in by the owner (decision 455). */
+/** Leave: asked for from a worker's page and answered here, or put in by the owner (decision 455), and changed when they come back before its end, or later. */
 
 /** How long ago leave can have been, when it is put in late. */
 const LATE_DAYS = 90;
@@ -27,7 +27,7 @@ export async function leaveBoard(viewer: Viewer, now: Date = new Date()): Promis
   const today = riyadhDay(now);
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'team', now);
-    const people = (await loadPeople(tx)).filter(isFiled), leaves = await loadLeaves(tx);
+    const people = (await loadPeople(tx, null)).filter(isFiled), leaves = await loadLeaves(tx);
     const left = new Map(people.map((p) => [p.id, leaveLeftOf(p, leaves, today)]));
     const shown = leaves.filter((l) => l.state !== 'cancelled' && (l.state === 'asked' || daysBetween(l.toDay, today) <= 180));
     return {
@@ -82,5 +82,46 @@ export async function decideLeave(viewer: Viewer, id: string, answer: 'agreed' |
     await tx.teamLeave.update({ where: { id }, data: { state: answer, decidedAt: now } });
     await audit(tx, { actorId: viewer.staffId, action: `team.leave_${answer}`, entity: 'staff', entityId: found.staffId, after: { leave: id } });
     return true;
+  });
+}
+
+export interface LeavePage extends LeaveRow {
+  nameAr: string;
+  nameEn: string | null;
+  days: number;
+  today: Day;
+}
+
+/** Leave that was agreed to, on its own page. */
+export async function leavePage(viewer: Viewer, id: string, now: Date = new Date()): Promise<LeavePage | null> {
+  assertRunsPeople(viewer);
+  if (!isUuid(id)) return null;
+  return withTenant(viewer.tenantId, async (tx) => {
+    await assertModule(tx, 'team', now);
+    const found = await tx.teamLeave.findUnique({ where: { id }, select: { staffId: true, state: true, staff: { select: { nameAr: true, nameEn: true } } } });
+    const leave = found?.state === 'agreed' ? (await loadLeaves(tx, { staffId: found.staffId })).find((l) => l.id === id) : undefined;
+    return found && leave ? { ...leave, ...found.staff, days: leaveDays(leave), today: riyadhDay(now) } : null;
+  });
+}
+
+export type ChangeLeaveResult = { ok: true } | LeaveRefusal;
+
+/** They came back before the last day that was agreed to, or stayed away longer. */
+export async function changeLeave(viewer: Viewer, id: string, to: string, now: Date = new Date()): Promise<ChangeLeaveResult> {
+  assertRunsPeople(viewer);
+  if (!isUuid(id)) return { ok: false, reason: 'notFound' };
+  return withTenant(viewer.tenantId, async (tx): Promise<ChangeLeaveResult> => {
+    await assertModule(tx, 'team', now);
+    const found = await tx.teamLeave.findUnique({ where: { id }, select: { staffId: true } });
+    if (!found || !(await lockPerson(tx, found.staffId))) return { ok: false, reason: 'notFound' };
+    const leaves = await loadLeaves(tx, { staffId: found.staffId }), leave = leaves.find((l) => l.id === id);
+    if (leave?.state !== 'agreed') return { ok: false, reason: 'notFound' };
+    const read = readLeave(leave.fromDay, to);
+    if ('problem' in read) return { ok: false, reason: 'invalid', problem: read.problem };
+    if (leaves.some((l) => l.id !== id && (l.state === 'asked' || l.state === 'agreed') && overlaps(l, read))) return { ok: false, reason: 'invalid', problem: 'overlap' };
+    if (read.toDay === leave.toDay) return { ok: true };
+    await tx.teamLeave.update({ where: { id }, data: { toDay: dateOf(read.toDay) } });
+    await audit(tx, { actorId: viewer.staffId, action: 'team.leave_changed', entity: 'staff', entityId: found.staffId, after: { leave: id, from: leave.fromDay, to: read.toDay } });
+    return { ok: true };
   });
 }
