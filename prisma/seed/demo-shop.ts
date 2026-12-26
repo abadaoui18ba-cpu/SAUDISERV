@@ -14,7 +14,7 @@ import { designNumber, linkExpiry } from '../../src/domain/design';
 import { invoiceAmounts, invoiceKind, orderLinkExpiry, receiptLinkExpiry, zatcaQr } from '../../src/domain/invoice';
 import { freshness, isChild, MEASURES, type Measurements } from '../../src/domain/measurements';
 import { fillTemplate, reminderAt, sendTime, type Placeholder } from '../../src/domain/messages';
-import { designNeedsEmbroidery, itemPrice, orderNumber, orderType, stagesFor, type Stage } from '../../src/domain/order';
+import { COUNTER_GARMENT, designNeedsEmbroidery, itemPrice, orderNumber, orderType, stagesFor, type Stage } from '../../src/domain/order';
 import { parseItemSnapshot, type FrozenMeasurements, type ItemSnapshot } from '../../src/domain/order-item';
 import { drawerTotals, expectedCash } from '../../src/domain/payment';
 import { isWorkStage, stageOfRole, type WorkStage } from '../../src/domain/production';
@@ -43,6 +43,7 @@ import type {
 import { seedBooks } from './demo-books';
 import { seedBuy } from './demo-buy';
 import { daysSinceEid, demoSeason, demoSeasonCustomers, seedReach } from './demo-reach';
+import { demoSaleLines, demoSales, seedGoods, type DemoSale, type DemoSizes } from './demo-retail';
 import { seedStock } from './demo-stock';
 import { seedTeam } from './demo-team';
 
@@ -851,9 +852,10 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       }
 
       await seedDesigns(tx, [...season.designs, ...demoDesigns], staffIds, now);
-      await seedOrders(tx, season.orders, staffIds, branchIds, now);
+      const sizes = await seedGoods(tx, DEMO_TENANT_ID, { counter: staffIds.get('lay') ?? '', branches: branchIds }, now);
+      await seedOrders(tx, season.orders, sizes, staffIds, branchIds, now);
       await seedStock(tx, DEMO_TENANT_ID, staffIds.get('imr') ?? '', demoCompanyOrders(riyadhDay(new Date(now))).map((o) => o.number), now);
-      await seedBuy(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', keeper: staffIds.get('imr') ?? '', branchId: branchIds.get('workshop') ?? '' }, now);
+      await seedBuy(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', keeper: staffIds.get('imr') ?? '', branches: branchIds, sizes }, now);
       await seedTeam(tx, DEMO_TENANT_ID, { staff: staffIds, branches: branchIds, rates: new Map(demoStaff.map((p) => [p.key, p.pieceRate ?? 0])), branchOf: new Map(demoStaff.map((p) => [p.key, p.branch])) }, now);
       await seedBooks(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', branches: branchIds, since: demoSince(riyadhDay(new Date(now))) }, now);
       await seedReach(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', desk: staffIds.get('lay') ?? '', perDay: demoStaff.reduce((sum, p) => sum + (p.role === 'tailor' ? (p.dailyCapacity ?? 0) : 0), 0) }, now);
@@ -988,7 +990,7 @@ async function seedDesigns(tx: SeedTx, designs: typeof demoDesigns, staffIds: Ma
 export const demoPickupCode = (n: number) => String(1000 + ((n * 7919) % 9000));
 
 /** The orders, their pieces, deposits, fittings and first timeline entries, as the counter would have taken them. */
-async function seedOrders(tx: SeedTx, past: DemoOrder[], staffIds: Map<string | undefined, string>, branchIds: Map<string, string>, now: number): Promise<void> {
+async function seedOrders(tx: SeedTx, past: DemoOrder[], sizes: DemoSizes, staffIds: Map<string | undefined, string>, branchIds: Map<string, string>, now: number): Promise<void> {
   const today = riyadhDay(new Date(now));
   const garments = await tx.garmentType.findMany({ where: { tenantId: DEMO_TENANT_ID } });
   const addOns = await tx.addOn.findMany({ where: { tenantId: DEMO_TENANT_ID } });
@@ -1000,7 +1002,41 @@ async function seedOrders(tx: SeedTx, past: DemoOrder[], staffIds: Map<string | 
   // Orders taken today were taken half an hour ago; earlier ones twenty minutes after their design was approved.
   const takenAt = (daysAgo: number) => new Date(now - daysAgo * DAY_MS + (daysAgo > 0 ? 20 : -30) * 60_000);
 
-  for (const o of [...past, ...demoOrders, ...demoCompanyOrders(today)].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
+  /** The tax invoice of what was taken, issued then (rule 10), as the app issues it (src/server/invoices.ts). */
+  const issue = async (of: { orderId: string; branchId: string; at: Date; by: string; buyer: { name: string; isCompany: boolean; vatNumber: string | null; address: string | null; poNumber: string | null } | null; lines: InvoiceItem[] }): Promise<void> => {
+    const branch = branches.get(of.branchId), amounts = invoiceAmounts(of.lines), { orderId, at, by, branchId } = of;
+    if (amounts.total <= 0 || !branch?.address || !shop.vatNumber) return;
+    invoices += 1;
+    const kind = invoiceKind(of.buyer?.isCompany ?? false);
+    const seller: InvoiceSeller = { nameAr: shop.nameAr, nameEn: shop.nameEn, vatNumber: shop.vatNumber, crNumber: shop.crNumber, address: branch.address, branchAr: branch.nameAr, branchEn: branch.nameEn };
+    const buyer: InvoiceBuyer | null = kind === 'standard' && of.buyer ? { name: of.buyer.name, vatNumber: of.buyer.vatNumber, address: of.buyer.address ?? '', poNumber: of.buyer.poNumber } : null;
+    await tx.invoice.create({
+      data: {
+        tenantId: DEMO_TENANT_ID, type: 'invoice', kind, number: invoices, issuedAt: at, orderId, branchId, net: amounts.net, vat: amounts.vat, total: amounts.total,
+        seller: { ...seller },
+        buyer: buyer ? { ...buyer, national: null } : Prisma.DbNull,
+        lines: amounts.lines.map((l) => ({ ...l })),
+        qr: zatcaQr({ sellerName: seller.nameAr, vatNumber: seller.vatNumber, issuedAt: at, total: amounts.total, vat: amounts.vat }),
+        staffId: by,
+      },
+    });
+    await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId, at, kind: 'invoiced', staffId: by, data: { number: invoices, kind } } });
+  };
+
+  // Its sales at the counter are taken among its orders, so that the invoices follow one another; and paid and handed over at once (src/server/sales.ts).
+  const sell = await counterOf(tx, sizes, taken, staffIds, branchIds);
+  const ofDay = new Map<number, number>();
+  const all: { daysAgo: number; number: number; order?: DemoOrder; sale?: DemoSale }[] = [
+    ...[...past, ...demoOrders, ...demoCompanyOrders(today)].map((order) => ({ daysAgo: order.createdDaysAgo, number: order.number, order })),
+    ...demoSales.map((sale) => ({ daysAgo: sale.daysAgo, number: sale.number, sale })),
+  ];
+  for (const { order: o, sale } of all.sort((a, b) => b.daysAgo - a.daysAgo || a.number - b.number)) {
+    if (sale) {
+      const nth = (ofDay.get(sale.daysAgo) ?? 0) + 1;
+      ofDay.set(sale.daysAgo, nth);
+      await issue(await sell(sale, new Date(takenAt(sale.daysAgo).getTime() + nth * 10 * 60_000)));
+    }
+    if (!o) continue;
     const customer = await tx.customer.findFirstOrThrow({
       where: { tenantId: DEMO_TENANT_ID, mobile: o.customer ? demoCustomerMobile(o.customer) : null },
       select: {
@@ -1154,54 +1190,11 @@ async function seedOrders(tx: SeedTx, past: DemoOrder[], staffIds: Map<string | 
         ...(piece.kind === 'design' && piece.design ? { data: { design: piece.design.number, version: piece.design.version } } : {}),
       },
     });
-    // Its tax invoice, issued as it was taken (rule 10), as the app issues it (src/server/invoices.ts).
     const branch = branches.get(branchId);
-    if (price.total > 0 && branch?.address && shop.vatNumber) {
-      invoices += 1;
-      const kind = invoiceKind(customer.isCompany);
-      const amounts = invoiceAmounts([
-        {
-          nameAr: piece.snapshot.garment.nameAr,
-          nameEn: piece.snapshot.garment.nameEn,
-          design: piece.design ? designNumber(piece.design.number) : null,
-          rush: !!o.rush,
-          quantity: o.quantity,
-          unitPrice: price.unit,
-          total: price.total,
-        },
-      ]);
-      const seller: InvoiceSeller = {
-        nameAr: shop.nameAr,
-        nameEn: shop.nameEn,
-        vatNumber: shop.vatNumber,
-        crNumber: shop.crNumber,
-        address: branch.address,
-        branchAr: branch.nameAr,
-        branchEn: branch.nameEn,
-      };
-      const buyer: InvoiceBuyer | null =
-        kind === 'standard' ? { name: customer.name, vatNumber: customer.vatNumber, address: customer.address ?? '', poNumber: customer.poNumber } : null;
-      await tx.invoice.create({
-        data: {
-          tenantId: DEMO_TENANT_ID,
-          type: 'invoice',
-          kind,
-          number: invoices,
-          issuedAt: at,
-          orderId: order.id,
-          branchId,
-          net: amounts.net,
-          vat: amounts.vat,
-          total: amounts.total,
-          seller: { ...seller },
-          buyer: buyer ? { ...buyer, national: null } : Prisma.DbNull,
-          lines: amounts.lines.map((l) => ({ ...l })),
-          qr: zatcaQr({ sellerName: seller.nameAr, vatNumber: seller.vatNumber, issuedAt: at, total: amounts.total, vat: amounts.vat }),
-          staffId: by,
-        },
-      });
-      await tx.orderEvent.create({ data: { tenantId: DEMO_TENANT_ID, orderId: order.id, at, kind: 'invoiced', staffId: by, data: { number: invoices, kind } } });
-    }
+    await issue({
+      orderId: order.id, branchId, at, by, buyer: customer,
+      lines: [{ nameAr: piece.snapshot.garment.nameAr, nameEn: piece.snapshot.garment.nameEn, design: piece.design ? designNumber(piece.design.number) : null, rush: !!o.rush, quantity: o.quantity, unitPrice: price.unit, total: price.total }],
+    });
     const deposit = o.paid > 0 && price.total > 0 ? (o.paid >= 1 ? price.total : Math.round((price.total * o.paid) / 100) * 100) : 0;
     if (deposit > 0) {
       const method = o.owes ? 'bank_transfer' : o.paid >= 1 ? 'mada' : 'cash';
@@ -1292,10 +1285,51 @@ async function seedOrders(tx: SeedTx, past: DemoOrder[], staffIds: Map<string | 
     }
   }
   await seedOffer(tx, staffIds.get('yus') ?? '', now);
-  // The next order the shop takes follows the last one (A-1049).
-  await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'order', value: Math.max(...demoOrders.map((o) => o.number)) } });
+  // The next order the shop takes follows the last thing it took.
+  await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'order', value: Math.max(...demoOrders.map((o) => o.number), ...demoSales.map((s) => s.number)) } });
   if (invoices) await tx.counter.create({ data: { tenantId: DEMO_TENANT_ID, name: 'invoice', value: invoices } });
   await seedCashCloses(tx, staffIds, branchIds, now);
+}
+
+type InvoiceItem = Parameters<typeof invoiceAmounts>[0][number];
+type Buyer = { id: string; name: string; isCompany: boolean; vatNumber: string | null; address: string | null; poNumber: string | null };
+
+/** What sells at the demo's counters, as the products' page does: whoever gives no name is the shop's cash customer (decision 493). */
+async function counterOf(tx: SeedTx, sizes: DemoSizes, taken: ReadonlyMap<number, { orderId: string }>, staffIds: Map<string | undefined, string>, branchIds: Map<string, string>) {
+  const garment = await tx.garmentType.create({ data: { tenantId: DEMO_TENANT_ID, code: COUNTER_GARMENT, kind: 'other', nameAr: 'منتج', nameEn: 'Product', basePrice: 0, workDays: 0, active: false }, select: { id: true } });
+  const cash = await tx.customer.create({
+    data: { tenantId: DEMO_TENANT_ID, name: 'عميل نقدي', nameKey: '', homeBranchId: branchIds.get('olaya') ?? '', channel: 'receipt', walkIn: true, deletedAt: new Date() }, select: { id: true },
+  });
+  const nobody = await tx.customerProfile.create({ data: { tenantId: DEMO_TENANT_ID, customerId: cash.id, name: 'عميل نقدي', relation: 'self' }, select: { id: true } });
+  return async (sale: DemoSale, at: Date): Promise<{ orderId: string; branchId: string; at: Date; by: string; buyer: Buyer | null; lines: InvoiceItem[] }> => {
+    const lines = demoSaleLines(sale, sizes), total = lines.reduce((sum, l) => sum + l.total, 0), branchId = branchIds.get(sale.branch) ?? '', by = staffIds.get(sale.branch === 'olaya' ? 'lay' : 'ham') ?? '';
+    const buyer = sale.customer
+      ? await tx.customer.findFirstOrThrow({
+          where: { tenantId: DEMO_TENANT_ID, mobile: demoCustomerMobile(sale.customer) },
+          select: { id: true, name: true, isCompany: true, vatNumber: true, address: true, poNumber: true, profiles: { orderBy: { sortOrder: 'asc' }, take: 1, select: { id: true } } },
+        })
+      : null;
+    const order = await tx.order.create({
+      data: {
+        tenantId: DEMO_TENANT_ID, number: sale.number, customerId: buyer?.id ?? cash.id, profileId: buyer?.profiles[0]?.id ?? nobody.id, branchId, type: 'new', stage: 'done', promisedOn: new Date(`${riyadhDay(at)}T00:00:00.000Z`), total,
+        pickupCode: demoPickupCode(sale.number), counter: true, withOrderId: sale.withOrder === undefined ? null : (taken.get(sale.withOrder)?.orderId ?? null), deliveredAt: at, createdById: by, createdAt: at, updatedAt: at,
+      },
+      select: { id: true },
+    });
+    const about = { tenantId: DEMO_TENANT_ID, orderId: order.id, at, staffId: by };
+    await tx.orderEvent.create({ data: { ...about, kind: 'created' } });
+    for (const [i, l] of lines.entries()) {
+      const snapshot: ItemSnapshot = { kind: 'garment', garment: { code: COUNTER_GARMENT, kind: 'other', nameAr: l.nameAr, nameEn: l.nameEn }, basePrice: l.unitPrice, addOns: [], measurements: null };
+      const item = await tx.orderItem.create({
+        data: { tenantId: DEMO_TENANT_ID, orderId: order.id, position: i + 1, garmentTypeId: garment.id, quantity: l.quantity, unitPrice: l.unitPrice, total: l.total, stage: 'done', needsEmbroidery: false, snapshot: JSON.parse(JSON.stringify(snapshot)) as Prisma.InputJsonValue },
+        select: { id: true },
+      });
+      await tx.retailMove.create({ data: { tenantId: DEMO_TENANT_ID, sizeId: l.sizeId, branchId, kind: 'sold', quantity: -l.moved, itemId: item.id, staffId: by, at } });
+    }
+    await tx.payment.create({ data: { ...about, branchId, kind: 'payment', method: sale.method, amount: total } });
+    await tx.orderEvent.create({ data: { ...about, kind: 'paid', data: { amount: total, method: sale.method } } });
+    return { orderId: order.id, branchId, at, by, buyer, lines: lines.map((l) => ({ nameAr: l.nameAr, nameEn: l.nameEn, design: null, rush: false, quantity: l.quantity, unitPrice: l.unitPrice, total: l.total })) };
+  };
 }
 
 /** The demo order whose ready message didn't reach the phone, for the outbox to show a failure the counter can try again. */

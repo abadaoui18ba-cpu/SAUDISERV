@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { monthAfter, monthOf, riyadhDay } from '@/domain/calendar';
 import { normalizeSaudiIban } from '@/domain/iban';
 import { readZatcaQr } from '@/domain/invoice';
+import { COUNTER_GARMENT } from '@/domain/order';
 import { normalizeSaudiMobile } from '@/domain/phone';
 import { nameKey } from '@/domain/search';
 import { PrismaClient } from '@/generated/prisma/client';
@@ -21,6 +22,11 @@ import { familyView } from '@/server/modules/reach/occasions';
 import { offersView } from '@/server/modules/reach/offers';
 import { groupsView, groupView } from '@/server/modules/reach/people';
 import { seasonView } from '@/server/modules/reach/season';
+import { workOut } from '@/server/modules/retail/costs';
+import { earnedView } from '@/server/modules/retail/earned';
+import { itemsView } from '@/server/modules/retail/items';
+import { itemView } from '@/server/modules/retail/one';
+import { salesView } from '@/server/modules/retail/sales';
 import { clothList, clothPage, rollPage } from '@/server/modules/stock/cloths';
 import { cuttingDesk } from '@/server/modules/stock/desk';
 import { orderClothPage, ownCloths } from '@/server/modules/stock/order-cloth';
@@ -52,6 +58,7 @@ import {
 import { demoMonthly } from '../../prisma/seed/demo-books';
 import { demoPurchases, demoPurchaseTotal, demoSuppliers } from '../../prisma/seed/demo-buy';
 import { demoSeasonCustomers } from '../../prisma/seed/demo-reach';
+import { demoGoods, demoSales, goodKey } from '../../prisma/seed/demo-retail';
 import { demoCloths, demoCuts, demoOwnCloth, demoSupplies } from '../../prisma/seed/demo-stock';
 import { demoAdvance, demoPeople } from '../../prisma/seed/demo-team';
 
@@ -93,7 +100,8 @@ describe('demo shop seed', () => {
     expect(shop.tenant).toMatchObject({ nameEn: 'Al Noor Tailoring', nameAr: 'النور للخياطة', isDemo: true, vatNumber: DEMO_VAT_NUMBER, crNumber: DEMO_CR_NUMBER });
     expect(shop.branches).toBe(demoBranches.length);
     expect(shop.staff).toHaveLength(demoStaff.length);
-    expect(shop.garments).toHaveLength(demoGarments.length);
+    // What the counter sells is of a kind of its own, which nobody takes measurements for.
+    expect(shop.garments.filter((g) => g.code !== COUNTER_GARMENT)).toHaveLength(demoGarments.length);
     expect(shop.addOns).toBe(demoAddOns.length);
     expect(shop.templates).toHaveLength(demoTemplates.length);
 
@@ -112,7 +120,8 @@ describe('demo shop seed', () => {
     expect(shop.templates.filter((t) => t.purpose === 'marketing').every((t) => !t.enabled)).toBe(true);
 
     // The prototype's customers, with their measurement history in millimetres.
-    expect(shop.customers).toHaveLength(demoCustomers.length + demoSeasonCustomers.length);
+    const customers = shop.customers.filter((c) => !c.walkIn);
+    expect(customers).toHaveLength(demoCustomers.length + demoSeasonCustomers.length);
     const khalid = shop.customers.find((c) => c.mobile === demoCustomerMobile('4821'));
     expect(khalid).toMatchObject({ name: 'خالد الحربي', nameKey: nameKey('خالد الحربي'), vip: true, marketingConsent: true, channel: 'whatsapp' });
     expect(khalid?.marketingConsentAt).toBeInstanceOf(Date);
@@ -124,7 +133,7 @@ describe('demo shop seed', () => {
     expect(khalid?.profiles[0]?.measurementSets[1]?.shoulder).toBe(465);
     expect(khalid?.profiles[1]?.birthYear).toBe(new Date().getFullYear() - 11);
     // Abu Saleh has no phone: he collects with the printed receipt.
-    expect(shop.customers.filter((c) => c.mobile === null)).toMatchObject([{ name: 'أبو صالح', channel: 'receipt', marketingConsent: false }]);
+    expect(customers.filter((c) => c.mobile === null)).toMatchObject([{ name: 'أبو صالح', channel: 'receipt', marketingConsent: false }]);
     expect(shop.customers.find((c) => c.isCompany)?.profiles.map((p) => p.relation)).toEqual(['size', 'size']);
   });
 
@@ -178,10 +187,10 @@ describe('demo orders', () => {
       }),
       counter: await tx.counter.findUnique({ where: { tenantId_name: { tenantId: DEMO_TENANT_ID, name: 'order' } } }),
     }));
-    const numbers = [...SEASON_ORDERS, ...[...demoOrders, ...demoCompanyOrders(riyadhDay(new Date()))].map((o) => o.number)];
+    const numbers = [...SEASON_ORDERS, ...[...demoOrders, ...demoCompanyOrders(riyadhDay(new Date())), ...demoSales].map((o) => o.number)];
     expect(orders.rows.map((o) => o.number)).toEqual(numbers.sort((a, b) => a - b));
-    // The next order is A-1049.
-    expect(orders.counter?.value).toBe(1048);
+    // The sales at the counter follow its orders: the next number is A-1081.
+    expect(orders.counter?.value).toBe(1080);
     const by = (n: number) => orders.rows.find((o) => o.number === n);
 
     // A-1042: two of D-201 (340 SAR), rush +30%: 442 each, half paid in cash.
@@ -323,10 +332,60 @@ describe('demo purchasing', () => {
     const from = (await Promise.all(rolls.map((r) => rollPage(owner, r)))).flatMap((r) => (r?.came ? [r.came.number] : []));
     expect([...new Set(from)].sort()).toEqual(demoPurchases.filter((p) => p.lines.some((l) => l.lot)).map((p) => p.number).sort());
     // What is on its way is said beside the cloth, and what is under its minimum is to be ordered.
-    expect(cloths.flatMap((c) => c.coming.map((x) => x.number)).sort()).toEqual(coming.map((p) => p.number).sort());
+    expect(cloths.flatMap((c) => c.coming.map((x) => x.number)).sort()).toEqual(coming.filter((p) => p.lines.some((l) => l.kind === 'cloth')).map((p) => p.number).sort());
     expect((await needList(owner))?.map((g) => [g.supplier?.nameEn, g.rows.map((r) => r.nameEn)])).toEqual([[demoSuppliers[2].nameEn, ['Collar interlining']]]);
     const verdicts = (await recordPage(owner)).suppliers.map((s) => [s.nameEn, s.record.verdict]);
-    expect(Object.fromEntries(verdicts)).toEqual({ [demoSuppliers[0].nameEn]: 'good', [demoSuppliers[1].nameEn]: 'unknown', [demoSuppliers[2].nameEn]: 'unknown' });
+    expect(Object.fromEntries(verdicts)).toEqual({ [demoSuppliers[0].nameEn]: 'good', [demoSuppliers[1].nameEn]: 'unknown', [demoSuppliers[2].nameEn]: 'unknown', [demoSuppliers[3].nameEn]: 'unknown' });
+  });
+});
+
+describe('demo products', () => {
+  it('leave on the shelves what was counted, sold and brought, and cost what their page says', async () => {
+    const owner = await demoOwner(), { items, counts } = await itemsView(owner, { show: 'all', branchId: null });
+    expect(items.map((i) => i.nameEn).sort()).toEqual(demoGoods.map((g) => g.nameEn).sort());
+    // One is the shop's own, which Khayt's list doesn't have.
+    expect(items.filter((i) => i.ready === null).map((i) => [i.group, i.nameEn])).toEqual([['other', 'Clothes spray']]);
+    // Some to buy more of, and one to count: more of it was sold than anybody had counted.
+    expect(counts).toMatchObject({ low: 3, under: 1, unknown: 0, gone: 0 });
+    expect(items.filter((i) => i.sizes.some((s) => s.state === 'under')).map((i) => i.nameEn)).toEqual(['Taqiyah cap']);
+
+    for (const good of demoGoods) {
+      const page = await itemView(owner, items.find((i) => i.nameEn === good.nameEn)?.id ?? ''), whole = good.unit === 'metre' ? 100 : 1;
+      const said = demoBranches.filter((b) => b.kind === 'showroom').flatMap(({ key: branch, nameEn }) =>
+        good.sizes.map((s) => {
+          const name = goodKey(good.key, s.label), counted = branch === 'olaya' ? s.olaya : s.malqa;
+          const sold = demoSales.filter((x) => x.branch === branch).flatMap((x) => x.lines).reduce((sum, [key, label, count]) => (goodKey(key, label) === name ? sum + count : sum), 0);
+          const came = demoPurchases.filter((p) => p.branch === branch && p.came !== undefined).flatMap((p) => p.lines).reduce((sum, l) => (l.name === name ? sum + l.count : sum), 0);
+          return [nameEn, s.label, counted === null ? null : Math.round((counted - sold + came) * whole)];
+        }),
+      );
+      const shelves = said.map(([branch, label]) => {
+        const shelf = page?.sizes.find((s) => s.label === label)?.shelves.find((x) => page.branches.find((b) => b.id === x.branchId)?.nameEn === branch);
+        return [branch, label, shelf?.known ? shelf.has : null];
+      });
+      expect([good.nameEn, shelves]).toEqual([good.nameEn, said]);
+      expect([good.nameEn, page?.cost?.each === null]).toEqual([good.nameEn, good.cost === null]);
+    }
+
+    // What the seed wrote of what they cost is what the app works out itself.
+    const costs = () => withTenant(DEMO_TENANT_ID, (tx) => tx.retailCost.findMany({ orderBy: { id: 'asc' }, select: { id: true, cost: true } })), written = await costs();
+    await withTenant(DEMO_TENANT_ID, async (tx) => {
+      for (const i of items) await workOut(tx, i.id);
+    });
+    expect(await costs()).toEqual(written);
+  });
+
+  it('were sold at both counters, and earned what the accounts count too', async () => {
+    const owner = await demoOwner(), today = riyadhDay(new Date()), sales = await salesView(owner, { branchId: null, typed: '', before: null });
+    expect(sales.rows.map((s) => s.number)).toEqual(demoSales.map((s) => s.number).reverse());
+    expect(sales.sold).toEqual({ count: sales.rows.filter((s) => riyadhDay(s.at) === today).length, total: sales.rows.filter((s) => riyadhDay(s.at) === today).reduce((sum, s) => sum + s.total, 0) });
+    expect(sales.rows.filter((s) => !s.walkIn).map((s) => [s.customer, s.withOrder])).toEqual([['عبدالله الزهراني', null], ['خالد الحربي', 1027]]);
+
+    for (const month of [monthOf(today), monthAfter(monthOf(today), -1)]) {
+      const earned = await earnedView(owner, { month, branchId: null }), books = await monthView(owner, month);
+      expect([month, earned.sales, earned.cost, earned.unpriced]).toEqual([month, books.goodsSales, books.figures.goods, books.unpricedGoods]);
+      expect([month, earned.earned > 0]).toEqual([month, earned.rows.length > 0]);
+    }
   });
 });
 
@@ -363,7 +422,7 @@ describe('demo accounts', () => {
     expect(before.chart.map((m) => m.month)).toEqual([-6, -5, -4, -3, -2, -1].map((n) => monthAfter(monthOf(today), n)));
     for (const m of before.chart) expect([m.month, m.sales > 0, m.profit > 0]).toEqual([m.month, true, true]);
     expect(before.costs.map((c) => c.key)).toEqual(expect.arrayContaining(['wages', 'rent', 'power']));
-    expect(view.ways).toMatchObject({ vat: true, team: true, buy: true, stock: true });
+    expect(view.ways).toMatchObject({ vat: true, team: true, buy: true, stock: true, retail: true });
     expect(view.unpricedCm).toBe(0);
 
     // Its drawers, its suppliers and its wages: the ledger has them as their own pages do.
