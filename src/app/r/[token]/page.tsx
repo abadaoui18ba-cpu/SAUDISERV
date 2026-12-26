@@ -60,15 +60,17 @@ export default async function ReceiptLinkPage({ params, searchParams }: { params
     { key: 'total', term: t('total'), value: formatMoney(order.total, locale) },
     { key: 'paid', term: t('paid'), value: formatMoney(order.paid, locale) },
   );
-  if (!order.cancelledAt) rows.push({ key: 'balance', term: t('balance'), value: formatMoney(Math.max(0, order.balance), locale) });
+  if (!order.cancelledAt && (!order.sale || order.balance > 0)) rows.push({ key: 'balance', term: t('balance'), value: formatMoney(Math.max(0, order.balance), locale) });
 
   return (
-    <LinkFrame shop={page.shop} logoSrc={page.shop.hasLogo ? `/r/${token}/logo` : null} subtitle={isolate(t('order', { number }))} phone={order.branch.phone}>
+    <LinkFrame shop={page.shop} logoSrc={page.shop.hasLogo ? `/r/${token}/logo` : null} subtitle={isolate(t(order.sale ? 'sale.number' : 'order', { number }))} phone={order.branch.phone}>
       {order.cancelledAt ? (
         <section className="flex flex-col gap-1">
-          <h1 className="k-title m-0 font-display text-[28px] leading-[1.2] font-semibold">{t('cancelledTitle')}</h1>
-          <p className="m-0 text-muted">{t('cancelled', { date: formatDate(order.cancelledAt, locale) })}</p>
+          <h1 className="k-title m-0 font-display text-[28px] leading-[1.2] font-semibold">{t(order.sale ? 'sale.backTitle' : 'cancelledTitle')}</h1>
+          <p className="m-0 text-muted">{t(order.sale ? 'sale.back' : 'cancelled', { date: formatDate(order.cancelledAt, locale) })}</p>
         </section>
+      ) : order.sale ? (
+        <h1 className="k-title m-0 font-display text-[28px] leading-[1.2] font-semibold">{t('sale.title')}</h1>
       ) : (
         <div className="w-full max-w-md">
           <OrderStatus
@@ -86,7 +88,7 @@ export default async function ReceiptLinkPage({ params, searchParams }: { params
       )}
       <p className="m-0 text-muted">
         <bdi dir="ltr">{number}</bdi> · {localName(locale, order.branch.nameAr, order.branch.nameEn)} ·{' '}
-        {order.deliveredAt ? t('handedOver', { date: formatDate(order.deliveredAt, locale) }) : t('taken', { date: formatDate(order.createdAt, locale) })}
+        {order.sale ? t('sale.on', { date: formatDate(order.createdAt, locale) }) : order.deliveredAt ? t('handedOver', { date: formatDate(order.deliveredAt, locale) }) : t('taken', { date: formatDate(order.createdAt, locale) })}
       </p>
       {page.shop.isDemo ? <Note tone="info">{t('demo')}</Note> : null}
       {query.print === 'failed' ? (

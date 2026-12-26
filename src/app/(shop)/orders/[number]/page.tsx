@@ -13,6 +13,7 @@ import { CustomerLinkCard, InvoiceCard } from '@/components/orders/OrderDocument
 import { CorrectionForm, HandOverForm, PaymentForm } from '@/components/orders/PaymentForms';
 import { PieceClothLine } from '@/components/orders/PieceClothLine';
 import { changesLine, Remeasured } from '@/components/orders/Remeasured';
+import { SaleBack, SaleHeader, SaleOverview, SoldWith } from '@/components/orders/Sale';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
 import { PieceButton, PieceForm, PieceSelect, ProductionForms } from '@/components/production/forms';
@@ -93,14 +94,15 @@ type Tab = (typeof TABS)[number];
  */
 export default async function OrderPage({ params, searchParams }: { params: Params; searchParams: Search }) {
   const viewer = await requireSection('orders');
-  const [{ number }, query, locale, t] = await Promise.all([params, searchParams, getLocale(), getTranslations('orders')]);
+  const [{ number }, query, locale, t, ts] = await Promise.all([params, searchParams, getLocale(), getTranslations('orders'), getTranslations('sale')]);
   const order = await getOrder(viewer, decoded(number));
   if (!order) notFound();
   // A typed address (/orders/A-1042) settles on the plain one.
   if (number !== String(order.number)) redirect(`/orders/${order.number}`);
 
   const seesCustomers = canOpen(viewer.role, 'customers');
-  const tabs = TABS.filter((x) => x !== 'measurements' || seesCustomers);
+  // What was sold at the counter was made nowhere here, and the cash customer gets no link.
+  const tabs = TABS.filter((x) => (x !== 'measurements' || seesCustomers) && (!order.sale || !['production', 'measurements'].includes(x)) && (x !== 'customer' || !order.customer.walkIn));
   const asked = typeof query.tab === 'string' ? query.tab : '';
   const tab: Tab = tabs.find((x) => x === asked) ?? 'overview';
   const open = order.state !== 'cancelled' && order.state !== 'delivered';
@@ -108,8 +110,8 @@ export default async function OrderPage({ params, searchParams }: { params: Para
 
   return (
     <>
-      <BackLink href="/orders" label={t('back')} />
-      <Header order={order} printSheet={canPrint(viewer.role, 'sheet')} locale={locale} t={t} />
+      {order.sale && order.products ? <BackLink href="/products?tab=sales" label={ts('all')} /> : <BackLink href="/orders" label={t('back')} />}
+      {order.sale ? <SaleHeader order={order} locale={locale} /> : <Header order={order} printSheet={canPrint(viewer.role, 'sheet')} sell={ts('sellWith')} locale={locale} t={t} />}
       {query.print === 'failed' ? (
         <Note tone="bad" icon="alert">
           <span role="alert">{t('print.failed')}</span>
@@ -150,7 +152,7 @@ export default async function OrderPage({ params, searchParams }: { params: Para
       ) : null}
       {order.cancelledAt ? (
         <Note tone="bad" icon="x">
-          {t('page.cancelled', { date: formatDate(order.cancelledAt, locale), reason: order.cancelReason ?? '' })}
+          {order.sale ? ts('takenBack', { date: formatDate(order.cancelledAt, locale), reason: isolate(order.cancelReason ?? '') }) : t('page.cancelled', { date: formatDate(order.cancelledAt, locale), reason: order.cancelReason ?? '' })}
         </Note>
       ) : null}
       {order.newer ? (
@@ -176,21 +178,23 @@ export default async function OrderPage({ params, searchParams }: { params: Para
       <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_minmax(280px,340px)]">
         <div className="flex min-w-0 flex-col gap-3">
           <SegLinks label={t('page.tabs.label')} items={tabs.map((x) => ({ key: x, href: href(x), current: x === tab, label: t(`page.tabs.${x}`) }))} />
-          {tab === 'overview' ? <Overview order={order} seesCustomers={seesCustomers} seesStudio={canOpen(viewer.role, 'studio')} seesStock={opensModule(viewer.role, 'stock')} locale={locale} t={t} /> : null}
+          {tab === 'overview' && order.sale ? <SaleOverview order={order} seesCustomers={seesCustomers} locale={locale} /> : null}
+          {tab === 'overview' && !order.sale ? <Overview order={order} seesCustomers={seesCustomers} seesStudio={canOpen(viewer.role, 'studio')} seesStock={opensModule(viewer.role, 'stock')} locale={locale} t={t} /> : null}
           {tab === 'production' ? <Production order={order} viewer={viewer} locale={locale} t={t} /> : null}
           {tab === 'measurements' ? <MeasurementsTab order={order} locale={locale} t={t} /> : null}
           {tab === 'payments' ? <Payments order={order} viewer={viewer} fix={typeof query.fix === 'string' ? query.fix : ''} locale={locale} t={t} /> : null}
           {tab === 'customer' ? <CustomerView order={order} viewer={viewer} t={t} /> : null}
-          {tab === 'timeline' ? <Timeline order={order} locale={locale} t={t} /> : null}
+          {tab === 'timeline' ? <Timeline order={order} locale={locale} t={t} ts={ts} /> : null}
         </div>
         {hasChanges(order, open) ? <Changes order={order} open={open} locale={locale} t={t} /> : null}
+        {order.sale && order.products && !order.cancelledAt ? <SaleBack number={order.number} /> : null}
       </div>
     </>
   );
 }
 
 /** Number, state, customer, what and when (the drawer's header), and the tape. */
-function Header({ order, printSheet, locale, t }: { order: OrderView; printSheet: boolean; locale: string; t: T }) {
+function Header({ order, printSheet, sell, locale, t }: { order: OrderView; printSheet: boolean; sell: string; locale: string; t: T }) {
   const items = itemsLine(
     t,
     order.items.map((i) => ({ quantity: i.quantity, nameAr: i.garment.nameAr, nameEn: i.garment.nameEn })),
@@ -224,6 +228,7 @@ function Header({ order, printSheet, locale, t }: { order: OrderView; printSheet
                   {t('print.sheet')}
                 </a>
               ) : null}
+              {order.products ? <ButtonLink href={`/products/sell?order=${order.number}`} variant="secondary" size="sm"><Icon name="plus" size={16} />{sell}</ButtonLink> : null}
             </span>
           )}
         </p>
@@ -243,7 +248,7 @@ function Header({ order, printSheet, locale, t }: { order: OrderView; printSheet
 /* ---------- overview ---------- */
 
 async function Overview({ order, seesCustomers, seesStudio, seesStock, locale, t }: { order: OrderView; seesCustomers: boolean; seesStudio: boolean; seesStock: boolean; locale: string; t: T }) {
-  const tc = await getTranslations('catalog');
+  const [tc, ts] = await Promise.all([getTranslations('catalog'), getTranslations('sale')]);
   const { customer, profile } = order;
   const designs = order.items.flatMap((i) => (i.design ? [{ item: i, design: i.design }] : []));
   const direct = order.items.filter((i) => !i.design && i.basePrice !== null);
@@ -311,6 +316,7 @@ async function Overview({ order, seesCustomers, seesStudio, seesStock, locale, t
     term: t('page.taken'),
     value: t('page.takenValue', { date: formatDate(order.createdAt, locale), name: isolate(localName(locale, order.createdByAr, order.createdByEn)) }),
   });
+  if (order.soldWith.length) rows.push({ key: 'soldWith', term: ts('soldWith'), value: <SoldWith sales={order.soldWith} locale={locale} /> });
   if (order.reworkOf) rows.push({ key: 'reworkOf', term: t('page.reworkOf'), value: link(order.reworkOf.number) });
   if (order.reworks.length) {
     rows.push({
@@ -725,7 +731,7 @@ async function CustomerView({ order, viewer, t }: { order: OrderView; viewer: Vi
   const open = !order.deliveredAt && !order.cancelledAt;
   return (
     <>
-      {order.cancelledAt ? null : (
+      {order.cancelledAt || order.sale ? null : (
         <Card title={t('page.customerView.title')} titleId="customer-view">
           <div className="w-full max-w-[360px] overflow-hidden rounded-[18px] border border-line bg-bg">
             <div className="k-dark flex flex-col bg-bg px-3.5 py-3 text-ink">
@@ -819,7 +825,7 @@ const DOT: Record<OrderEventDetail['kind'], string> = {
 };
 
 /** Every change on the order, newest first (the prototype's `.tl`). */
-function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T }) {
+function Timeline({ order, locale, t, ts }: { order: OrderView; locale: string; t: T; ts: Awaited<ReturnType<typeof getTranslations<'sale'>>> }) {
   const day = (d: string | null) => (d ? formatDay(d, locale) : '–');
   const moment = (iso: string | null) => (iso ? formatDateTime(new Date(iso), locale) : '–');
   const money = (amount: number | null) => (amount === null ? '–' : formatMoney(amount, locale));
@@ -837,7 +843,7 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
   const text = (d: OrderEventDetail): string => {
     switch (d.kind) {
       case 'created':
-        return t('page.timeline.created');
+        return order.sale ? ts('timeline.sold') : t('page.timeline.created');
       case 'created_from_design':
         return t('page.timeline.created_from_design', { design: isolate(d.design === null ? '–' : designNumber(d.design)), version: d.version ?? '–' });
       case 'deposit':
@@ -865,7 +871,7 @@ function Timeline({ order, locale, t }: { order: OrderView; locale: string; t: T
       case 'delivery_changed':
         return t(d.delivery ? 'page.timeline.delivery_on' : 'page.timeline.delivery_off');
       case 'cancelled':
-        return t('page.timeline.cancelled', { reason: d.reason ?? '–' });
+        return order.sale ? ts('timeline.takenBack', { reason: d.reason ?? '–' }) : t('page.timeline.cancelled', { reason: d.reason ?? '–' });
       case 'invoiced':
         return t(d.invoiceKind === 'standard' ? 'page.timeline.invoiced_standard' : 'page.timeline.invoiced', { number: docNumber('invoice', d.number) });
       case 'credited':

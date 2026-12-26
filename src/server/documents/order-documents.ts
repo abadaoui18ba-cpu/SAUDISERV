@@ -25,13 +25,13 @@ function decoded(segment: string): string {
 
 /**
  * GET /orders/{number}/tag, /sheet and /receipt: the PDF, opened in the browser to print. Not
- * for a cancelled order. If the browser that prints fails, the order page says so.
+ * for a cancelled order; what was sold at the counter has a receipt alone. If the browser that prints fails, the order page says so.
  */
 export async function orderDocumentResponse(document: OrderDocument, segment: string): Promise<Response> {
   const viewer = await getViewer();
   if (!viewer || !canPrint(viewer.role, document)) return nothing();
   const order = await getOrder(viewer, decoded(segment));
-  if (!order || order.cancelledAt) return nothing();
+  if (!order || order.cancelledAt || (order.sale && document !== 'receipt')) return nothing();
 
   const [locale, t, tc, ts, tcu, unit] = await Promise.all([
     getLocale(),

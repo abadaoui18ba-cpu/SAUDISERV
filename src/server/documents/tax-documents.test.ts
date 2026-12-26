@@ -118,5 +118,13 @@ describe('tax documents', () => {
       expect(source).toContain('INV-12');
       expect(source).not.toContain('4821');
     });
+
+    it('of a sale at the counter has neither a day nor a code, nothing left to pay, and no name when nobody gave one', async () => {
+      const sale = { ...order, deliveredAt: issuedAt, paid: 28_000, balance: 0, sale: { withOrder: null, insteadOf: null, soldAgain: null }, customer: { name: 'عميل نقدي', walkIn: true } } as unknown as OrderView;
+      const source = await receiptDocument(sale, shop, null);
+      for (const there of ['رقم البيع', 'المدفوع', '280.00']) expect(source).toContain(there);
+      for (const gone of ['عميل نقدي', 'المتبقي', 'رمز الاستلام', 'موعد التسليم', '4821']) expect(source).not.toContain(gone);
+      expect(await receiptDocument({ ...sale, customer: { name: 'فهد', walkIn: false } } as unknown as OrderView, shop, null)).toContain('فهد');
+    });
   });
 });

@@ -85,6 +85,8 @@ export interface ReceiptPage {
     createdAt: Date;
     deliveredAt: Date | null;
     cancelledAt: Date | null;
+    /** Bought at the counter, and taken home at once: nothing of it is made (decision 491) */
+    sale: boolean;
     /** Where the order is: its piece furthest behind */
     stage: Stage;
     promisedOn: Day;
@@ -124,6 +126,7 @@ export async function openReceipt(token: string, byPerson = true): Promise<Recei
         createdAt: true,
         deliveredAt: true,
         cancelledAt: true,
+        counter: true,
         stage: true,
         promisedOn: true,
         pickupCode: true,
@@ -153,6 +156,7 @@ export async function openReceipt(token: string, byPerson = true): Promise<Recei
         createdAt: o.createdAt,
         deliveredAt: o.deliveredAt,
         cancelledAt: o.cancelledAt,
+        sale: o.counter,
         stage: o.stage,
         promisedOn,
         late: open && o.stage !== 'ready' && promisedOn < riyadhDay(now),

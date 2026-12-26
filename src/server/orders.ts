@@ -55,7 +55,7 @@ import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type Inv
 import { lockOrder } from './locks';
 import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
 import { emit } from './modules/events';
-import { askModule, keptAbout } from './modules/gate';
+import { askModule, keptAbout, moduleRunning } from './modules/gate';
 import type { ClothChoice, ClothField, ClothOffer, EidOrders, PieceCloth, PieceKept } from './modules/registry';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
@@ -1302,6 +1302,8 @@ export interface OrderView {
   reworks: { number: number }[];
   /** Things sold at the counter (decision 491), with the numbers of the order it was sold with, of the sale it is in place of, and of the one in its own place; null for an order that is made */
   sale: { withOrder: number | null; insteadOf: number | null; soldAgain: number | null } | null;
+  /** The viewer sells products, and takes them back: that section works, and it is theirs to open */
+  products: boolean;
   /** What was sold with this order, and stands */
   soldWith: { number: number; total: number; items: { quantity: number; nameAr: string; nameEn: string | null }[] }[];
   /** Whether the viewer may change it (take orders) */
@@ -1471,7 +1473,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
     const invoiceGaps = invoiced ? null : await invoiceGapsOf(tx, { branchId: o.branch.id, customerId: o.customer.id, total: o.total, cancelled, takenAt: o.createdAt });
     const vat = invoices.length > 0 || (await chargesVat(tx));
     // The page shows the customer's details and measurements: opening it is logged.
-    await logAccess(tx, viewer, o.customer.id, 'customer.view', now);
+    if (!o.customer.walkIn) await logAccess(tx, viewer, o.customer.id, 'customer.view', now);
 
     return {
       id: o.id,
@@ -1547,6 +1549,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       reworkOf: o.reworkOf,
       reworks: o.reworks,
       sale: o.counter ? { withOrder: o.withOrder?.number ?? null, insteadOf: o.insteadOf?.number ?? null, soldAgain: o.soldAgain[0]?.number ?? null } : null,
+      products: opensModule(viewer.role, 'retail') && (await moduleRunning(tx, 'retail', now)),
       soldWith: o.soldWith.map((s) => ({ number: s.number, total: s.total, items: s.items.map((i) => ({ quantity: i.quantity, ...frozenNames(i.snapshot, i.garmentType) })) })),
       canEdit: can(viewer.role, 'takeOrders'),
       canTakePayment: can(viewer.role, 'takePayment'),

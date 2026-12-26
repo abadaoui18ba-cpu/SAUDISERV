@@ -241,7 +241,8 @@ export async function taxDocument(doc: InvoiceDocumentData): Promise<{ source: s
  * 9, decision 100). With a simplified invoice it is that invoice, with the order beneath it: what
  * was paid, what is left, the day it is ready and the pickup code. A company's tax invoice is its
  * own A4 document, so the receipt only gives its number; an order without an invoice (the shop
- * has no VAT number yet, or nothing is charged) says it is not a tax invoice.
+ * has no VAT number yet, or nothing is charged) says it is not a tax invoice. What was sold at
+ * the counter was paid and taken at once: nothing is left to pay or to collect (decision 491).
  */
 export async function receiptDocument(order: OrderView, shop: { nameAr: string; nameEn: string | null; isDemo: boolean }, invoice: InvoiceDocumentData | null): Promise<string> {
   const simplified = invoice && invoice.type === 'invoice' && invoice.kind === 'simplified' ? invoice : null;
@@ -266,7 +267,7 @@ ${invoice && !invoice.uncleared ? html`<p class="center">${AR('invoiceRef', { nu
 </table>`;
   const sums = invoice ? totals(invoice) : html`<div class="grand">${pair(bi('total'), sar(order.total))}</div>`;
   const forWhom = order.profile.relation === 'self' ? html`<bdi>${order.customer.name}</bdi>` : html`<bdi>${order.profile.name}</bdi> · <bdi>${order.customer.name}</bdi>`;
-  const delivered = order.deliveredAt !== null;
+  const delivered = order.deliveredAt !== null, nameless = !!order.sale && order.customer.walkIn;
 
   const body = html`<main class="doc">
 ${demoMark(shop.isDemo)}
@@ -277,11 +278,11 @@ ${lines}
 ${invoice ? html`<p class="center">${biLine('includesVat')}</p>` : null}
 <div class="rule"></div>
 <div class="pairs">
-${pair(bi('order'), ltr(orderNumber(order.number)))}
-${pair(bi('customer'), forWhom, true)}
+${pair(bi(order.sale ? 'sale' : 'order'), ltr(orderNumber(order.number)))}
+${nameless ? null : pair(bi('customer'), forWhom, true)}
 ${delivered ? null : pair(bi('promised'), html`${formatDay(order.promisedOn, 'ar', true)}<span class="en" lang="en"><bdi dir="ltr">${formatDay(order.promisedOn, 'en', true)}</bdi></span>`, true)}
 ${pair(bi('paid'), sar(order.paid))}
-${pair(bi('balance'), sar(Math.max(0, order.balance)))}
+${order.sale && order.balance <= 0 ? null : pair(bi('balance'), sar(Math.max(0, order.balance)))}
 </div>
 ${
   delivered

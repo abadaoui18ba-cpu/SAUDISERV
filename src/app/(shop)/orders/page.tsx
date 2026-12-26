@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { CustomerName } from '@/components/orders/CustomerName';
+import { SaleChip } from '@/components/orders/Sale';
 import { itemsLine, relDay, STATE_TONE, tapeTone } from '@/components/orders/text';
 import { Tape } from '@/components/orders/Tape';
 import { AutoSelect } from '@/components/ui/AutoSelect';
@@ -229,15 +230,17 @@ function OrderTable({ items, today, locale, t }: { items: OrderListItem[]; today
                 <What order={o} locale={locale} t={t} />
               </td>
               <td className="min-w-[130px]">
-                <span className="mb-1 block text-[12.5px]">{t(`stages.${o.stage}`)}</span>
-                <Tape value={o.progress} tone={tapeTone(o.state)} label={t('progress', { percent: Math.round(o.progress * 100) })} />
+                {o.counter ? '–' : (
+                  <>
+                    <span className="mb-1 block text-[12.5px]">{t(`stages.${o.stage}`)}</span>
+                    <Tape value={o.progress} tone={tapeTone(o.state)} label={t('progress', { percent: Math.round(o.progress * 100) })} />
+                  </>
+                )}
               </td>
-              <td className={`whitespace-nowrap ${o.state === 'late' ? 'font-semibold text-bad' : ''}`}>{relDay(t, o.promisedOn, today, locale)}</td>
+              <td className={`whitespace-nowrap ${o.state === 'late' ? 'font-semibold text-bad' : ''}`}>{o.counter ? '–' : relDay(t, o.promisedOn, today, locale)}</td>
               <td className="n whitespace-nowrap">{totalText(o, locale, t)}</td>
               <td className={`n whitespace-nowrap ${o.balance > 0 ? 'font-semibold text-late' : ''}`}>{o.balance > 0 ? formatMoney(o.balance, locale) : '–'}</td>
-              <td>
-                <Chip tone={STATE_TONE[o.state]}>{t(`states.${o.state}`)}</Chip>
-              </td>
+              <td>{o.counter ? <SaleChip takenBack={o.state === 'cancelled'} /> : <Chip tone={STATE_TONE[o.state]}>{t(`states.${o.state}`)}</Chip>}</td>
             </tr>
           ))}
         </tbody>
@@ -258,15 +261,16 @@ function OrderCard({ order: o, today, locale, t }: { order: OrderListItem; today
         <b className="[font-variant-numeric:tabular-nums]">{orderNumber(o.number)}</b>
         {o.rush ? <Chip tone="dark">{t('rush')}</Chip> : null}
         {o.delivery ? <Chip tone="tape">{t('deliver')}</Chip> : null}
-        <Chip tone={STATE_TONE[o.state]}>{t(`states.${o.state}`)}</Chip>
+        {o.counter ? <SaleChip takenBack={o.state === 'cancelled'} /> : <Chip tone={STATE_TONE[o.state]}>{t(`states.${o.state}`)}</Chip>}
         <span className="flex-1" />
-        <span className={`text-[12.5px] whitespace-nowrap ${o.state === 'late' ? 'font-semibold text-bad' : 'text-muted'}`}>{relDay(t, o.promisedOn, today, locale)}</span>
+        {o.counter ? null : <span className={`text-[12.5px] whitespace-nowrap ${o.state === 'late' ? 'font-semibold text-bad' : 'text-muted'}`}>{relDay(t, o.promisedOn, today, locale)}</span>}
       </span>
       <Who order={o} />
       <span className="flex flex-wrap justify-between gap-x-3 text-[12.5px] text-muted">
         <span>
           {itemsLine(t, o.items, locale)}
-          {o.type !== 'new' ? ` · ${t(`types.${o.type}`)}` : null} · {t(`stages.${o.stage}`)}
+          {o.type !== 'new' ? ` · ${t(`types.${o.type}`)}` : null}
+          {o.counter ? null : ` · ${t(`stages.${o.stage}`)}`}
         </span>
         <span className="[font-variant-numeric:tabular-nums]">
           {totalText(o, locale, t)}
@@ -280,7 +284,7 @@ function OrderCard({ order: o, today, locale, t }: { order: OrderListItem; today
           ) : null}
         </span>
       </span>
-      <Tape value={o.progress} tone={tapeTone(o.state)} label={t('progress', { percent: Math.round(o.progress * 100) })} />
+      {o.counter ? null : <Tape value={o.progress} tone={tapeTone(o.state)} label={t('progress', { percent: Math.round(o.progress * 100) })} />}
     </Link>
   );
 }

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { CustomerList } from '@/components/customers/CustomerList';
+import { SaleChip } from '@/components/orders/Sale';
 import { itemsLine, relDay, STATE_TONE } from '@/components/orders/text';
 import { DesignCard } from '@/components/studio/DesignCard';
 import { ContactLinks } from '@/components/customers/ContactLinks';
@@ -567,9 +568,9 @@ async function Orders({
                   </small>
                 ) : null}
               </span>
-              <Chip tone={STATE_TONE[o.state]}>{to(`states.${o.state}`)}</Chip>
+              {o.counter ? <SaleChip takenBack={o.state === 'cancelled'} /> : <Chip tone={STATE_TONE[o.state]}>{to(`states.${o.state}`)}</Chip>}
               <small className={`text-[12.5px] ${o.state === 'late' ? 'font-semibold text-bad' : 'text-muted'}`}>
-                {to('page.promised', { date: relDay(to, o.promisedOn, today(), locale) })}
+                {o.counter ? formatDate(o.createdAt, locale) : to('page.promised', { date: relDay(to, o.promisedOn, today(), locale) })}
               </small>
               {o.balance > 0 ? <small className="text-[12.5px] font-semibold text-late">{t('orders.balance', { amount: formatMoney(o.balance, locale) })}</small> : null}
             </li>
