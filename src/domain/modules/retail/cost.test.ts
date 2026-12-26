@@ -20,6 +20,11 @@ describe('what one costs', () => {
     expect(costsAfter([{ came: null, had: 0, each: 1_000 }, { came: 10, had: -4, each: 2_000 }])).toEqual([1_000, 2_000]);
   });
 
+  it('has nothing of what all went back, but what one costs is known when nothing else says it', () => {
+    expect(costsAfter([{ came: 10, had: 0, each: 3_000 }, { came: 0, had: 10, each: 9_000 }, { came: 10, had: 10, each: 4_000 }])).toEqual([3_000, 3_000, 3_500]);
+    expect(costsAfter([{ came: 0, had: 0, each: 3_000 }, { came: 5, had: 0, each: 4_000 }])).toEqual([3_000, 4_000]);
+  });
+
   it('leaves what the shop earns, before VAT', () => {
     expect(earnedOn(11_500, 6_000, 15)).toBe(4_000);
     expect(earnedOn(10_000, 6_000, 0)).toBe(4_000);

@@ -15,17 +15,21 @@ export async function lockItems(tx: TenantDb, ids: readonly string[]): Promise<v
   if (inOrder.length) await tx.$queryRaw`SELECT id FROM retail_items WHERE id = ANY(${inOrder}::uuid[]) ORDER BY id FOR UPDATE`;
 }
 
-/** Works an item's costs out again, from what came, what there was then and what was typed. */
+/**
+ * Works an item's costs out again, from what came, what there was then and what was typed. What went back to who sold it,
+ * or was typed by mistake, never counts, as if its delivery had been that much smaller: what stays costs what it cost.
+ */
 export async function workOut(tx: TenantDb, itemId: string): Promise<void> {
   const rows = await tx.$queryRaw<{ id: string; since: Date; each: number | null; cost: number | null; came: number | null }[]>`
-    SELECT c.id, c.since, c.each, c.cost, m.quantity AS came FROM retail_costs c LEFT JOIN retail_moves m ON m.tenant_id = c.tenant_id AND m.id = c.move_id
+    SELECT c.id, c.since, c.each, c.cost, m.quantity + COALESCE((SELECT SUM(g.quantity) FROM retail_moves g WHERE g.tenant_id = m.tenant_id AND g.came_id = m.id), 0)::int AS came
+    FROM retail_costs c LEFT JOIN retail_moves m ON m.tenant_id = c.tenant_id AND m.id = c.move_id
     WHERE c.item_id = ${itemId}::uuid ORDER BY c.since, c.id`;
   if (!rows.length) return;
   const moments = [...new Set(rows.map((r) => r.since.getTime()))];
-  // What moved before the first moment, between the first and the second, and so on. What a first count found was there before all of it.
+  // What moved before the first moment, between the first and the second, and so on. What a first count found was there before all of it; what went back is taken off when it came.
   const moved = await tx.$queryRaw<{ part: number; sum: number }[]>`
-    SELECT CASE m.kind WHEN 'start' THEN 0 ELSE width_bucket(m.at, ${moments.map((t) => new Date(t))}::timestamptz[]) END AS part, SUM(m.quantity)::float8 AS sum
-    FROM retail_moves m JOIN retail_sizes s ON s.tenant_id = m.tenant_id AND s.id = m.size_id WHERE s.item_id = ${itemId}::uuid GROUP BY 1`;
+    SELECT CASE m.kind WHEN 'start' THEN 0 ELSE width_bucket(COALESCE(g.at, m.at), ${moments.map((t) => new Date(t))}::timestamptz[]) END AS part, SUM(m.quantity)::float8 AS sum
+    FROM retail_moves m JOIN retail_sizes s ON s.tenant_id = m.tenant_id AND s.id = m.size_id LEFT JOIN retail_moves g ON g.tenant_id = m.tenant_id AND g.id = m.came_id WHERE s.item_id = ${itemId}::uuid GROUP BY 1`;
   // What came at one moment in several sizes came one after the other.
   let moment = -1, came = 0;
   const costs = costsAfter(

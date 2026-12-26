@@ -1,5 +1,5 @@
 import 'server-only';
-import { costOf, ONE, type LineUnit } from '@/domain/modules/buy/order';
+import { costOf, lessOf, ONE, type LineUnit } from '@/domain/modules/buy/order';
 import { vatStatus } from '@/domain/shop';
 import type { TenantDb } from '../../tenant';
 import { portOf } from '../gate';
@@ -19,12 +19,21 @@ function costs(o: Priced, off: boolean): Map<number, number | null> {
   return new Map(o.moves.flatMap((m) => (m.kind === 'in' && m.roll !== null ? [[m.roll, costOf(o.lines.find((l) => l.id === m.lineId)?.price ?? null, o.vatPercent, off, less.get(m.roll))] as const] : [])));
 }
 
-/** What one piece or metre of a product cost, of those that came with one delivery: the line's price for them, less what was agreed off them. Null while nobody knows it. */
+/**
+ * What one piece or metre of a product cost, of those that came with one delivery and stayed: the line's price for one, less
+ * its share of each reduction, which was agreed for those that the shop still had of them then. Null while nobody knows it.
+ */
 export function eachOf(o: Priced, came: Pick<Purchase['moves'][number], 'lineId' | 'receiptId' | 'count' | 'content'>, off: boolean): number | null {
-  const line = o.lines.find((l) => l.id === came.lineId), held = (came.content ?? 0) * came.count;
-  if (!line || line.price === null || held <= 0) return null;
-  const less = o.moves.reduce((sum, m) => (m.kind === 'less' && m.lineId === came.lineId && m.receiptId === came.receiptId ? sum + (m.amount ?? 0) : sum), 0);
-  return Math.round(((costOf(line.price * came.count, o.vatPercent, off, less) ?? 0) * ONE) / held);
+  const line = o.lines.find((l) => l.id === came.lineId), content = came.content ?? 0;
+  if (!line || line.price === null || content <= 0 || came.count <= 0) return null;
+  let one = (costOf(line.price * came.count, o.vatPercent, off) ?? 0) / came.count, kept = came.count;
+  // In the order they happened.
+  for (const m of o.moves) {
+    if (m.lineId !== came.lineId || m.receiptId !== came.receiptId || m.kind === 'in') continue;
+    if (m.kind === 'less') one -= kept > 0 ? lessOf(m.amount ?? 0, o.vatPercent, off) / kept : 0;
+    else kept += m.count;
+  }
+  return Math.max(0, Math.round((one * ONE) / content));
 }
 
 /** A purchase order's prices, its VAT, or what was agreed for some of it changed after its goods came: what they cost follows in the stock and on the shelf. */

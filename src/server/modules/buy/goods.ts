@@ -296,13 +296,14 @@ export async function undoGoods(viewer: Viewer, number: number, receiptId: strin
   }));
 }
 
-/** The same of the products, as their shelf is told: in the branch the order is for. */
-function productsOf(o: Purchase, moves: readonly Pick<Move, 'lineId' | 'count' | 'content'>[]): ShelfGoods {
+/** The same of the products, as their shelf is told: in the branch the order is for, each with the movement that brought it. */
+function productsOf(o: Purchase, moves: readonly Pick<Move, 'lineId' | 'receiptId' | 'count' | 'content'>[]): ShelfGoods<{ came: string | null }> {
   return {
     branchId: o.branchId, ref: purchaseNumber(o.number),
     sizes: moves.flatMap((m) => {
       const line = o.lines.find((l) => l.id === m.lineId);
-      return line?.kind === 'goods' && line.stockId && m.content !== null ? [{ sizeId: line.stockId, quantity: Math.abs(m.count) * m.content }] : [];
+      const came = o.moves.find((x) => x.kind === 'in' && x.lineId === m.lineId && x.receiptId === m.receiptId);
+      return line?.kind === 'goods' && line.stockId && m.content !== null ? [{ sizeId: line.stockId, quantity: Math.abs(m.count) * m.content, came: came?.shelfMove ?? null }] : [];
     }),
   };
 }
@@ -372,7 +373,7 @@ export interface ReturnInput {
 }
 
 export type ReturnField = 'rolls' | 'count' | 'reason' | 'way' | 'amount' | 'expectedOn';
-/** gone: nothing of a roll is left, or it isn't there; tooMany: more than there is; ended: no other one comes of an order that ended; past: before today */
+/** gone: nothing of a roll is left, or there are fewer than that in the stock or on the shelf now; tooMany: more than came and stayed; ended: no other one comes of an order that ended; past: before today */
 export type ReturnProblem = 'required' | 'invalid' | 'gone' | 'tooMany' | 'ended' | 'past';
 type Returned = { ok: true; count: number };
 export type ReturnResult = Returned | { ok: false; reason: 'notFound' } | { ok: false; reason: 'invalid'; problems: Partial<Record<ReturnField, ReturnProblem>> } | SavedBefore<Returned>;
@@ -416,7 +417,7 @@ export async function returnGoods(viewer: Viewer, number: number, input: ReturnI
       if (!chosen.length) problems.rolls = input.rolls.length ? 'gone' : 'required';
       const left = await stock?.rollsNow?.(tx, chosen.flatMap((m) => m.roll ?? []));
       if (way !== 'less' && chosen.some((m) => !left?.get(m.roll ?? 0)?.leftCm)) problems.rolls = 'gone';
-      rows.push(...chosen.map((m) => ({ receiptId: m.receiptId, count: way === 'less' ? 0 : -1, content: way === 'less' ? null : (left?.get(m.roll ?? 0)?.leftCm ?? null), roll: m.roll, lot: m.lot, amount: null })));
+      rows.push(...chosen.map((m) => ({ receiptId: m.receiptId, count: -1, content: left?.get(m.roll ?? 0)?.leftCm ?? null, roll: m.roll, lot: m.lot, amount: null })));
     } else {
       let count = parseCount(input.count);
       if (!count) problems.count = input.count.trim() ? 'invalid' : 'required';
@@ -430,18 +431,20 @@ export async function returnGoods(viewer: Viewer, number: number, input: ReturnI
         count -= part;
         rows.push({ receiptId: r.id, count: -part, content: here.find((m) => m.kind === 'in')?.content ?? null, roll: null, lot: null, amount: null });
       }
-      if (way === 'less') {
-        const [last] = rows;
-        rows.splice(0, rows.length, ...(last ? [{ ...last, count: 0, content: null }] : []));
-      }
+      // What a product costs is worked out by delivery, so what was agreed is shared between those they came with; of the rest, the last one has it.
+      if (way === 'less' && line.kind !== 'goods') rows.splice(1);
     }
+    const parts = rows.map((r) => (r.roll === null ? -r.count : 1));
     if (way === 'less') {
+      for (const r of rows) [r.count, r.content] = [0, null];
       const amount = parseRiyals(input.amount);
       const worth = line.price === null ? TOTAL_MAX : (line.price + vatOn(line.price, o.vatPercent)) * (known.length ? rows.length : (parseCount(input.count) ?? 0));
       if (!input.amount.trim()) problems.amount = 'required';
       else if (!amount || amount < rows.length) problems.amount = 'invalid';
       else if (amount > worth) problems.amount = 'tooMany';
-      else shares(amount, Math.max(1, rows.length)).forEach((part, i) => { const row = rows[i]; if (row) row.amount = part; });
+      else shares(amount, parts).forEach((part, i) => { const row = rows[i]; if (row) row.amount = part; });
+      // Nothing of a very small one is left for a few of many.
+      if (amount) rows.splice(0, rows.length, ...rows.filter((r) => r.amount !== 0));
     }
     if (!way || !reason || Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
 
@@ -481,7 +484,8 @@ export async function undoReturn(viewer: Viewer, number: number, moveId: string,
       data: { lineId: move.lineId, receiptId: move.receiptId, kind: move.kind, count: -move.count, content: move.content, roll: move.roll, lot: move.lot, reason: move.reason, amount: move.amount === null ? null : -move.amount, correctsId: move.id, ...by },
     });
     const moves = o.moves.filter((m) => m.id !== move.id);
-    if (move.kind === 'less') await reprice(tx, o, { ...o, moves });
+    // A reduction agreed after some went back was for the others alone: with them here again it is theirs too.
+    await reprice(tx, o, { ...o, moves });
     // Another one was to come in its place: when that was all, the order is over again.
     if (move.kind === 'swap' && !o.doneAt && !o.cancelledAt && isComplete(o.lines, moves)) await tx.buyOrder.update({ where: { id: o.id }, data: { doneAt: now } });
     await audit(tx, { actorId: viewer.staffId, action: 'buy.goods_kept', entity: 'buy_order', entityId: o.id, after: { number, supplierId: o.supplierId, way: move.kind, roll: move.roll } });

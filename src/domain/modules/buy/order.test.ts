@@ -131,5 +131,6 @@ it('costs the shop the VAT too when it can’t take it off its own', () => {
 });
 
 it('shares an amount to the halala', () => {
-  expect([shares(100, 3), shares(5_000, 2), shares(1, 2)]).toEqual([[34, 33, 33], [2_500, 2_500], [1, 0]]);
+  expect([shares(100, [1, 1, 1]), shares(5_000, [1, 1]), shares(1, [1, 1])]).toEqual([[34, 33, 33], [2_500, 2_500], [1, 0]]);
+  expect([shares(50_000, [5, 45]), shares(100, [2, 1]), shares(7, [3])]).toEqual([[5_000, 45_000], [67, 33], [7]]);
 });

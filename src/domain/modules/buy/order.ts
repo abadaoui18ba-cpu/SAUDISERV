@@ -248,11 +248,18 @@ export function shortageOf(line: GoodsLine, moves: readonly GoodsMove[], vatPerc
  */
 export function costOf(price: number | null, vatPercent: number, takesVatOff: boolean, less = 0): number | null {
   if (price === null) return null;
-  return Math.max(0, takesVatOff ? price - Math.round((less * 100) / (100 + vatPercent)) : price + vatOn(price, vatPercent) - less);
+  return Math.max(0, (takesVatOff ? price : price + vatOn(price, vatPercent)) - lessOf(less, vatPercent, takesVatOff));
 }
 
-/** An amount shared between so many, to the halala: 100 between three is 34, 33 and 33. */
-export function shares(amount: number, among: number): number[] {
-  const each = Math.floor(amount / among);
-  return Array.from({ length: among }, (_, i) => each + (i < amount - each * among ? 1 : 0));
+/** What a reduction, agreed with VAT, takes off what something costs the shop. */
+export function lessOf(less: number, vatPercent: number, takesVatOff: boolean): number {
+  return takesVatOff ? Math.round((less * 100) / (100 + vatPercent)) : less;
+}
+
+/** An amount shared between parts by how many are in each, to the halala: 100 between three of one is 34, 33 and 33. */
+export function shares(amount: number, parts: readonly number[]): number[] {
+  const all = parts.reduce((sum, p) => sum + p, 0);
+  const each = parts.map((p) => (all > 0 ? Math.floor((amount * p) / all) : 0));
+  const over = amount - each.reduce((sum, e) => sum + e, 0);
+  return each.map((e, i) => (i < over ? e + 1 : e));
 }

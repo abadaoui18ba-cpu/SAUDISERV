@@ -5,7 +5,7 @@
 
 /** A moment from which one costs something else. */
 export interface CostStep {
-  /** What came then; null where somebody typed what one costs */
+  /** What came then and stayed; null where somebody typed what one costs */
   came: number | null;
   /** What there was just before; it may say less than nothing */
   had: number;
@@ -17,7 +17,9 @@ export interface CostStep {
 export function costsAfter(steps: readonly CostStep[]): (number | null)[] {
   let cost: number | null = null;
   return steps.map(({ came, had, each }) => {
-    if (each !== null) {
+    // All of it went back, or never came: it is in no average, but what one costs is known all the same.
+    if (each !== null && came !== null && came <= 0) cost ??= each;
+    else if (each !== null) {
       const before = cost === null || came === null ? 0 : Math.max(0, had);
       cost = came === null ? each : Math.round(((cost ?? 0) * before + each * came) / (before + came));
     }

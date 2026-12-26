@@ -190,7 +190,7 @@ export async function returnAction(number: number, lineId: string, _: FormState,
   if (result.reason === 'notFound') return form.refused(t('gone'));
   const { rolls, count, reason, way: agreed, amount, expectedOn } = result.problems;
   if (rolls) form.fail('rolls', t(rolls === 'gone' ? 'rollGone' : 'rolls'));
-  if (count) form.fail('count', t(count === 'tooMany' ? 'countTooMany' : 'count'));
+  if (count) form.fail('count', t(count === 'tooMany' ? 'countTooMany' : count === 'gone' ? 'countGone' : 'count'));
   if (reason) form.fail('reason', t('reason'));
   if (agreed) form.fail('way', t(agreed === 'ended' ? 'ended' : 'way'));
   if (amount) form.fail('amount', t(amount === 'tooMany' ? 'amountTooMuch' : 'amount'));

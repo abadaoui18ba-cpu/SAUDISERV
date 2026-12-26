@@ -292,10 +292,10 @@ export interface ModulePort {
   priceRolls?: (tx: TenantDb, numbers: readonly number[], from: number | null, to: number | null) => Promise<void>;
   /** Puts on a shelf what a supplier brought: the ids of its movements, in the order they were given. `each`: what one piece or metre cost, null while nobody knows it. Null when one of them isn't there, or would be more than can be. */
   shelfIn?: (tx: TenantDb, goods: ShelfGoods<{ each: number | null }>, by: GoodsBy) => Promise<string[] | null>;
-  /** Products that go back to who sold them leave the shelf; false when there are fewer of one. */
-  shelfOut?: (tx: TenantDb, goods: ShelfGoods, by: GoodsBy) => Promise<boolean>;
+  /** Products that go back to who sold them leave the shelf; false when there are fewer of one. `came`: the movement that brought them, for what they cost. */
+  shelfOut?: (tx: TenantDb, goods: ShelfGoods<{ came: string | null }>, by: GoodsBy) => Promise<boolean>;
   /** They didn't go back after all: they are there again, unless a count since `wentAt` found them. */
-  shelfBack?: (tx: TenantDb, goods: ShelfGoods & { wentAt: Date }, by: GoodsBy) => Promise<void>;
+  shelfBack?: (tx: TenantDb, goods: ShelfGoods<{ came: string | null }> & { wentAt: Date }, by: GoodsBy) => Promise<void>;
   /** What these movements brought was typed by mistake: it leaves the shelf, and what it cost counts no more. False when some of it is sold. */
   shelfUndo?: (tx: TenantDb, moves: readonly string[], by: GoodsBy) => Promise<boolean>;
   /** What one of these cost was said after they came, or put right: by their movement. */

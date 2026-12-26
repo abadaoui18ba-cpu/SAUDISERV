@@ -3252,6 +3252,8 @@ model RetailMove {
   pairId   String?   @map("pair_id") @db.Uuid
   /// The purchase order it came with, or went back from: "PO-12"
   ref      String?
+  /// For what went back to who sold it, or was typed by mistake: the movement that brought it. What it cost goes with it (decision 506)
+  cameId   String?   @map("came_id") @db.Uuid
   staffId  String?   @map("staff_id") @db.Uuid
   at       DateTime  @default(now()) @db.Timestamptz(3)
   /// For what came back, and what its customer kept of a sale that was taken back: when it was first sold, which is when
@@ -3264,8 +3266,11 @@ model RetailMove {
   item   OrderItem? @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: NoAction)
   staff  Staff?     @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
   costs  RetailCost[]
+  came   RetailMove?  @relation("WentBack", fields: [tenantId, cameId], references: [tenantId, id], onDelete: NoAction)
+  gone   RetailMove[] @relation("WentBack")
 
   @@unique([tenantId, id])
+  @@index([tenantId, cameId])
   @@index([tenantId, sizeId, at])
   @@index([tenantId, itemId])
   @@index([tenantId, at])

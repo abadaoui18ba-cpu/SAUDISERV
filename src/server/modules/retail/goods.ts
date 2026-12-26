@@ -70,23 +70,32 @@ const sums = (moves: readonly { sizeId: string; quantity: number }[]): Map<strin
   return by;
 };
 
-/** The sizes of what goes or comes back, as the shelf counts them: one row for each. */
-async function onShelf(tx: TenantDb, goods: ShelfGoods): Promise<{ sizeId: string; quantity: number }[]> {
+type Going = ShelfGoods<{ came: string | null }>;
+
+/** What goes back, or didn't after all, as the shelf counts it, with its item: the items are held, and then their shelves. */
+async function going(tx: TenantDb, goods: Going) {
   const sizes = await sizesOf(tx, goods.sizes.map((s) => s.sizeId));
-  return [...sums(goods.sizes)].flatMap(([sizeId, quantity]) => { const size = sizes.get(sizeId), q = size ? toShelf(quantity, size.unit) : 0; return q ? [{ sizeId, quantity: q }] : []; });
+  const rows = goods.sizes.flatMap(({ sizeId, quantity, came }) => { const size = sizes.get(sizeId), q = size ? toShelf(quantity, size.unit) : 0; return size && q ? [{ sizeId, itemId: size.itemId, quantity: q, cameId: came }] : []; });
+  await lockItems(tx, rows.map((r) => r.itemId));
+  return { rows, shelf: await heldShelf(tx, goods.branchId, rows.map((r) => r.sizeId)) };
 }
 
-export async function shelfOut(tx: TenantDb, goods: ShelfGoods, by: GoodsBy): Promise<boolean> {
-  const gone = await onShelf(tx, goods), shelf = await heldShelf(tx, goods.branchId, gone.map((g) => g.sizeId));
-  if (gone.some((g) => (shelf.get(g.sizeId)?.has ?? 0) < g.quantity)) return false;
-  await addMoves(tx, gone.map((g) => ({ ...by, sizeId: g.sizeId, branchId: goods.branchId, kind: 'off', reason: 'returned', quantity: -g.quantity, ref: goods.ref })));
+/** `sign`: -1 for what goes back, 1 for what didn't. What it cost goes with it, and what the rest costs is worked out again. */
+async function moveBack(tx: TenantDb, goods: Going, rows: Awaited<ReturnType<typeof going>>['rows'], sign: 1 | -1, by: GoodsBy): Promise<void> {
+  await addMoves(tx, rows.map(({ sizeId, quantity, cameId }) => ({ ...by, sizeId, branchId: goods.branchId, kind: 'off', reason: 'returned', quantity: sign * quantity, ref: goods.ref, cameId })));
+  for (const itemId of new Set(rows.flatMap((r) => (r.cameId ? [r.itemId] : [])))) await workOut(tx, itemId);
+}
+
+export async function shelfOut(tx: TenantDb, goods: Going, by: GoodsBy): Promise<boolean> {
+  const { rows, shelf } = await going(tx, goods);
+  if ([...sums(rows)].some(([sizeId, quantity]) => (shelf.get(sizeId)?.has ?? 0) < quantity)) return false;
+  await moveBack(tx, goods, rows, -1, by);
   return true;
 }
 
-export async function shelfBack(tx: TenantDb, goods: ShelfGoods & { wentAt: Date }, by: GoodsBy): Promise<void> {
-  const back = await onShelf(tx, goods), shelf = await heldShelf(tx, goods.branchId, back.map((g) => g.sizeId));
-  const uncounted = back.filter((g) => { const at = shelf.get(g.sizeId)?.countedAt; return !at || at <= goods.wentAt; });
-  await addMoves(tx, uncounted.map((g) => ({ ...by, sizeId: g.sizeId, branchId: goods.branchId, kind: 'off', reason: 'returned', quantity: g.quantity, ref: goods.ref })));
+export async function shelfBack(tx: TenantDb, goods: Going & { wentAt: Date }, by: GoodsBy): Promise<void> {
+  const { rows, shelf } = await going(tx, goods);
+  await moveBack(tx, goods, rows.filter((r) => { const at = shelf.get(r.sizeId)?.countedAt; return !at || at <= goods.wentAt; }), 1, by);
 }
 
 export async function shelfUndo(tx: TenantDb, ids: readonly string[], by: GoodsBy): Promise<boolean> {
@@ -97,7 +106,7 @@ export async function shelfUndo(tx: TenantDb, ids: readonly string[], by: GoodsB
   await lockItems(tx, came.map((m) => m.size.itemId));
   const shelf = await heldShelf(tx, branchId, came.map((m) => m.sizeId));
   if ([...sums(came)].some(([sizeId, quantity]) => (shelf.get(sizeId)?.has ?? 0) < quantity)) return false;
-  await addMoves(tx, came.map((m) => ({ ...by, sizeId: m.sizeId, branchId, kind: 'off', reason: 'mistake', quantity: -m.quantity, ref: m.ref })));
+  await addMoves(tx, came.map((m) => ({ ...by, sizeId: m.sizeId, branchId, kind: 'off', reason: 'mistake', quantity: -m.quantity, ref: m.ref, cameId: m.id })));
   await tx.retailCost.deleteMany({ where: { moveId: { in: came.map((m) => m.id) } } });
   for (const itemId of new Set(came.map((m) => m.size.itemId))) await workOut(tx, itemId);
   return true;

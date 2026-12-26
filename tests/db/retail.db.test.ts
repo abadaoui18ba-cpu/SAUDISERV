@@ -21,7 +21,7 @@ import { closeMonth, filesView, reopenMonth } from '@/server/modules/books/files
 import { expenseForm, recordExpense } from '@/server/modules/books/expenses';
 import { monthView } from '@/server/modules/books/month';
 import { billForm, billPage, saveBill, type SaveBillInput } from '@/server/modules/buy/bills';
-import { receiveGoods, returnGoods, undoGoods } from '@/server/modules/buy/goods';
+import { receiveGoods, returnGoods, undoGoods, undoReturn, type ReturnInput } from '@/server/modules/buy/goods';
 import { needList } from '@/server/modules/buy/need';
 import { markSent, orderPage, saveOrder, setPrices } from '@/server/modules/buy/orders';
 import { saveSupplier } from '@/server/modules/buy/suppliers';
@@ -798,6 +798,51 @@ describe('with purchasing', () => {
     expect(await has(shop, size)).toBe(7);
     expect((await itemView(shop.owner, itemOf(shop, 'شماغ')))?.moves[0]).toMatchObject({ kind: 'off', reason: 'returned', quantity: -2 });
     expect((await earnedView(shop.owner, { month: null, branchId: null })).lost).toBe(0);
+  });
+
+  it('what goes back takes its own cost with it, and a reduction is of what the shop had of them when it was agreed', async () => {
+    const small = await newShop('R19', { modules: ['buy'] }), item = itemOf(small, 'قلم'), pen = PEN(small);
+    const seller = await saveSupplier(small.owner, null, supplierInput('مؤسسة الأقلام'));
+    if (!seller.ok) throw new Error(JSON.stringify(seller));
+    const buy = async (count: string, price: string) => {
+      const made = await saveOrder(small.owner, null, { supplierId: seller.id, branchId: small.branchId, expectedOn: addDays(TODAY, 3), note: '', lengths: 'm', lines: [{ good: `goods:${pen}`, name: '', unit: 'piece', count, content: '', price }] });
+      if (!made.ok) throw new Error(JSON.stringify(made));
+      expect(await markSent(small.owner, made.number)).toEqual({ ok: true });
+      const line = (await orderPage(small.owner, made.number))!.lines[0]!.id;
+      const come = (n: string) => receiveGoods(small.owner, made.number, { lengths: 'm', lines: { [line]: { count: n, content: '', rolls: [] } }, exchange: false, theirNumber: '', billDay: TODAY, billTotal: '' });
+      const goes = (count: string, over: Partial<ReturnInput> = {}) => returnGoods(small.owner, made.number, { lineId: line, rolls: [], count, reason: 'flaw', way: 'back', amount: '', expectedOn: addDays(TODAY, 3), ...over });
+      const went = async () => (await orderPage(small.owner, made.number))!.deliveries.flatMap((d) => d.went);
+      return { number: made.number, come, goes, went };
+    };
+    const each = async () => (await itemView(small.owner, item))?.cost?.each, cost = async () => (await earnedView(small.owner, { month: null, branchId: null })).cost;
+
+    const first = await buy('10', '60'), second = await buy('10', '80');
+    expect([await first.come('10'), await second.come('10')]).toMatchObject([{ ok: true }, { ok: true }]);
+    await sold(small, basket([pen, 3]), 13_500);
+    expect([await each(), await cost()]).toEqual([7_000, 21_000]);
+    // Five of the ten at 80 go back: ten at 60 and five at 80 are what the shop bought.
+    expect(await second.goes('5')).toEqual({ ok: true, count: 5 });
+    expect([await each(), await cost(), await has(small, pen)]).toEqual([6_667, 20_001, 12]);
+    // SAR 40 before VAT is agreed off the five it kept: 72 each.
+    expect(await second.goes('5', { way: 'less', amount: '46' })).toEqual({ ok: true, count: 0 });
+    expect(await each()).toBe(6_400);
+    // The five didn't go back after all: 76 each, for it was agreed for all ten.
+    const back = (await second.went()).find((m) => m.kind === 'back')!;
+    expect(await undoReturn(small.owner, second.number, back.id)).toEqual({ ok: true });
+    expect([await each(), await has(small, pen)]).toEqual([6_800, 17]);
+    // All ten of them go: only the others were ever bought.
+    expect(await second.goes('10')).toEqual({ ok: true, count: 10 });
+    expect([await each(), await has(small, pen), await cost()]).toEqual([6_000, 7, 18_000]);
+    // Seven are left of the first ten, and ten can't go back.
+    expect(await first.goes('10')).toEqual({ ok: false, reason: 'invalid', problems: { count: 'gone' } });
+
+    // What came in two deliveries: each has its part of what was agreed, and none costs less than nothing.
+    const third = await buy('10', '20');
+    expect([await third.come('9'), await third.come('1')]).toMatchObject([{ ok: true }, { ok: true }]);
+    expect(await third.goes('10', { way: 'less', amount: '115' })).toEqual({ ok: true, count: 0 });
+    expect((await third.went()).map((m) => m.amount)).toEqual([1_150, 10_350]);
+    // Seven at 60, then nine at 10 and one at 10.
+    expect(await each()).toBe(3_059);
   });
 
   it('those under their minimum are in what to order', async () => {
