@@ -53,8 +53,10 @@ The owner's request (26 December 2026), the last of the six sections. Decisions 
 **Left out on purpose**: see the end of decisions 471 to 482.
 
 **Checked**
-- Lint and typecheck clean. The rules have unit tests; the services 16 database tests, two of them with no provider connected, and the demo shop's own; three browser tests go through a new shop's owner and front desk, an order of five with its offer down to the customer's receipt, and every tab of the demo shop, in both languages, on a computer and a phone; one more sends a campaign by hand.
+- Lint and typecheck clean. The rules have unit tests; the services 19 database tests, two of them with no provider connected, and the demo shop's own; three browser tests go through a new shop's owner and front desk, an order of five with its offer down to the customer's receipt (and refused once on the way), and every tab of the demo shop, in both languages, on a computer and a phone; one more sends a campaign by hand.
 - The screens by eye, in Arabic and English, on a computer and a phone, light and dark; the tax invoice and the receipt of an order with an offer.
+- A second reading of the whole section, which found fifteen faults, all put right or written down (decision 482), each with a test where one could be written. The ones that mattered: a loyalty card made longer could take back or give again what was counted, a card past its last day blocked a new one, the front desk could get round Eid's last day by moving an order's date, and a hem counted as an order of thobes.
+- A made-up shop of 5,000 customers and 19,000 orders: every page of the sections opened in under a second (one took five the first time, on a busy machine, and not again), and a campaign to 4,700 people was written in two.
 
 **Not checked yet**
 - With a WhatsApp provider: none is connected.
