@@ -22,8 +22,8 @@ export const VISITOR_COOKIE_SECONDS = 396 * 24 * 60 * 60;
 /** Where the browser sends what it records. */
 export const TRACK_ENDPOINT = '/api/track';
 
-/** Addresses never recorded: customers' private links, the admin screens, development pages, the API and the framework's files. */
-const UNTRACKED = /^\/(?:l|o|r|admin|dev|api|_next)(?:\/|$)/;
+/** Addresses never recorded: customers' and workers' private links, the admin screens, development pages, the API and the framework's files. */
+const UNTRACKED = /^\/(?:l|o|r|w|admin|dev|api|_next)(?:\/|$)/;
 
 /** A part of an address kept as it is: a word of lowercase letters, with hyphens (orders, sign-in, new). Anything else is an id. */
 const WORD = /^[a-z]+(?:-[a-z]+)*$/;

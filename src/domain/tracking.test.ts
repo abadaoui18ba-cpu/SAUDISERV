@@ -44,7 +44,7 @@ describe('the page an address shows', () => {
   });
 
   it('never records a customer’s private link, the admin screens or the development pages', () => {
-    for (const path of ['/l/abc', '/o/abc', '/r/abc', '/r/abc/receipt', '/admin', '/admin/leads', '/dev/outbox', '/api/track', '/_next/static/x.js']) expect(pageOf(path), path).toBeNull();
+    for (const path of ['/l/abc', '/o/abc', '/r/abc', '/r/abc/receipt', '/w/abc', '/admin', '/admin/leads', '/dev/outbox', '/api/track', '/_next/static/x.js']) expect(pageOf(path), path).toBeNull();
     // Words that only start like them are pages.
     expect(pageOf('/orders')).toBe('/orders');
     expect(pageOf('/rules')).toBe('/rules');

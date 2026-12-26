@@ -36,7 +36,8 @@ describe('the modules a plan gives', () => {
 describe('the events a module takes', () => {
   it('has a taker for each kind, except what happens to an order itself, which none asks for yet', () => {
     expect(EVENT_KINDS.filter((k) => !takersOf(k).length)).toEqual(['order.taken', 'order.cancelled', 'order.handed_over']);
-    expect(takersOf('piece.stage_done')).toEqual(['stock', 'team']);
+    // People reads the workshop's own timeline for a piece's pay: it needs no word of a stage (decision 452).
+    expect(takersOf('piece.stage_done')).toEqual(['stock']);
     expect(takersOf('payment.recorded')).toEqual(['books']);
     expect(takersOf('stock.adjusted')).toEqual(['books']);
   });

@@ -14,7 +14,7 @@ export const GROUP_SUBJECTS: Record<Exclude<ActivityGroup, 'all'>, readonly stri
   designs: ['design'],
   customers: ['customer', 'profile', 'measurement'],
   prices: ['price'],
-  team: ['staff', 'device'],
+  team: ['staff', 'device', 'team'],
   shop: ['shop', 'branch', 'settings', 'message_template', 'marketing', 'module', 'stock'],
 };
 

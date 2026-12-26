@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { drawerSource, readPay } from './pay';
+import { drawerSource } from '../../payout';
+import { readPay } from './pay';
 
 const TODAY = '2026-12-26';
 const pay = { amount: '1,000', from: 'bank_transfer', day: '2026-12-20', note: '' };

@@ -63,6 +63,7 @@ export const MODULE_HOME: Partial<Record<ModuleName, { href: string; roles: read
   einv: { href: '/e-invoicing', roles: ['owner'] },
   stock: { href: '/stock', roles: ['owner', 'reception', 'cutter'] },
   buy: { href: '/purchasing', roles: ['owner', 'cutter'] },
+  team: { href: '/people', roles: ['owner'] },
 };
 
 export function opensModule(role: Role, module: ModuleName): boolean {
@@ -83,8 +84,11 @@ export function opensModule(role: Role, module: ModuleName): boolean {
  * - bill.recorded: a supplier's invoice, its credit note, or what the shop owed it before Khayt: recorded,
  *   changed or taken out; the row says how it is now
  * - supplier.paid: what a supplier was paid, or gave back (one taken back is an opposite payment)
+ * - wages.recorded: a month's pay that was agreed to, or taken back; the row says which
+ * - wages.paid: a person's payslip that was paid, or wasn't after all; the row says how it is now
+ * - advance.recorded: an advance given or paid back (one taken back is an opposite row); an instalment is its month's pay's
  */
-export const EVENT_KINDS = ['order.taken', 'order.cancelled', 'order.handed_over', 'piece.stage_done', 'payment.recorded', 'invoice.issued', 'stock.adjusted', 'bill.recorded', 'supplier.paid'] as const;
+export const EVENT_KINDS = ['order.taken', 'order.cancelled', 'order.handed_over', 'piece.stage_done', 'payment.recorded', 'invoice.issued', 'stock.adjusted', 'bill.recorded', 'supplier.paid', 'wages.recorded', 'wages.paid', 'advance.recorded'] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 
 export function isEventKind(value: unknown): value is EventKind {
@@ -94,7 +98,7 @@ export function isEventKind(value: unknown): value is EventKind {
 /**
  * The events each module takes, and whether those from before it was switched on are kept for it.
  * The accounts must have every riyal and the invoices must all be sent, so theirs wait. The stock
- * asks for a count instead, and pay starts from the day it is on. An order's cloth is chosen as it is
+ * asks for a count instead, and pay reads the workshop's own timeline when it is worked out (decision 452). An order's cloth is chosen as it is
  * taken, through the stock's port, and what is held follows from the orders themselves (decision 409):
  * the stock takes only the cuts.
  */
@@ -102,8 +106,8 @@ export const TAKES: Record<ModuleName, { kinds: readonly EventKind[]; waits: boo
   einv: { kinds: ['invoice.issued'], waits: true },
   stock: { kinds: ['piece.stage_done'], waits: false },
   buy: { kinds: [], waits: false },
-  books: { kinds: ['payment.recorded', 'stock.adjusted', 'bill.recorded', 'supplier.paid'], waits: true },
-  team: { kinds: ['piece.stage_done'], waits: false },
+  books: { kinds: ['payment.recorded', 'stock.adjusted', 'bill.recorded', 'supplier.paid', 'wages.recorded', 'wages.paid', 'advance.recorded'], waits: true },
+  team: { kinds: [], waits: false },
   reach: { kinds: [], waits: false },
 };
 

@@ -7,7 +7,7 @@ import { FieldError, INPUT } from '@/components/forms/CellField';
 import { CheckboxField, SubmitButton, TextField } from '@/components/forms/fields';
 import { parseRiyals } from '@/domain/amounts';
 import { PAYMENT_NOTE_MAX } from '@/domain/modules/buy/account';
-import { drawerSource } from '@/domain/modules/buy/pay';
+import { drawerSource } from '@/domain/payout';
 import { formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 
