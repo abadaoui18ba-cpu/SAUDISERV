@@ -420,11 +420,11 @@ console's **Subscription** section (decisions 312 to 324):
   made for one shop at its own price). A change counts from then on: a shop keeps what it paid for
   until its next payment. A plan is never deleted: **Retire** it, and it is no longer shown or given,
   while the shops on it keep it until their paid time ends.
-- **The sections of each plan** (decisions 420 and 421), in the same form: tick **Stock** in the plans
-  that should have it. Every plan made before the stock existed gives none, so do this right after
-  the update that brings it: a shop that used the stock in its free days loses it when it pays for a
-  plan without it (what it recorded is kept, and its subscription page says so beforehand).
-  E-invoicing isn't ticked: every plan has it. A shop that is already paying gets a section you tick
+- **The sections of each plan** (decisions 420 and 421), in the same form: tick those it should have
+  (products, stock, purchasing, accounts, people, marketing). A plan made before a section existed
+  doesn't give it, so do this right after the update that brings one: a shop that used it in its free
+  days loses it when it pays for a plan without it (what it recorded is kept, and its subscription
+  page says so beforehand). E-invoicing isn't ticked: every plan has it. A shop that is already paying gets a section you tick
   later with its next payment, or at once with **Change the plan**, on the same plan.
 - **The bank account and the contact**, below the plans: the bank's name, the account holder's
   name, the IBAN, and the email address and WhatsApp number that receive the receipts. What is left

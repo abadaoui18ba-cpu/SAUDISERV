@@ -1,6 +1,6 @@
 # The business sections as modules
 
-How e-invoicing (`einv`), products (`retail`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430), purchasing (431 to 446), people (447 to 458), the accounts (459 to 470), marketing (471 to 482) and products (487 to 501), which the prototype doesn't have, are built in the app.
+How e-invoicing (`einv`), products (`retail`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430), purchasing (431 to 446), people (447 to 458), the accounts (459 to 470), marketing (471 to 482) and products (487 to 508), which the prototype doesn't have, are built in the app.
 
 ## The rules
 
@@ -63,6 +63,7 @@ An order taken or cancelled tells the stock nothing: what is held follows from t
 | What the order form and the customer's page ask marketing | its port's `offersFor()` and `tookOffer()`, `eidOrders()`, `ofCustomer()` (the card and the occasions) |
 | What the stock and purchasing ask each other | the stock's `goods()`, `takeIn()`, `takeOut()`, `putBack()`, `rollsNow()`, `priceRolls()`; purchasing's `onTheWay()` and `cameWith()` (decisions 434 and 440) |
 | What purchasing and the accounts ask the products | `goods()` (what may be ordered, and what is low), `shelfIn()`, `shelfOut()`, `shelfBack()`, `shelfUndo()`, `priceShelf()`; `goodsByMonth()` (what the sold ones cost) |
+| What the base asks the products | `stillAt()` (a branch with some on its shelves isn't closed), `soldBefore()` (the day what stays of an older sale was sold, for the sales by week) |
 | A customer's copy of their data, and their deletion | a port's `keptAbout()` and `forget()`, asked of every section, on or off (decision 426) |
 | Tables | `tenant_modules`, `shop_events`, `event_takes`; `packs.modules`, `tenants.pack_modules` |
 | Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none), `tests/db/einv.db.test.ts`, `tests/db/retail.db.test.ts`, `tests/db/stock.db.test.ts`, `tests/db/purchasing.db.test.ts`, `tests/db/people.db.test.ts`, `tests/db/books.db.test.ts`, `tests/db/reach.db.test.ts`; `e2e/einv.spec.ts`, `e2e/retail.spec.ts`, `e2e/stock.spec.ts`, `e2e/purchasing.spec.ts`, `e2e/people.spec.ts`, `e2e/books.spec.ts`, `e2e/reach.spec.ts` |

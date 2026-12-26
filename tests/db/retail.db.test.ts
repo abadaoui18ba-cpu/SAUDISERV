@@ -1,6 +1,6 @@
 /**
  * The products a shop sells beside what it makes, through their real services, as the app's database role (decisions 487
- * to 500): the items and their sizes, what each branch has of them, sales at the counter with their money and their papers,
+ * to 508): the items and their sizes, what each branch has of them, sales at the counter with their money and their papers,
  * what comes back, what they cost and earn, and who does what. First with every other section off, then with purchasing and
  * the accounts on.
  */

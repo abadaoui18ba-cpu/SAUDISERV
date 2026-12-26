@@ -4,7 +4,7 @@ import { expectNoSidewaysScroll, expectPdf, signInAsColleague, signUpNewShop } f
 import { expect, test } from './support/test';
 
 /**
- * The products (decisions 487 to 509), each part in a new shop. The owner switches the section on, ticks
+ * The products (decisions 487 to 508), each part in a new shop. The owner switches the section on, ticks
  * what the shop sells in the ready list and types an item of its own with its name and price, then counts
  * the shelf. The front desk sells and exchanges, without seeing what anything costs, and the owner sees
  * what was earned. Barcodes are read by a scanner, and what a supplier brings goes on the shelf. In a shop

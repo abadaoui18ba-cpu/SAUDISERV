@@ -35,11 +35,34 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | People: attendance, pay, leave, advances, papers (the owner’s request) | Done; live; to tick in the top plan. The button that reads where the shop is needs the next update (below) |
 | Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; live; to tick in the middle and top plans |
 | Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done; live; to tick in the top plan |
+| Products: what a shop sells beside what it makes: prices, counter sales, returns, what is left (the owner’s request) | Built; on the working branch, waits for the owner's yes to go live |
 
 The live server runs `main` as it was on 26 December 2026 (a20b7f9), with all six sections. Checked from outside that day, after its owner updated it:
 - It says that everything behind it is well (`/api/health/all`). Its 35 public pages open on a computer and on a phone, in both languages, without an error; the shop's pages ask for a sign-in, and the console isn't there for a visitor.
 - Its console and its shops can't be opened from here. Instead, a shop made by the version before (17 orders) was updated here in the same way: its five sections were switched on, and the 207 pages that have a link opened without an error. A plan's sections were ticked in the console.
 - **Found**: an owner who clicked through to the page of a branch's place, as everybody does, was told to allow the location however often they had. A browser keeps the Permissions-Policy of the page it loaded last, and the tests opened that page by its address. Its links load it afresh now, and the test clicks through. Until the next update: reload that page, or paste the place from Google Maps. Workers check in from their link, which was never affected.
+
+## Products
+
+The owner's request (26 December 2026): everything shops like these sell beside the thobe, added from the dashboard with a price and a stock, from a ready list or named by the owner. The seventh section, and the only one that isn't in the prototype. Decisions 487 to 508.
+
+**Works**
+- **A ready list of 36 items in eight groups**, from what ten Saudi men's shops sell on their own sites: the owner ticks what the shop sells and types its price. **"Other"** is the shop's own item: its name, its price, by the piece or by the metre, with sizes or colours or without, also added in the middle of a sale.
+- **Selling at the counter**: choose, or scan a barcode; how it is paid, with the change to give back; the receipt and the tax invoice. For anybody, for a customer of the shop, for a company, or with a thobe's order. The owner may take something off.
+- **What comes back**, whole or in part, or is changed for something else: one press writes the credit note and the new sale, and says how much to give back or to take.
+- **What is left** of each size in each branch: counts, what came in, what went to another branch, what was damaged or given away. What runs low is on the dashboard. A sale is never stopped by the count.
+- **What each item costs and earned**, by month and by showroom, the owner's alone.
+- **With the other sections**: purchasing orders them and puts them on the shelf, the accounts count their cost in the month they are sold, e-invoicing sends their invoices, the drawer's close has their money. Any of them can be off.
+- **Who sees what**: the owner everything; the front desk sells, takes back, counts and takes in, and never sees what things cost.
+
+**Left out on purpose**: see the end of decisions 487 to 508.
+
+**Not checked yet**
+- With a real barcode scanner and a receipt printer. The tests play the scanner, as something that types and presses Enter.
+- By a real shop: whether the list and its sizes are what they sell, and whether one price for all sizes is enough.
+- Its invoices with ZATCA's own service: the tests use the stand-in for it.
+
+**Before shops pay for it**: tick it in the console, in the plans that should have it.
 
 ## Marketing
 
