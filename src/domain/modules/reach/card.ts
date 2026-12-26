@@ -1,6 +1,6 @@
 /**
  * The shop's offers and its loyalty card (decisions 476 and 477). An offer is one of a few kinds,
- * each with its own condition; it applies by itself when the order is taken, and one order takes one.
+ * each with its own condition; it applies by itself when a person's order is taken, and one order takes one.
  */
 import { daysBetween, type Day } from '../../calendar';
 
@@ -30,6 +30,8 @@ export const NEEDS: Record<OfferKind, { every: boolean; until: 'required' | 'opt
 
 /** What an order is, for its offers. */
 export interface OrderFacts {
+  /** For a company, whose price is agreed with it: no offer holds */
+  company: boolean;
   today: Day;
   /** The day of the customer's last order; none for a first one */
   lastOrder: Day | null;
@@ -41,7 +43,7 @@ export interface OrderFacts {
 
 /** Whether an offer that is on holds for this order. */
 export function offerHolds(offer: { kind: OfferKind; until: Day | null }, order: OrderFacts): boolean {
-  if (offer.until !== null && order.today > offer.until) return false;
+  if (order.company || (offer.until !== null && order.today > offer.until)) return false;
   switch (offer.kind) {
     case 'every':
     case 'until':

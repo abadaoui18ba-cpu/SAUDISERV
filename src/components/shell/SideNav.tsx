@@ -48,7 +48,7 @@ export async function SideNav({ role, modules, person }: { role: Role; modules: 
                     siblings={hrefs}
                     className="k-seam-link flex min-h-[42px] items-center gap-2.5 rounded-[10px] px-2.5 font-medium text-side-ink no-underline hover:bg-idle-bg aria-[current=page]:font-bold"
                   >
-                    <Icon name={item.icon} />
+                    <Icon name={item.icon} className="flex-none" />
                     <span className="k-seam-label">{item.label}</span>
                   </NavLink>
                 </li>

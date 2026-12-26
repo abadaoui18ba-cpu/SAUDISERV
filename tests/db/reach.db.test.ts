@@ -254,6 +254,7 @@ describe('the offers', () => {
     await offer(shop, { kind: 'back', nameAr: 'اشتقنا لك', nameEn: '', percent: 20, every: null });
     await earlier(shop, old, 200);
     expect(await offers(shop, father)).toEqual(['أربعة والخامس مجانًا', 'اليوم الوطني'].sort());
+    expect(await offers(shop, await person(shop, 'شركة الواحة', { company: true }))).toEqual([]);
     expect(await offers(shop, old)).toEqual(['أربعة والخامس مجانًا', 'اليوم الوطني', 'اشتقنا لك'].sort());
     await taken(shop, father);
     expect(await offers(shop, { ...father, profileId: son })).toEqual(['أربعة والخامس مجانًا', 'الأب وأولاده', 'اليوم الوطني'].sort());

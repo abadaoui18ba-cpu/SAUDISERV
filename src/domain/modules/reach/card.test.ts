@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cardState, NEEDS, OFFER_KINDS, offerHolds, type OrderFacts } from './card';
 
-const order = (more: Partial<OrderFacts> = {}): OrderFacts => ({ today: '2026-12-26', lastOrder: null, familyLately: false, earned: 0, ...more });
+const order = (more: Partial<OrderFacts> = {}): OrderFacts => ({ company: false, today: '2026-12-26', lastOrder: null, familyLately: false, earned: 0, ...more });
 
 describe('the offers', () => {
   it('holds each by its own condition', () => {
@@ -11,6 +11,8 @@ describe('the offers', () => {
     expect(holds(order({ lastOrder: '2026-06-28' }))).toEqual(['every', 'until', 'back']);
     expect(holds(order({ lastOrder: '2026-06-29' }))).toEqual(['every', 'until']);
     expect(holds(order({ earned: 1, lastOrder: '2026-12-01' }))).toEqual(['every', 'until', 'card']);
+    // A company's price is agreed with it.
+    expect(holds(order({ company: true, familyLately: true, earned: 1, lastOrder: '2026-01-01' }))).toEqual([]);
   });
 
   it('holds none after its last day', () => {

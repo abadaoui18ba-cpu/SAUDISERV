@@ -52,11 +52,13 @@ export async function offersFor(tx: TenantDb, order: { customerId: string; profi
   if (hold) await tx.$queryRaw`SELECT id FROM customers WHERE id = ${order.customerId}::uuid FOR UPDATE`;
   const today = riyadhDay(now), offers = await tx.reachOffer.findMany({ where: { active: true }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: OFFER });
   if (!offers.length) return [];
+  const { isCompany: company } = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { isCompany: true } });
+  if (company) return [];
   const mine = { customerId: order.customerId, cancelledAt: null, reworkOfId: null };
   const last = await tx.order.findFirst({ where: mine, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
   const family = await tx.order.count({ where: { ...mine, profileId: { not: order.profileId }, createdAt: { gte: riyadhMoment(addDays(today, -FAMILY_DAYS)) } } });
   const card = offers.some((o) => o.kind === 'card') ? await cardOf(tx, order.customerId, today) : null;
-  const facts = { today, lastOrder: last ? riyadhDay(last.createdAt) : null, familyLately: family > 0, earned: card?.earned ?? 0 };
+  const facts = { company, today, lastOrder: last ? riyadhDay(last.createdAt) : null, familyLately: family > 0, earned: card?.earned ?? 0 };
   return offers.flatMap((o) => {
     if (!isOfferKind(o.kind) || !offerHolds({ kind: o.kind, until: o.until ? dayOf(o.until) : null }, facts)) return [];
     return [{ id: o.id, nameAr: o.nameAr, nameEn: o.nameEn, percent: o.percent, every: o.kind === 'every' ? o.every : null, most: o.kind === 'card' ? facts.earned : null }];
