@@ -537,6 +537,29 @@ The owner's request (December 2026): record each visit to Khayt, every page open
 - The figures with real traffic: so far only test visits. The screens and the export with many thousands of browsers.
 - Whether Saudi law asks for consent before the cookie, and the contact address for requests about this record: for the owner's lawyer (decision 236).
 
+## Landing page: everything in Khayt
+
+The owner's second design for the page (December 2026), after the six sections were built. Decisions 487 to 491.
+
+**Works**
+- A new part, "Everything in Khayt" (`#modules`, "Sections" in the navigation), after the screens: the seven things every shop has, then the sections one at a time. A section's name, what it is for, five things it does, a small drawing, and its own screens of the demo shop in the page's language, which turn by themselves every few seconds; a screen can be chosen and the turning paused, and it stands still when less motion is asked for.
+- The sections shown are those this Khayt has: stock, purchasing, people, accounts and marketing always, e-invoicing only where the server is set up for ZATCA. The count in the heading and in the figures follows, and so does the question about Fatoora.
+- Khayt in figures, under the tape: the free days, the stages, the sections, the devices, the VAT and "0 apps for your customers", each from the code's own value.
+- The three photographs are gone (the rail, the needle, the table). In their place: a rail of six thobes drawn by the app's own figure from designs of the hero, each with an order tag; a seam sewn across under the statement; and a ticket beside the sign-up form saying the free days and what comes after them.
+- The words that matter in seven headings are marked; a measure across the top of the page fills as it is read; the band before the approval is dark with a gold button.
+- Two more questions: what the sections are, and whether Khayt issues ZATCA's e-invoices (only where it does).
+- `pnpm landing:shots` takes the sections' screens too (`public/landing/sections`, 34 pictures). E-invoicing's are taken only where its page answers: on a server set up for it, with the section switched on in the demo shop.
+
+**Checks**
+- `pnpm lint`, `pnpm typecheck`: clean. Unit tests: 1106 pass. Database tests: 626 pass.
+- Browser flows for the landing page: 18 pass (9 on desktop, 9 on a 390 px phone), with a new one for the sections; the security and knowledge flows pass. The other flows were not run again: nothing they open changed.
+- Looked at in Arabic and English at 1360 px, 390 px and 320 px: no sideways scroll, no error in the page.
+
+**Not checked**
+- Safari, Firefox, a real phone and a screen reader.
+- What the built page now downloads (the figures under "Landing page" below are from before).
+- E-invoicing's two screens show a shop that has not connected a showroom yet: the demo shop has none.
+
 ## Landing page
 
 The owner's design (December 2026), as the page a visitor gets at Khayt's own address. Decisions 223 to 231.
@@ -561,7 +584,7 @@ The owner's design (December 2026), as the page a visitor gets at Khayt's own ad
 **Not checked yet**
 - A real phone, and the page with a screen reader.
 - How fast the page loads on a slow connection: only its weight was measured. A phone gets the same pictures as a computer.
-- Whether Khayt may use the design's three photographs commercially: the owner's to confirm (decision 226).
+- Whether Khayt may use the design's three photographs commercially: the owner's to confirm (decision 226). (No longer asked: the photographs were removed, decision 489.)
 - Search engines: the page has its title and description, but no sitemap or social preview picture yet.
 
 ## M9 Dashboard and hardening
