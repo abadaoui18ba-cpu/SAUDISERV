@@ -89,6 +89,7 @@ export default async function BillPage({ params, searchParams }: { params: Promi
               ...(credit ? [] : [{ key: 'due', term: t('columns.due'), value: relDay(to, b.dueOn, today, locale) }]),
               ...(b.vat ? [{ key: 'net', term: t('fields.net'), value: formatMoney(b.total - b.vat, locale) }, { key: 'vat', term: t('bill.vat'), value: formatMoney(b.vat, locale) }] : []),
               { key: 'total', term: t('fields.total'), value: formatMoney(b.total, locale) },
+              ...(b.bought ? [{ key: 'bought', term: t('bill.goods'), value: t(`fields.boughtKinds.${b.bought}`) }] : []),
               ...(credit
                 ? b.credits ? [{ key: 'credits', term: t('fields.credits'), value: <Link href={`/purchasing/invoices/${b.credits.id}`} prefetch={false} className={LINK}>{b.credits.number ? <bdi dir="ltr">{b.credits.number}</bdi> : t('bills.noNumber')}</Link> }] : []
                 : [{ key: 'paid', term: t('bill.paid'), value: formatMoney(paid, locale) }, { key: 'open', term: t('columns.leftToPay'), value: <b>{formatMoney(b.open, locale)}</b> }]),

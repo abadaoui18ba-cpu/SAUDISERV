@@ -2,7 +2,7 @@ import 'server-only';
 import { moneyAccount, type LedgerEntry } from '@/domain/ledger';
 import { riyadhDay, type Day } from '@/domain/calendar';
 import type { EventKind } from '@/domain/modules';
-import { sharesOf, type Bought } from '@/domain/modules/buy/share';
+import { isBoughtFor, sharesOf, type Bought } from '@/domain/modules/buy/share';
 import type { TenantDb } from '../../tenant';
 import { moduleRunning } from '../gate';
 import { dayOf, kindOf, loadAccounts, supplierNames } from './load';
@@ -13,6 +13,7 @@ import { openBills } from './suppliers';
 
 const LINE = { select: { kind: true, goodsId: true, price: true, count: true } } as const;
 const BOUGHT = {
+  bought: true,
   receipts: { select: { moves: { where: { kind: 'in', correctsId: null, correctedBy: null }, select: { count: true, line: LINE } } } }, order: { select: { lines: LINE } },
 } as const;
 interface OfLine {
@@ -21,17 +22,19 @@ interface OfLine {
   price: number | null;
 }
 interface OfBill {
+  bought: string | null;
   receipts: readonly { moves: readonly { count: number; line: OfLine }[] }[];
   order: { lines: readonly (OfLine & { count: number })[] } | null;
 }
 
-/** What an invoice was for: what its deliveries brought; before they come, what its order asks for; and with neither, all that was ever ordered from this supplier. A credit note is for what its invoice was. */
+/** What an invoice was for: what its deliveries brought; before they come, what its order asks for; with neither, what the shop said; and all that was ever ordered from this supplier when it didn't. A credit note is for what its invoice was. */
 async function boughtWith(tx: TenantDb, supplierId: string, bills: readonly (OfBill | null)[]): Promise<Bought[]> {
   const read = (lines: readonly (OfLine & { count: number })[]) => lines.map((l): Bought => ({ kind: kindOf(l), count: l.count, price: l.price }));
   for (const b of bills) {
     const came = b?.receipts.flatMap((r) => r.moves).map((m) => ({ ...m.line, count: m.count })) ?? [];
     if (came.length) return read(came);
     if (b?.order?.lines.length) return read(b.order.lines);
+    if (isBoughtFor(b?.bought)) return [{ kind: b.bought, count: 1, price: null }];
   }
   return read(await tx.buyLine.findMany({ where: { order: { supplierId, cancelledAt: null } }, ...LINE }));
 }

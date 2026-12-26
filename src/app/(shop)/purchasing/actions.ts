@@ -218,7 +218,7 @@ export async function saveBillAction(id: string | null, supplierId: string, _: F
     viewer,
     id,
     {
-      kind: form.raw('kind'), supplierId, number: form.raw('number'), day: form.raw('day'), dueOn: form.raw('dueOn'), total: form.raw('total'), vat: form.raw('vat'), note: form.raw('note'), receipts: keysOf(formData, 'receipt'), order: form.raw('order'), creditsId: form.raw('creditsId'),
+      kind: form.raw('kind'), supplierId, number: form.raw('number'), day: form.raw('day'), dueOn: form.raw('dueOn'), total: form.raw('total'), vat: form.raw('vat'), note: form.raw('note'), receipts: keysOf(formData, 'receipt'), order: form.raw('order'), creditsId: form.raw('creditsId'), bought: form.raw('bought'),
     },
     form.send(),
   );
@@ -233,6 +233,7 @@ export async function saveBillAction(id: string | null, supplierId: string, _: F
   if (p.vat) form.fail('vat', t(p.vat === 'vatTooMuch' ? 'vatTooMuch' : 'amount'));
   if (p.note) form.fail('note', t('long', { max: BILL_NOTE_MAX }));
   if (p.goods) form.fail('goods', t('goodsBilled'));
+  if (p.bought) form.fail('bought', t('bought'));
   const refused = form.refused();
   return result.other ? { ...refused, link: { href: `/purchasing/invoices/${result.other}`, label: t('seeOther') } } : refused;
 }

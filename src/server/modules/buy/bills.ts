@@ -2,6 +2,7 @@ import 'server-only';
 import { quarterOf, riyadhDay, type Day, type Quarter } from '@/domain/calendar';
 import { purchasesVat, dueOf, type BillKind, type Due, type PurchasesVat } from '@/domain/modules/buy/account';
 import { readBill, type BillData, type BillField, type BillInput, type BillProblem } from '@/domain/modules/buy/bill';
+import { isBoughtFor, type BoughtFor } from '@/domain/modules/buy/share';
 import { gapOf, shortageOf, valueOf, type LineUnit, type Shortage } from '@/domain/modules/buy/order';
 import { purchaseNumber, type PaymentMethod } from '@/domain/order';
 import { audit } from '../../audit';
@@ -11,9 +12,9 @@ import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
 import { emit } from '../events';
-import { assertModule } from '../gate';
+import { assertModule, moduleRunning } from '../gate';
 import { assertBuys } from './access';
-import { dateOf, loadAccount, loadAccounts, loadOrders, lockSupplier, supplierNames, type Bill, type Purchase } from './load';
+import { dateOf, kindOf, loadAccount, loadAccounts, loadOrders, lockSupplier, supplierNames, type Bill, type Purchase } from './load';
 import { takesVatOff } from './prices';
 
 /*
@@ -155,6 +156,8 @@ export interface BillPage {
   owed: number;
   /** The invoice a credit note lowers */
   credits: { id: string; number: string | null } | null;
+  /** What the shop said it was for, where nothing else does */
+  bought: BoughtFor | null;
   /** The deliveries it is for, and the order it was recorded ahead of */
   goods: { order: number; at: Date | null; lines: (Name & { unit: LineUnit; count: number; cm: number | null })[] }[];
   /** More than its goods come to by the order's prices, or less; and what was taken off them, which a credit note says */
@@ -172,7 +175,7 @@ export async function billPage(viewer: Viewer, id: string, now: Date = new Date(
   if (!isUuid(id)) return null;
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'buy', now);
-    const found = await tx.buyBill.findFirst({ where: { id, removedAt: null }, select: { supplierId: true, note: true, supplier: { select: { id: true, nameAr: true, nameEn: true, iban: true, vatNumber: true } } } });
+    const found = await tx.buyBill.findFirst({ where: { id, removedAt: null }, select: { supplierId: true, note: true, bought: true, supplier: { select: { id: true, nameAr: true, nameEn: true, iban: true, vatNumber: true } } } });
     if (!found) return null;
     const account = await loadAccount(tx, found.supplierId);
     const bill = account.bills.find((b) => b.id === id);
@@ -205,7 +208,7 @@ export async function billPage(viewer: Viewer, id: string, now: Date = new Date(
       id, kind: bill.kind, number: bill.number, supplier: { id: found.supplier.id, nameAr: found.supplier.nameAr, nameEn: found.supplier.nameEn, iban: found.supplier.iban, vat: found.supplier.vatNumber !== null },
       day: bill.day, dueOn: bill.dueOn, total: bill.total, vat: bill.vat, note: found.note, open, owed: account.owed,
       credits: bill.creditsId ? { id: bill.creditsId, number: account.bills.find((b) => b.id === bill.creditsId)?.number ?? null } : null,
-      goods,
+      bought: isBoughtFor(found.bought) ? found.bought : null, goods,
       gap: bill.kind === 'invoice' && values.length ? gapOf(bill.total - credited, value) : null, off: Math.max(0, value.off - credited),
       shortages: bill.kind === 'invoice'
         ? orders.flatMap((o) => o.lines.flatMap((l) => {
@@ -227,7 +230,7 @@ export async function billPage(viewer: Viewer, id: string, now: Date = new Date(
 
 export interface BillForm {
   /** The one that is changed; null for a new one */
-  bill: (BillData & { id: string; kind: BillKind; creditsId: string | null; receipts: string[]; order: number | null }) | null;
+  bill: (BillData & { id: string; kind: BillKind; creditsId: string | null; receipts: string[]; order: number | null; bought: BoughtFor | null }) | null;
   supplier: Name & { id: string; vat: boolean; creditDays: number };
   /** Deliveries it can be for: those without an invoice, and its own */
   deliveries: Unbilled[];
@@ -235,7 +238,18 @@ export interface BillForm {
   orders: number[];
   /** The invoices a credit note can name */
   invoices: { id: string; number: string | null; day: Day; total: number }[];
+  /** The shop sells products beside what it cuts, so one without a delivery or an order says what it was for: as this supplier's last one did, if any. Null when it isn't asked */
+  asks: { bought: BoughtFor | null } | null;
   today: Day;
+}
+
+/** What this supplier's papers were for the last time somebody said it, or what was ordered from it when that was one of the two. */
+async function usually(tx: TenantDb, supplierId: string): Promise<BoughtFor | null> {
+  const last = await tx.buyBill.findFirst({ where: { supplierId, removedAt: null, bought: { not: null } }, orderBy: { createdAt: 'desc' }, select: { bought: true } });
+  if (isBoughtFor(last?.bought)) return last.bought;
+  const lines = await tx.buyLine.findMany({ where: { order: { supplierId, cancelledAt: null } }, select: { kind: true, goodsId: true } });
+  const kinds = new Set(lines.map((l) => (kindOf(l) === 'goods' ? 'goods' : 'cloth')));
+  return kinds.size === 1 ? ([...kinds][0] ?? null) : null;
 }
 
 /** The form of a new invoice of a supplier, or of one that is changed. */
@@ -262,13 +276,13 @@ export async function billForm(viewer: Viewer, of: { supplierId: string } | { bi
     return {
       bill: bill && {
         id: bill.id, kind: bill.kind as BillKind, number: bill.number, day: isoDay(bill.day), dueOn: isoDay(bill.dueOn), total: bill.total, vat: bill.vat, note: bill.note, creditsId: bill.creditsId,
-        receipts: bill.receipts.map((r) => r.id), order: bill.receipts.length ? null : (bill.order?.number ?? null),
+        receipts: bill.receipts.map((r) => r.id), order: bill.receipts.length ? null : (bill.order?.number ?? null), bought: isBoughtFor(bill.bought) ? bill.bought : null,
       },
       supplier: { id: supplier.id, nameAr: supplier.nameAr, nameEn: supplier.nameEn, vat: supplier.vatNumber !== null, creditDays: supplier.creditDays },
       deliveries: [...own, ...waiting].sort((a, b) => a.at.getTime() - b.at.getTime()),
       orders: ahead.map((o) => o.number),
       invoices: account.bills.filter((b) => b.kind === 'invoice').reverse().map((b) => ({ id: b.id, number: b.number, day: b.day, total: b.total })),
-      today: riyadhDay(now),
+      asks: (await moduleRunning(tx, 'retail', now)) ? { bought: await usually(tx, supplier.id) } : null, today: riyadhDay(now),
     };
   });
 }
@@ -277,6 +291,8 @@ export type BillProblems = Partial<Record<BillField, BillProblem | 'taken'>> & {
   /** One of the deliveries has its invoice already, or isn't this supplier's; and so for the order and the invoice a credit note names */
   goods?: 'changed';
   credits?: 'changed' | 'tooMuch';
+  /** Nothing says what it was for */
+  bought?: 'required';
 };
 type SavedBill = { ok: true; id: string };
 export type SaveBillResult = SavedBill | { ok: false; reason: 'notFound' } | { ok: false; reason: 'invalid'; problems: BillProblems; other: string | null } | SavedBefore<SavedBill>;
@@ -288,6 +304,8 @@ export interface SaveBillInput extends BillInput {
   /** The order's number, for an invoice that came before its goods */
   order: string;
   creditsId: string;
+  /** What it was for, where nothing else says it: "cloth" or "goods" */
+  bought?: string;
 }
 
 /** What an invoice is written with, once everything in it was checked. */
@@ -297,6 +315,8 @@ export interface CheckedBill extends BillData {
   creditsId: string | null;
   orderId: string | null;
   receipts: readonly string[];
+  /** Said by the shop, for one without a delivery or an order */
+  bought?: BoughtFor | null;
 }
 
 /** Whether another one of this supplier has this number. */
@@ -327,7 +347,7 @@ export async function saveBill(viewer: Viewer, id: string | null, input: SaveBil
   const today = riyadhDay(now);
   return saveOnce(viewer.tenantId, send, `buy.bill:${id ?? 'new'}`, async (tx): Promise<SavedBill | Extract<SaveBillResult, { ok: false; reason: 'notFound' | 'invalid' }>> => {
     await assertModule(tx, 'buy', now);
-    const before = id === null ? null : await tx.buyBill.findFirst({ where: { id, removedAt: null }, select: { supplierId: true, kind: true } });
+    const before = id === null ? null : await tx.buyBill.findFirst({ where: { id, removedAt: null }, select: { supplierId: true, kind: true, bought: true } });
     if (id !== null && !before) return { ok: false, reason: 'notFound' };
     // Whose it is, and what it is, never change: such a mistake is taken out and recorded again.
     const supplierId = before?.supplierId ?? input.supplierId;
@@ -358,8 +378,15 @@ export async function saveBill(viewer: Viewer, id: string | null, input: SaveBil
       else if (data.total + others > lowers.total) problems.credits = 'tooMuch';
       creditsId = lowers?.id ?? null;
     }
+    // A shop that sells products too says which of the two it bought: cloth costs otherwise than what waits on a shelf.
+    let bought = isBoughtFor(before?.bought) ? before.bought : null;
+    if (receipts.length || orderId || creditsId || kind === 'opening') bought = null;
+    else if (await moduleRunning(tx, 'retail', now)) {
+      bought = isBoughtFor(input.bought) ? input.bought : null;
+      if (!bought && !problems.goods && !problems.credits) problems.bought = 'required';
+    }
     if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems, other };
-    return { ok: true, id: await writeBill(tx, viewer, id, { ...data, supplierId, kind, creditsId, orderId, receipts }, now) };
+    return { ok: true, id: await writeBill(tx, viewer, id, { ...data, supplierId, kind, creditsId, orderId, receipts, bought }, now) };
   });
 }
 

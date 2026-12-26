@@ -7,6 +7,7 @@ import { FieldError } from '@/components/forms/CellField';
 import { RadioCards, SelectField, SubmitButton, TextArea, TextField } from '@/components/forms/fields';
 import { parseRiyals } from '@/domain/amounts';
 import { BILL_NOTE_MAX, BILL_NUMBER_MAX } from '@/domain/modules/buy/account';
+import { BOUGHT } from '@/domain/modules/buy/share';
 import { priceInput } from '@/domain/catalog';
 import { purchaseNumber, vatIncluded } from '@/domain/order';
 import { formatDate, formatDay, formatMoney } from '@/i18n/format';
@@ -23,13 +24,15 @@ export function BillFields({ form, kind: first, receipt, creditsId, order }: { f
   const [kind, setKind] = useState(sent?.kind ?? first);
   const [ticked, setTicked] = useState<readonly string[]>(() => form.deliveries.map((d) => d.receiptId).filter((id) => (sent ? sent[`receipt:${id}`] === 'on' : bill ? bill.receipts.includes(id) : id === receipt)));
   const [total, setTotal] = useState(sent?.total ?? (bill ? priceInput(bill.total) : ''));
+  // The order or the invoice it names: with one, what it was for is known.
+  const [names, setNames] = useState(sent ? sent.order || sent.creditsId || '' : String(bill?.order ?? bill?.creditsId ?? order ?? creditsId ?? ''));
   const chosen = form.deliveries.filter((d) => ticked.includes(d.receiptId));
   const known = chosen.length > 0 && chosen.every((d) => d.value !== null);
   const halalas = parseRiyals(total);
   const invoice = kind === 'invoice';
   const goodsError = state.errors?.goods;
   return (
-    <div className="flex flex-col gap-4" onChange={(e) => { const input = e.target as HTMLInputElement; if (input.name === 'kind') setKind(input.value); if (input.name === 'total') setTotal(input.value); }}>
+    <div className="flex flex-col gap-4" onChange={(e) => { const input = e.target as HTMLInputElement; if (input.name === 'kind') { setKind(input.value); setNames(''); } if (input.name === 'total') setTotal(input.value); if (input.name === 'order' || input.name === 'creditsId') setNames(input.value); }}>
       {bill || kind === 'opening' ? (
         <input type="hidden" name="kind" value={kind} />
       ) : (
@@ -71,6 +74,15 @@ export function BillFields({ form, kind: first, receipt, creditsId, order }: { f
           defaultValue={bill?.creditsId ?? creditsId ?? ''}
           className="max-w-[420px]"
           options={[{ value: '', label: t('creditsNone') }, ...form.invoices.map((b) => ({ value: b.id, label: [b.number ?? '—', formatDay(b.day, locale), formatMoney(b.total, locale)].join(' · ') }))]}
+        />
+      ) : null}
+      {form.asks && kind !== 'opening' && !chosen.length && !names ? (
+        <RadioCards
+          key={kind}
+          name="bought"
+          legend={t(kind === 'credit' ? 'boughtBack' : 'bought')}
+          defaultValue={bill?.bought ?? form.asks.bought ?? undefined}
+          options={BOUGHT.map((b) => ({ value: b, label: t(`boughtKinds.${b}`), hint: b === 'goods' && kind !== 'credit' ? t('boughtGoodsHint') : undefined }))}
         />
       ) : null}
       <div className="grid items-start gap-4 wide:grid-cols-3">

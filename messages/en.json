@@ -6084,6 +6084,8 @@
       "drawerBack": "It goes into the drawer now, and the count at the end of the day expects it.",
       "billKind": "What is this paper?",
       "billFor": "For which delivery?",
+      "bought": "What did you buy with it?",
+      "boughtBack": "What is this credit note for?",
       "delivery": "{order} · {date}",
       "numberIs": "number {number}",
       "noPrices": "no prices",
@@ -6155,7 +6157,12 @@
         "less": "They stay {place, select, shelf {on the shelf} other {in the stock}}, and the supplier sends a credit note for the difference."
       },
       "creditTotalVat": "Its total (VAT included)",
-      "creditTotal": "Its total"
+      "creditTotal": "Its total",
+      "boughtKinds": {
+        "cloth": "Cloth and tailoring supplies",
+        "goods": "Products to sell"
+      },
+      "boughtGoodsHint": "They count as a cost when they are sold."
     },
     "errors": {
       "gone": "This is no longer there. Open the page again.",
@@ -6192,6 +6199,7 @@
       "cameCount": "Type how many came, or 0.",
       "length": "Type the length, such as 22.5.",
       "goodsBilled": "An invoice was recorded for one of these deliveries since you opened the page. Choose again.",
+      "bought": "Choose what you bought with it.",
       "billed": "The invoice of this delivery is recorded. Remove the invoice first.",
       "touched": "Something was cut from these rolls or went back, so their delivery can’t be taken back.",
       "rolls": "Choose at least one roll.",

@@ -19,6 +19,7 @@ import { ordersView } from '@/server/modules/books/orders';
 import { closeMonth, filesView, reopenMonth } from '@/server/modules/books/files';
 import { expenseForm, recordExpense } from '@/server/modules/books/expenses';
 import { monthView } from '@/server/modules/books/month';
+import { billForm, billPage, saveBill, type SaveBillInput } from '@/server/modules/buy/bills';
 import { receiveGoods, returnGoods, undoGoods } from '@/server/modules/buy/goods';
 import { needList } from '@/server/modules/buy/need';
 import { markSent, orderPage, saveOrder, setPrices } from '@/server/modules/buy/orders';
@@ -111,6 +112,7 @@ const linesOf = async (shop: Shop, number: number) => {
   if (!b) throw new Error('no such sale');
   return b.lines;
 };
+const supplierInput = (nameAr: string) => ({ nameAr, nameEn: '', person: '', mobile: '', place: '', sells: '', vatNumber: '310000000000003', iban: '', creditDays: '30', language: 'ar', notes: '', active: true, opening: '' });
 /** The number of the order that createShop() leaves. */
 const thobes = async (shop: Shop) => (await withTenant(shop.tenantId, (tx) => tx.order.findUniqueOrThrow({ where: { id: shop.orderId }, select: { number: true } }))).number;
 /** Somebody the shop knows, with their own place in its list of people. */
@@ -694,7 +696,7 @@ describe('with purchasing', () => {
   let first: number;
   beforeAll(async () => {
     shop = await newShop('R10', { modules: ['buy'] });
-    const saved = await saveSupplier(shop.owner, null, { nameAr: 'مؤسسة الشمغ', nameEn: '', person: '', mobile: '', place: '', sells: '', vatNumber: '310000000000003', iban: '', creditDays: '30', language: 'ar', notes: '', active: true, opening: '' });
+    const saved = await saveSupplier(shop.owner, null, supplierInput('مؤسسة الشمغ'));
     if (!saved.ok) throw new Error(JSON.stringify(saved));
     supplier = saved.id;
   });
@@ -792,6 +794,39 @@ describe('with the accounts', () => {
     const after = await monthView(shop.owner, null);
     expect(after.figures.profit).toBe(before.figures.profit);
     expect(await stands('stock')).toBe(100_000);
+  });
+
+  it('a supplier’s invoice that no order says anything of says what it was for: products cost nothing until they are sold', async () => {
+    const shop = await newShop('R17', { modules: ['buy', 'books'] });
+    const made = await saveSupplier(shop.owner, null, supplierInput('بيت الشماغ'));
+    if (!made.ok) throw new Error(JSON.stringify(made));
+    const bill = (over: Partial<SaveBillInput> = {}): SaveBillInput => ({ kind: 'invoice', supplierId: made.id, number: 'SH-1', day: TODAY, dueOn: '', total: '1,150', vat: '', note: '', receipts: [], order: '', creditsId: '', bought: '', ...over });
+    const costs = async () => { const { figures } = await monthView(shop.owner, null); return [figures.cloth, figures.goods]; }, asks = async () => (await billForm(shop.owner, { supplierId: made.id }))?.asks;
+    const before = await costs();
+    expect(await asks()).toEqual({ bought: null });
+    expect(await saveBill(shop.owner, null, bill())).toEqual({ ok: false, reason: 'invalid', problems: { bought: 'required' }, other: null });
+    expect(await saveBill(shop.owner, null, bill({ bought: 'thread' }))).toMatchObject({ ok: false, problems: { bought: 'required' } });
+    const goods = await saveBill(shop.owner, null, bill({ bought: 'goods' }));
+    if (!goods.ok) throw new Error(JSON.stringify(goods));
+    expect(await costs()).toEqual(before);
+    // The next one is taken to be for the same, until somebody says otherwise.
+    expect(await asks()).toEqual({ bought: 'goods' });
+    expect((await billPage(shop.owner, goods.id))?.bought).toBe('goods');
+    // A credit note for it needs no answer: it takes back what its invoice was for.
+    expect(await saveBill(shop.owner, null, bill({ kind: 'credit', number: 'CN-1', total: '230', creditsId: goods.id }))).toMatchObject({ ok: true });
+    expect(await costs()).toEqual(before);
+    // One for cloth is a cost at once in a shop that keeps no stock of it. It was thread and buttons after all, then products: put right, so are the accounts.
+    const cloth = await saveBill(shop.owner, null, bill({ number: 'SH-2', bought: 'cloth' }));
+    if (!cloth.ok) throw new Error(JSON.stringify(cloth));
+    expect(await costs()).toEqual([(before[0] ?? 0) + 100_000, before[1]]);
+    expect(await saveBill(shop.owner, cloth.id, bill({ number: 'SH-2', bought: 'goods' }))).toMatchObject({ ok: true });
+    expect(await costs()).toEqual(before);
+    // With the products off nobody is asked, and what was said is kept.
+    expect(await switchModule(shop.owner, 'retail', false)).toEqual({ ok: true });
+    expect(await asks()).toBeNull();
+    expect(await saveBill(shop.owner, cloth.id, bill({ number: 'SH-2B' }))).toMatchObject({ ok: true });
+    expect((await billPage(shop.owner, cloth.id))?.bought).toBe('goods');
+    expect(await saveBill(shop.owner, null, bill({ number: 'SH-3' }))).toMatchObject({ ok: true });
   });
 
   it('a month that is closed has it written, by showroom; what is told of it later is written after it', async () => {

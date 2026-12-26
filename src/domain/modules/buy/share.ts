@@ -13,6 +13,14 @@ export interface Bought {
 }
 
 const PARTS = ['cloth', 'goods', 'rest'] as const;
+/** What an invoice may be said to be for, when no delivery and no order says it (decision 504). */
+export const BOUGHT = ['cloth', 'goods'] as const;
+export type BoughtFor = (typeof BOUGHT)[number];
+
+export function isBoughtFor(value: unknown): value is BoughtFor {
+  return typeof value === 'string' && (BOUGHT as readonly string[]).includes(value);
+}
+
 /** From nothing to all of the invoice, for each. */
 export type Shares = Record<(typeof PARTS)[number], number>;
 
