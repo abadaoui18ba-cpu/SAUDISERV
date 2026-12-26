@@ -43,7 +43,7 @@ export function BranchChoice({ of, page, keep = {}, value, options, alone = fals
     start(() => router.replace(`${page}?${query}`, { scroll: false }));
   };
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <>
       <label className="flex max-w-full min-w-0 items-center gap-2 text-[12.5px] font-semibold text-muted">
         <span className="flex-none">{t('branch')}</span>
         <select
@@ -62,15 +62,18 @@ export function BranchChoice({ of, page, keep = {}, value, options, alone = fals
           {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
       </label>
+      {/* On a line of its own under the page's title, which stays where it is. */}
       {asks ? (
-        <Note className="max-w-[420px]">
-          <span role="alert">{t('branchTyped', { branch: name(value) })}</span>
-          <span className="mt-1.5 flex flex-wrap gap-2">
-            <Button size="sm" onClick={() => setAsks(null)}>{t('branchStay')}</Button>
-            <Button size="sm" variant="quiet" onClick={() => go(asks)}>{t('branchGo', { branch: name(asks) })}</Button>
+        <Note className="basis-full wide:items-center">
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span role="alert">{t('branchTyped', { branch: name(value) })}</span>
+            <span className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => setAsks(null)}>{t('branchStay')}</Button>
+              <Button size="sm" variant="quiet" onClick={() => go(asks)}>{t('branchGo', { branch: name(asks) })}</Button>
+            </span>
           </span>
         </Note>
       ) : null}
-    </div>
+    </>
   );
 }
