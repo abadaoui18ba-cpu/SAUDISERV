@@ -72,6 +72,9 @@ async function main() {
     const exists = await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1', [appRole]);
     const attrs = `LOGIN PASSWORD ${client.escapeLiteral(appPassword)} NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`;
     await client.query(exists.rowCount ? `ALTER ROLE ${role} WITH ${attrs}` : `CREATE ROLE ${role} WITH ${attrs}`);
+    // Compiling a question before asking it takes PostgreSQL longer than any of the app's own takes to answer: half a
+    // second each time, once a shop has years of sales.
+    await client.query(`ALTER ROLE ${role} SET jit = off`);
 
     await client.query(`GRANT CONNECT ON DATABASE ${ident(database)} TO ${role}`);
     // Nobody but the owner makes tables, functions or types: PostgreSQL 15 and later already

@@ -10,7 +10,7 @@ import { withTenant, type TenantDb } from '../../tenant';
 import type { GoodsCost } from '../registry';
 import { assertModule } from '../gate';
 import { assertManagesProducts } from './access';
-import { WORTH } from './costs';
+import { COSTS, WORTH } from './costs';
 
 /*
  * What the products earned (decisions 497 and 499): what they sold for, before VAT, less what they cost the shop on the day they
@@ -20,9 +20,12 @@ import { WORTH } from './costs';
 /** Months the page goes back to. */
 export const MONTHS_BACK = 24;
 
-/** A movement with its size, its item, the line of the sale and what was sold on it. */
-const SOLD = Prisma.sql`retail_moves m
-  JOIN retail_sizes s ON s.tenant_id = m.tenant_id AND s.id = m.size_id JOIN retail_items i ON i.tenant_id = s.tenant_id AND i.id = s.item_id
+/** A movement with its size, its item and what that cost. */
+const MOVED = Prisma.sql`retail_moves m
+  JOIN retail_sizes s ON s.tenant_id = m.tenant_id AND s.id = m.size_id JOIN retail_items i ON i.tenant_id = s.tenant_id AND i.id = s.item_id ${COSTS}`;
+
+/** With the line of the sale too, and what was sold on it. */
+const SOLD = Prisma.sql`${MOVED}
   JOIN order_items l ON l.tenant_id = m.tenant_id AND l.id = m.item_id JOIN orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id
   JOIN retail_moves f ON f.tenant_id = m.tenant_id AND f.item_id = m.item_id AND f.kind = 'sold'`;
 
@@ -83,8 +86,7 @@ export async function earnedView(viewer: Viewer, asked: { month: string | null; 
         SUM(ROUND(${net} * m.quantity / f.quantity))::float8 AS sales, SUM(-${WORTH})::float8 AS cost, BOOL_OR(${WORTH} IS NULL) AS unknown
       FROM ${SOLD} WHERE m.kind IN ('sold', 'back') AND ${during} ${branchId ? Prisma.sql`AND o.branch_id = ${branchId}::uuid` : Prisma.empty} GROUP BY i.tenant_id, i.id`;
     const [lost] = await tx.$queryRaw<{ worth: number }[]>`
-      SELECT COALESCE(SUM(-${WORTH}), 0)::float8 AS worth FROM retail_moves m JOIN retail_sizes s ON s.tenant_id = m.tenant_id AND s.id = m.size_id JOIN retail_items i ON i.tenant_id = s.tenant_id AND i.id = s.item_id
-      WHERE ${LOST} AND ${during} ${branchId ? Prisma.sql`AND m.branch_id = ${branchId}::uuid` : Prisma.empty}`;
+      SELECT COALESCE(SUM(-${WORTH}), 0)::float8 AS worth FROM ${MOVED} WHERE ${LOST} AND ${during} ${branchId ? Prisma.sql`AND m.branch_id = ${branchId}::uuid` : Prisma.empty}`;
     const all = rows.filter((r) => r.sold || r.sales).map((r): EarnedRow => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en, unit: isGoodsUnit(r.unit) ? r.unit : 'piece', sold: r.sold, sales: r.sales, cost: r.unknown ? null : (r.cost ?? 0) }));
     const known = all.filter((r) => r.cost !== null), sales = all.reduce((s, r) => s + r.sales, 0), cost = known.reduce((s, r) => s + (r.cost ?? 0), 0);
     const earned = (r: EarnedRow) => (r.cost === null ? -Infinity : r.sales - r.cost);
@@ -95,15 +97,19 @@ export async function earnedView(viewer: Viewer, asked: { month: string | null; 
   });
 }
 
-/** For the accounts: what the products sold in each month cost, and what was lost of them, in each showroom or branch. */
+/**
+ * For the accounts: what the products sold in each month cost, and what was lost of them, in each showroom or branch. It reads
+ * every movement there is: each one's worth is worked out once (the OFFSET keeps it so), and only what came back asks for its sale.
+ */
 export async function goodsByMonth(tx: TenantDb): Promise<Map<Month, GoodsCost[]>> {
-  const rows = await tx.$queryRaw<{ month: string; branch_id: string; cost: number; lost: number; unpriced: number }[]>`
-    SELECT month, branch_id, SUM(cost)::float8 AS cost, SUM(lost)::float8 AS lost, COUNT(DISTINCT unpriced)::int AS unpriced FROM (
-      SELECT to_char(m.at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM') AS month, o.branch_id, COALESCE(-${WORTH}, 0) AS cost, 0 AS lost, CASE WHEN ${WORTH} IS NULL THEN i.id END AS unpriced FROM ${SOLD} WHERE m.kind IN ('sold', 'back')
-      UNION ALL
-      SELECT to_char(m.at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM'), m.branch_id, 0, COALESCE(-${WORTH}, 0), NULL
-      FROM retail_moves m JOIN retail_sizes s ON s.tenant_id = m.tenant_id AND s.id = m.size_id JOIN retail_items i ON i.tenant_id = s.tenant_id AND i.id = s.item_id WHERE ${LOST}
-    ) moved GROUP BY 1, 2`;
+  const rows = await tx.$queryRaw<{ month: string; branch_id: string; cost: number; lost: number; unpriced: string[] }[]>`
+    SELECT month, branch_id, COALESCE(SUM(cost), 0)::float8 AS cost, COALESCE(SUM(lost), 0)::float8 AS lost, COALESCE(ARRAY_AGG(item_id) FILTER (WHERE sold <> 0 AND unknown), '{}') AS unpriced FROM (
+      SELECT month, branch_id, item_id, SUM(-worth) FILTER (WHERE sale) AS cost, SUM(-worth) FILTER (WHERE NOT sale) AS lost, SUM(quantity) FILTER (WHERE sale) AS sold, BOOL_OR(worth IS NULL) AS unknown FROM (
+        SELECT to_char(m.at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM') AS month, i.id AS item_id, m.quantity, m.kind IN ('sold', 'back') AS sale, ${WORTH} AS worth,
+          CASE m.kind WHEN 'back' THEN (SELECT f.branch_id FROM retail_moves f WHERE f.tenant_id = m.tenant_id AND f.item_id = m.item_id AND f.kind = 'sold') ELSE m.branch_id END AS branch_id
+        FROM ${MOVED} WHERE m.kind IN ('sold', 'back') OR ${LOST} OFFSET 0
+      ) moved GROUP BY 1, 2, 3
+    ) items GROUP BY 1, 2`;
   const months = new Map<Month, GoodsCost[]>();
   for (const r of rows) months.set(r.month, [...(months.get(r.month) ?? []), { branchId: r.branch_id, cost: r.cost, lost: r.lost, unpriced: r.unpriced }]);
   return months;

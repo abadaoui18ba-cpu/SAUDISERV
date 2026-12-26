@@ -35,7 +35,7 @@ export async function owedOrders(tx: TenantDb, today: Day): Promise<OwedOrder[]>
   const rows = await tx.$queryRaw<{ id: string; number: number; customer_id: string; name: string; walk_in: boolean; company: boolean; mobile: string | null; language: 'ar' | 'en'; delivered_at: Date; total: number; paid: number }[]>`
     SELECT o.id, o.number, o.customer_id, c.name, c.walk_in, c.is_company AS company, c.mobile, c.language::text AS language, o.delivered_at, o.total, COALESCE(p.paid, 0)::float8 AS paid
     FROM orders o JOIN customers c ON c.tenant_id = o.tenant_id AND c.id = o.customer_id
-    LEFT JOIN LATERAL (SELECT SUM(amount) AS paid FROM payments WHERE tenant_id = o.tenant_id AND order_id = o.id) p ON true
+    LEFT JOIN (SELECT order_id, SUM(amount) AS paid FROM payments GROUP BY order_id) p ON p.order_id = o.id
     WHERE o.delivered_at IS NOT NULL AND o.cancelled_at IS NULL AND o.total > COALESCE(p.paid, 0) ORDER BY o.delivered_at`;
   return rows.map((r) => {
     const deliveredOn = riyadhDay(r.delivered_at);

@@ -177,8 +177,8 @@ export interface GoodsCost {
   cost: number;
   /** Those that a count didn't find, less what it did, and those written off */
   lost: number;
-  /** Items sold whose cost nobody knows yet: it isn't in it */
-  unpriced: number;
+  /** The items sold whose cost nobody knows yet: it isn't in it */
+  unpriced: string[];
 }
 
 /** A roll, as it is now. */

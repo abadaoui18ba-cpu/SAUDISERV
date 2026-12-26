@@ -23,6 +23,7 @@ import { canOpen } from '@/domain/roles';
 import { vatStatus, type VatStatus } from '@/domain/shop';
 import { audit } from './audit';
 import { nextNumber } from './counters';
+import { isUuid } from './ids';
 import { lockOrder } from './locks';
 import { emit } from './modules/events';
 import { builtPort } from './modules/gate';
@@ -629,18 +630,17 @@ export interface InvoiceMonth {
   month: Month;
   /** The months that have documents, newest first, and the current month */
   months: Month[];
+  /** A page of them; `older`: the last one on it, when there are more to read from there */
   rows: InvoiceListRow[];
+  older: string | null;
   invoiced: AmountsSum & { count: number };
   credited: AmountsSum & { count: number };
   /** What the shop said about VAT (decision 350) */
   vat: VatStatus;
 }
 
-const sumOf = (rows: readonly AmountsSum[]): AmountsSum => ({
-  net: rows.reduce((s, r) => s + r.net, 0),
-  vat: rows.reduce((s, r) => s + r.vat, 0),
-  total: rows.reduce((s, r) => s + r.total, 0),
-});
+/** Documents on one page of a month: a shop that sells at its counter has hundreds. */
+export const INVOICES_PAGE = 100;
 
 /** Whether Finance shows invoices: a shop that isn't registered for VAT, and never issued one, has none to show (decision 350). */
 export async function hasInvoices(viewer: Viewer): Promise<boolean> {
@@ -651,16 +651,19 @@ export async function hasInvoices(viewer: Viewer): Promise<boolean> {
   });
 }
 
-/** The month's invoices and credit notes, newest first, with their sums (Finance, owner only). */
-export async function invoiceMonth(viewer: Viewer, asked: string | null, now = new Date()): Promise<InvoiceMonth> {
+/** The month's invoices and credit notes, newest first, with their sums (Finance, owner only). `before`: the document to read older ones from. */
+export async function invoiceMonth(viewer: Viewer, asked: string | null, before: string | null = null, now = new Date()): Promise<InvoiceMonth> {
   assertFinance(viewer);
   const current = monthOf(riyadhDay(now));
   const month = asked && isMonth(asked) ? asked : current;
   const { from, to } = monthSpan(month);
   return withTenant(viewer.tenantId, async (tx) => {
-    const rows = await tx.invoice.findMany({
-      where: { issuedAt: { gte: from, lt: to } },
+    const during = { issuedAt: { gte: from, lt: to } };
+    const last = isUuid(before) ? await tx.invoice.findFirst({ where: { id: before, ...during }, select: { id: true, issuedAt: true } }) : null;
+    const page = await tx.invoice.findMany({
+      where: { ...during, ...(last ? { OR: [{ issuedAt: { lt: last.issuedAt } }, { issuedAt: last.issuedAt, id: { lt: last.id } }] } : {}) },
       orderBy: [{ issuedAt: 'desc' }, { id: 'desc' }],
+      take: INVOICES_PAGE + 1,
       select: {
         id: true,
         type: true,
@@ -676,6 +679,12 @@ export async function invoiceMonth(viewer: Viewer, asked: string | null, now = n
         order: { select: { id: true, number: true, customer: { select: { name: true, deletedAt: true, walkIn: true } } } },
       },
     });
+    const rows = page.slice(0, INVOICES_PAGE);
+    const sums = await tx.invoice.groupBy({ by: ['type'], where: during, _sum: { net: true, vat: true, total: true }, _count: { _all: true } });
+    const sumOf = (type: InvoiceType) => {
+      const s = sums.find((x) => x.type === type);
+      return { net: s?._sum.net ?? 0, vat: s?._sum.vat ?? 0, total: s?._sum.total ?? 0, count: s?._count._all ?? 0 };
+    };
     const first = await tx.invoice.findFirst({ orderBy: { issuedAt: 'asc' }, select: { issuedAt: true } });
     const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: SHOP_VAT });
     const orderIds = [...new Set(rows.filter((r) => r.type === 'invoice').map((r) => r.order.id))];
@@ -710,14 +719,13 @@ export async function invoiceMonth(viewer: Viewer, asked: string | null, now = n
         credits: r.invoice ? invoiceNumber('invoice', r.invoice.number) : null,
       };
     });
-    const invoices = list.filter((r) => r.type === 'invoice');
-    const notes = list.filter((r) => r.type === 'credit_note');
     return {
       month,
       months,
       rows: list,
-      invoiced: { ...sumOf(invoices), count: invoices.length },
-      credited: { ...sumOf(notes), count: notes.length },
+      older: page.length > INVOICES_PAGE ? (rows.at(-1)?.id ?? null) : null,
+      invoiced: sumOf('invoice'),
+      credited: sumOf('credit_note'),
       vat: vatStatus(shop),
     };
   });

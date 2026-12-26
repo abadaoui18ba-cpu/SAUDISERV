@@ -10,14 +10,14 @@ import { addDays, riyadhDay } from '@/domain/calendar';
 import { drawerDay } from '@/domain/payment';
 import type { Role } from '@/domain/roles';
 import { saveDirectGarment } from '@/server/catalog';
-import { cashDrawer, closeDay, drawersToPayFrom, payFromDrawer, putBackInDrawer } from '@/server/drawer';
+import { cashDrawer, closeDay, drawersToPayFrom, payFromDrawer, PAYMENTS_SHOWN, putBackInDrawer } from '@/server/drawer';
 import { bookFitting, cancelOrder, createOrder, fittingsWeek, getOrder, openBalances, type NewOrderInput } from '@/server/orders';
 import { correctPayment, handOver, recordPayment, type HandOverInput } from '@/server/payments';
 import { linkToken } from '@/server/link-tokens';
 import { openReceipt } from '@/server/receipts';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
-import { createShop, dropShops, type TestShop } from './helpers';
+import { asOwner, createShop, dropShops, type TestShop } from './helpers';
 
 let shop: TestShop;
 let other: TestShop;
@@ -460,6 +460,18 @@ describe('the daily cash close', () => {
     const next = await cashDrawer(owner, room);
     expect(next).toMatchObject({ closedToday: true, openingFloat: 50_000, cash: 1_000, expected: 51_000 });
     expect(next.payments.map((p) => p.amount)).toEqual([1_000]);
+  });
+
+  it('counts every payment of a drawer that is never closed, and lists the latest of them', async () => {
+    const branch = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'معرض لا يُقفل', kind: 'showroom' } }))).id, extra = PAYMENTS_SHOWN + 5;
+    const o = await abayaOrder(branch, { amount: 100, method: 'cash' });
+    await asOwner((c) => c.query(`INSERT INTO payments SELECT (jsonb_populate_record(p, jsonb_build_object('id', gen_random_uuid(), 'at', p.at + n * interval '1 minute'))).* FROM payments p, generate_series(1, $2) n WHERE p.order_id = $1`, [o.id, extra]));
+    const drawer = await cashDrawer(owner, branch), times = drawer.payments.map((p) => p.at.getTime());
+    expect([drawer.taken, drawer.payments.length, drawer.cash]).toEqual([extra + 1, PAYMENTS_SHOWN, 100 * (extra + 1)]);
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(times.at(-1)! - times[0]!).toBe((PAYMENTS_SHOWN - 1) * 60_000);
+    expect(await closeDay(owner, branch, { opening: 0, counted: drawer.cash, kept: 0, reason: null, cash: drawer.cash })).toEqual({ ok: true, difference: 0 });
+    expect(await cashDrawer(owner, branch)).toMatchObject({ taken: 0, payments: [], cash: 0 });
   });
 
   it('a close without a difference needs no reason, and a later close takes its float from the last one', async () => {

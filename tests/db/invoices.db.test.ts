@@ -7,21 +7,21 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addDays, riyadhDay } from '@/domain/calendar';
+import { addDays, monthAfter, riyadhDay } from '@/domain/calendar';
 import { qrTimestamp, readZatcaQr, sar } from '@/domain/invoice';
 import { vatIncluded } from '@/domain/order';
 import type { Role } from '@/domain/roles';
 import { saveDirectGarment } from '@/server/catalog';
 import { customerDeletion, deleteCustomer, getCustomer, searchCustomers } from '@/server/customers';
 import { db } from '@/server/db';
-import { invoiceDocument, invoiceMonth, monthDocuments } from '@/server/invoices';
+import { invoiceDocument, invoiceMonth, INVOICES_PAGE, monthDocuments } from '@/server/invoices';
 import { cancelOrder, createOrder, getOrder, issueOrderInvoice, type NewOrderInput } from '@/server/orders';
 import { handOver, recordPayment, type HandOverInput } from '@/server/payments';
 import { sendOrderLink } from '@/server/messages';
 import { linkDocument, openReceipt, stopReceipt } from '@/server/receipts';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/viewer';
-import { createShop, dropShops, sendQueued, type TestShop } from './helpers';
+import { asOwner, createShop, dropShops, sendQueued, type TestShop } from './helpers';
 
 let shop: TestShop;
 let other: TestShop;
@@ -353,6 +353,25 @@ describe('the month’s invoices in Finance', () => {
     expect((await invoiceMonth(owner, '2020-01')).rows).toEqual([]);
     expect((await invoiceMonth(owner, 'not-a-month')).month).toBe(month.month);
     expect((await monthDocuments(owner, month.month)).map((d) => d.number)).toEqual(month.rows.map((r) => r.number).reverse());
+  });
+
+  it('come a page at a time in a busy month, whose sums and whose archive have them all', async () => {
+    // Last month of the other shop: its one invoice, 150 times over, three of them in the same moment.
+    const last = monthAfter(today().slice(0, 7), -1), at = new Date(`${last}-10T09:00:00Z`).getTime(), extra = 150;
+    await asOwner(async (c) => {
+      const moments = Array.from({ length: extra }, (_, i) => new Date(at + Math.max(0, i - 2) * 60_000).toISOString());
+      await c.query(`INSERT INTO invoices SELECT (jsonb_populate_record(i, jsonb_build_object('id', gen_random_uuid(), 'number', 5000 + m.n, 'issued_at', m.at))).* FROM invoices i, unnest($2::timestamptz[]) WITH ORDINALITY m(at, n) WHERE i.tenant_id = $1 AND i.number = 1 AND i.type = 'invoice'`, [other.tenantId, moments]);
+    });
+    const one = await invoiceDocument(foreign, 'INV-1'), first = await invoiceMonth(foreign, last), second = await invoiceMonth(foreign, last, first.older);
+    expect([first.rows.length, first.older, second.rows.length, second.older]).toEqual([INVOICES_PAGE, first.rows.at(-1)?.id, extra - INVOICES_PAGE, null]);
+    expect(first.invoiced).toEqual({ count: extra, net: extra * (one?.net ?? 0), vat: extra * (one?.vat ?? 0), total: extra * (one?.total ?? 0) });
+    expect([second.invoiced, second.credited.count]).toEqual([first.invoiced, 0]);
+    // Each once, the latest first, and as many in the archive.
+    const numbers = [...first.rows, ...second.rows].map((r) => r.number);
+    expect(new Set(numbers).size).toBe(extra);
+    expect((await monthDocuments(foreign, last)).map((d) => d.number)).toEqual([...numbers].reverse());
+    // One that isn't there, or is another shop's, starts from the latest.
+    for (const id of ['x', shop.orderId, (await invoiceMonth(owner, null)).rows[0]!.id]) expect((await invoiceMonth(foreign, last, id)).rows[0]?.id).toBe(first.rows[0]?.id);
   });
 });
 

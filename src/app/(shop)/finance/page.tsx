@@ -39,7 +39,7 @@ type OrdersT = Awaited<ReturnType<typeof getTranslations<'orders'>>>;
 
 const TABS = ['invoices', 'balances', 'cash'] as const;
 type Tab = (typeof TABS)[number];
-type Search = { tab?: Param; branch?: Param; done?: Param; month?: Param };
+type Search = { tab?: Param; branch?: Param; done?: Param; month?: Param; before?: Param };
 
 /** A tab of this page, for a branch; the page's first tab stays out of the address. */
 function tabHref(tab: Tab, first: Tab, branch: string): string {
@@ -74,7 +74,7 @@ export default async function FinancePage({ searchParams }: { searchParams: Prom
       <div className="flex flex-wrap items-center gap-2.5">
         <SegLinks label={t('tabs.label')} items={tabs.map((x) => ({ key: x, href: tabHref(x, first, branch), current: x === tab, label: t(`tabs.${x}`) }))} />
       </div>
-      {tab === 'invoices' ? <Invoices viewer={viewer} month={one(search.month)} done={one(search.done)} locale={locale} t={t} /> : null}
+      {tab === 'invoices' ? <Invoices viewer={viewer} month={one(search.month)} before={one(search.before)} done={one(search.done)} locale={locale} t={t} /> : null}
       {search.done === 'before' ? (
         <Note tone="late">
           <span role="status">{(await getTranslations('forms'))('savedBefore')}</span>
@@ -225,8 +225,8 @@ function WithoutInvoice({ data, locale, t }: { data: OwedInvoicesList; locale: s
  * to and the VAT after credit notes, and the month's documents to download for the archive that
  * ZATCA's generation phase asks for.
  */
-async function Invoices({ viewer, month, done, locale, t }: { viewer: Viewer; month: string; done: string; locale: string; t: T }) {
-  const [data, without] = await Promise.all([invoiceMonth(viewer, month || null), ordersWithoutInvoice(viewer)]);
+async function Invoices({ viewer, month, before, done, locale, t }: { viewer: Viewer; month: string; before: string; done: string; locale: string; t: T }) {
+  const [data, without] = await Promise.all([invoiceMonth(viewer, month || null, before || null), ordersWithoutInvoice(viewer)]);
   const customer = (row: InvoiceListRow) => <CustomerName name={row.customerName} walkIn={row.walkIn} />;
   const exportHref = (format: 'csv' | 'zip') => `/finance/export?month=${data.month}&format=${format}`;
   return (
@@ -354,6 +354,12 @@ async function Invoices({ viewer, month, done, locale, t }: { viewer: Viewer; mo
               ))}
             </ul>
           </section>
+          {data.older || before ? (
+            <div className="flex flex-wrap gap-2">
+              {data.older ? <ButtonLink href={`/finance?month=${data.month}&before=${data.older}`} size="sm">{t('invoices.older')}</ButtonLink> : null}
+              {before ? <ButtonLink href={`/finance?month=${data.month}`} size="sm" variant="quiet">{t('invoices.latest')}</ButtonLink> : null}
+            </div>
+          ) : null}
         </>
       ) : (
         <Card>
@@ -565,6 +571,7 @@ function ByMethod({ drawer, locale, t }: { drawer: CashDrawer; locale: string; t
 function Payments({ drawer, locale, t, to }: { drawer: CashDrawer; locale: string; t: T; to: OrdersT }) {
   return (
     <Card title={t('cash.payments')} titleId="drawer-payments">
+      {drawer.taken > drawer.payments.length ? <p className="m-0 -mt-2 text-[12.5px] text-muted">{t('cash.paymentsLatest', { shown: drawer.payments.length, count: drawer.taken })}</p> : null}
       {drawer.payments.length ? (
         <CardTable label={t('cash.payments')}>
           <table className="k-table" aria-labelledby="drawer-payments">

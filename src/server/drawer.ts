@@ -96,7 +96,9 @@ export interface CashDrawer {
   cash: number;
   expected: number;
   /** Payments no close has covered yet, oldest first; and what else left the drawer since */
+  /** The latest since the last close; `taken`: how many there are */
   payments: DrawerPaymentRow[];
+  taken: number;
   moves: DrawerMoveRow[];
   /** Earlier closes, newest first */
   history: CashCloseRow[];
@@ -129,24 +131,33 @@ function closeRow({ staff, day, ...c }: CloseRecord): CashCloseRow {
   return { ...c, day: dayOf(day), staffNameAr: staff.nameAr, staffNameEn: staff.nameEn };
 }
 
-/** The payments of a showroom that no close has covered yet. */
+/** Payments the drawer's page lists at most: a shop that never closes its drawer has thousands of them. */
+export const PAYMENTS_SHOWN = 200;
+
+/** The payments of a showroom that no close has covered yet, as its sums need them. */
 async function openPayments(tx: TenantDb, branchId: string) {
-  return tx.payment.findMany({
+  return tx.payment.findMany({ where: { branchId, closes: { none: {} } }, orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, method: true, amount: true, correctsId: true } });
+}
+
+/** The latest of them in full, the first one first. */
+async function latestPayments(tx: TenantDb, branchId: string) {
+  const rows = await tx.payment.findMany({
     where: { branchId, closes: { none: {} } },
-    orderBy: [{ at: 'asc' }, { id: 'asc' }],
+    orderBy: [{ at: 'desc' }, { id: 'desc' }],
+    take: PAYMENTS_SHOWN,
     select: {
       id: true,
       at: true,
       kind: true,
       method: true,
       amount: true,
-      correctsId: true,
       note: true,
       correctedBy: { select: { id: true } },
       staff: { select: { nameAr: true, nameEn: true } },
       order: { select: { number: true, customer: { select: { name: true, walkIn: true } } } },
     },
   });
+  return rows.reverse();
 }
 
 /** What else left a showroom's drawer, or was put back, that no close has covered yet. */
@@ -182,11 +193,12 @@ export async function cashDrawer(viewer: Viewer, branchId: string | null): Promi
   return withTenant(viewer.tenantId, async (tx): Promise<CashDrawer> => {
     const branches = await drawers(tx);
     const branch = branches.find((b) => b.id === branchId) ?? branches[0] ?? null;
-    if (!branch) return { today, branches, branch: null, last: null, closedToday: false, openingFloat: 0, totals: drawerTotals([]), cash: 0, expected: 0, payments: [], moves: [], history: [] };
+    if (!branch) return { today, branches, branch: null, last: null, closedToday: false, openingFloat: 0, totals: drawerTotals([]), cash: 0, expected: 0, taken: 0, payments: [], moves: [], history: [] };
     const closes = await tx.cashClose.findMany({ where: { branchId: branch.id }, orderBy: [{ at: 'desc' }, { id: 'desc' }], take: HISTORY, select: CLOSE_SELECT });
     const history = closes.map(closeRow);
     const last = history[0] ?? null;
     const rows = await openPayments(tx, branch.id);
+    const latest = await latestPayments(tx, branch.id);
     const moves = await openMoves(tx, branch.id);
     const totals = drawerTotals(rows, moves);
     const openingFloat = last?.kept ?? 0;
@@ -200,7 +212,8 @@ export async function cashDrawer(viewer: Viewer, branchId: string | null): Promi
       totals,
       cash: expectedCash(0, totals),
       expected: expectedCash(openingFloat, totals),
-      payments: rows.map((p) => ({
+      taken: rows.length,
+      payments: latest.map((p) => ({
         id: p.id,
         at: p.at,
         orderNumber: p.order.number,

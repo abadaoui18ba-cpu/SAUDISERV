@@ -2219,6 +2219,7 @@
       "doneDifference": "Day closed with a difference of {amount}, logged with your name and the reason.",
       "payments": "Payments since the last close",
       "paymentsNone": "No payment since the last close.",
+      "paymentsLatest": "The latest {shown} of {count, number}. The sums above have all of them.",
       "moves": {
         "title": "Other cash in and out of the drawer since the last close",
         "supplier": "Paid to the supplier {name}",
@@ -2296,6 +2297,8 @@
         "credit": "Credit note for {number}"
       },
       "none": "No invoice this month.",
+      "older": "Older",
+      "latest": "The month’s latest",
       "noVat": "Is the shop registered for VAT? Its tax invoices need its VAT number.",
       "addVat": "Answer in the shop’s details",
       "csv": "Download the list (CSV)",
@@ -7801,6 +7804,7 @@
     "sales": {
       "today": "Sold today",
       "todayCount": "{count, plural, one {# sale} other {# sales}}",
+      "todayBack": "returned or exchanged: {count}",
       "find": {
         "label": "Search the sales",
         "placeholder": "Receipt number, or the customer’s name or mobile",
@@ -7941,7 +7945,7 @@
     },
     "errors": {
       "gone": "This item isn’t there any more.",
-      "goneBasket": "Something in the basket isn’t sold any more. Take it out and try again.",
+      "goneBasket": "Something you chose isn’t sold any more, and was taken out of the basket. Check what is left, then go on.",
       "price": "A price changed since you opened the page: it now comes to {total}. Check it, then go on.",
       "backPrice": "The amount changed since you opened the page. Check it, then go on.",
       "empty": "Choose what the customer buys first.",

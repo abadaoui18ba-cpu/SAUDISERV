@@ -62,10 +62,11 @@ export async function costsNow(tx: TenantDb, itemIds?: readonly string[]): Promi
   return new Map(rows.flatMap((r) => (r.cost === null ? [] : [[r.item_id, r.cost] as const])));
 }
 
+/** In a query: `k`, what one of each item `i` cost and since when, the first one first. A list for each item, since a question about years of sales looks into it for every movement. */
+export const COSTS = Prisma.sql`LEFT JOIN (SELECT item_id, ARRAY_AGG(since ORDER BY since, id) AS since, ARRAY_AGG(cost ORDER BY since, id) AS cost FROM retail_costs WHERE cost IS NOT NULL GROUP BY item_id) k ON k.item_id = i.id`;
+
 /**
- * In a query: what a movement's goods were worth when they were sold, came back, were lost or were found. `m`, `s` and `i` are
- * its movement, size and item. Before anybody said what one costs, it is what one cost first; null while nobody has.
+ * What a movement's goods were worth when they were sold, came back, were lost or were found: `m` and `i` are its movement and
+ * its item, `k` is COSTS. Before anybody said what one costs, it is what one cost first; null while nobody has.
  */
-export const WORTH = Prisma.sql`ROUND(m.quantity::numeric / CASE i.unit WHEN 'metre' THEN 100 ELSE 1 END * COALESCE(
-  (SELECT c.cost FROM retail_costs c WHERE c.tenant_id = m.tenant_id AND c.item_id = i.id AND c.cost IS NOT NULL AND c.since <= COALESCE(m.sold_at, m.at) ORDER BY c.since DESC, c.id DESC LIMIT 1),
-  (SELECT c.cost FROM retail_costs c WHERE c.tenant_id = m.tenant_id AND c.item_id = i.id AND c.cost IS NOT NULL ORDER BY c.since, c.id LIMIT 1)))`;
+export const WORTH = Prisma.sql`ROUND(m.quantity::numeric / CASE i.unit WHEN 'metre' THEN 100 ELSE 1 END * k.cost[GREATEST(1, WIDTH_BUCKET(COALESCE(m.sold_at, m.at), k.since))])`;

@@ -24,7 +24,7 @@ export async function usedUp(tx: TenantDb): Promise<UsedUp> {
   for (const [month, u] of cloth ?? []) add(month, [{ account: 'cloth', branchId: null, amount: u.cost }], { cm: u.unpricedCm });
   if (goods) of.push('goods', 'loss');
   for (const [month, rows] of goods ?? []) {
-    add(month, rows.flatMap((g): Used[] => [{ account: 'goods', branchId: g.branchId, amount: g.cost }, { account: 'loss', branchId: g.branchId, amount: g.lost }]), { products: Math.max(0, ...rows.map((g) => g.unpriced)) });
+    add(month, rows.flatMap((g): Used[] => [{ account: 'goods', branchId: g.branchId, amount: g.cost }, { account: 'loss', branchId: g.branchId, amount: g.lost }]), { products: new Set(rows.flatMap((g) => g.unpriced)).size });
   }
   const written = await tx.booksLine.groupBy({ by: ['account', 'branchId'], where: { source: 'used', account: { in: of } }, _sum: { amount: true } });
   return { used, unpriced, written: written.map((w) => ({ account: w.account as UsedAccount, branchId: w.branchId, amount: w._sum.amount ?? 0 })) };
