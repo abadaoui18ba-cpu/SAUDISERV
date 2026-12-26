@@ -11,7 +11,7 @@ export default async function AccountsLayout({ children }: { children: ReactNode
   if (!runsBooks(viewer.role)) notFound();
   const { errors, forms, books } = await getMessages();
   return (
-    <NextIntlClientProvider messages={{ errors, forms, books: { pieces: books.pieces, kinds: books.kinds, boxes: books.boxes, expense: books.expense, move: books.move, price: books.price } }}>
+    <NextIntlClientProvider messages={{ errors, forms, books: { pieces: books.pieces, kinds: books.kinds, boxes: books.boxes, expense: books.expense, move: books.move, price: books.price, vat: books.vat } }}>
       {children}
     </NextIntlClientProvider>
   );

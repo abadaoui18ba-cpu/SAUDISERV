@@ -46,6 +46,12 @@ test('an owner records the rent, what the bank holds and what they took, and clo
   await page.getByRole('button', { name: 'احفظ المصروف' }).click();
   await expect(page.getByLabel('المبلغ المدفوع')).toHaveAttribute('aria-invalid', 'true');
   await expect(page.getByLabel('البيان')).toHaveValue('إيجار المعرض');
+  // What is paid to the authority says of which quarter; none of its words is missing in the browser.
+  await asOwner((c) => c.query(`UPDATE tenants SET vat_number = '300000000000003', no_vat = false WHERE name_en = 'Accounts Shop'`));
+  await page.reload();
+  await page.getByLabel('البيان').fill('إيجار المعرض');
+  await page.getByLabel('النوع').selectOption('vat');
+  await expect(page.getByLabel('عن أي ربع').getByRole('option').first()).toHaveText(/^الربع [1-4] لعام \d{4}$/);
   await page.getByLabel('النوع').selectOption('rent');
   await page.getByLabel('المبلغ المدفوع').fill('5,000');
   await page.getByLabel('في يوم').fill(lastMonth());
