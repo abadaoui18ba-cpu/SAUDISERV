@@ -18,6 +18,13 @@ describe('a supplier’s record', () => {
     expect(recordOf([order(), order(), order({ askedOn: '2026-12-25', cameOn: null })], TODAY)).toMatchObject({ judged: 2, verdict: 'unknown' });
   });
 
+  it('says to look at its goods once more than one roll in twenty came short or flawed', () => {
+    const many = (more: Partial<PastOrder>) => recordOf([order({ rolls: 7 }), order({ rolls: 7 }), order({ rolls: 7, ...more })], TODAY).verdict;
+    expect([many({ flaws: 1 }), many({ shortRolls: 1 }), many({ flaws: 1, shortRolls: 1 })]).toEqual(['good', 'good', 'check']);
+    // Of a supplier of buttons, any.
+    expect(recordOf([order({ rolls: 0 }), order({ rolls: 0 }), order({ rolls: 0, flaws: 1 })], TODAY).verdict).toBe('check');
+  });
+
   it('leaves what the owner bought in person out of its time, and keeps what was wrong with it', () => {
     const inPerson = order({ sentOn: null, askedOn: null, flaws: 1 });
     expect(recordOf([order(), order(), order(), inPerson], TODAY)).toMatchObject({ judged: 3, onTime: 3, flaws: 1, verdict: 'check' });

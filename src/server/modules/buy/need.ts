@@ -79,8 +79,9 @@ export interface NeedGroup {
   /** Who these were last bought from, or whose name the stock has for them; null for those nobody knows a supplier of */
   supplier: (Name & { id: string }) | null;
   rows: NeedRow[];
-  /** With VAT, of those whose price is known */
+  /** With VAT, when the supplier adds it, of those whose price is known */
   estimate: number | null;
+  vat: boolean;
 }
 
 const same = (a: string, b: string | null): boolean => b !== null && a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -98,7 +99,7 @@ export async function needGroups(tx: TenantDb, now: Date, amounts: boolean): Pro
   const rows = await wanting(tx, now);
   if (!rows) return null;
   const suppliers = await tx.buySupplier.findMany({ where: { active: true }, orderBy: { nameAr: 'asc' }, select: { id: true, nameAr: true, nameEn: true, vatNumber: true } });
-  const groups = new Map<string | null, NeedGroup & { vat: boolean }>();
+  const groups = new Map<string | null, NeedGroup>();
   for (const { good, need, last, pack } of rows) {
     const supplier = suppliers.find((s) => s.id === last?.supplierId) ?? suppliers.find((s) => good.supplier !== null && (same(good.supplier, s.nameAr) || same(good.supplier, s.nameEn))) ?? null;
     const group = groups.get(supplier?.id ?? null) ?? { supplier: supplier && { id: supplier.id, nameAr: supplier.nameAr, nameEn: supplier.nameEn }, rows: [], estimate: null, vat: Boolean(supplier?.vatNumber) };
@@ -110,9 +111,9 @@ export async function needGroups(tx: TenantDb, now: Date, amounts: boolean): Pro
     groups.set(supplier?.id ?? null, group);
   }
   return [...groups.values()]
-    .map(({ vat, ...g }): NeedGroup => {
+    .map((g): NeedGroup => {
       const net = g.rows.reduce((sum, r) => sum + (r.estimate ?? 0), 0);
-      return { ...g, estimate: net ? net + vatOn(net, vat ? VAT_PERCENT : 0) : null };
+      return { ...g, estimate: net ? net + vatOn(net, g.vat ? VAT_PERCENT : 0) : null };
     })
     .sort((a, b) => Number(b.supplier !== null) - Number(a.supplier !== null) || b.rows.length - a.rows.length);
 }

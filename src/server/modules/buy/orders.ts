@@ -51,6 +51,8 @@ export interface OrderList {
   coming: { count: number; next: Day | null; late: number };
   /** The owner's alone: what is on its way with VAT, what the shop owes, and what it bought this month */
   money: { coming: number; owed: number; late: number; month: number } | null;
+  /** How many suppliers there are to order from */
+  suppliers: number;
 }
 
 /** Orders received, or cancelled, on one page. */
@@ -87,6 +89,7 @@ export async function orderList(viewer: Viewer, before: number | null, now: Date
             month: accounts.flatMap((a) => a.bills).reduce((sum, b) => (b.kind !== 'opening' && b.day.slice(0, 7) === today.slice(0, 7) ? sum + (b.kind === 'credit' ? -b.total : b.total) : sum), 0),
           }
         : null,
+      suppliers: await tx.buySupplier.count({ where: { active: true } }),
     };
   });
 }

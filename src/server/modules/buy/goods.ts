@@ -53,6 +53,8 @@ export interface ReceiveLine extends Name {
   content: number | null;
   /** Each roll is measured on its own; or how many a pack holds is asked */
   asks: 'rolls' | 'content' | null;
+  /** For one, before VAT: the owner's alone */
+  price: number | null;
 }
 
 export interface ReceivePage {
@@ -66,6 +68,7 @@ export interface ReceivePage {
   exchange: boolean;
   /** The invoice that was recorded before its goods, which goes with this delivery: the owner's alone */
   ahead: { number: string | null } | null;
+  vatPercent: number;
   today: Day;
 }
 
@@ -94,10 +97,10 @@ export async function receivePage(viewer: Viewer, number: number, now: Date = ne
     const supplier = await tx.buySupplier.findUniqueOrThrow({ where: { id: o.supplierId }, select: { vatNumber: true } });
     const ahead = buys(viewer.role) ? await aheadOf(tx, o.id) : null;
     return {
-      number, state: o.state, supplier: { ...o.supplier, vat: supplier.vatNumber !== null }, branch: o.branch, stock: goods !== null, exchange: waitsForExchange(o), ahead: ahead && { number: ahead.number }, today: riyadhDay(now),
+      number, state: o.state, supplier: { ...o.supplier, vat: supplier.vatNumber !== null }, branch: o.branch, stock: goods !== null, exchange: waitsForExchange(o), ahead: ahead && { number: ahead.number }, vatPercent: o.vatPercent, today: riyadhDay(now),
       lines: o.lines.map((l): ReceiveLine => ({
         id: l.id, kind: l.kind, nameAr: l.nameAr, nameEn: l.nameEn, studio: goods?.get(l.stockId ?? '')?.studio ?? null, unit: l.unit, counted: goods?.get(l.stockId ?? '')?.unit ?? null,
-        count: l.count, toCome: toCome(l, o.moves), content: l.content, asks: asks(l, goods),
+        count: l.count, toCome: toCome(l, o.moves), content: l.content, asks: asks(l, goods), price: buys(viewer.role) ? l.price : null,
       })),
     };
   });

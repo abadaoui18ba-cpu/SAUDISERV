@@ -9,6 +9,8 @@ import { ONE } from './order';
 export const RECORD_ORDERS = 3;
 /** The part of its orders that a dependable supplier brings on time. */
 const ON_TIME = 0.85;
+/** Of its rolls, how many may come short or flawed before each of them is worth a look. */
+const WRONG = 0.05;
 /** A roll shorter than it was ordered by more than this isn't measured differently: it is short. */
 const ROLL_SHORT = 0.02;
 
@@ -47,10 +49,13 @@ export function recordOf(orders: readonly PastOrder[], today: Day): SupplierReco
   const took = sent.flatMap((o) => (o.cameOn !== null && o.sentOn !== null ? [daysBetween(o.sentOn, o.cameOn)] : []));
   const sum = (of: (o: PastOrder) => number) => orders.reduce((total, o) => total + of(o), 0);
   const flaws = sum((o) => o.flaws);
-  const verdict: Verdict = judged.length < RECORD_ORDERS ? 'unknown' : onTime / judged.length < ON_TIME ? 'earlier' : flaws ? 'check' : 'good';
+  const rolls = sum((o) => o.rolls);
+  const shortRolls = sum((o) => o.shortRolls);
+  const wrong = flaws + shortRolls > rolls * WRONG;
+  const verdict: Verdict = judged.length < RECORD_ORDERS ? 'unknown' : onTime / judged.length < ON_TIME ? 'earlier' : wrong ? 'check' : 'good';
   return {
     judged: judged.length, onTime, days: took.length ? Math.round((took.reduce((a, b) => a + b, 0) / took.length) * 10) / 10 : null,
-    rolls: sum((o) => o.rolls), shortRolls: sum((o) => o.shortRolls), flaws, verdict,
+    rolls, shortRolls, flaws, verdict,
   };
 }
 

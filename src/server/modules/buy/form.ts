@@ -75,7 +75,7 @@ export async function orderForm(viewer: Viewer, of: { number?: number; supplierI
     const suppliers = await tx.buySupplier.findMany({
       where: { OR: [{ active: true }, ...(order ? [{ id: order.supplierId }] : [])] }, orderBy: { nameAr: 'asc' }, select: { id: true, nameAr: true, nameEn: true, sells: true, vatNumber: true, creditDays: true },
     });
-    const branches = await tx.branch.findMany({ where: { OR: [{ active: true }, ...(order ? [{ id: order.branchId }] : [])] }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true } });
+    const branches = await tx.branch.findMany({ where: { OR: [{ active: true }, ...(order ? [{ id: order.branchId }] : [])] }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true, kind: true } });
     const past = (await loadOrders(tx, { cancelledAt: null, sentAt: { not: null } })).filter(counts);
     const stock = await portOf(tx, 'stock', now);
     const stocked = (await stock?.goods?.(tx)) ?? [];
@@ -108,12 +108,14 @@ export async function orderForm(viewer: Viewer, of: { number?: number; supplierI
         if (good) lines = [row(good.kind, good.key.slice(good.kind.length + 1), need?.count ?? null)];
       } else lines = (wanted?.rows ?? []).map((r) => row(r.kind, r.id, r.count));
     }
+    // Where the last order went; for the first, where the cloth is cut.
+    const usual = branches.find((b) => b.id === past[0]?.branchId) ?? branches.find((b) => b.kind === 'workshop');
     return {
       number: order?.number ?? null, sent: order?.state === 'sent',
       suppliers: suppliers.map((s) => ({
         id: s.id, nameAr: s.nameAr, nameEn: s.nameEn, sells: s.sells, vat: s.vatNumber !== null, creditDays: s.creditDays, days: usualDays(recordOf(past.filter((o) => o.supplierId === s.id).map(pastOf), today)) ?? EXPECTED_DAYS,
       })),
-      branches, goods, last, supplierId, branchId: order?.branchId ?? branches[0]?.id ?? '', expectedOn: order && order.expectedOn >= today ? order.expectedOn : '', note: order?.note ?? '', lines, stock: stock !== null, today, latest: addDays(today, EXPECTED_MAX_DAYS),
+      branches: branches.map(({ kind: _, ...branch }) => branch), goods, last, supplierId, branchId: order?.branchId ?? (usual ?? branches[0])?.id ?? '', expectedOn: order && order.expectedOn >= today ? order.expectedOn : '', note: order?.note ?? '', lines, stock: stock !== null, today, latest: addDays(today, EXPECTED_MAX_DAYS),
     };
   });
 }
