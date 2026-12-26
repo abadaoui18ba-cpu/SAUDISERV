@@ -1,7 +1,8 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useId, useState, type KeyboardEvent } from 'react';
+import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { FieldError, INPUT } from '@/components/forms/CellField';
 import { Button, iconButtonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -12,6 +13,7 @@ import { formatMetres, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import type { OnSale } from '@/server/modules/retail/sell';
 import { OwnItem, typedAs, type AddOwn } from './OwnItem';
+import { useScanner } from './useScanner';
 
 /* What a customer buys, chosen from the shop's items or read by a barcode scanner, and the basket it goes in: for a sale, and for what somebody takes instead of what they brought back. */
 
@@ -56,6 +58,7 @@ export function Picker({ goods, groups, onPick, locale, own, start = '' }: {
   const [group, setGroup] = useState<GoodsGroup | null>(null);
   const [said, setSaid] = useState<{ text: string; bad: boolean } | null>(null);
   const [adding, setAdding] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
   const words = searchKey(typed).split(' ').filter(Boolean);
   const has = (good: OnSale, size: Size) => {
     const text = searchKey([good.nameAr, good.nameEn, size.label, size.code].filter(Boolean).join(' '));
@@ -68,19 +71,32 @@ export function Picker({ goods, groups, onPick, locale, own, start = '' }: {
     onPick(size.id);
     setSaid({ text: t('added', { item: goodName({ good, size }, locale) }), bad: false });
   };
-  // A scanner types a barcode and presses Enter: the form isn't sent, the item goes in the basket.
+  const byCode = (codes: readonly (string | null)[]) => goods.flatMap((good) => good.sizes.map((size) => ({ good, size }))).find(({ size }) => size.code !== null && codes.includes(size.code));
+  /** No item has it: it is left to be read, and the next one typed takes its place. */
+  const unknown = (code: string) => {
+    setSaid({ text: t('noCode', { code: isolate(code) }), bad: true });
+    search.current?.select();
+  };
+  // A barcode read wherever the cursor is: its item goes in the basket, once for each time it is read.
+  useScanner((codes) => {
+    const found = byCode(codes.map(readCode));
+    flushSync(() => setTyped(found ? '' : (codes.at(-1) ?? '')));
+    if (found) pick(found.good, found.size);
+    else unknown(codes.at(-1) ?? '');
+  });
+  // Typed by hand, or by a scanner too slow to be told from one: Enter doesn't send the form.
   const enter = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const code = readCode(typed);
     if (!code) return;
-    const scanned = goods.flatMap((good) => good.sizes.map((size) => ({ good, size }))).find((x) => x.size.code === code);
+    const scanned = byCode([code]);
     const only = shown.length === 1 && shown[0]!.sizes.filter((s) => has(shown[0]!, s)).length === 1 ? { good: shown[0]!, size: shown[0]!.sizes.find((s) => has(shown[0]!, s))! } : null;
     const found = scanned ?? only;
     if (found) {
       pick(found.good, found.size);
       setTyped('');
-    } else if (/\d/.test(code)) setSaid({ text: t('noCode', { code: isolate(typed.trim()) }), bad: true });
+    } else if (/\d/.test(code)) unknown(typed.trim());
   };
 
   return (
@@ -89,7 +105,7 @@ export function Picker({ goods, groups, onPick, locale, own, start = '' }: {
         <label htmlFor={`${id}-search`} className="text-xs font-semibold text-muted">{t('search')}</label>
         <span className="relative flex items-center">
           <Icon name="search" className="pointer-events-none absolute start-3 text-muted" />
-          <input id={`${id}-search`} type="search" value={typed} onChange={(e) => { setTyped(e.currentTarget.value); setSaid(null); }} onKeyDown={enter} autoComplete="off" enterKeyHint="search" aria-describedby={`${id}-hint`} className={`${INPUT} ps-10`} />
+          <input ref={search} id={`${id}-search`} type="search" value={typed} onChange={(e) => { setTyped(e.currentTarget.value); setSaid(null); }} onKeyDown={enter} autoComplete="off" enterKeyHint="search" aria-describedby={`${id}-hint`} className={`${INPUT} ps-10`} />
         </span>
         <p id={`${id}-hint`} className="m-0 text-[12.5px] text-muted">{t('searchHint')}</p>
         <p role="status" className={`m-0 text-[12.5px] font-semibold ${said ? (said.bad ? 'text-bad' : 'text-good') : 'sr-only'}`}>{said?.text}</p>

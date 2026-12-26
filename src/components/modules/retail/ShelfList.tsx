@@ -2,12 +2,14 @@
 
 import { useTranslations } from 'next-intl';
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { INPUT } from '@/components/forms/CellField';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { readCode } from '@/domain/modules/retail/item';
 import { GOODS_GROUPS, type GoodsGroup } from '@/domain/modules/retail/ready';
 import { searchKey } from '@/domain/search';
+import { useScanner } from './useScanner';
 
 export interface ShelfItem {
   id: string;
@@ -29,8 +31,8 @@ const FIELDS = 'input:not([type="hidden"])';
 
 /**
  * The items of a branch by group, each size with what is written of it and a field for what is there or came. Enter goes
- * on to the next field instead of sending the form; with a scanner it goes back and forth: the barcode read in the find
- * field opens its size, and the figure typed there leads to the next barcode.
+ * on to the next field instead of sending the form. With a scanner it goes back and forth: a barcode read wherever the
+ * cursor is opens its size, and the figure typed there leads to the next barcode.
  */
 export function ShelfList({ items, heads, groups }: { items: ShelfItem[]; heads: { name: string; written: string; counted: string }; /** By the group, its name */ groups: Record<GoodsGroup, string> }) {
   const t = useTranslations('retail.fields');
@@ -42,20 +44,31 @@ export function ShelfList({ items, heads, groups }: { items: ShelfItem[]; heads:
     const text = searchKey([i.names, ...i.rows.flatMap((r) => [r.label, r.code])].filter(Boolean).join(' '));
     return words.every((w) => text.includes(w));
   };
+  const byCode = (codes: readonly (string | null)[]) => items.flatMap((i) => i.rows).find((r) => r.code !== null && codes.includes(r.code));
+  const go = (row: { key: string }) => [...(list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((x) => x.dataset.row === row.key)?.querySelector<HTMLInputElement>(FIELDS)?.focus();
+  const again = () => {
+    find.current?.focus();
+    find.current?.select();
+  };
+  useScanner((codes) => {
+    const row = byCode(codes.map(readCode));
+    if (!row && !find.current) return;
+    // Its row may be one that what was looked for before hides.
+    flushSync(() => setTyped(row?.code ?? codes.at(-1) ?? ''));
+    if (row) go(row);
+    else again();
+  });
   const open = (e: KeyboardEvent) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    const code = readCode(typed), row = items.flatMap((i) => i.rows).find((r) => code !== null && r.code === code) ?? (words.length ? items.find(shown)?.rows[0] : undefined);
-    if (row) [...(list.current?.querySelectorAll<HTMLElement>('[data-row]') ?? [])].find((x) => x.dataset.row === row.key)?.querySelector<HTMLInputElement>(FIELDS)?.focus();
+    const row = byCode([readCode(typed)]) ?? (words.length ? items.find(shown)?.rows[0] : undefined);
+    if (row) go(row);
+    else if (words.length) again();
   };
   const next = (e: KeyboardEvent) => {
     if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
     e.preventDefault();
-    if (words.length) {
-      find.current?.focus();
-      find.current?.select();
-      return;
-    }
+    if (words.length) return again();
     const fields = [...(list.current?.querySelectorAll<HTMLInputElement>(FIELDS) ?? [])];
     (fields[fields.indexOf(e.target) + 1] ?? e.target.form?.querySelector<HTMLButtonElement>('button[type="submit"]'))?.focus();
   };

@@ -18,6 +18,7 @@ import { GoBar } from './GoBar';
 import type { AddOwn } from './OwnItem';
 import { PayBy } from './PayBy';
 import { addSize, BasketRows, basketJson, Picker, rowQuantity, sizesById, typedRows, type Row } from './Picker';
+import { enterStays } from './useScanner';
 
 export interface Buyer {
   id: string;
@@ -51,7 +52,7 @@ export function SellFields({ view, groups, methods, find, add, start }: { view: 
   const pick = (size: string) => setRows((all) => addSize(all, size, sizes.get(size)?.good.unit ?? 'piece'));
   const errors = state.errors ?? {};
   return (
-    <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_minmax(320px,390px)]">
+    <div onKeyDown={enterStays} className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_minmax(320px,390px)]">
       <Card>
         <Picker goods={view.goods} groups={groups} onPick={pick} locale={locale} own={view.manages ? { add, vat: view.vat } : null} start={start} />
       </Card>
@@ -125,7 +126,7 @@ function CustomerPick({ find, initial, error }: { find: FindBuyers; initial: Buy
   return (
     <div className="flex flex-col gap-1">
       <label htmlFor={`${id}-find`} className="text-xs font-semibold text-muted">{t('customer')}</label>
-      <input id={`${id}-find`} type="search" value={typed} onChange={(e) => search(e.currentTarget.value)} placeholder={t('findCustomer')} autoComplete="off" aria-describedby={`${id}-find-hint`} aria-invalid={error ? true : undefined} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} className={INPUT} />
+      <input id={`${id}-find`} type="search" value={typed} onChange={(e) => search(e.currentTarget.value)} placeholder={t('findCustomer')} autoComplete="off" aria-describedby={`${id}-find-hint`} aria-invalid={error ? true : undefined} className={INPUT} />
       <p id={`${id}-find-hint`} className="m-0 text-[12.5px] text-muted">{t('customerOptional')}</p>
       <FieldError id={`${id}-find-error`} error={error} />
       <div aria-live="polite">

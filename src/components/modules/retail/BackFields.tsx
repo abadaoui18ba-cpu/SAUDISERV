@@ -17,6 +17,7 @@ import { GoBar } from './GoBar';
 import type { AddOwn } from './OwnItem';
 import { PayBy } from './PayBy';
 import { addSize, BasketRows, basketJson, Picker, rowQuantity, sizesById, typedRows, type Row } from './Picker';
+import { enterStays } from './useScanner';
 
 type Back = Record<string, { quantity: number; damaged: number }>;
 
@@ -61,7 +62,7 @@ export function BackFields({ view, groups, methods, add }: { view: BackView; gro
   const name = (l: SaleLine) => isolate(localName(locale, l.nameAr, l.nameEn));
   const errors = state.errors ?? {};
   return (
-    <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_minmax(320px,390px)]">
+    <div onKeyDown={enterStays} className="grid items-start gap-4 wide:grid-cols-[minmax(0,1fr)_minmax(320px,390px)]">
       <div className="flex min-w-0 flex-col gap-4">
         <Card title={t('comesBack')} titleId={`${id}-comes`}>
           <ul className="m-0 flex list-none flex-col p-0">

@@ -17,8 +17,8 @@ export interface SizeRow {
 
 /**
  * An item's sizes, each with its barcode: `size:0`, `label:0`, `code:0`, `active:0`. One that was saved is stopped, never
- * taken out: what was sold of it says so. A scanner types a barcode and
- * presses Enter, which goes on to the next size's instead of sending the form.
+ * taken out: what was sold of it says so. A scanner types a barcode in place of the one that was there, and presses Enter,
+ * which goes on to the next size's instead of sending the form.
  */
 export function SizeFields({ sizes }: { sizes: SizeRow[] }) {
   const t = useTranslations('retail.fields');
@@ -54,7 +54,7 @@ export function SizeFields({ sizes }: { sizes: SizeRow[] }) {
               </div>
               <div className="flex min-w-0 flex-[2_1_180px] flex-col gap-1">
                 <label htmlFor={`${id}-code-${r.key}`} className="text-xs font-semibold text-muted">{t('code')}</label>
-                <input id={`${id}-code-${r.key}`} data-code="" name={at('code')} value={r.code} onChange={(e) => change(r.key, { code: e.currentTarget.value })} onKeyDown={next} dir="ltr" autoComplete="off" maxLength={CODE_MAX} aria-invalid={codeError ? true : undefined} aria-describedby={`${id}-code-${r.key}-e`} className={INPUT} />
+                <input id={`${id}-code-${r.key}`} data-code="" name={at('code')} value={r.code} onChange={(e) => change(r.key, { code: e.currentTarget.value })} onKeyDown={next} onFocus={(e) => e.currentTarget.select()} dir="ltr" autoComplete="off" maxLength={CODE_MAX} aria-invalid={codeError ? true : undefined} aria-describedby={`${id}-code-${r.key}-e`} className={INPUT} />
                 <FieldError id={`${id}-code-${r.key}-e`} error={codeError} />
               </div>
               <label className="flex min-h-10 cursor-pointer items-center gap-2 font-semibold max-wide:min-h-11">

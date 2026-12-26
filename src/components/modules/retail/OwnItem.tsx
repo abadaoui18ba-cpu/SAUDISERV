@@ -46,18 +46,20 @@ export function OwnItem({ add, vat, start, onAdded, onClose }: { add: AddOwn; va
     for (const [name, value] of Object.entries(typed)) data.set(name, value ?? '');
     startTransition(() => dispatch(data));
   };
-  // Enter adds it: the sale around it isn't sent.
+  // Enter goes on to what is still to be typed, then adds it: the sale around it isn't sent.
   const enter = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return;
     e.preventDefault();
-    send();
+    const missing = (['nameAr', 'price'] as const).find((name) => !typed[name].trim() && e.currentTarget.id !== `${id}-${name}`);
+    if (missing) document.getElementById(`${id}-${missing}`)?.focus();
+    else send();
   };
   const field = (name: keyof Typed, label: string, props: { className?: string; focus?: boolean; money?: boolean; max: number }) => {
     const error = state.errors?.[name];
     return (
       <span className={`flex min-w-0 flex-col gap-1 ${props.className ?? ''}`}>
         <label htmlFor={`${id}-${name}`} className="text-xs font-semibold text-muted">{label}</label>
-        <input id={`${id}-${name}`} value={typed[name] ?? ''} onChange={(e) => setTyped({ ...typed, [name]: e.currentTarget.value })} onKeyDown={enter} autoFocus={props.focus} autoComplete="off" maxLength={props.max} {...(props.money ? { inputMode: 'decimal', dir: 'ltr' } : {})} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-${name}-error` : undefined} className={INPUT} />
+        <input id={`${id}-${name}`} value={typed[name] ?? ''} onChange={(e) => setTyped({ ...typed, [name]: e.currentTarget.value })} onKeyDown={enter} {...(name === 'code' ? { 'data-code': '', onFocus: (e) => e.currentTarget.select() } : {})} autoFocus={props.focus} autoComplete="off" maxLength={props.max} {...(props.money ? { inputMode: 'decimal', dir: 'ltr' } : {})} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-${name}-error` : undefined} className={INPUT} />
         <FieldError id={`${id}-${name}-error`} error={error} />
       </span>
     );

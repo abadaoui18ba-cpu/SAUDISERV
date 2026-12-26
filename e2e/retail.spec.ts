@@ -18,6 +18,9 @@ const line = (page: Page, text: string | RegExp) => page.getByRole('main').getBy
 
 const said = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
 
+/** A scanner reads a barcode: its keys come at once wherever the cursor is, and Enter after them. */
+const scans = (page: Page, code: string) => page.keyboard.type(`${code}\n`);
+
 async function shopOf(e164: string): Promise<string> {
   const { rows } = await asOwner((c) => c.query<{ id: string }>('SELECT s.tenant_id AS id FROM staff s JOIN users u ON u.id = s.user_id WHERE u.mobile = $1', [e164]));
   if (!rows[0]) throw new Error(`No shop of ${e164}`);
@@ -219,9 +222,19 @@ test('the front desk sells and exchanges without seeing what anything costs, and
   await expect(page.getByText('صنفان لا نعرف كم كلّفاك')).toBeVisible();
   await expectNoSidewaysScroll(page);
   await page.getByRole('main').getByRole('link', { name: 'كبك' }).filter({ visible: true }).click();
-  await page.getByLabel('تكلفة الواحد بالريال').fill('٥٠');
+  const cost = page.getByLabel('تكلفة الواحد قبل الضريبة بالريال'), mistake = page.getByRole('checkbox', { name: 'التكلفة السابقة كانت خطأ: صحّح ما بيع بها أيضاً' });
+  await expect(mistake).toHaveCount(0);
+  await cost.fill('٤٠');
   await page.getByRole('button', { name: 'احفظ التكلفة' }).click();
   await expect(said(page, 'حُفظت التكلفة.')).toBeVisible();
+  await expect(page.getByText('42.61 ر.س')).toBeVisible();
+  // Some were sold at it by now: another cost counts from now on, unless the owner says that one was a mistake.
+  await expect(mistake).not.toBeChecked();
+  await mistake.check();
+  await cost.fill('50');
+  await expectNoSidewaysScroll(page);
+  await page.getByRole('button', { name: 'احفظ التكلفة' }).click();
+  await expect(said(page, 'حُفظت التكلفة، وصُحّح ما بيع بالتكلفة السابقة.')).toBeVisible();
   await expect(page.getByText('32.61 ر.س')).toBeVisible();
   // A piece was given away: it leaves the shelf, and counts as lost.
   const off = page.getByRole('region', { name: 'اشطب' });
@@ -260,9 +273,13 @@ test('a scanner sells and counts, and what a supplier brings goes on the shelf',
   await expect(own.getByLabel('الباركود')).toHaveValue('6281000009990');
   await expect(own.getByLabel('الاسم بالعربي')).toBeFocused();
   await own.getByLabel('الاسم بالعربي').fill('محفظة جلد');
+  // Enter goes on to what is still to be typed.
   await own.getByLabel('الاسم بالعربي').press('Enter');
-  await expect(own.getByLabel('السعر شامل الضريبة، بالريال')).toHaveAccessibleDescription(/اكتب السعر\./);
-  await own.getByLabel('السعر شامل الضريبة، بالريال').fill('75');
+  const ownPrice = own.getByLabel('السعر شامل الضريبة، بالريال');
+  await expect(ownPrice).toBeFocused();
+  await ownPrice.press('Enter');
+  await expect(ownPrice).toHaveAccessibleDescription(/اكتب السعر\./);
+  await ownPrice.fill('75');
   await expectNoSidewaysScroll(page);
   await own.getByRole('button', { name: 'أضفه إلى السلة' }).click();
   await expect(own).toHaveCount(0);
@@ -280,6 +297,32 @@ test('a scanner sells and counts, and what a supplier brings goes on the shelf',
   await expect(said(page, /^تم البيع/)).toBeVisible();
   expect(await shelves(shopId)).toEqual({ 'شماغ 55': 4, 'شماغ 58': 0, كبك: 2, 'محفظة جلد': -2 });
 
+  // It is heard wherever the cursor is. On the item pressed before it, which isn't pressed again.
+  const amount = (item: string) => page.getByLabel(`عدد ${iso(item)}`);
+  await page.getByRole('button', { name: `أضف ${iso('شماغ (55)')}` }).click();
+  await scans(page, '6281000000095');
+  await expect(amount('كبك')).toHaveValue('1');
+  await expect(amount('شماغ (55)')).toHaveValue('1');
+  // On how it is paid, where Enter would have recorded the sale without it; and in what was given, which stays as it was typed.
+  await page.getByRole('radio', { name: 'نقداً' }).check();
+  await scans(page, '6281000000095');
+  await expect(amount('كبك')).toHaveValue('2');
+  const given = page.getByLabel('المستلم نقداً');
+  await given.fill('500');
+  await scans(page, '6281000000058');
+  await expect(amount('شماغ (58)')).toHaveValue('1');
+  await expect(given).toHaveValue('500');
+  await given.press('Enter');
+  // One it doesn't know isn't in the way of the next.
+  await scans(page, '6281000001234');
+  await expect(said(page, `لا صنف بالباركود ${iso('6281000001234')}.`)).toBeVisible();
+  await expect(scan).toHaveValue('6281000001234');
+  await scans(page, '6281000000058');
+  await expect(amount('شماغ (58)')).toHaveValue('2');
+  await expect(scan).toHaveValue('');
+  // Nothing of all this recorded a sale.
+  expect(await shelves(shopId)).toMatchObject({ 'شماغ 55': 4, كبك: 2 });
+
   // Counting with it: the barcode opens its size, and the figure typed there leads to the next barcode.
   await page.goto('/products/count');
   const find = page.getByLabel('ابحث عن صنف أو امسح باركوده'), counted = (item: string) => page.getByLabel(`الموجود من ${iso(item)}`);
@@ -294,6 +337,11 @@ test('a scanner sells and counts, and what a supplier brings goes on the shelf',
   await find.press('Enter');
   await expect(counted('كبك')).toBeFocused();
   await counted('كبك').fill('2');
+  // Read from the figure itself, the next one opens its own size, and the figure stays.
+  await scans(page, '6281000000055');
+  await expect(counted('شماغ (55)')).toBeFocused();
+  await expect(counted('كبك')).toHaveValue('2');
+  await expect(counted('شماغ (55)')).toHaveValue('3');
   await expectNoSidewaysScroll(page);
   // What isn't found any more was still counted.
   await page.getByRole('button', { name: 'احفظ الجرد' }).click();
