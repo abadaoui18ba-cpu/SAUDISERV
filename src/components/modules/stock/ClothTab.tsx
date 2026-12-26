@@ -17,6 +17,7 @@ import { isolate, localName } from '@/i18n/text';
 import type { ClothList, ClothRow } from '@/server/modules/stock/cloths';
 import { clothList } from '@/server/modules/stock/cloths';
 import type { Viewer } from '@/server/permissions';
+import { comingText } from './Coming';
 import { ClothChip, clothNames, type StockT, type TabProps } from './text';
 
 const SHOWN_SHORT = 3;
@@ -81,7 +82,14 @@ export async function ClothTab({ viewer, locale, t }: TabProps & { viewer: Viewe
                 <ClothName cloth={c} locale={locale} sub={[c.origin, c.supplier].filter(Boolean).join(' · ')} />
               </Link>
             ),
-            cells: [c.rolls, m(c.leftCm), m(c.heldCm), <b key="free">{m(c.freeCm)}</b>, c.makes === null ? '—' : t('thobes', { count: c.makes }), <Cover key="cover" cloth={c} locale={locale} t={t} />],
+            cells: [
+              c.rolls, m(c.leftCm), m(c.heldCm),
+              <span key="free" className="flex flex-col">
+                <b>{m(c.freeCm)}</b>
+                {c.coming.length ? <small className="text-[12.5px] text-muted">{t('coming.amount', { amount: isolate(comingText(c.coming, m, (count) => t('rolls', { count }))) })}</small> : null}
+              </span>,
+              c.makes === null ? '—' : t('thobes', { count: c.makes }), <Cover key="cover" cloth={c} locale={locale} t={t} />,
+            ],
             chip: <ClothChip cloth={c} t={t} />,
           }))}
         />

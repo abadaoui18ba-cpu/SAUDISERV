@@ -5,9 +5,10 @@ import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
 import { Rows } from '@/components/ui/Rows';
-import { localName } from '@/i18n/text';
+import { isolate, localName } from '@/i18n/text';
 import { supplyList } from '@/server/modules/stock/supplies';
 import type { Viewer } from '@/server/permissions';
+import { comingText } from './Coming';
 import { quantityText, type TabProps } from './text';
 
 const TONE = { none: 'bad', low: 'late', enough: 'good' } as const;
@@ -49,7 +50,10 @@ export async function SuppliesTab({ viewer, locale, t, done }: TabProps & { view
               </Link>
             ),
             cells: [
-              <b key="left">{quantityText(t, s.leftQty, s.unit)}</b>,
+              <span key="left" className="flex flex-col">
+                <b>{quantityText(t, s.leftQty, s.unit)}</b>
+                {s.coming.length ? <small className="text-[12.5px] text-muted">{t('coming.amount', { amount: isolate(comingText(s.coming, (sum) => quantityText(t, sum, s.unit), (count) => t('coming.packs', { count }))) })}</small> : null}
+              </span>,
               s.min === null ? '—' : quantityText(t, s.min, s.unit),
               s.perThobe ? quantityText(t, s.perThobe, s.unit) : '—',
               s.enough === null ? '—' : t('thobes', { count: s.enough }),

@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { RadioCards, SelectField, SubmitButton, TextField } from '@/components/forms/fields';
+import { PURCHASE_LINK } from '@/components/modules/stock/Coming';
 import { MoveAmount, MoveBrief, MoveChip, MoveReference } from '@/components/modules/stock/LogTab';
 import { RollEnd } from '@/components/modules/stock/RollStrip';
 import { Tape } from '@/components/orders/Tape';
@@ -14,8 +16,10 @@ import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Rows } from '@/components/ui/Rows';
 import { LOT_MAX } from '@/domain/amounts';
+import { opensModule } from '@/domain/modules';
 import { choosesCloth, keepsStock, seesCosts } from '@/domain/modules/stock/access';
 import { OFF_REASONS } from '@/domain/modules/stock/cloth';
+import { purchaseNumber } from '@/domain/order';
 import { formatDateTime, formatDay, formatMetres, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { rollPage } from '@/server/modules/stock/cloths';
@@ -85,6 +89,23 @@ export default async function RollPage({ params, searchParams }: { params: Promi
               { key: 'lot', term: t('rollPage.lot'), value: r.lot ? <bdi dir="ltr">{r.lot}</bdi> : t('noLot') },
               { key: 'length', term: t('rollPage.length'), value: m(r.lengthCm) },
               { key: 'in', term: t('rollPage.in'), value: formatDay(r.inOn, locale, true) },
+              ...(r.came
+                ? [{
+                    key: 'came', term: t('coming.cameWith'),
+                    value: (
+                      <>
+                        {opensModule(viewer.role, 'buy') ? (
+                          <Link href={`/purchasing/orders/${r.came.number}`} prefetch={false} className={PURCHASE_LINK}>
+                            <bdi dir="ltr">{purchaseNumber(r.came.number)}</bdi>
+                          </Link>
+                        ) : (
+                          <bdi dir="ltr">{purchaseNumber(r.came.number)}</bdi>
+                        )}{' '}
+                        · <bdi>{localName(locale, r.came.supplierAr, r.came.supplierEn)}</bdi>
+                      </>
+                    ),
+                  }]
+                : []),
               ...(r.makes === null ? [] : [{ key: 'makes', term: t('rollPage.makes'), value: r.makes ? t('thobes', { count: r.makes }) : t('cloth.tooShort') }]),
               ...(costs ? [{ key: 'price', term: t('rollPage.price'), value: r.price === null ? '—' : formatMoney(r.price, locale) }] : []),
               ...(costs && r.worth !== null ? [{ key: 'worth', term: t('rollPage.worth'), value: formatMoney(r.worth, locale) }] : []),
@@ -108,6 +129,13 @@ export default async function RollPage({ params, searchParams }: { params: Promi
             {r.leftCm ? (
               <Card id="off" title={t('rollPage.offTitle')}>
                 <p className="m-0 text-muted">{t('rollPage.offLead')}</p>
+                {r.came && costs ? (
+                  <Note tone="info">
+                    <Link href={`/purchasing/orders/${r.came.number}`} prefetch={false} className="text-inherit underline underline-offset-[3px]">
+                      {t('coming.giveBack', { order: isolate(purchaseNumber(r.came.number)) })}
+                    </Link>
+                  </Note>
+                ) : null}
                 <ActionForm action={writeOffAction.bind(null, r.number)} className="flex flex-col gap-3">
                   <input type="hidden" name="shown" value={r.leftCm} />
                   <SelectField name="reason" label={t('rollPage.reason')} options={[{ value: '', label: t('fields.choose') }, ...OFF_REASONS.map((x) => ({ value: x, label: t('rollPage.reasons', { reason: x }) }))]} />
@@ -151,7 +179,7 @@ export default async function RollPage({ params, searchParams }: { params: Promi
           const amount = <MoveAmount key="metres" amount={x.cm} text={m(x.cm)} />;
           const reference = <MoveReference key="reference" move={x} t={t} />;
           const by = x.staffAr ? <bdi key="by">{localName(locale, x.staffAr, x.staffEn)}</bdi> : null;
-          const chip = <MoveChip kind={x.kind} t={t} />;
+          const chip = <MoveChip kind={x.kind} amount={x.cm} t={t} />;
           return {
             key: x.id, name: when, chip, cells: [amount, reference, by ?? '—'],
             brief: <MoveBrief name={when} amount={amount} chip={chip} facts={[x.orderNumber === null && !x.reason ? null : reference, by]} />,

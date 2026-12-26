@@ -86,7 +86,7 @@ export function homeSection(role: Role): Section {
 }
 
 /**
- * The permissions the Team page shows: the stock's while the shop has that section switched on. Reports
+ * The permissions the Team page shows: the stock's while the shop has that section, or purchasing, switched on. Reports
  * are outside release 1 (brief section 11), so they stay in the table above for later, out of the screens.
  */
 export function shownPermissions(stock: boolean): Exclude<Permission, 'reports'>[] {

@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Cover } from '@/components/modules/stock/ClothTab';
+import { ComingList } from '@/components/modules/stock/Coming';
 import { RollStrip } from '@/components/modules/stock/RollStrip';
 import { ClothChip, listOf, lookText } from '@/components/modules/stock/text';
 import { relDay } from '@/components/orders/text';
@@ -16,11 +17,13 @@ import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { riyadhDay } from '@/domain/calendar';
-import { choosesCloth, keepsStock } from '@/domain/modules/stock/access';
+import { opensModule } from '@/domain/modules';
+import { choosesCloth, keepsStock, seesCosts } from '@/domain/modules/stock/access';
 import { ROLLS_AT_ONCE } from '@/domain/modules/stock/cloth';
 import { orderNumber } from '@/domain/order';
 import { formatDate, formatMetres, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
+import { openModules } from '@/server/modules/gate';
 import { clothPage } from '@/server/modules/stock/cloths';
 import { requireModule } from '@/server/viewer';
 
@@ -37,7 +40,7 @@ export default async function ClothPage({ params, searchParams }: { params: Prom
   const viewer = await requireModule('stock');
   if (!choosesCloth(viewer.role)) notFound();
   const { id } = await params;
-  const [c, search, locale, t, to, tc] = await Promise.all([clothPage(viewer, id), searchParams, getLocale(), getTranslations('stock'), getTranslations('orders'), getTranslations('catalog')]);
+  const [c, search, locale, t, to, tc, sections] = await Promise.all([clothPage(viewer, id), searchParams, getLocale(), getTranslations('stock'), getTranslations('orders'), getTranslations('catalog'), openModules(viewer)]);
   if (!c) notFound();
   const keeps = keepsStock(viewer.role);
   const today = riyadhDay(new Date());
@@ -60,6 +63,13 @@ export default async function ClothPage({ params, searchParams }: { params: Prom
                 {t('cloth.edit')}
               </ButtonLink>
               {c.counts ? <ButtonLink href={`/stock/count/${c.id}`}>{t('cloth.count')}</ButtonLink> : null}
+              {/* Who sees what cloth costs is who buys it. */}
+              {seesCosts(viewer.role) && sections.includes('buy') ? (
+                <ButtonLink href={`/purchasing/orders/new?cloth=${c.id}`} prefetch={false}>
+                  <Icon name="buy" />
+                  {t('coming.order')}
+                </ButtonLink>
+              ) : null}
               <ButtonLink href={`/stock/rolls/new?cloth=${c.id}`} variant="primary">
                 <Icon name="truck" />
                 {t('cloth.takeIn')}
@@ -128,6 +138,11 @@ export default async function ClothPage({ params, searchParams }: { params: Prom
           )}
         </Card>
         <div className="flex min-w-0 flex-col gap-4">
+          {c.coming.length ? (
+            <Card title={t('coming.title')}>
+              <ComingList coming={c.coming} text={(x) => [t('rolls', { count: x.count }), x.quantity === null ? null : m(x.quantity)].filter(Boolean).join(' · ')} opens={opensModule(viewer.role, 'buy')} today={today} locale={locale} t={t} to={to} />
+            </Card>
+          ) : null}
           <Card title={t('cloth.heldFor')}>
             {c.orders.length ? (
               <ul className="m-0 flex list-none flex-col p-0">

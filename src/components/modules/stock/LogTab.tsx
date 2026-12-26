@@ -15,8 +15,10 @@ import { quantityText, type StockT, type TabProps } from './text';
 
 const TONE: Record<string, ChipTone> = { in: 'good', cut: 'info', back: 'idle', count: 'late', off: 'bad' };
 
-export function MoveChip({ kind, t }: { kind: string; t: StockT }) {
-  return <Chip tone={TONE[kind] ?? 'idle'}>{t('log.kinds', { kind })}</Chip>;
+/** Cloth that was written as gone back to its supplier and is here after all reads as put back. */
+export function MoveChip({ kind, amount, t }: { kind: string; amount: number; t: StockT }) {
+  const shown = kind === 'off' && amount > 0 ? 'back' : kind;
+  return <Chip tone={TONE[shown] ?? 'idle'}>{t('log.kinds', { kind: shown })}</Chip>;
 }
 
 /** What a movement is about: the order it was cut for, or why the cloth was written off. */
@@ -88,7 +90,7 @@ export async function LogTab({ viewer, locale, t, of, before }: TabProps & { vie
             const reference = <MoveReference key="reference" move={e} t={t} />;
             const by = e.staffAr ? <bdi key="by">{localName(locale, e.staffAr, e.staffEn)}</bdi> : null;
             const when = formatDateTime(e.at, locale);
-            const chip = <MoveChip kind={e.kind} t={t} />;
+            const chip = <MoveChip kind={e.kind} amount={e.amount} t={t} />;
             const roll = (text: ReactNode) => (
               <Link key="roll" href={`/stock/rolls/${e.roll}`} prefetch={false} className="font-semibold text-info underline underline-offset-[3px]">
                 {text}

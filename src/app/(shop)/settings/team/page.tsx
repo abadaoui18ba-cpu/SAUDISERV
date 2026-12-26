@@ -34,7 +34,7 @@ export default async function TeamPage() {
   const [t, locale, team, device, use, sections] = await Promise.all([getTranslations(), getLocale(), listTeam(viewer), currentDevice(), planUse(viewer), openModules(viewer)]);
   const devices = await listDevices(viewer, device?.id ?? null);
   const tabletLimit = use.limits?.tablets ?? null;
-  const permissions = shownPermissions(sections.includes('stock'));
+  const permissions = shownPermissions(sections.includes('stock') || sections.includes('buy'));
 
   return (
     <>

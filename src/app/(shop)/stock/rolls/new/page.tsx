@@ -1,14 +1,18 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ActionForm } from '@/components/forms/ActionForm';
 import { TakeInFields } from '@/components/modules/stock/TakeInFields';
 import { BackLink } from '@/components/ui/BackLink';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { opensModule } from '@/domain/modules';
 import { keepsStock, seesCosts } from '@/domain/modules/stock/access';
-import { localName } from '@/i18n/text';
+import { purchaseNumber } from '@/domain/order';
+import { isolate, localName } from '@/i18n/text';
 import { clothChoices } from '@/server/modules/stock/cloths';
 import { requireModule } from '@/server/viewer';
 import { takeInAction } from '../../actions';
@@ -27,6 +31,13 @@ export default async function TakeInPage({ searchParams }: { searchParams: Promi
     <>
       <BackLink href={chosen ? `/stock/cloth/${chosen.id}` : '/stock?tab=cloth'} label={chosen ? localName(locale, chosen.nameAr, chosen.nameEn) : t('tabs.cloth')} />
       <PageHeader title={t('takeIn.title')} subtitle={t('takeIn.lead')} />
+      {(opensModule(viewer.role, 'buy') ? (chosen?.coming ?? []) : []).map((c) => (
+        <Note key={c.number} tone="info">
+          <Link href={`/purchasing/orders/${c.number}/receive`} prefetch={false} className="text-inherit underline underline-offset-[3px]">
+            {t('coming.thisOne', { order: isolate(purchaseNumber(c.number)) })}
+          </Link>
+        </Note>
+      ))}
       <Card>
         {cloths.length ? (
           <ActionForm action={takeInAction} className="flex flex-col gap-4">

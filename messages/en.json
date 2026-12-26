@@ -5323,6 +5323,18 @@
       "planChanged": "The shelf changed since you opened the page. Look at the roll again, then record the cut.",
       "labels": "The labels couldn’t be printed just now. Try again in a moment.",
       "closed": "This piece was cut, or its order cancelled, so its cloth can’t change."
+    },
+    "coming": {
+      "title": "On its way",
+      "amount": "+ {amount} on the way",
+      "packs": "{count, plural, one {# pack} other {# packs}}",
+      "on": "Expected {day}",
+      "late": "Was expected {day}",
+      "order": "Order more",
+      "thisOne": "Purchase order {order} of this cloth is on its way. If these are its rolls, receive them from its page, so their price and invoice are recorded too.",
+      "receive": "When it comes, receive it from the purchase order’s page, so its price and invoice are recorded too.",
+      "cameWith": "Came with",
+      "giveBack": "Going back to the supplier? Record it on purchase order {order}, so its credit note is waited for."
     }
   },
   "buy": {
@@ -5869,7 +5881,9 @@
         "back": "They leave the stock, and the supplier sends a credit note for their value.",
         "swap": "They leave the stock, and the order waits for others, with no new invoice.",
         "less": "They stay in the stock, and the supplier sends a credit note for the difference."
-      }
+      },
+      "creditTotalVat": "Its total (VAT included)",
+      "creditTotal": "Its total"
     },
     "errors": {
       "gone": "This is no longer there. Open the page again.",

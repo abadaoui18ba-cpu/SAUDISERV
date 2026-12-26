@@ -15,7 +15,9 @@ import type { Viewer } from '../../permissions';
 import { withTenant } from '../../tenant';
 import { emit } from '../events';
 import { assertModule } from '../gate';
+import type { GoodsComing } from '../registry';
 import { assertChoosesCloth, assertKeepsStock } from './access';
+import { cameWith, onTheWay, type CameWith } from './ahead';
 import { paceNow, type ClothPace } from './history';
 import { loadShelf, lockCloth, studioOf, type Piece, type Shelf, type ShelfCloth } from './shelf';
 
@@ -71,6 +73,8 @@ export interface ClothRow {
   state: ClothState;
   low: boolean;
   countedAt: Date | null;
+  /** Ordered from a supplier, and not here yet */
+  coming: GoodsComing[];
 }
 
 export interface ClothList {
@@ -96,7 +100,8 @@ export async function clothList(viewer: Viewer, now: Date = new Date()): Promise
     await assertModule(tx, 'stock', now);
     const shelf = await loadShelf(tx);
     const pace = await paceNow(tx, now);
-    const all = shelf.cloths.map((c) => rowOf(c, shelf, pace));
+    const ahead = await onTheWay(tx, now);
+    const all = shelf.cloths.map((c) => rowOf(c, shelf, pace, ahead.get(c.id)));
     const rolls = shelf.cloths.flatMap((c) => c.rolls);
     const { worth, unpriced } = worthOf(rolls);
     const short = shelf.waiting.flatMap((p) => {
@@ -119,13 +124,13 @@ export async function clothList(viewer: Viewer, now: Date = new Date()): Promise
   });
 }
 
-function rowOf(c: ShelfCloth, shelf: Shelf, pace: ClothPace): ClothRow {
+function rowOf(c: ShelfCloth, shelf: Shelf, pace: ClothPace, coming: GoodsComing[] = []): ClothRow {
   const { standing: s } = c;
   return {
     id: c.id, nameAr: c.nameAr, nameEn: c.nameEn, origin: c.origin, supplier: c.supplier, studio: c.studio, active: c.active, minCm: c.minCm, countedAt: c.countedAt,
     rolls: c.rolls.length, leftCm: s.leftCm, heldCm: s.heldCm, freeCm: s.freeCm, makes: s.makes, state: s.state, low: runsLow(s.state, c.minCm),
     inOneLot: shelf.thobeCm === null ? null : makesInOneLot(s.free, shelf.thobeCm),
-    weeks: weeksLeft(s.freeCm, pace.cutCm.get(c.id) ?? 0, pace.daysOf.get(c.id) ?? 0),
+    weeks: weeksLeft(s.freeCm, pace.cutCm.get(c.id) ?? 0, pace.daysOf.get(c.id) ?? 0), coming,
   };
 }
 
@@ -168,7 +173,7 @@ export async function clothPage(viewer: Viewer, id: string, now: Date = new Date
     const pace = await paceNow(tx, now);
     const costs = seesCosts(viewer.role);
     return {
-      ...rowOf(cloth, shelf, pace),
+      ...rowOf(cloth, shelf, pace, (await onTheWay(tx, now)).get(id)),
       rollCm: cloth.rollCm,
       counts: cloth.rolls.length > 0 || (await tx.stockRoll.findFirst({ where: { clothId: id }, select: { id: true } })) !== null,
       rollRows: cloth.rolls.map((r) => rollRow(r, shelf.thobeCm, costs)),
@@ -290,13 +295,14 @@ export async function clothFields(viewer: Viewer, id: string): Promise<(ClothInp
 
 /* ---------- rolls ---------- */
 
-/** The cloths that rolls can be taken in for: those on offer, by name. `roll`: a roll's usual length, metres as typed. */
-export async function clothChoices(viewer: Viewer): Promise<{ id: string; nameAr: string; nameEn: string | null; roll: string }[]> {
+/** The cloths that rolls can be taken in for: those on offer, by name. `roll`: a roll's usual length, metres as typed. `coming`: what was ordered of it. */
+export async function clothChoices(viewer: Viewer, now: Date = new Date()): Promise<{ id: string; nameAr: string; nameEn: string | null; roll: string; coming: GoodsComing[] }[]> {
   assertKeepsStock(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
-    await assertModule(tx, 'stock');
+    await assertModule(tx, 'stock', now);
+    const ahead = await onTheWay(tx, now);
     const cloths = await tx.stockCloth.findMany({ where: { active: true }, orderBy: [{ nameAr: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true, rollCm: true } });
-    return cloths.map((c) => ({ id: c.id, nameAr: c.nameAr, nameEn: c.nameEn, roll: c.rollCm === null ? '' : metresInput(c.rollCm) }));
+    return cloths.map((c) => ({ id: c.id, nameAr: c.nameAr, nameEn: c.nameEn, roll: c.rollCm === null ? '' : metresInput(c.rollCm), coming: ahead.get(c.id) ?? [] }));
   });
 }
 
@@ -358,13 +364,15 @@ export interface RollPage extends RollRow {
   nameEn: string | null;
   studio: StudioCloth | null;
   inOn: Day;
+  /** The purchase order it came with */
+  came: CameWith | null;
   moves: { id: string; kind: string; cm: number; at: Date; orderNumber: number | null; reason: string | null; staffAr: string | null; staffEn: string | null }[];
 }
 
-export async function rollPage(viewer: Viewer, number: number): Promise<RollPage | null> {
+export async function rollPage(viewer: Viewer, number: number, now: Date = new Date()): Promise<RollPage | null> {
   assertChoosesCloth(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
-    await assertModule(tx, 'stock');
+    await assertModule(tx, 'stock', now);
     const r = await tx.stockRoll.findFirst({
       where: { number },
       select: {
@@ -380,7 +388,7 @@ export async function rollPage(viewer: Viewer, number: number): Promise<RollPage
     const thobe = await tx.stockNeed.findFirst({ where: { garmentType: { kind: 'thobe' } }, select: { cm: true } });
     return {
       ...rollRow({ id: r.id, number: r.number, lot: r.lot, lengthCm: r.lengthCm, cm: r.leftCm, price: r.price }, thobe?.cm ?? null, seesCosts(viewer.role)),
-      clothId: r.clothId, nameAr: r.cloth.nameAr, nameEn: r.cloth.nameEn, studio: studioOf(r.cloth), inOn: riyadhDay(r.createdAt),
+      clothId: r.clothId, nameAr: r.cloth.nameAr, nameEn: r.cloth.nameEn, studio: studioOf(r.cloth), inOn: riyadhDay(r.createdAt), came: await cameWith(tx, r.number, now),
       moves: r.moves.map((m) => ({ id: m.id, kind: m.kind, cm: m.cm, at: m.at, reason: m.reason, orderNumber: m.item?.order.number ?? null, staffAr: m.staff?.nameAr ?? null, staffEn: m.staff?.nameEn ?? null })),
     };
   });

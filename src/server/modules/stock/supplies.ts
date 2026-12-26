@@ -8,7 +8,9 @@ import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
 import { assertModule } from '../gate';
+import type { GoodsComing } from '../registry';
 import { assertKeepsStock } from './access';
+import { onTheWay } from './ahead';
 import type { Problems } from './cloths';
 
 /* Buttons, interlining, thread (decision 414): how much there is, and how many thobes it is enough for. */
@@ -42,11 +44,13 @@ export async function loadSupplies(tx: TenantDb): Promise<SupplyRow[]> {
 /** Worth ordering more of: it ran out, or went under what the shop wants to have. */
 export const supplyShort = (s: SupplyRow): boolean => s.active && s.state !== 'enough';
 
-export async function supplyList(viewer: Viewer): Promise<SupplyRow[]> {
+/** `coming`: ordered from a supplier, and not here yet. */
+export async function supplyList(viewer: Viewer, now: Date = new Date()): Promise<(SupplyRow & { coming: GoodsComing[] })[]> {
   assertKeepsStock(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
-    await assertModule(tx, 'stock');
-    return (await loadSupplies(tx)).filter((s) => s.active || s.leftQty);
+    await assertModule(tx, 'stock', now);
+    const ahead = await onTheWay(tx, now);
+    return (await loadSupplies(tx)).filter((s) => s.active || s.leftQty).map((s) => ({ ...s, coming: ahead.get(s.id) ?? [] }));
   });
 }
 
@@ -62,13 +66,14 @@ export interface SupplyInput {
 }
 export type SupplyField = 'nameAr' | 'nameEn' | 'unit' | 'perThobe' | 'min' | 'first';
 
-export async function supplyFields(viewer: Viewer, id: string): Promise<(SupplyInput & { id: string; leftQty: number }) | null> {
+export async function supplyFields(viewer: Viewer, id: string, now: Date = new Date()): Promise<(SupplyInput & { id: string; leftQty: number; coming: GoodsComing[] }) | null> {
   assertKeepsStock(viewer);
   if (!isUuid(id)) return null;
   return withTenant(viewer.tenantId, async (tx) => {
-    await assertModule(tx, 'stock');
+    await assertModule(tx, 'stock', now);
     const s = await tx.stockSupply.findUnique({ where: { id } });
-    return s && { id: s.id, nameAr: s.nameAr, nameEn: s.nameEn ?? '', unit: s.unit, perThobe: s.perThobe ? quantityInput(s.perThobe) : '', min: s.min === null ? '' : quantityInput(s.min), active: s.active, first: '', leftQty: s.leftQty };
+    const coming = (await onTheWay(tx, now)).get(id) ?? [];
+    return s && { id: s.id, nameAr: s.nameAr, nameEn: s.nameEn ?? '', unit: s.unit, perThobe: s.perThobe ? quantityInput(s.perThobe) : '', min: s.min === null ? '' : quantityInput(s.min), active: s.active, first: '', leftQty: s.leftQty, coming };
   });
 }
 
