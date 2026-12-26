@@ -378,7 +378,8 @@ describe('demo products', () => {
   it('were sold at both counters, and earned what the accounts count too', async () => {
     const owner = await demoOwner(), today = riyadhDay(new Date()), sales = await salesView(owner, { branchId: null, typed: '', before: null });
     expect(sales.rows.map((s) => s.number)).toEqual(demoSales.map((s) => s.number).reverse());
-    expect(sales.sold).toEqual({ count: sales.rows.filter((s) => riyadhDay(s.at) === today).length, total: sales.rows.filter((s) => riyadhDay(s.at) === today).reduce((sum, s) => sum + s.total, 0) });
+    const soldToday = sales.rows.filter((s) => riyadhDay(s.at) === today);
+    expect(sales.sold).toEqual({ count: soldToday.length, back: 0, total: soldToday.reduce((sum, s) => sum + s.total, 0) });
     expect(sales.rows.filter((s) => !s.walkIn).map((s) => [s.customer, s.withOrder])).toEqual([['عبدالله الزهراني', null], ['خالد الحربي', 1027]]);
 
     for (const month of [monthOf(today), monthAfter(monthOf(today), -1)]) {

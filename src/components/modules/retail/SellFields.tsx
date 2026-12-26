@@ -34,7 +34,9 @@ export function SellFields({ view, groups, methods, find, add, start }: { view: 
   const id = useId();
   const sent = state.values;
   const sizes = useMemo(() => sizesById(view.goods), [view.goods]);
-  const [rows, setRows] = useState<Row[]>(() => typedRows(sent?.rows));
+  const [picked, setRows] = useState<Row[]>(() => typedRows(sent?.rows));
+  // Something put aside since it was picked is out of the basket.
+  const rows = picked.filter((r) => sizes.has(r.size));
   const [discount, setDiscount] = useState(sent?.discount ?? '');
   const [method, setMethod] = useState(sent?.method ?? '');
   const [received, setReceived] = useState('');

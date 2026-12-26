@@ -109,15 +109,15 @@ interface Taken extends BasketLine {
   line: ReturnType<typeof lineOf>;
 }
 
-/** What is taken from the shelf, at today's prices; null when something of it isn't sold any more. */
-async function taken(tx: TenantDb, basket: readonly BasketLine[]): Promise<Taken[] | null> {
+/** What is taken from the shelf, at today's prices, unless something of it isn't sold any more. */
+async function taken(tx: TenantDb, basket: readonly BasketLine[]): Promise<Taken[] | 'gone' | 'invalid'> {
   const sizes = await sizesOf(tx, basket.map((b) => b.s));
   const lines: Taken[] = [];
   for (const b of basket) {
     const size = sizes.get(b.s);
-    if (!size?.active || b.q > SOLD_MAX[size.unit]) return null;
+    if (!size?.active) return 'gone';
     const line = lineOf(size.price, b.q, size.unit);
-    if (line.total <= 0) return null;
+    if (b.q > SOLD_MAX[size.unit] || line.total <= 0) return 'invalid';
     lines.push({ ...b, size, line });
   }
   return lines;
@@ -147,7 +147,7 @@ export async function sell(viewer: Viewer, input: SellInput, send: Send | null =
     await assertModule(tx, 'retail', now);
     if (!(await showrooms(tx)).some((b) => b.id === input.branchId)) return { ok: false, reason: 'branch' };
     const lines = await taken(tx, basket);
-    if (!lines) return { ok: false, reason: 'gone' };
+    if (typeof lines === 'string') return { ok: false, reason: lines };
     const totals = lines.map((l) => l.line.total), before = totals.reduce((a, b) => a + b, 0);
     if (input.discount < 0 || input.discount >= before) return { ok: false, reason: 'discount' };
     const total = before - input.discount;
@@ -286,7 +286,7 @@ export async function takeBack(viewer: Viewer, number: number, input: BackInput,
     if (Object.keys(input.back).some((id) => !sale.lines.some((l) => l.id === id)) || lines.some((l) => !whole(l.quantity) || !whole(l.damaged) || l.quantity > l.of || l.damaged > l.quantity)) return { ok: false, reason: 'invalid' };
     if (!lines.some((l) => l.quantity > 0)) return { ok: false, reason: 'nothing' };
     const takes = await taken(tx, instead);
-    if (!takes) return { ok: false, reason: 'gone' };
+    if (typeof takes === 'string') return { ok: false, reason: takes };
 
     const kept = lines.flatMap((l) => {
       const stays = keptLine({ quantity: l.of, unitPrice: l.unitPrice, discount: l.discount }, l.quantity);

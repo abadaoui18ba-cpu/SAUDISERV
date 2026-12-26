@@ -245,8 +245,8 @@ export async function saveCostAction(id: string, _: FormState, formData: FormDat
 
 /* ---------- the shelf ---------- */
 
-/** What a count or a delivery says of each size, by the field's name: `quantity:<size>`. */
-const keysOf = (formData: FormData, name: string): string[] => [...new Set([...formData.keys()].filter((k) => k.startsWith(`${name}:`)).map((k) => k.slice(name.length + 1)))].slice(0, 2_000);
+/** What a count or a delivery says of each size, by the field's name: `quantity:<size>`. One left empty says nothing. */
+const keysOf = (formData: FormData, name: string): string[] => [...new Set([...formData].filter(([k, v]) => k.startsWith(`${name}:`) && typeof v === 'string' && v.trim()).map(([k]) => k.slice(name.length + 1)))];
 
 export async function countAction(branchId: string, itemId: string | null, _: FormState, formData: FormData): Promise<FormState> {
   const { viewer, no } = await allowed(sellsProducts);

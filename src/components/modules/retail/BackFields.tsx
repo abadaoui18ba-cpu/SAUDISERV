@@ -38,7 +38,9 @@ export function BackFields({ view, groups, methods, add }: { view: BackView; gro
   const sent = state.values;
   const sizes = useMemo(() => sizesById(view.goods), [view.goods]);
   const [back, setBack] = useState<Back>(() => sentBack(sent?.back));
-  const [rows, setRows] = useState<Row[]>(() => typedRows(sent?.rows));
+  const [picked, setRows] = useState<Row[]>(() => typedRows(sent?.rows));
+  // Something put aside since it was picked is out of what they take.
+  const rows = picked.filter((r) => sizes.has(r.size));
   const [picking, setPicking] = useState(rows.length > 0);
 
   const comes = view.lines.some((l) => (back[l.id]?.quantity ?? 0) > 0);

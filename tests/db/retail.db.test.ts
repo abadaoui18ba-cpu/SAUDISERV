@@ -395,7 +395,7 @@ describe('a sale at the counter', () => {
   it('says what is wrong, and moves nothing', async () => {
     const size = S58(shop), before = await has(shop, size), orders = () => withTenant(shop.tenantId, (tx) => tx.order.count()), count0 = await orders();
     for (const [over, reason] of [
-      [{ basket: 'x' }, 'invalid'], [{ basket: '[]' }, 'empty'], [{ branchId: randomUUID() }, 'branch'], [{ method: 'later' }, 'method'], [{ basket: basket([randomUUID(), 1]) }, 'gone'], [{ basket: basket([size, 501]) }, 'gone'], [{ customerId: 'x' }, 'customer'], [{ customerId: randomUUID() }, 'customer'], [{ order: 1 }, 'customer'],
+      [{ basket: 'x' }, 'invalid'], [{ basket: '[]' }, 'empty'], [{ branchId: randomUUID() }, 'branch'], [{ method: 'later' }, 'method'], [{ basket: basket([randomUUID(), 1]) }, 'gone'], [{ basket: basket([size, 501]) }, 'invalid'], [{ customerId: 'x' }, 'customer'], [{ customerId: randomUUID() }, 'customer'], [{ order: 1 }, 'customer'],
     ] as [Partial<SellInput>, string][]) expect([over, (await sell(shop.owner, saleOf(shop, basket([size, 1]), 12_000, over)) as { reason?: string }).reason]).toEqual([over, reason]);
     for (const discount of [12_000, 99_999, -5]) expect(await sell(shop.owner, saleOf(shop, basket([size, 1]), 12_000 - discount, { discount }))).toEqual({ ok: false, reason: 'discount' });
     expect([await has(shop, size), await orders()]).toEqual([before, count0]);
@@ -454,8 +454,8 @@ describe('a sale at the counter', () => {
   it('is on the page of the sales, the latest first, and is found by its number or by whom it was sold to', async () => {
     const all = await salesView(shop.desk, { branchId: null, typed: '', before: null });
     expect(all.rows.map((r) => r.number)).toEqual([...all.rows.map((r) => r.number)].sort((a, b) => b - a));
-    expect(all.sold.count).toBe(all.rows.filter((r) => !r.back).length);
-    expect(all.sold.total).toBe(all.rows.filter((r) => !r.back).reduce((s, r) => s + r.total, 0));
+    // What was exchanged was one sale; what it comes to is what stands.
+    expect(all.sold).toEqual({ count: all.rows.filter((r) => r.insteadOf === null).length, back: all.rows.filter((r) => r.back).length, total: all.rows.filter((r) => !r.back).reduce((s, r) => s + r.total, 0) });
     expect((await salesView(shop.desk, { branchId: null, typed: 'الضيافة', before: null })).rows).toMatchObject([{ customer: 'شركة الضيافة', methods: ['bank_transfer'], lines: [{ nameAr: 'شماغ (58)', quantity: 1 }] }]);
     expect((await salesView(shop.desk, { branchId: shop.other, typed: '', before: null })).rows).toMatchObject([{ total: 9_000, branch: { nameAr: 'معرض ثانٍ' } }]);
     const second = all.rows[1]!.number;
@@ -524,6 +524,25 @@ describe('what comes back', () => {
     expect(await view(shop, again.sale)).toMatchObject({ total: 4_500, payments: [{ method: 'cash', amount: 4_500 }], sale: { insteadOf: done.sale } });
   });
 
+  it('of an older sale makes no sale of today: what was taken today is less what was given back', async () => {
+    const mine = await newShop('R14'), number = await sold(mine, basket([S58(mine), 2]), 24_000), today = async (branchId: string | null = null) => (await salesView(mine.desk, { branchId, typed: '', before: null })).sold;
+    await asOwner(async (c) => {
+      const day = new Date(NOW.getTime() - 3 * 86_400_000);
+      for (const table of ['payments', 'retail_moves']) await c.query(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
+      await c.query('UPDATE orders SET created_at = $2, delivered_at = $2 WHERE tenant_id = $1 AND counter', [mine.tenantId, day]);
+      await c.query('UPDATE payments p SET at = $2 FROM orders o WHERE o.id = p.order_id AND o.tenant_id = $1 AND o.counter', [mine.tenantId, day]);
+      await c.query(`UPDATE retail_moves SET at = $2 WHERE tenant_id = $1 AND kind = 'sold'`, [mine.tenantId, day]);
+      for (const table of ['payments', 'retail_moves']) await c.query(`ALTER TABLE ${table} ENABLE TRIGGER USER`);
+    });
+    expect(await today()).toEqual({ count: 0, back: 0, total: 0 });
+    const pen = await sold(mine, basket([PEN(mine), 1]), 4_500), [shemagh] = await linesOf(mine, number), [line] = await linesOf(mine, pen);
+    expect(await takeBack(mine.desk, number, back({ back: { [shemagh!.id]: { quantity: 1, damaged: 0 } }, shown: { back: 12_000, due: 0 } }, mine))).toMatchObject({ ok: true });
+    expect(await today()).toEqual({ count: 1, back: 1, total: 4_500 - 12_000 });
+    // The pen comes back too, at the other showroom: what each gave back is its own.
+    expect(await takeBack(mine.desk, pen, { ...back({ back: { [line!.id]: { quantity: 1, damaged: 0 } }, shown: { back: 4_500, due: 0 } }, mine), branchId: mine.other })).toMatchObject({ ok: true });
+    expect([await today(), await today(mine.branchId), await today(mine.other)]).toEqual([{ count: 1, back: 2, total: -12_000 }, { count: 1, back: 1, total: 4_500 - 12_000 }, { count: 0, back: 1, total: -4_500 }]);
+  });
+
   it('is at the price it was sold at, with its share of the discount', async () => {
     const number = await sold(shop, basket([S58(shop), 2]), 20_000, { discount: 4_000 }, shop.owner), [line] = await linesOf(shop, number), item = itemOf(shop, 'شماغ'), fields = await itemFields(shop.owner, item);
     expect(await saveItem(shop.owner, item, { ...fields!, price: '150' })).toEqual({ ok: true });
@@ -553,6 +572,7 @@ describe('what comes back', () => {
     expect(await tried({ branchId: randomUUID() })).toBe('branch');
     expect(await tried({ instead: basket([randomUUID(), 1]) })).toBe('gone');
     expect(await tried({ instead: 'x' })).toBe('invalid');
+    expect(await tried({ instead: basket([PEN(shop), 501]) })).toBe('invalid');
     expect(await tried({ reason: 'م'.repeat(201) })).toBe('tooLong');
     expect(await tried({ method: 'later' })).toBe('method');
     expect([await has(shop, S58(shop)), (await view(shop, number)).state]).toEqual([before, 'delivered']);
@@ -701,6 +721,11 @@ describe('with the accounts', () => {
     expect(month.figures.sales - start.figures.sales).toBe(31_304 + 3_913);
     expect(month).toMatchObject({ goodsSales: 35_217, figures: { goods: 18_000 }, unpricedGoods: 1, pieces: start.pieces, ways: { retail: true } });
     expect(month.costs).toEqual(expect.arrayContaining([{ key: 'goods', amount: 18_000 }]));
+    // Another whose cost nobody knows, sold in the other showroom: one that comes back leaves nothing to ask about, one that stays makes two.
+    const cloth = await sold(shop, basket([METRES(shop), 100]), 8_000, { branchId: shop.other }), [metre] = await linesOf(shop, cloth);
+    expect((await monthView(shop.owner, null)).unpricedGoods).toBe(2);
+    expect(await takeBack(shop.desk, cloth, back({ back: { [metre!.id]: { quantity: 1, damaged: 0 } }, shown: { back: 8_000, due: 0 } }, shop))).toMatchObject({ ok: true });
+    expect(await monthView(shop.owner, null)).toMatchObject({ goodsSales: 35_217, figures: { goods: 18_000 }, unpricedGoods: 1 });
     // By order: a sale isn't one of the thobes'.
     expect((await ordersView(shop.owner, null)).orders).toEqual([]);
     expect(await writeOff(shop.owner, itemOf(shop, 'شماغ'), { size, from: shop.branchId, quantity: '1', reason: 'damaged' })).toEqual({ ok: true });

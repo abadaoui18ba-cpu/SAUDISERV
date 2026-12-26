@@ -21,7 +21,7 @@ export function SalesTab({ view, typed, methods, locale, t }: TabProps & { view:
   return (
     <>
       <KpiList label={t('sales.today')} wide>
-        <Kpi label={t('sales.today')} value={formatMoney(view.sold.total, locale)} sub={t('sales.todayCount', { count: view.sold.count })} />
+        <Kpi label={t('sales.today')} value={formatMoney(view.sold.total, locale)} sub={[t('sales.todayCount', { count: view.sold.count }), ...(view.sold.back ? [t('sales.todayBack', { count: view.sold.back })] : [])].join(' · ')} />
       </KpiList>
       <form action="/products" method="get" role="search" className="flex flex-wrap items-center gap-2.5">
         <input type="hidden" name="tab" value="sales" />

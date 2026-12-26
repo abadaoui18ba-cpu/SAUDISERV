@@ -173,6 +173,15 @@ test('the front desk sells and exchanges without seeing what anything costs, and
   await expect(till.getByRole('radiogroup', { name: 'Paid by' })).toHaveAccessibleDescription(/Choose how it is paid\./);
   await expect(till.getByLabel(`How many of ${iso('Shemagh (58)')}`)).toHaveValue('2');
   await till.getByRole('radio', { name: 'Cash' }).check();
+  // Cufflinks the owner puts aside while they are in the basket leave it, and the rest is still sold.
+  const cufflinksSold = (on: boolean) => asOwner((c) => c.query(`UPDATE retail_items SET active = $2 WHERE tenant_id = $1 AND name_ar = 'كبك'`, [shopId, on]));
+  await till.getByRole('button', { name: `Add ${iso('Cufflinks')}` }).click();
+  await cufflinksSold(false);
+  await till.getByRole('button', { name: 'Sell · SAR 365' }).click();
+  await expect(till.getByText('Something you chose isn’t sold any more, and was taken out of the basket.')).toBeVisible();
+  await expect(till.getByLabel(`How many of ${iso('Cufflinks')}`)).toHaveCount(0);
+  await expect(till.getByRole('radio', { name: 'Cash' })).toBeChecked();
+  await cufflinksSold(true);
   await till.getByLabel('Cash received').fill('300');
   await expect(said(till, 'Change to give back')).toContainText('SAR 30');
   await sell.click();

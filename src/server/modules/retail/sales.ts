@@ -37,8 +37,8 @@ export interface SalesView {
   today: Day;
   branches: BranchOption[];
   branchId: string | null;
-  /** The sales of today that stand */
-  sold: { count: number; total: number };
+  /** The sales made today and how many came back today, of whatever day; the total is what was taken for them less what was given back, so it can be less than nothing */
+  sold: { count: number; back: number; total: number };
   rows: SaleRow[];
   /** The number to read older ones from, when there are more */
   older: number | null;
@@ -58,8 +58,11 @@ export async function salesView(viewer: Viewer, asked: { branchId: string | null
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'retail', now);
     const branches = await showrooms(tx), branchId = branches.find((b) => b.id === asked.branchId)?.id ?? null;
-    const today = riyadhDay(now), here = branchId === null ? {} : { branchId };
-    const sold = await tx.order.aggregate({ where: { counter: true, cancelledAt: null, createdAt: { gte: riyadhMoment(today) }, ...here }, _count: { _all: true }, _sum: { total: true } });
+    const today = riyadhDay(now), here = branchId === null ? {} : { branchId }, since = { gte: riyadhMoment(today) };
+    // What stays of an older sale is sold again today under a new number: that isn't a sale of today's, and its money came in then.
+    const count = await tx.order.count({ where: { counter: true, insteadOfId: null, createdAt: since, ...here } });
+    const paid = await tx.payment.aggregate({ where: { order: { counter: true }, at: since, ...here }, _sum: { amount: true } });
+    const back = await tx.payment.groupBy({ by: ['orderId'], where: { order: { counter: true }, kind: 'refund', at: since, ...here } });
     const rows = await tx.order.findMany({
       where: { AND: [{ counter: true, ...here }, searched(asked.typed), asked.before === null ? {} : { number: { lt: asked.before } }] },
       orderBy: { number: 'desc' }, take: SALES_PAGE + 1,
@@ -70,7 +73,7 @@ export async function salesView(viewer: Viewer, asked: { branchId: string | null
       },
     });
     return {
-      today, branches, branchId, sold: { count: sold._count._all, total: sold._sum.total ?? 0 },
+      today, branches, branchId, sold: { count, back: back.length, total: paid._sum.amount ?? 0 },
       rows: rows.slice(0, SALES_PAGE).map((o) => ({
         number: o.number, at: o.createdAt, branch: o.branch, customer: o.customer.walkIn || o.customer.deletedAt ? null : o.customer.name, walkIn: o.customer.walkIn, total: o.total, back: o.cancelledAt !== null,
         lines: o.items.map((i) => { const g = (i.snapshot as { garment?: { nameAr?: string; nameEn?: string | null } } | null)?.garment; return { nameAr: g?.nameAr ?? '—', nameEn: g?.nameEn ?? null, quantity: i.quantity }; }),
