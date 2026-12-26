@@ -11,7 +11,7 @@ import { formatDay, formatDayMonth, formatMoney, formatMonth, signedMoney } from
 import { isolate, ltr } from '@/i18n/text';
 import type { AheadRow, AheadView } from '@/server/modules/books/ahead';
 import type { BoxesView, MoveRow } from '@/server/modules/books/boxes';
-import { nameOf, type BooksT, type TabProps } from './text';
+import { Brief, nameOf, type BooksT, type TabProps } from './text';
 
 /** Where the shop's money is, what moved it, what it owes, and the weeks ahead (decisions 465 and 467). */
 export function BoxesTab({ view, locale, t }: TabProps & { view: BoxesView }) {
@@ -92,11 +92,14 @@ function Ahead({ view, locale, t }: TabProps & { view: AheadView }) {
         <Rows
           label={t('ahead.title', { days: view.days })}
           columns={[{ key: 'what', head: t('ahead.what') }, { key: 'when', head: t('ahead.when') }, { key: 'amount', head: t('ahead.amount'), n: true }, { key: 'after', head: t('ahead.left'), n: true }]}
-          rows={view.rows.map((r, i) => ({
-            key: `${r.key}-${i}`,
-            name: <span className="font-normal">{aheadText(r, locale, t)} {r.late ? <Chip tone="bad">{t('ahead.late')}</Chip> : null}{r.guess ? <Chip>{t('ahead.guess')}</Chip> : null}</span>,
-            cells: [formatDayMonth(r.day, locale), <span key="amount" className={r.amount > 0 ? 'text-good' : undefined}>{signedMoney(r.amount, locale)}</span>, <b key="after" className={r.rest < 0 ? 'text-bad' : undefined}>{money(r.rest)}</b>],
-          }))}
+          rows={view.rows.map((r, i) => {
+            const name = <span className="font-normal">{aheadText(r, locale, t)} {r.late ? <Chip tone="bad">{t('ahead.late')}</Chip> : null}{r.guess ? <Chip>{t('ahead.guess')}</Chip> : null}</span>;
+            const amount = <span key="amount" className={r.amount > 0 ? 'text-good' : undefined}>{signedMoney(r.amount, locale)}</span>, after = <b key="after" className={r.rest < 0 ? 'text-bad' : undefined}>{money(r.rest)}</b>;
+            return {
+              key: `${r.key}-${i}`, name, cells: [formatDayMonth(r.day, locale), amount, after],
+              brief: <Brief name={name} amount={amount} under={formatDayMonth(r.day, locale)} end={<>{t('ahead.left')} {after}</>} />,
+            };
+          })}
         />
       ) : <p className="m-0 text-muted">{t('ahead.empty')}</p>}
       <p className="m-0 text-[12.5px] text-muted">{t('ahead.whatFor')}</p>

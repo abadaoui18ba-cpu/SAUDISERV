@@ -23,6 +23,8 @@ export function MonthTab({ view, locale, t }: TabProps & { view: MonthView }) {
         <Kpi label={t('month.sales')} value={signed(f.sales)} sub={t(view.ways.vat ? 'month.salesInvoices' : 'month.salesOrders')} />
         <Kpi label={t('month.costs')} value={signed(f.costs)} sub={t('month.costsWhat')} />
         <Kpi label={t(f.profit < 0 ? (now ? 'month.lossNow' : 'month.loss') : now ? 'month.profitNow' : 'month.profit')} value={signed(f.profit)} tone={nothing ? undefined : f.profit < 0 ? 'bad' : 'good'} sub={of === null ? undefined : t('month.ofSales', { n: of })} />
+      </KpiList>
+      <KpiList label={t('month.stands')} wide>
         <Kpi label={t('month.owed')} value={money(view.owed.amount)} sub={t('month.owedWhat', { count: view.owed.orders })} href="/accounts?tab=owed" />
         {view.suppliers ? (
           <Kpi label={t('month.suppliers')} value={money(view.suppliers.owed)} tone={view.suppliers.late ? 'bad' : undefined} sub={view.suppliers.late ? t('month.suppliersLate', { count: view.suppliers.late }) : undefined} href="/purchasing?tab=bills" />
@@ -124,7 +126,7 @@ function Even({ view, locale, t }: TabProps & { view: MonthView }) {
           <p className="m-0">{evenText(view, t)}</p>
           <DefinitionList
             items={[
-              { key: 'leaves', term: t('month.evenLeaves'), value: money(even.leaves) }, { key: 'carries', term: t('month.evenCarries'), value: money(Math.max(0, Math.round(even.fixed / pieces))) }, { key: 'fixed', term: t('month.evenFixed'), value: money(Math.max(0, even.fixed)) },
+              { key: 'leaves', term: t('month.evenLeaves'), value: money(even.leaves) }, { key: 'carries', term: t('month.evenCarries'), value: money(Math.max(0, Math.round(even.fixed / pieces))) }, { key: 'fixed', term: t('month.evenFixed'), value: <span className="whitespace-nowrap">{money(Math.max(0, even.fixed))}</span> },
             ]}
           />
           <p className="m-0 text-[12.5px] text-muted">{t('month.evenWhat')}</p>

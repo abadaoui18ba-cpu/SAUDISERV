@@ -704,7 +704,7 @@ const companyOrder = (number: number, createdDaysAgo: number, quantity: number, 
   };
 };
 export const demoCompanyOrders = (today: Day): DemoOrder[] => [
-  ...[70, 64, 68, 62, 74, 71, 88, 84, 92, 86, 78, 72, 66, 76, 70, 74, 68, 78, 72, 75, 80, 82, 76, 79, 84, 81].map((quantity, i) => companyOrder(1001 + i, 183 - i * 6, quantity, i === 23 ? 0.6 : undefined)).filter((o) => addDays(today, -o.createdDaysAgo) >= demoSince(today)),
+  ...[70, 64, 68, 62, 74, 71, 66, 72, 69, 64, 73, 78, 72, 66, 76, 70, 74, 68, 78, 72, 75, 70, 76, 72, 79, 71].map((quantity, i) => companyOrder(1001 + i, 183 - i * 6, quantity, i === 23 ? 0.6 : undefined)).filter((o) => addDays(today, -o.createdDaysAgo) >= demoSince(today)),
   companyOrder(1028, 24, 72), companyOrder(1030, 19, 64, 0.5), companyOrder(1032, 15, 70), companyOrder(1034, 12, 58),
 ];
 

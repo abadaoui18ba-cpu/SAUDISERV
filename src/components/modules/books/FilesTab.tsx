@@ -8,8 +8,9 @@ import { Note } from '@/components/ui/Note';
 import { Rows } from '@/components/ui/Rows';
 import { firstOf, lastOf } from '@/domain/calendar';
 import { formatMoney, formatMonth } from '@/i18n/format';
+import { isolate } from '@/i18n/text';
 import type { FilesView } from '@/server/modules/books/files';
-import { MonthOf, type TabProps } from './text';
+import { Brief, MonthOf, type TabProps } from './text';
 
 /** What the accountant gets each month, and the month closed once they have it (decision 468). */
 export function FilesTab({ view, locale, t }: TabProps & { view: FilesView }) {
@@ -67,10 +68,13 @@ export function FilesTab({ view, locale, t }: TabProps & { view: FilesView }) {
             <Rows
               label={t('files.balances', { month })}
               columns={[{ key: 'account', head: t('files.account') }, { key: 'code', head: t('files.code') }, { key: 'debit', head: t('files.debit'), n: true }, { key: 'credit', head: t('files.credit'), n: true }, { key: 'balance', head: t('files.balance'), n: true }]}
-              rows={view.accounts.map((a) => ({
-                key: a.account, name: t(`accounts.${a.account}`),
-                cells: [a.code, money(a.debit), money(a.credit), a.balance ? <span key="b"><b>{formatMoney(Math.abs(a.balance), locale)}</b> <small className="text-muted">{t(a.balance > 0 ? 'files.debitSide' : 'files.creditSide')}</small></span> : '—'],
-              }))}
+              rows={view.accounts.map((a) => {
+                const balance = a.balance ? <span key="b"><b>{formatMoney(Math.abs(a.balance), locale)}</b> <small className="text-muted">{t(a.balance > 0 ? 'files.debitSide' : 'files.creditSide')}</small></span> : '—';
+                return {
+                  key: a.account, name: t(`accounts.${a.account}`), cells: [a.code, money(a.debit), money(a.credit), balance],
+                  brief: <Brief name={<b>{t(`accounts.${a.account}`)}</b>} amount={balance} under={a.code} end={[...(a.debit ? [`${t('files.debitSide')} ${isolate(money(a.debit))}`] : []), ...(a.credit ? [`${t('files.creditSide')} ${isolate(money(a.credit))}`] : [])].join(' · ')} />,
+                };
+              })}
             />
             <p className="m-0 text-[12.5px] text-muted">{t('files.balancesWhat')}</p>
           </>

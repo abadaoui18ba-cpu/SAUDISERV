@@ -36,7 +36,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const TABS = ['month', 'expenses', 'orders', 'owed', 'vat', 'boxes', 'price', 'files'] as const;
-type Search = Partial<Record<'tab' | 'month' | 'quarter' | 'done' | 'amount', string | string[]>>;
+type Search = Partial<Record<'tab' | 'month' | 'quarter' | 'all' | 'done' | 'amount', string | string[]>>;
 
 /** The shop's accounts: the month's profit, what it spends, what each order earned, who owes it, its VAT return, its cash and bank, a thobe's price, and the accountant's files. */
 export default async function AccountsPage({ searchParams }: { searchParams: Promise<Search> }) {
@@ -56,7 +56,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
       body = <ExpensesTab {...at} view={await expensesView(viewer, month)} ways={ways} />;
       break;
     case 'orders':
-      body = <OrdersTab {...at} view={await ordersView(viewer, month)} registered={ways.vat} />;
+      body = <OrdersTab {...at} view={await ordersView(viewer, month)} registered={ways.vat} all={one('all') === '1'} />;
       break;
     case 'owed':
       body = <OwedTab {...at} view={await owedView(viewer)} />;

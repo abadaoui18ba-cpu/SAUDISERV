@@ -33,8 +33,33 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done and merged into `main` (87ab29b); on the live site once the server is updated; then tick it in the plans that should have it |
 | Purchasing: suppliers, purchase orders, their invoices, what the shop owes (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
 | People: attendance, pay, leave, advances, papers (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
+| Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
 
 The live server runs `main` as it was on 24 December 2026 (ef31faf, or 6dddf67, which differs only in a test): its public pages said so on 25 December. Nothing else of it has been opened from here.
+
+## Accounts
+
+The owner's request (26 December 2026), the fifth of the six sections. Decisions 459 to 470.
+
+**Works**
+- **The month, from its sales to its profit**, from the shop's own invoices, cloth cut, wages and expenses; where the money went; six months side by side; how many pieces cover the month's fixed costs; each showroom by itself.
+- **Expenses**: typed once, with or without a tax invoice, from the bank, a drawer or cash elsewhere; monthly ones proposed again; taken back when typed by mistake.
+- **What each order kept of its price**, the weakest first, and a sum to try a thobe's price with.
+- **What customers owe**, by age, with a reminder that opens the shop's own WhatsApp.
+- **The VAT return's figures** for a quarter, boxes 1 and 7, with the last day to file. Khayt files nothing.
+- **Cash and bank**: what each drawer, the cash elsewhere and the bank hold, what moved, what the shop owes, and the next 45 days with the lowest day.
+- **The accountant's file** for a month, and closing it: a closed month's figures don't change.
+- It takes in by itself what the shop did before it was switched on, and what the other sections do. Any of them can be off.
+
+**Left out on purpose**: see the end of decisions 459 to 470.
+
+**Checked**
+- Lint and typecheck clean. The rules have unit tests; the services 23 database tests, among them that every entry balances, that the ledger can't be changed, and that the accounts of the demo shop say what Finance, Purchasing and People say; one browser test goes through a new shop's first month and the demo shop's tabs, in both languages, on a computer and a phone.
+- The screens by eye, in Arabic and English, on a computer and a phone, light and dark.
+
+**Not checked yet**
+- By an accountant: the list of accounts, and the file in the program they use.
+- The VAT figures against a return that a shop really filed.
 
 ## People
 

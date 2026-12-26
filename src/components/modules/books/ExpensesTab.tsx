@@ -10,7 +10,7 @@ import { Rows } from '@/components/ui/Rows';
 import { formatDay, formatDayMonth, formatMoney } from '@/i18n/format';
 import { isolate } from '@/i18n/text';
 import type { ExpenseRow, ExpensesView } from '@/server/modules/books/expenses';
-import { MonthOf, nameOf, type TabProps } from './text';
+import { Brief, MonthOf, nameOf, type TabProps } from './text';
 
 /** What the shop spent in a month, and what comes every month and isn't recorded yet (decision 462). */
 export function ExpensesTab({ view, ways, locale, t }: TabProps & { view: ExpensesView; ways: { buy: boolean; team: boolean } }) {
@@ -57,23 +57,31 @@ export function ExpensesTab({ view, ways, locale, t }: TabProps & { view: Expens
             { key: 'what', head: t('expenses.what') }, { key: 'day', head: t('expenses.day') }, { key: 'kind', head: t('expenses.kind') }, { key: 'from', head: t('expenses.from') },
             ...(view.registered ? [{ key: 'vat', head: t('expenses.vat'), n: true }] : []), { key: 'amount', head: t('expenses.amount'), n: true },
           ]}
-          rows={view.rows.map((e) => ({
-            key: e.id,
-            name: (
+          rows={view.rows.map((e) => {
+            const name = (
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span><bdi className="font-semibold">{e.what}</bdi>{e.monthly ? <> <Chip>{t('expenses.monthly')}</Chip></> : null}</span>
                 {e.branch ? <small className="text-[12.5px] font-normal text-muted">{t('expenses.for', { branch: nameOf(e.branch, locale) })}</small> : null}
                 {e.settles ? <small className="text-[12.5px] font-normal text-muted">{t('expenses.settles')}</small> : null}
               </span>
-            ),
-            cells: [formatDay(e.day, locale), t(`kinds.${e.kind}`), fromText(e, locale, t), ...(view.registered ? [e.vat ? money(e.vat) : '—'] : []), <b key="amount">{money(e.amount)}</b>],
-            action: (
+            );
+            const action = (
               <ActionForm action={removeExpenseAction.bind(null, e.id)}>
                 <SubmitButton variant="secondary" size="sm" label={t('expenses.removeOf', { what: isolate(e.what) })}>{t('expenses.remove')}</SubmitButton>
                 <FormMessage />
               </ActionForm>
-            ),
-          }))}
+            );
+            return {
+              key: e.id, name, action,
+              cells: [formatDay(e.day, locale), t(`kinds.${e.kind}`), fromText(e, locale, t), ...(view.registered ? [e.vat ? money(e.vat) : '—'] : []), <b key="amount">{money(e.amount)}</b>],
+              brief: (
+                <Brief
+                  name={name} amount={<b>{money(e.amount)}</b>} action={action}
+                  under={[formatDay(e.day, locale), t(`kinds.${e.kind}`), fromText(e, locale, t), ...(e.vat ? [`${t('expenses.vat')} ${isolate(money(e.vat))}`] : [])].join(' · ')}
+                />
+              ),
+            };
+          })}
         />
       ) : (
         <Card><p className="m-0 text-muted">{t('expenses.empty')}</p></Card>

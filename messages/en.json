@@ -6743,7 +6743,8 @@
       "roomShared": "Its share of the rest",
       "roomProfit": "Its profit",
       "roomsWhat": "What belongs to no showroom, such as the cloth and the workshop, is shared by the pieces each one sold.",
-      "empty": "Nothing in this month yet. Sales come here by themselves; you record the rent and the expenses."
+      "empty": "Nothing in this month yet. Sales come here by themselves; you record the rent and the expenses.",
+      "stands": "What is owed"
     },
     "expenses": {
       "total": "Expenses this month",
@@ -6827,7 +6828,9 @@
       "figuresSave": "Save",
       "low": "{order} kept only {n}% of its price",
       "lowWhat": "Piece pay doesn’t fall with quantity or with a discount. Look at its price before taking another like it.",
-      "lost": "{order} lost {amount}"
+      "lost": "{order} lost {amount}",
+      "price": "Price",
+      "all": "Show all {count} orders of the month"
     },
     "owed": {
       "ages": {
@@ -6892,7 +6895,8 @@
       "payWhat": "Once you have paid it on ZATCA’s site, record it here so it leaves the bank.",
       "what": "VAT, {quarter}",
       "invoices": "The invoices file",
-      "purchasesFile": "The purchases file"
+      "purchasesFile": "The purchases file",
+      "boxOf": "Box {n}"
     },
     "boxes": {
       "drawer": "{branch}’s drawer",

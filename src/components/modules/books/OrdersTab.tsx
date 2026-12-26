@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { figuresAction } from '@/app/(shop)/accounts/actions';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton, TextField } from '@/components/forms/fields';
+import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
 import { Note } from '@/components/ui/Note';
@@ -11,20 +12,23 @@ import { orderNumber } from '@/domain/order';
 import { formatMoney, signedMoney } from '@/i18n/format';
 import { isolate, ltr } from '@/i18n/text';
 import type { OrderMargin, OrdersView } from '@/server/modules/books/orders';
-import { LINK, MonthOf, type TabProps } from './text';
+import { Brief, LINK, MonthOf, shareText, type TabProps } from './text';
+
+/** How many orders are listed before the rest is asked for. */
+const FIRST = 40;
 
 const INK = { bad: 'text-bad', late: 'text-late', good: 'text-good' } as const;
 
 /** What each order handed over in the month kept of its price, the weakest first (decision 466). */
-export function OrdersTab({ view, registered, locale, t }: TabProps & { view: OrdersView; registered: boolean }) {
-  const money = (n: number) => (n < 0 ? signedMoney(n, locale) : formatMoney(n, locale)), known = view.orders.filter((o) => o.margin !== null), worst = known[0], best = known.at(-1);
-  const percent = (o: OrderMargin | undefined) => (!o || o.share === null ? '—' : t('percent', { n: o.share })), of = (o: OrderMargin | undefined) => (o ? `${ltr(orderNumber(o.number))} · ${isolate(o.customer)}` : undefined);
+export function OrdersTab({ view, registered, all, locale, t }: TabProps & { view: OrdersView; registered: boolean; /** Every order of the month, not only the first */ all: boolean }) {
+  const money = (n: number) => (n < 0 ? signedMoney(n, locale) : formatMoney(n, locale)), known = view.orders.filter((o) => o.margin !== null), worst = known[0], best = known.at(-1), shown = all ? view.orders : view.orders.slice(0, FIRST);
+  const percent = (o: OrderMargin | undefined) => (!o || o.share === null ? '—' : shareText(o.share, t)), of = (o: OrderMargin | undefined) => (o ? `${ltr(orderNumber(o.number))} · ${isolate(o.customer)}` : undefined);
   return (
     <>
       <MonthOf tab="orders" month={view.month} before={view.before} after={view.after} locale={locale} t={t} />
       {known.length ? (
         <KpiList label={t('orders.list')} wide>
-          <Kpi label={t('orders.average')} value={view.sum.share === null ? '—' : t('percent', { n: view.sum.share })} sub={t('orders.averageWhat')} />
+          <Kpi label={t('orders.average')} value={view.sum.share === null ? '—' : shareText(view.sum.share, t)} sub={t('orders.averageWhat')} />
           <Kpi label={t('orders.sum')} value={money(view.sum.margin)} sub={t('orders.sumWhat', { count: view.sum.known })} />
           {known.length > 1 ? (
             <>
@@ -44,23 +48,32 @@ export function OrdersTab({ view, registered, locale, t }: TabProps & { view: Or
             { key: 'order', head: t('orders.order') }, { key: 'net', head: t(registered ? 'orders.net' : 'orders.netPlain'), n: true }, { key: 'cloth', head: t('orders.cloth'), n: true }, { key: 'work', head: t('orders.work'), n: true },
             { key: 'margin', head: t('orders.margin'), n: true }, { key: 'share', head: t('orders.share'), n: true },
           ]}
-          rows={view.orders.map((o) => ({
-            key: o.id,
-            name: (
+          rows={shown.map((o) => {
+            const cloth = o.own ? t('orders.own') : o.cloth === null ? t('unknown') : money(o.cloth), work = o.work === null ? t('unknown') : money(o.work), kept = o.share === null ? '—' : <b key="share" className={INK[marginTone(o.share)]}>{shareText(o.share, t)}</b>;
+            const name = (
               <span className="flex min-w-0 flex-col gap-0.5">
-                <Link href={`/orders/${o.number}`} prefetch={false} className={`${LINK} font-semibold`}>{ltr(orderNumber(o.number))}</Link>
+                <Link href={`/orders/${o.number}`} prefetch={false} className={`${LINK} self-start font-semibold`}>{ltr(orderNumber(o.number))}</Link>
                 <small className="text-[12.5px] font-normal text-muted"><bdi>{o.customer}</bdi> · {t('pieces', { count: o.pieces })}</small>
               </span>
-            ),
-            cells: [
-              money(o.net), o.own ? <span key="cloth" className="text-muted">{t('orders.own')}</span> : o.cloth === null ? <span key="cloth" className="text-muted">{t('unknown')}</span> : money(o.cloth), o.work === null ? <span key="work" className="text-muted">{t('unknown')}</span> : money(o.work),
-              o.margin === null ? '—' : <b key="margin">{money(o.margin)}</b>, o.share === null ? '—' : <b key="share" className={INK[marginTone(o.share)]}>{t('percent', { n: o.share })}</b>,
-            ],
-          }))}
+            );
+            return {
+              key: o.id, name,
+              cells: [
+                money(o.net), <span key="cloth" className={o.own || o.cloth === null ? 'text-muted' : undefined}>{cloth}</span>, <span key="work" className={o.work === null ? 'text-muted' : undefined}>{work}</span>, o.margin === null ? '—' : <b key="margin">{money(o.margin)}</b>, kept,
+              ],
+              brief: (
+                <Brief
+                  name={name} amount={<span className="flex flex-col items-end">{o.margin === null ? '—' : <b>{money(o.margin)}</b>}<small>{kept}</small></span>}
+                  under={[`${t('orders.price')} ${isolate(money(o.net))}`, `${t('orders.cloth')} ${isolate(cloth)}`, `${t('orders.work')} ${isolate(work)}`].join(' · ')}
+                />
+              ),
+            };
+          })}
         />
       ) : (
         <Card><p className="m-0 text-muted">{t('orders.empty')}</p></Card>
       )}
+      {shown.length < view.orders.length ? <ButtonLink href={`/accounts?tab=orders&month=${view.month}&all=1`} variant="secondary" className="self-start" prefetch={false}>{t('orders.all', { count: view.orders.length })}</ButtonLink> : null}
       {view.orders.length > known.length && !view.asks.cloth ? <p className="m-0 text-[12.5px] text-muted">{t('orders.notKnown')}</p> : null}
       {view.asks.cloth || view.asks.work ? (
         <Card title={t('orders.figures')} titleId="figures" className="max-w-[720px]">

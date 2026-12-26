@@ -1,6 +1,6 @@
 # The business sections as modules
 
-How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430), purchasing (431 to 446) and people (447 to 458) are built in the app.
+How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430), purchasing (431 to 446), people (447 to 458) and the accounts (459 to 470) are built in the app.
 
 ## The rules
 
@@ -17,9 +17,9 @@ How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`
 | --- | --- |
 | E-invoicing | Invoices are issued as before, and not sent. By law a shop registered for VAT must have it once its date has come. |
 | Stock | Orders are taken without a word about the cloth; cost comes from the order's metres and the listed price; receiving goods records only the invoice. On return it says which orders were cut meanwhile, until a count. |
-| Purchasing | Stock takes rolls in directly; the owner types the quarter's suppliers' invoices for the VAT return. |
-| Accounts | Payroll and purchasing don't check a balance. Money movements wait, and enter the accounts when they are switched on. |
-| People | The accounts ask for two figures: the month's wages, and what making a thobe costs. |
+| Purchasing | Stock takes rolls in directly; the owner types a supplier's invoice as an expense, with its VAT. |
+| Accounts | Payroll and purchasing pay from a drawer or the bank as before. Money movements wait, and enter the accounts when they are switched on. |
+| People | Wages are typed as an expense, and the accounts ask for one figure: what making a thobe costs. |
 | Marketing | The customer's page, order messages, replies and ratings stay. |
 
 ## What passes between them

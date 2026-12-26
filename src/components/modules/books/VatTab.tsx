@@ -30,16 +30,28 @@ export function VatTab({ view, buy, locale, t }: TabProps & { view: VatView; buy
       )}
       <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Card title={t('vat.figures')} titleId="figures">
-          <CardTable label={t('vat.figures')}>
-            <table className="k-table min-w-0" aria-labelledby="figures">
-              <thead><tr><th scope="col">{t('vat.box')}</th><th scope="col">{t('vat.line')}</th><th scope="col" className="n">{t('vat.amount')}</th><th scope="col" className="n">{t('vat.tax')}</th></tr></thead>
-              <tbody>
-                <tr><td>1</td><th scope="row" className="font-normal">{t('vat.sales')}</th><td className="n">{money(f.sales.net)}</td><td className="n">{money(f.sales.vat)}</td></tr>
-                <tr><td>7</td><th scope="row" className="font-normal">{t('vat.purchases')}</th><td className="n">{money(f.purchases.net)}</td><td className="n">{money(f.purchases.vat)}</td></tr>
-                <tr><td /><th scope="row">{t(f.due < 0 ? 'vat.credit' : 'vat.due')}</th><td /><td className="n"><b>{formatMoney(Math.abs(f.due), locale)}</b></td></tr>
-              </tbody>
-            </table>
-          </CardTable>
+          <div className="max-wide:hidden">
+            <CardTable label={t('vat.figures')}>
+              <table className="k-table min-w-0" aria-labelledby="figures">
+                <thead><tr><th scope="col">{t('vat.box')}</th><th scope="col">{t('vat.line')}</th><th scope="col" className="n">{t('vat.amount')}</th><th scope="col" className="n">{t('vat.tax')}</th></tr></thead>
+                <tbody>
+                  <tr><td>1</td><th scope="row" className="font-normal">{t('vat.sales')}</th><td className="n">{money(f.sales.net)}</td><td className="n">{money(f.sales.vat)}</td></tr>
+                  <tr><td>7</td><th scope="row" className="font-normal">{t('vat.purchases')}</th><td className="n">{money(f.purchases.net)}</td><td className="n">{money(f.purchases.vat)}</td></tr>
+                  <tr><td /><th scope="row">{t(f.due < 0 ? 'vat.credit' : 'vat.due')}</th><td /><td className="n"><b>{formatMoney(Math.abs(f.due), locale)}</b></td></tr>
+                </tbody>
+              </table>
+            </CardTable>
+          </div>
+          {/* On a phone, a line a box: the table would squeeze its figures. */}
+          <ul className="m-0 flex list-none flex-col p-0 wide:hidden">
+            {([['1', 'vat.sales', f.sales], ['7', 'vat.purchases', f.purchases]] as const).map(([box, key, x]) => (
+              <li key={box} className="flex flex-col gap-1 border-b border-line py-2.5 first:pt-0">
+                <span>{t('vat.boxOf', { n: box })}: {t(key)}</span>
+                <span className="flex flex-wrap justify-between gap-x-4 [font-variant-numeric:tabular-nums]"><b>{money(x.net)}</b><span>{t('vat.tax')} <b>{money(x.vat)}</b></span></span>
+              </li>
+            ))}
+            <li className="flex flex-wrap justify-between gap-x-4 pt-2.5"><b>{t(f.due < 0 ? 'vat.credit' : 'vat.due')}</b><b className="[font-variant-numeric:tabular-nums]">{formatMoney(Math.abs(f.due), locale)}</b></li>
+          </ul>
           <div className="flex flex-wrap gap-2 pt-1">
             <CopyText value={figures} label={t('vat.copy')} copied={t('vat.copied')} />
             {/* Files, so plain links: next/link would fetch them ahead. */}
