@@ -691,7 +691,7 @@ describe('sending', () => {
     expect(again).toEqual({ ok: true, sendAt: expect.any(Date), byHand: false });
     expect(await messageIn(shop, m.id)).toMatchObject({ status: 'queued', attempts: 0, note: null });
     expect(await jobsOf(m.id)).toHaveLength(5);
-    expect(await retryMessage(owner, m.id)).toEqual({ ok: false });
+    expect(await retryMessage(owner, m.id)).toEqual({ ok: false, reason: 'changed' });
     expect(await dispatchMessage(shop.tenantId, m.id)).toBe('sent');
     expect(await messageIn(shop, m.id)).toMatchObject({ status: 'sent', attempts: 1, provider: 'dev', note: null });
   });
@@ -785,9 +785,9 @@ describe('the outbox', () => {
 
     await expect(retryMessage(reception, failedOne.id)).rejects.toThrow(PermissionError);
     await expect(retryMessage(tailor, failedOne.id, mine.orderId)).rejects.toThrow(PermissionError);
-    expect(await retryMessage(reception, failedOne.id, elsewhere.orderId)).toEqual({ ok: false });
-    expect(await retryMessage(reception, failedOne.id, 'nope')).toEqual({ ok: false });
-    expect(await retryMessage(foreign, failedOne.id)).toEqual({ ok: false });
+    expect(await retryMessage(reception, failedOne.id, elsewhere.orderId)).toEqual({ ok: false, reason: 'changed' });
+    expect(await retryMessage(reception, failedOne.id, 'nope')).toEqual({ ok: false, reason: 'changed' });
+    expect(await retryMessage(foreign, failedOne.id)).toEqual({ ok: false, reason: 'changed' });
     expect(await retryMessage(driver, failedOne.id, mine.orderId)).toEqual({ ok: true, sendAt: expect.any(Date), byHand: false });
 
     await expect(stopMessage(reception, failedOne.id)).rejects.toThrow(PermissionError);

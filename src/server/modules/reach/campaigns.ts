@@ -3,10 +3,11 @@ import { riyadhDay, type Day } from '@/domain/calendar';
 import { HAND_OFFER_WAIT_DAYS, HAND_OFFERS_A_DAY, sendTime } from '@/domain/messages';
 import { inGroup, isGroup, type Group } from '@/domain/modules/reach/groups';
 import { CAMPAIGN_NAME_MAX, checkText, COUNT_DAYS, fillName, firstName, READY_TEXTS, type TextProblem, type Words } from '@/domain/modules/reach/texts';
+import { retentionCutoffs } from '@/domain/retention';
 import { formatDay } from '@/i18n/format';
 import { audit } from '../../audit';
 import { isUuid } from '../../ids';
-import { addOffers, MARKETING_MAX, offersByHandToday, offersToSend, shopSendsByHand, stopOffers, type HandMessage } from '../../messages';
+import { addOffers, lockOffers, MARKETING_MAX, offersByHandToday, offersToSend, shopSendsByHand, stopOffers, type HandMessage } from '../../messages';
 import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
@@ -88,6 +89,8 @@ export async function writeCampaign(viewer: Viewer, input: CampaignInput, send: 
   if (!isGroup(group)) return { ok: false, reason: 'group' };
   return saveOnce(viewer.tenantId, send, 'reach.campaign', async (tx): Promise<Exclude<WriteCampaignResult, SavedBefore<Written>>> => {
     await assertModule(tx, 'reach', now);
+    // Before looking at who rests: another campaign written at this moment is either seen, or waits.
+    await lockOffers(tx, viewer.tenantId);
     const people = chosen(await loadPeople(tx, now), group, riyadhDay(now)).slice(0, most(await shopSendsByHand(tx)));
     const problems: Partial<Record<CampaignField, TextProblem>> = {};
     const name = input.name.replace(/\s+/g, ' ').trim(), ar = checkText(input.bodyAr), en = checkText(input.bodyEn), english = people.some((p) => p.english);
@@ -154,7 +157,8 @@ interface Counts {
 }
 
 async function rowsOf(tx: TenantDb, ids: string[] | null, now: Date): Promise<CampaignRow[]> {
-  const campaigns = await tx.reachCampaign.findMany({ where: ids ? { id: { in: ids } } : {}, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, group: true, name: true, createdAt: true, people: true } });
+  // For as long as its messages are kept: what an older one brought is no longer known.
+  const campaigns = await tx.reachCampaign.findMany({ where: { createdAt: { gte: retentionCutoffs(now).messages }, ...(ids ? { id: { in: ids } } : {}) }, orderBy: { createdAt: 'desc' }, take: 40, select: { id: true, group: true, name: true, createdAt: true, people: true } });
   if (!campaigns.length) return [];
   const these = campaigns.map((c) => c.id);
   const counts = await tx.$queryRaw<Counts[]>`

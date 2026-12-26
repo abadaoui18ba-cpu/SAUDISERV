@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HAND_OFFER_WAIT_DAYS, HAND_OFFERS_A_DAY } from '@/domain/messages';
 import type { Role } from '@/domain/roles';
-import { changeByHand, listMessagesToSend } from '@/server/messages';
+import { changeByHand, listMessagesToSend, outbox } from '@/server/messages';
 import { moduleAlerts, switchModule } from '@/server/modules/gate';
 import { campaignsView, campaignView, stopCampaign, writeCampaign } from '@/server/modules/reach/campaigns';
 import type { Viewer } from '@/server/permissions';
@@ -70,8 +70,16 @@ describe('offers sent by hand', () => {
     expect(await listMessagesToSend(shop.reception)).toEqual([]);
     expect(await shop.alerts()).toEqual([{ key: 'reachSend', count: HAND_OFFERS_A_DAY, href: '/marketing?tab=campaigns' }]);
 
+    // The outbox opens no more of them than the day has left, and says when the others may go.
+    const inOutbox = async () => (await outbox(shop.owner, 'waiting')).rows.filter((r) => r.kind === 'marketing' && r.status === 'queued');
+    const opens = async () => (await inOutbox()).filter((r) => r.hand).length, held = async () => new Set((await inOutbox()).filter((r) => !r.hand).map((r) => r.sendAt.toISOString()));
+    expect(await opens()).toBe(HAND_OFFERS_A_DAY);
+    expect(await held()).toEqual(new Set(['2027-01-21T06:00:00.000Z']));
+
     // At night nothing goes, whoever presses.
     at('2027-01-20T18:30:00Z');
+    expect(await opens()).toBe(0);
+    expect(await held()).toEqual(new Set(['2027-01-21T06:00:00.000Z']));
     expect(await view()).toMatchObject({ opensAt: new Date('2027-01-21T06:00:00Z'), toSend: [] });
     expect(await shop.alerts()).toEqual([]);
     expect(await changeByHand(shop.reception, first.toSend[0]!.id, 'sent')).toEqual({ ok: false });
@@ -82,6 +90,7 @@ describe('offers sent by hand', () => {
     const after = await view();
     expect(after).toMatchObject({ today: { sent: HAND_OFFERS_A_DAY }, row: { sent: HAND_OFFERS_A_DAY, waiting: 5 } });
     expect(after.toSend.filter((m) => m.task === 'waiting')).toEqual([]);
+    expect([(await inOutbox()).length, await opens()]).toEqual([5, 0]);
     expect(await shop.alerts()).toEqual([]);
     const waiting = await withTenant(shop.tenantId, (tx) => tx.outboundMessage.findFirstOrThrow({ where: { batchId: shop.campaign, status: 'queued' }, select: { id: true } }));
     expect(await changeByHand(shop.reception, waiting.id, 'sent')).toEqual({ ok: false });

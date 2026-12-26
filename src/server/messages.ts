@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Language, MessageTemplate, Prisma } from '@/generated/prisma/client';
-import { riyadhDay, riyadhMoment, riyadhTime, type Day } from '@/domain/calendar';
+import { addDays, riyadhDay, riyadhMoment, riyadhTime, type Day } from '@/domain/calendar';
 import { orderLinkExpiry, receiptLinkExpiry } from '@/domain/invoice';
 import {
   byHandOrder,
@@ -254,8 +254,8 @@ export async function saveMarketingTemplate(
   });
 }
 
-/** One offer sent, or deleted, at a time per shop: two sent at once can't both pass the day's limit, and none goes out once it is deleted. */
-const lockOffers = (tx: TenantDb, tenantId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`marketing:${tenantId}`}))`;
+/** One offer sent, or deleted, at a time per shop: two sent at once can't both pass the day's limit, nor both reach a customer, and none goes out once it is deleted. */
+export const lockOffers = (tx: TenantDb, tenantId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`marketing:${tenantId}`}))`;
 
 /**
  * Deletes a marketing message, and stops it for the customers it hasn't gone to yet (sent in the
@@ -1025,13 +1025,23 @@ export async function outbox(viewer: Viewer, filter: OutboxFilter): Promise<Outb
     const templates = templateIds.length ? await tx.messageTemplate.findMany({ where: { id: { in: templateIds } }, select: { id: true, nameAr: true, nameEn: true } }) : [];
     const counts = { all: 0, waiting: 0, failed: 0 } satisfies Record<OutboxFilter, number>;
     for (const f of OUTBOX_FILTERS) counts[f] = await tx.outboundMessage.count({ where: FILTER_WHERE[f] });
+    // As many offers to open in WhatsApp as may still go today: one opened past them would be sent, and kept as not sent.
+    let offers = byHand ? HAND_OFFERS_A_DAY - (await offersByHandToday(tx, now)) : 0;
+    const tomorrow = riyadhMoment(addDays(riyadhDay(now), 1));
+    const shown = (r: MessageRow): MessageRowView => {
+      const view = rowView(r, now);
+      if (view.kind !== 'marketing' || !view.byHand || view.status !== 'queued') return view;
+      // Outside the hours of offers, or past the day's: when they may go again.
+      if (view.task !== 'waiting') return { ...view, sendAt: sendTime('marketing', now) };
+      return --offers < 0 ? { ...view, hand: null, task: null, sendAt: sendTime('marketing', tomorrow) } : view;
+    };
     return {
       byHand,
       rows: rows.slice(0, OUTBOX_PAGE).map((r) => {
         const { templateId, customer, order, design } = r;
         const template = templates.find((t) => t.id === templateId);
         return {
-          ...rowView(r, now),
+          ...shown(r),
           customer: { id: customer.id, name: customer.name, deleted: customer.deletedAt !== null },
           order: order ? { id: order.id, number: order.number } : null,
           design: design ? { id: design.id, number: design.number } : null,
@@ -1057,24 +1067,36 @@ function messageScope(viewer: Viewer, orderId: string | undefined): Prisma.Outbo
   return isUuid(orderId) ? { orderId } : null;
 }
 
-export type RetryResult = { ok: true; sendAt: Date; byHand: boolean } | { ok: false };
+/** offerOver: its campaign was stopped, or the customer has had a newer offer since */
+export type RetryResult = { ok: true; sendAt: Date; byHand: boolean } | { ok: false; reason: 'changed' | 'offerOver' };
+
+/** Whether an offer that failed still holds: nobody stopped its campaign, and none was made for the customer since. */
+async function offerHolds(tx: TenantDb, m: { customerId: string; batchId: string | null; createdAt: Date }): Promise<boolean> {
+  if (m.batchId && (await tx.outboundMessage.count({ where: { batchId: m.batchId, status: 'cancelled', note: 'campaign' satisfies StopNote } }))) return false;
+  return !(await tx.outboundMessage.count({ where: { customerId: m.customerId, kind: 'marketing', ...WENT, createdAt: { gt: m.createdAt } } }));
+}
 
 /**
  * Tries a failed message again (Try again): now, its tries starting over; an offer waits for the
- * hours offers go in. A shop that sends its messages itself finds it among those to send.
+ * hours offers go in, and goes only while it holds. A shop that sends its messages itself finds it
+ * among those to send.
  */
 export async function retryMessage(viewer: Viewer, id: string, orderId?: string): Promise<RetryResult> {
   const scope = messageScope(viewer, orderId);
-  if (!scope || !isUuid(id)) return { ok: false };
+  if (!scope || !isUuid(id)) return { ok: false, reason: 'changed' };
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx): Promise<RetryResult> => {
-    const m = await tx.outboundMessage.findFirst({ where: { id, status: 'failed', ...scope }, select: { kind: true } });
-    if (!m) return { ok: false };
+    const m = await tx.outboundMessage.findFirst({ where: { id, status: 'failed', ...scope }, select: { kind: true, customerId: true, batchId: true, createdAt: true } });
+    if (!m) return { ok: false, reason: 'changed' };
     const byHand = await shopSendsByHand(tx);
-    if (byHand && m.kind === 'marketing') return { ok: false };
+    if (byHand && m.kind === 'marketing') return { ok: false, reason: 'changed' };
+    if (m.kind === 'marketing') {
+      await lockOffers(tx, viewer.tenantId);
+      if (!(await offerHolds(tx, m))) return { ok: false, reason: 'offerOver' };
+    }
     const sendAt = m.kind === 'marketing' ? sendTime('marketing', now) : now;
     const again = await tx.outboundMessage.updateMany({ where: { id, status: 'failed' }, data: { status: 'queued', attempts: 0, sendAt, note: null, byHand } });
-    if (!again.count) return { ok: false };
+    if (!again.count) return { ok: false, reason: 'changed' };
     if (!byHand) await enqueue(tx, viewer.tenantId, [{ messageId: id, sendAt }]);
     return { ok: true, sendAt, byHand };
   });
