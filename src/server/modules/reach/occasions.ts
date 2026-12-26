@@ -105,10 +105,15 @@ export async function familyView(viewer: Viewer, now: Date = new Date()): Promis
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'reach', now);
     const [sizes] = await tx.$queryRaw<{ families: number; familyPieces: number; familyWho: number; singlePieces: number; singleWho: number }[]>`
-      WITH c AS (
-        SELECT c.id, (SELECT count(*) FROM customer_profiles p WHERE p.tenant_id = c.tenant_id AND p.customer_id = c.id AND p.relation <> 'size') > 1 AS family,
-          (SELECT coalesce(sum(i.quantity), 0) FROM orders o JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.id WHERE o.tenant_id = c.tenant_id AND o.customer_id = c.id AND o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND o.created_at >= ${yearAgo}) AS pieces
-        FROM customers c WHERE c.deleted_at IS NULL AND NOT c.is_company
+      WITH named AS (
+        SELECT customer_id, count(*) > 1 AS family FROM customer_profiles WHERE relation <> 'size' GROUP BY customer_id
+      ), sewn AS (
+        SELECT o.customer_id, sum(i.quantity) AS pieces
+        FROM orders o JOIN order_items i ON i.tenant_id = o.tenant_id AND i.order_id = o.id JOIN garment_types g ON g.tenant_id = i.tenant_id AND g.id = i.garment_type_id
+        WHERE o.cancelled_at IS NULL AND o.rework_of_id IS NULL AND o.created_at >= ${yearAgo} AND g.kind <> 'alteration' GROUP BY o.customer_id
+      ), c AS (
+        SELECT coalesce(n.family, false) AS family, coalesce(s.pieces, 0) AS pieces
+        FROM customers c LEFT JOIN named n ON n.customer_id = c.id LEFT JOIN sewn s ON s.customer_id = c.id WHERE c.deleted_at IS NULL AND NOT c.is_company
       )
       SELECT count(*) FILTER (WHERE family)::int AS families, coalesce(sum(pieces) FILTER (WHERE family), 0)::int AS "familyPieces", count(*) FILTER (WHERE family AND pieces > 0)::int AS "familyWho",
         coalesce(sum(pieces) FILTER (WHERE NOT family), 0)::int AS "singlePieces", count(*) FILTER (WHERE NOT family AND pieces > 0)::int AS "singleWho" FROM c`;

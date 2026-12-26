@@ -419,13 +419,23 @@ describe('families and occasions', () => {
     expect((await familyView(shop.reception)).occasions).toHaveLength(1);
     expect((await getCustomer(shop.owner, who.customerId))?.reach?.occasions).toEqual([{ id: written.id, kind: 'wedding', day, pieces: 12 }]);
 
+    // What a family has sewn in a year is thobes: an alteration isn't one.
+    const alteration = await saveDirectGarment(shop.owner, null, { kind: 'alteration', nameAr: 'تعديل', nameEn: null, price: '40', workDays: '1', active: true });
+    if (!alteration.ok) throw new Error(JSON.stringify(alteration));
+    const altered = { source: { kind: 'garment' as const, garmentTypeId: alteration.id, addOnIds: [] }, quantity: 3, note: 'تقصير 3 سم', shownTotal: 12_000 }, single = await person(shop, 'تركي الشمري');
+    const shortened = await taken(shop, who, altered);
+    await taken(shop, single, altered);
+    expect(await familyView(shop.reception)).toMatchObject({ families: 1, perFamily: 12, perSingle: null });
+    await taken(shop, single, { quantity: 2 });
+    expect(await familyView(shop.reception)).toMatchObject({ perFamily: 12, perSingle: 2 });
+
     // The copy of their data has them with the section off, and nobody's words are in the log.
     expect(await switchModule(shop.owner, 'reach', false)).toEqual({ ok: true });
     expect((await getCustomer(shop.owner, who.customerId))?.reach).toBeNull();
     expect((await exportCustomer(shop.owner, who.customerId))?.occasions).toEqual([expect.objectContaining({ kind: 'wedding', day, thobes: 12, note: 'عرس الابن' }), expect.objectContaining({ kind: 'graduation' })]);
     const logged = await asOwner((c) => c.query("SELECT count(*)::int AS n FROM audit_logs WHERE tenant_id = $1 AND after::text LIKE '%عرس الابن%'", [shop.tenantId]));
     expect(logged.rows[0].n).toBe(0);
-    expect(await cancelOrder(shop.owner, order.id, { reason: 'غيّر رأيه', refund: null })).toMatchObject({ ok: true });
+    for (const { id } of [order, shortened]) expect(await cancelOrder(shop.owner, id, { reason: 'غيّر رأيه', refund: null })).toMatchObject({ ok: true });
     expect(await deleteCustomer(shop.owner, who.customerId)).toMatchObject({ ok: true });
     expect(await withTenant(shop.tenantId, (tx) => tx.reachOccasion.count({ where: { id: { in: [written.id, quiet.id] } } }))).toBe(0);
   });
