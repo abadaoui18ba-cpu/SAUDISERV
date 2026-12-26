@@ -76,6 +76,12 @@ export const TENANT_MODELS = [
   'TeamAdjust',
   'TeamPayroll',
   'TeamPayslip',
+  'BooksLine',
+  'BooksExpense',
+  'BooksMove',
+  'BooksClose',
+  'BooksReminder',
+  'BooksFigures',
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**

@@ -1,9 +1,11 @@
 import 'server-only';
 import type { SupplyUnit } from '@/domain/amounts';
-import type { Day } from '@/domain/calendar';
+import type { Day, Month } from '@/domain/calendar';
 import type { DesignSpec } from '@/domain/catalog';
+import type { LedgerEntry } from '@/domain/ledger';
 import type { EventKind, ModuleName } from '@/domain/modules';
 import type { TenantDb } from '../tenant';
+import { port as books } from './books/port';
 import { port as buy } from './buy/port';
 import { port as einv } from './einv/port';
 import { port as stock } from './stock/port';
@@ -178,7 +180,7 @@ export interface GoodsComing {
 
 /** Something of a module's that waits for the owner. */
 export interface ModuleAlert {
-  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed' | 'teamAsks' | 'teamPapers' | 'teamPay' | 'teamPlace';
+  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed' | 'teamAsks' | 'teamPapers' | 'teamPay' | 'teamPlace' | 'booksStart' | 'booksAgain' | 'booksOwed' | 'booksVat';
   count: number;
   href: string;
 }
@@ -245,6 +247,27 @@ export interface ModulePort {
   clockOf?: (tx: TenantDb, staffId: string, now: Date) => Promise<{ inNow: boolean; at: Date | null } | null>;
   /** The worker, whose PIN the tablet just checked, came in or goes out. */
   clock?: (tx: TenantDb, staffId: string, kind: 'in' | 'out', now: Date) => Promise<boolean>;
+  /**
+   * What the paper that an event names means in the shop's accounts: its lines add up to nothing; null once it was
+   * taken out, or when it means nothing there. Asked whether the module is on or off: money that moved, moved.
+   */
+  entryOf?: (tx: TenantDb, kind: EventKind, id: string) => Promise<LedgerEntry | null>;
+  /** What the cloth cut in each month cost, and the centimetres of rolls without a price. */
+  usedByMonth?: (tx: TenantDb) => Promise<Map<Month, { cost: number; unpricedCm: number }>>;
+  /** What the cloth cut for each of these pieces cost; one that nothing was cut for isn't there. */
+  costOf?: (tx: TenantDb, itemIds: readonly string[]) => Promise<Map<string, { cost: number; unpricedCm: number }>>;
+  /** What a metre of each cloth cost the last time; those with a price. */
+  metrePrices?: (tx: TenantDb) => Promise<{ id: string; nameAr: string; nameEn: string | null; metre: number }[]>;
+  /** The wages of this month so far, and of the one before while nobody agreed to them: in all, and the part that grows with the work. */
+  wagesSoFar?: (tx: TenantDb, now: Date) => Promise<{ month: Month; wages: number; pieces: number }[]>;
+  /** What was paid by the piece for each of these pieces of orders. */
+  workOf?: (tx: TenantDb, itemIds: readonly string[]) => Promise<Map<string, number>>;
+  /** The part of a month's agreed pay that grows with the work. */
+  piecePay?: (tx: TenantDb, month: Month) => Promise<number>;
+  /** Wages agreed to and not paid, and what the months that wait come to, with the insurance to pay for them. */
+  payAhead?: (tx: TenantDb, now: Date) => Promise<{ agreed: number; months: { month: Month; net: number; insurance: number }[] }>;
+  /** What the shop owes its suppliers, how many invoices are late, and each one still to pay as it falls due. */
+  owing?: (tx: TenantDb, now: Date) => Promise<{ owed: number; late: number; bills: { id: string; nameAr: string; nameEn: string | null; number: string | null; dueOn: Day; amount: number }[] }>;
   /** The names of its rows that the activity log points at, by their ids, as they are now. Asked whether it is on or off: what was done stays in the log. */
   namesOf?: (tx: TenantDb, ids: readonly string[]) => Promise<Map<string, { nameAr: string; nameEn: string | null }>>;
 }
@@ -255,4 +278,4 @@ export type Ports = Partial<Record<ModuleName, ModulePort>>;
  * The modules built so far. One that isn't here doesn't exist for a shop: nothing shows it, nobody
  * can switch it on and its pages answer "not found".
  */
-export const PORTS: Ports = { einv, stock, buy, team };
+export const PORTS: Ports = { einv, stock, buy, books, team };

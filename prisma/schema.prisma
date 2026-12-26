@@ -126,6 +126,12 @@ model Tenant {
   teamAdjusts       TeamAdjust[]
   teamPayrolls      TeamPayroll[]
   teamPayslips      TeamPayslip[]
+  booksLines        BooksLine[]
+  booksExpenses     BooksExpense[]
+  booksMoves        BooksMove[]
+  booksCloses       BooksClose[]
+  booksReminders    BooksReminder[]
+  booksFigures      BooksFigures?
   pageViews         PageView[]
   adminNotes        AdminNote[]
   adminEvents       AdminEvent[]
@@ -167,6 +173,10 @@ model Branch {
   buyPayments BuyPayment[]
   teamPlaces  TeamPlace[]
   teamMarks   TeamMark[]
+  booksLines  BooksLine[]
+  booksDrawer BooksExpense[] @relation("ExpenseDrawer")
+  booksSpent  BooksExpense[] @relation("ExpenseFor")
+  booksMoves  BooksMove[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -257,6 +267,10 @@ model Staff {
   teamAdvancesBy  TeamAdvance[]     @relation("AdvanceBy")
   teamAdjusts     TeamAdjust[]
   teamPayslips    TeamPayslip[]
+  booksExpenses   BooksExpense[]
+  booksMoves      BooksMove[]
+  booksCloses     BooksClose[]
+  booksReminders  BooksReminder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -769,6 +783,7 @@ model Order {
   invoices  Invoice[]
   links     OrderLink[]
   messages  OutboundMessage[]
+  reminders BooksReminder[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
@@ -1041,7 +1056,7 @@ model DrawerMove {
   tenantId   String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
   branchId   String   @map("branch_id") @db.Uuid
   at         DateTime @default(now()) @db.Timestamptz(3)
-  /// What for: "supplier", "advance" or "wage"
+  /// What for: "supplier", "advance", "wage", "expense"; "deposit" to the bank; "owner": what they took, or put in
   kind       String
   /// Halalas: less than nothing out of the drawer, more than nothing back in it
   amount     Int
@@ -2727,4 +2742,152 @@ model TeamPayslip {
   @@unique([tenantId, payrollId, staffId])
   @@index([tenantId, staffId])
   @@map("team_payslips")
+}
+
+/// The shop's ledger (decision 460): what each paper means in its accounts, a line an account. Append-only: a paper that
+/// changes adds the difference. The lines of one paper add up to nothing.
+model BooksLine {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// The kind of paper, and its row: the base's "order", "order_off" (cancelled, or invoiced since), "invoice", "payment",
+  /// "close"; "bill", "supplier_paid", "wages", "wage_paid", "advance", "stock_loss" of other sections; "expense",
+  /// "move" and "used" (a closed month's cloth) of the accounts
+  source   String
+  sourceId String   @map("source_id") @db.Uuid
+  day      DateTime @db.Date
+  /// A name of ACCOUNTS (src/domain/ledger.ts)
+  account  String
+  /// The showroom whose drawer it is, or that it is about
+  branchId String?  @map("branch_id") @db.Uuid
+  /// Halalas: more than nothing for a debit, less for a credit
+  amount   Int
+  /// For VAT, what it is worked out on
+  base     Int      @default(0)
+  /// The paper's number, and who or what it is about; never a customer's name
+  ref      String?
+  nameAr   String?  @map("name_ar")
+  nameEn   String?  @map("name_en")
+  at       DateTime @default(now()) @db.Timestamptz(3)
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch Branch? @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, source, sourceId])
+  @@index([tenantId, day])
+  @@index([tenantId, account])
+  @@map("books_lines")
+}
+
+/// What the shop spent (decision 462). One recorded by mistake is taken out, never deleted.
+model BooksExpense {
+  id       String        @id @default(uuid(7)) @db.Uuid
+  tenantId String        @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  what     String
+  /// A name of EXPENSE_KINDS (src/domain/modules/books/expense.ts)
+  kind     String
+  /// As it was paid, and the VAT in it to claim back: none without a tax invoice
+  amount   Int
+  vat      Int
+  method   PaymentMethod
+  /// The showroom whose drawer the cash came from
+  drawerId String?       @map("drawer_id") @db.Uuid
+  /// The showroom it is for; null is the whole shop
+  branchId String?       @map("branch_id") @db.Uuid
+  day      DateTime      @db.Date
+  /// It comes every month: Khayt asks about it until the month's is recorded
+  monthly  Boolean       @default(false)
+  /// The first of those that came every month
+  seriesId String?       @map("series_id") @db.Uuid
+  staffId  String        @map("staff_id") @db.Uuid
+  at       DateTime      @default(now()) @db.Timestamptz(3)
+  /// Recorded by mistake: in no figure any more
+  removedAt DateTime?    @map("removed_at") @db.Timestamptz(3)
+
+  tenant Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  drawer Branch?        @relation("ExpenseDrawer", fields: [tenantId, drawerId], references: [tenantId, id], onDelete: NoAction)
+  branch Branch?        @relation("ExpenseFor", fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  series BooksExpense?  @relation("ExpenseSeries", fields: [tenantId, seriesId], references: [tenantId, id], onDelete: NoAction)
+  later  BooksExpense[] @relation("ExpenseSeries")
+  staff  Staff          @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, day])
+  @@index([tenantId, seriesId])
+  @@map("books_expenses")
+}
+
+/// Money that changed places, or the owner's own (decision 465): "deposit", "withdraw", "took", "gave"; and "right": what
+/// the bank, or the cash outside the drawers, really held.
+model BooksMove {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  tenantId  String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  kind      String
+  /// For "right", what was there
+  amount    Int
+  /// "bank" or "cash"; with the showroom whose drawer it is
+  account   String
+  drawerId  String?   @map("drawer_id") @db.Uuid
+  /// For "right", what the difference is: "owner", "fees", "unknown"
+  why       String?
+  day       DateTime  @db.Date
+  staffId   String    @map("staff_id") @db.Uuid
+  at        DateTime  @default(now()) @db.Timestamptz(3)
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(3)
+
+  tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  drawer Branch? @relation(fields: [tenantId, drawerId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff   @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, day])
+  @@map("books_moves")
+}
+
+/// A month closed (decision 468): nothing is added to it, or to any before it, until it is opened again.
+model BooksClose {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  month      String
+  at         DateTime  @default(now()) @db.Timestamptz(3)
+  staffId    String    @map("staff_id") @db.Uuid
+  reopenedAt DateTime? @map("reopened_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff  Staff  @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, month])
+  @@map("books_closes")
+}
+
+/// A customer was reminded of what they owe on an order (decision 464): by whom, and when. Not what was written.
+model BooksReminder {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  orderId  String   @map("order_id") @db.Uuid
+  staffId  String   @map("staff_id") @db.Uuid
+  at       DateTime @default(now()) @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff  @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, orderId])
+  @@map("books_reminders")
+}
+
+/// What the owner said a thobe costs, where no section knows it (decision 466): its cloth and supplies, and its making.
+model BooksFigures {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @unique @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  cloth     Int?
+  work      Int?
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, id])
+  @@map("books_figures")
 }

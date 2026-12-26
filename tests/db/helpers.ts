@@ -232,6 +232,15 @@ export async function createShop(label: string): Promise<TestShop> {
     });
     const instalment = await tx.teamAdvance.create({ data: { staffId: staff.id, kind: 'instalment', amount: -10_000, day: new Date('2025-02-01'), payslipId: payslip.id, byId: staff.id } });
     await tx.teamAdvance.create({ data: { staffId: staff.id, kind: 'instalment', amount: 10_000, day: new Date('2025-02-01'), payslipId: payslip.id, correctsId: instalment.id, byId: staff.id } });
+    // An expense and a deposit taken back, and a month opened again: nothing of them is left in the ledger for the tests of the accounts.
+    const expense = await tx.booksExpense.create({ data: { what: 'إيجار', kind: 'rent', amount: 100, vat: 0, method: 'bank_transfer', day: new Date('2025-01-01'), staffId: staff.id, removedAt: new Date() } });
+    await tx.booksLine.createMany({
+      data: [1, -1].flatMap((sign) => [{ account: 'rent', amount: sign * 100 }, { account: 'bank', amount: -sign * 100 }].map((l) => ({ ...l, source: 'expense', sourceId: expense.id, day: new Date('2025-01-01'), nameAr: 'إيجار' }))),
+    });
+    await tx.booksMove.create({ data: { kind: 'deposit', amount: 100, account: 'cash', day: new Date('2025-01-01'), staffId: staff.id, removedAt: new Date() } });
+    await tx.booksClose.create({ data: { month: '2025-01', staffId: staff.id, reopenedAt: new Date() } });
+    await tx.booksReminder.create({ data: { orderId: order.id, staffId: staff.id } });
+    await tx.booksFigures.create({ data: {} });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {

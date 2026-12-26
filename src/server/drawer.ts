@@ -296,8 +296,8 @@ export async function closeDay(viewer: Viewer, branchId: string, input: CloseDay
 
 /* ---------- cash that leaves the drawer for something other than an order (decision 441) ---------- */
 
-/** What for: a supplier paid. */
-export type DrawerMoveKind = 'supplier' | 'advance' | 'wage' | 'expense';
+/** What for: a supplier, an advance or a wage paid, what the shop spent; cash taken to the bank; what the owner took, or put in. */
+export type DrawerMoveKind = 'supplier' | 'advance' | 'wage' | 'expense' | 'deposit' | 'owner';
 
 /** What a drawer should hold now by its payments and its last close; null before its first close, which says what it started with. */
 async function heldIn(tx: TenantDb, branchId: string): Promise<number | null> {
