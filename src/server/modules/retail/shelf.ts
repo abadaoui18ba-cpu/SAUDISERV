@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Prisma } from '@/generated/prisma/client';
-import { PRICE_MAX } from '@/domain/catalog';
+import { parsePrice, PRICE_MAX } from '@/domain/catalog';
 import { isGoodsUnit, parseGoods, SHELF_MAX, sizeName, type GoodsUnit } from '@/domain/modules/retail/item';
 import { byShelf } from '@/domain/modules/retail/ready';
 import { isOffReason, type OffReason } from '@/domain/modules/retail/sale';
@@ -44,53 +44,46 @@ export async function sizesOf(tx: TenantDb, ids: readonly string[]): Promise<Map
 
 /* ------------------------------------------------------------------ What came */
 
-/** Something that came, as its page sends it: how many pieces or centimetres, and what one piece or metre cost, where somebody said it. */
-export interface CameLine {
-  s: string;
-  q: number;
-  c: number | null;
-}
-
 /** The most sizes taken in at once. */
 export const CAME_MAX = 200;
 
-/** What was put in the list, one line for each size; null when it isn't such a list. */
-export function readCame(json: string): CameLine[] | null {
-  let typed: unknown;
-  try {
-    typed = JSON.parse(json);
-  } catch {
-    return null;
-  }
-  if (!Array.isArray(typed) || typed.length > CAME_MAX) return null;
-  const lines: CameLine[] = [];
-  for (const line of typed as unknown[]) {
-    const { s, q, c } = (line ?? {}) as Record<string, unknown>;
-    const price = c === null || (typeof c === 'number' && Number.isInteger(c) && c >= 0 && c <= PRICE_MAX);
-    if (!isUuid(s) || typeof q !== 'number' || !Number.isInteger(q) || q < 1 || !price || lines.some((l) => l.s === s)) return null;
-    lines.push({ s, q, c: c as number | null });
-  }
-  return lines;
+/** Something that came, as it was typed: how many pieces or metres, and what one of them cost, for the owner who says it. */
+export interface CameLine {
+  id: string;
+  quantity: string;
+  cost: string;
 }
 
 type TakenIn = { ok: true; sizes: number };
-export type TakeInResult = TakenIn | { ok: false; reason: 'empty' | 'invalid' | 'branch' | 'gone' } | SavedBefore<TakenIn>;
+export type TakeInResult =
+  | TakenIn
+  | { ok: false; reason: 'empty' | 'tooMany' | 'branch' | 'gone' }
+  /** By the size: a number that isn't one */
+  | { ok: false; reason: 'invalid'; problems: Record<string, { quantity?: true; cost?: true }> }
+  | SavedBefore<TakenIn>;
 
 /** Takes in what came to a branch without a purchase order: the count says so, and the owner may say what it cost. */
-export async function takeInGoods(viewer: Viewer, branchId: string, json: string, send: Send | null = null): Promise<TakeInResult> {
+export async function takeInGoods(viewer: Viewer, branchId: string, typed: readonly CameLine[], send: Send | null = null): Promise<TakeInResult> {
   assertSellsProducts(viewer);
-  const lines = readCame(json);
-  if (!lines) return { ok: false, reason: 'invalid' };
-  if (!lines.length) return { ok: false, reason: 'empty' };
-  if (lines.some((l) => l.c !== null)) assertManagesProducts(viewer);
+  const named = [...new Map(typed.filter((t) => isUuid(t.id) && t.quantity.trim()).map((t) => [t.id, t])).values()];
+  if (!named.length) return { ok: false, reason: 'empty' };
+  if (named.length > CAME_MAX) return { ok: false, reason: 'tooMany' };
+  if (named.some((t) => t.cost.trim())) assertManagesProducts(viewer);
   const now = new Date();
   return saveOnce(viewer.tenantId, send, 'retail.in', async (tx): Promise<Exclude<TakeInResult, SavedBefore<TakenIn>>> => {
     await assertModule(tx, 'retail', now);
     const branch = (await goodsBranches(tx)).find((b) => b.id === branchId);
     if (!branch) return { ok: false, reason: 'branch' };
-    const sizes = await sizesOf(tx, lines.map((l) => l.s));
-    if (lines.some((l) => !sizes.get(l.s)?.active)) return { ok: false, reason: 'gone' };
-    if (lines.some((l) => l.q > SHELF_MAX[sizes.get(l.s)?.unit ?? 'piece'])) return { ok: false, reason: 'invalid' };
+    const sizes = await sizesOf(tx, named.map((t) => t.id));
+    if (named.some((t) => !sizes.get(t.id)?.active)) return { ok: false, reason: 'gone' };
+    const problems: Record<string, { quantity?: true; cost?: true }> = {};
+    const lines = named.map((t) => {
+      const unit = sizes.get(t.id)?.unit ?? 'piece', q = parseGoods(t.quantity, unit), c = t.cost.trim() ? parsePrice(t.cost) : null;
+      if (!q || q > SHELF_MAX[unit]) problems[t.id] = { ...problems[t.id], quantity: true };
+      if (t.cost.trim() && (c === null || c > PRICE_MAX)) problems[t.id] = { ...problems[t.id], cost: true };
+      return { s: t.id, q: q ?? 0, c };
+    });
+    if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
     const moves = lines.map((l) => ({ line: l, move: { id: uuidv7(), sizeId: l.s, branchId, kind: 'in', quantity: l.q, staffId: viewer.staffId, at: now } }));
     const priced = moves.flatMap(({ line, move }) => (line.c === null ? [] : [{ itemId: sizes.get(line.s)?.itemId ?? '', moveId: move.id, each: line.c }]));
     await lockItems(tx, priced.map((p) => p.itemId));

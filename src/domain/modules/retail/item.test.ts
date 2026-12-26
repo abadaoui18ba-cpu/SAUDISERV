@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ROLES } from '../../roles';
 import { managesProducts, productTabs, sellsProducts } from './access';
-import { amountOf, goodsInput, lineName, loudest, overBranches, parseGoods, readCode, readSizes, runsLow, shelfState, sizeName, sizesInput } from './item';
+import { amountOf, goodsInput, lineName, loudest, outOf, overBranches, parseGoods, readCode, readSizes, runsLow, seemsCode, shelfState, sizeName, sizesInput } from './item';
 import { byShelf, GOODS_GROUPS, READY_ITEMS, readyItem } from './ready';
 
 describe('who does what with the products', () => {
@@ -92,6 +92,11 @@ describe('sizes', () => {
     expect(readCode('sh-58')).toBe('SH-58');
     expect(readCode('   ')).toBeNull();
   });
+
+  it('tell a barcode that was looked for from the name of something', () => {
+    for (const code of ['6281234567890', ' ٦٢٨١ ', 'sh-058', 'A1000']) expect(seemsCode(code), code).toBe(true);
+    for (const name of ['محفظة', 'عطر 100', 'Box 1000', 'No 5', '58', '628 1234', '', '   ']) expect(seemsCode(name), name).toBe(false);
+  });
 });
 
 describe('names', () => {
@@ -124,6 +129,20 @@ describe('what a shelf says', () => {
     expect(loudest(['enough', 'unknown'])).toBe('unknown');
     expect(loudest(['enough', 'under', 'none'])).toBe('under');
     expect(loudest([])).toBe('unknown');
+  });
+
+  it('says whether all of it ran out, one of its sizes, or only a branch', () => {
+    const size = (has: number, state: Parameters<typeof outOf>[0][number]['state'] = has ? 'enough' : 'none', known = true) => ({ has, known, state });
+    expect(outOf([size(0)])).toBeNull();
+    expect(outOf([size(0), size(0)])).toBeNull();
+    expect(outOf([size(4), size(0)])).toBe('size');
+    // Four of it are left, in the other branch.
+    expect(outOf([size(4, 'none')])).toBe('branch');
+    expect(outOf([size(6), size(4, 'none')])).toBe('branch');
+    // Something else is said first, or nothing ran out.
+    expect(outOf([size(4), size(0), size(-2, 'under')])).toBeNull();
+    expect(outOf([size(4), size(2, 'low')])).toBeNull();
+    expect(outOf([size(0, 'unknown', false), size(3)])).toBeNull();
   });
 
   it('adds the branches up, and says what the showroom that needs it most says', () => {

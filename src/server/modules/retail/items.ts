@@ -10,6 +10,7 @@ import { audit } from '../../audit';
 import { isUuid } from '../../ids';
 import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
+import { chargesVat } from '../../shops';
 import { withTenant, type TenantDb } from '../../tenant';
 import { assertModule } from '../gate';
 import { assertManagesProducts, assertSellsProducts } from './access';
@@ -107,13 +108,20 @@ export type AddItemsResult =
 
 const words = (typed: string) => typed.replace(/\s+/g, ' ').trim();
 
-/** The ready items a shop has already, by their keys: its page says so instead of offering them again. */
-export async function readyTaken(viewer: Viewer, now: Date = new Date()): Promise<Map<string, string>> {
+export interface NewItemsView {
+  /** The ready items the shop has already, by their keys: its page says so instead of offering them again */
+  have: Map<string, string>;
+  /** Its prices are typed with VAT in them (decision 350) */
+  vat: boolean;
+}
+
+/** The page that adds items. */
+export async function newItemsView(viewer: Viewer, now: Date = new Date()): Promise<NewItemsView> {
   assertManagesProducts(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'retail', now);
     const rows = await tx.retailItem.findMany({ where: { ready: { in: READY_ITEMS.map((r) => r.key) }, active: true }, orderBy: { createdAt: 'desc' }, select: { id: true, ready: true } });
-    return new Map(rows.flatMap((r) => (r.ready ? [[r.ready, r.id] as const] : [])));
+    return { have: new Map(rows.flatMap((r) => (r.ready ? [[r.ready, r.id] as const] : []))), vat: await chargesVat(tx) };
   });
 }
 
@@ -122,27 +130,8 @@ export async function addItems(viewer: Viewer, typed: readonly NewItem[], send: 
   assertManagesProducts(viewer);
   if (!typed.length) return { ok: false, reason: 'empty' };
   if (typed.length > NEW_ITEMS_MAX) return { ok: false, reason: 'tooMany' };
-  const problems: Record<number, Partial<Record<NewItemField, ItemProblem>>> = {};
-  const items = typed.map((n, at) => {
-    const wrong: Partial<Record<NewItemField, ItemProblem>> = {};
-    const ready = n.ready === null ? null : readyItem(n.ready);
-    const nameAr = ready?.nameAr ?? words(n.nameAr), nameEn = ready?.nameEn ?? (words(n.nameEn) || null);
-    if (!nameAr) wrong.nameAr = 'required';
-    if (nameAr.length > GOODS_NAME_MAX) wrong.nameAr = 'tooLong';
-    if (nameEn && nameEn.length > GOODS_NAME_MAX) wrong.nameEn = 'tooLong';
-    const price = parsePrice(n.price);
-    if (!n.price.trim()) wrong.price = 'required';
-    else if (price === null || price <= 0 || price > PRICE_MAX) wrong.price = 'invalid';
-    const cost = n.cost.trim() ? parsePrice(n.cost) : null;
-    if (n.cost.trim() && (cost === null || cost > PRICE_MAX)) wrong.cost = 'invalid';
-    const sizes = readSizes(n.sizes);
-    if (!sizes.ok) wrong.sizes = sizes.reason;
-    if (Object.keys(wrong).length) problems[at] = wrong;
-    return {
-      cost, labels: sizes.ok ? sizes.sizes : [],
-      data: { ready: ready?.key ?? null, group: ready?.group ?? (isGoodsGroup(n.group) ? n.group : 'other'), nameAr, nameEn, unit: ready?.unit ?? (isGoodsUnit(n.unit) ? n.unit : 'piece'), price: price ?? 0 },
-    };
-  });
+  const items = typed.map(readNew);
+  const problems = Object.fromEntries(items.flatMap(({ wrong }, at) => (Object.keys(wrong).length ? [[at, wrong] as const] : [])));
   if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
   const now = new Date();
   return saveOnce(viewer.tenantId, send, 'retail.items', async (tx): Promise<Added> => {
@@ -152,10 +141,63 @@ export async function addItems(viewer: Viewer, typed: readonly NewItem[], send: 
       await tx.retailSize.createMany({ data: (labels.length ? labels : [null]).map((label, position) => ({ itemId: id, label, position })) });
       if (cost !== null) await typeCost(tx, id, cost, now);
     }
-    await audit(tx, { actorId: viewer.staffId, action: 'retail.items_added', entity: 'tenant', entityId: viewer.tenantId, after: { items: items.map(({ data }) => ({ nameAr: data.nameAr, nameEn: data.nameEn, price: data.price })) } });
+    await recordAdded(tx, viewer, items.map((i) => i.data));
     return { ok: true, added: items.length };
   });
 }
+
+type AtTill = { ok: true; size: string };
+export type AddAtTillResult =
+  | AtTill
+  | { ok: false; reason: 'invalid'; problems: Partial<Record<'nameAr' | 'price' | 'code', ItemProblem>>; /** What has that barcode already */ other?: { nameAr: string; nameEn: string | null } }
+  | SavedBefore<AtTill>;
+
+/**
+ * Something being sold that isn't in the list (decision 501): the owner names it and prices it at the counter, with
+ * the barcode it was scanned by if it has one, and it is one of the shop's items from then on. `size` is what goes in the basket.
+ */
+export async function addAtTill(viewer: Viewer, typed: { nameAr: string; price: string; code: string }, send: Send | null = null): Promise<AddAtTillResult> {
+  assertManagesProducts(viewer);
+  const { wrong, data } = readNew({ ready: null, group: 'other', nameAr: typed.nameAr, nameEn: '', unit: 'piece', price: typed.price, sizes: '', cost: '' });
+  const problems: Partial<Record<'nameAr' | 'price' | 'code', ItemProblem>> = { ...(wrong.nameAr && { nameAr: wrong.nameAr }), ...(wrong.price && { price: wrong.price }) };
+  const code = readCode(typed.code);
+  if (code && code.length > CODE_MAX) problems.code = 'tooLong';
+  if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
+  const now = new Date();
+  return saveOnce(viewer.tenantId, send, 'retail.till', async (tx): Promise<Exclude<AddAtTillResult, SavedBefore<AtTill>>> => {
+    await assertModule(tx, 'retail', now);
+    const taken = code && (await tx.retailSize.findFirst({ where: { code, active: true }, select: { item: { select: { nameAr: true, nameEn: true } } } }));
+    if (taken) return { ok: false, reason: 'invalid', problems: { code: 'taken' }, other: taken.item };
+    const item = await tx.retailItem.create({ data: { ...data, createdAt: now }, select: { id: true } });
+    const size = await tx.retailSize.create({ data: { itemId: item.id, code, position: 0 }, select: { id: true } });
+    await recordAdded(tx, viewer, [data]);
+    return { ok: true, size: size.id };
+  });
+}
+
+/** A new item as it was typed, read: what is wrong with it, by its field, and what is saved of it. */
+function readNew(n: NewItem) {
+  const wrong: Partial<Record<NewItemField, ItemProblem>> = {};
+  const ready = n.ready === null ? null : readyItem(n.ready);
+  const nameAr = ready?.nameAr ?? words(n.nameAr), nameEn = ready?.nameEn ?? (words(n.nameEn) || null);
+  if (!nameAr) wrong.nameAr = 'required';
+  if (nameAr.length > GOODS_NAME_MAX) wrong.nameAr = 'tooLong';
+  if (nameEn && nameEn.length > GOODS_NAME_MAX) wrong.nameEn = 'tooLong';
+  const price = parsePrice(n.price);
+  if (!n.price.trim()) wrong.price = 'required';
+  else if (price === null || price <= 0 || price > PRICE_MAX) wrong.price = 'invalid';
+  const cost = n.cost.trim() ? parsePrice(n.cost) : null;
+  if (n.cost.trim() && (cost === null || cost > PRICE_MAX)) wrong.cost = 'invalid';
+  const sizes = readSizes(n.sizes);
+  if (!sizes.ok) wrong.sizes = sizes.reason;
+  return {
+    wrong, cost, labels: sizes.ok ? sizes.sizes : [],
+    data: { ready: ready?.key ?? null, group: ready?.group ?? (isGoodsGroup(n.group) ? n.group : 'other'), nameAr, nameEn, unit: ready?.unit ?? (isGoodsUnit(n.unit) ? n.unit : 'piece'), price: price ?? 0 },
+  };
+}
+
+const recordAdded = (tx: TenantDb, viewer: Viewer, items: readonly { nameAr: string; nameEn: string | null; price: number }[]) =>
+  audit(tx, { actorId: viewer.staffId, action: 'retail.items_added', entity: 'tenant', entityId: viewer.tenantId, after: { items: items.map(({ nameAr, nameEn, price }) => ({ nameAr, nameEn, price })) } });
 
 /* ------------------------------------------------------------------ Changes */
 
@@ -168,6 +210,8 @@ export interface ItemFields {
   price: string;
   min: string;
   active: boolean;
+  /** Its price is typed with VAT in it */
+  vat: boolean;
   sizes: { id: string; label: string; code: string; active: boolean; has: number }[];
 }
 
@@ -180,7 +224,7 @@ export async function itemFields(viewer: Viewer, id: string, now: Date = new Dat
     if (!i) return null;
     const unit = isGoodsUnit(i.unit) ? i.unit : 'piece';
     return {
-      id: i.id, nameAr: i.nameAr, nameEn: i.nameEn ?? '', group: isGoodsGroup(i.group) ? i.group : 'other', unit, price: priceInput(i.price), min: i.min === null ? '' : goodsInput(i.min, unit), active: i.active,
+      id: i.id, nameAr: i.nameAr, nameEn: i.nameEn ?? '', group: isGoodsGroup(i.group) ? i.group : 'other', unit, price: priceInput(i.price), min: i.min === null ? '' : goodsInput(i.min, unit), active: i.active, vat: await chargesVat(tx),
       sizes: i.sizes.map((s) => ({ id: s.id, label: s.label ?? '', code: s.code ?? '', active: s.active, has: s.shelf.reduce((sum, x) => sum + x.has, 0) })),
     };
   });

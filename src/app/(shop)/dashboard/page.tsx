@@ -235,11 +235,21 @@ export default async function DashboardPage() {
         title={t(`greeting.${data.greeting}`, { name: isolate(firstName) })}
         subtitle={formatDay(data.today, locale, true)}
         actions={
-          takesOrders ? (
-            <ButtonLink href="/orders/new" variant="primary" className={canTakeOnPhone(viewer.role) ? 'max-wide:hidden' : undefined}>
-              <Icon name="plus" size={16} />
-              {tn('newOrder')}
-            </ButtonLink>
+          takesOrders || data.sells ? (
+            <div className="flex flex-wrap gap-2">
+              {data.sells ? (
+                <ButtonLink href="/products/sell" className={canTakeOnPhone(viewer.role) ? 'max-wide:hidden' : undefined}>
+                  <Icon name="store" size={16} />
+                  {t('sell')}
+                </ButtonLink>
+              ) : null}
+              {takesOrders ? (
+                <ButtonLink href="/orders/new" variant="primary" className={canTakeOnPhone(viewer.role) ? 'max-wide:hidden' : undefined}>
+                  <Icon name="plus" size={16} />
+                  {tn('newOrder')}
+                </ButtonLink>
+              ) : null}
+            </div>
           ) : null
         }
       />
@@ -252,6 +262,12 @@ export default async function DashboardPage() {
             <small className="text-[13px] opacity-80">{t('phoneNew.body')}</small>
           </span>
         </Link>
+      ) : null}
+      {data.sells && canTakeOnPhone(viewer.role) ? (
+        <ButtonLink href="/products/sell" className="wide:hidden">
+          <Icon name="store" size={18} />
+          {t('sell')}
+        </ButtonLink>
       ) : null}
 
       {canManageShop(viewer.role) ? (
@@ -321,7 +337,7 @@ export default async function DashboardPage() {
         {sales ? (
           <Card title={t('sales.title')} titleId="sales">
             <p className="m-0 -mt-1.5 text-[12.5px] text-muted">
-              {t('sales.lead')} {data.vat ? t('sales.vat') : null}
+              {t(data.sells ? 'sales.leadSells' : 'sales.lead')} {data.vat ? t('sales.vat') : null}
             </p>
             <SalesChart weeks={sales} locale={locale} />
           </Card>

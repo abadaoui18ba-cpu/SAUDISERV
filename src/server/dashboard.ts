@@ -16,6 +16,7 @@ import {
   type Greeting,
   type Ramadan,
 } from '@/domain/dashboard';
+import { opensModule } from '@/domain/modules';
 import { canDesign, canManageShop, canOpen } from '@/domain/roles';
 import { designsToMeasure, designsWaiting, unanswered, type DesignListItem } from './designs';
 import { owedInvoices, type OwedInvoices } from './invoices';
@@ -73,6 +74,8 @@ export interface Dashboard {
   /** The messages waiting for the shop to send them itself, the most pressing first; null while a provider sends them (decision 342) */
   toSend: HandMessage[] | null;
   ramadan: Ramadan | null;
+  /** The shop sells ready-made goods at its counter, and this person does too (decision 487) */
+  sells: boolean;
 }
 
 /** Designs shown at most in "Designs waiting". */
@@ -113,7 +116,8 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
     // Marketing plans for Eid itself, and says what is left to decide: the general word about Ramadan would repeat it (decision 473).
     const planned = canManageShop(viewer.role) && (await moduleRunning(tx, 'reach', now));
     const toSend = (await shopSendsByHand(tx)) ? await messagesToSend(tx, now) : null;
-    return { orders, fittings, branches, designs, sales, vat: await chargesVat(tx), owed, failedMessages, modules, planned, toSend };
+    const sells = opensModule(viewer.role, 'retail') && (await moduleRunning(tx, 'retail', now));
+    return { orders, fittings, branches, designs, sales, vat: await chargesVat(tx), owed, failedMessages, modules, planned, toSend, sells };
   });
   return {
     today,
@@ -131,5 +135,6 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
     modules: data.modules,
     toSend: data.toSend,
     ramadan: data.planned ? null : await upcomingRamadan(today),
+    sells: data.sells,
   };
 }

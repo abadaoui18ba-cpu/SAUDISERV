@@ -69,6 +69,11 @@ export function readCode(typed: string): string | null {
   return toLatinDigits(typed).replace(/\s+/g, '').toUpperCase() || null;
 }
 
+/** Whether what was searched for is a barcode, not the name of something: figures, with Latin letters at most, and no space. */
+export function seemsCode(typed: string): boolean {
+  return /^(?=.*\d{3})[0-9A-Z._/-]{4,}$/.test(readCode(typed) ?? '') && !/\s/.test(typed.trim());
+}
+
 /* ------------------------------------------------------------------ Names */
 
 export interface GoodsName {
@@ -106,6 +111,13 @@ const LOUDEST: readonly ShelfState[] = ['under', 'none', 'low', 'unknown', 'enou
 
 export function loudest(states: readonly ShelfState[]): ShelfState {
   return LOUDEST.find((s) => states.includes(s)) ?? 'unknown';
+}
+
+/** What ran out of something there still is some of: a whole size of it, or only what one of the branches had; null when there is none at all, or when it didn't run out. */
+export function outOf(sizes: readonly { has: number; known: boolean; state: ShelfState }[]): 'size' | 'branch' | null {
+  const known = sizes.filter((s) => s.known);
+  if (loudest(sizes.map((s) => s.state)) !== 'none' || known.every((s) => s.has <= 0)) return null;
+  return known.some((s) => s.has <= 0) ? 'size' : 'branch';
 }
 
 /** What a branch has of a size. */

@@ -142,6 +142,11 @@ export default async function OrderPage({ params, searchParams }: { params: Para
           <span role="status">{(await getTranslations('forms'))('savedBefore')}</span>
         </Note>
       ) : null}
+      {order.sale && (query.done === 'takenBack' || query.done === 'exchanged') ? (
+        <Note tone="good" icon="check">
+          <span role="status">{ts(`done.${query.done}`)}</span>
+        </Note>
+      ) : null}
       {query.done === 'handed' && order.deliveredAt ? (
         <Note tone={order.balance > 0 ? 'late' : 'good'} icon="check">
           <span role="status">

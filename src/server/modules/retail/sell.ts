@@ -52,8 +52,8 @@ export interface SellView {
   goods: OnSale[];
   /** The prices include VAT (decision 350) */
   vat: boolean;
-  /** The owner's: an amount off the whole sale */
-  discount: boolean;
+  /** The owner's: an amount off the whole sale, and an item that isn't in the list yet */
+  manages: boolean;
   /** The order it is sold with (decision 494) */
   order: { number: number; customer: string } | null;
 }
@@ -68,7 +68,7 @@ export async function sellView(viewer: Viewer, asked: { branchId: string | null;
     if (asked.order !== null && !order) return null;
     const branchId = [asked.branchId, order?.branchId, viewer.branchId, branches[0]?.id].find((id) => branches.some((b) => b.id === id)) ?? null;
     return {
-      branches, branchId, goods: branchId ? await onSale(tx, branchId) : [], vat: await chargesVat(tx), discount: managesProducts(viewer.role),
+      branches, branchId, goods: branchId ? await onSale(tx, branchId) : [], vat: await chargesVat(tx), manages: managesProducts(viewer.role),
       order: order && { number: order.number, customer: order.customer.name },
     };
   });
@@ -195,6 +195,8 @@ export interface BackView {
   total: number;
   goods: OnSale[];
   vat: boolean;
+  /** The owner's: an item that isn't in the list yet */
+  manages: boolean;
 }
 
 const SALE = {
@@ -231,7 +233,7 @@ export async function backView(viewer: Viewer, number: number, now: Date = new D
     return {
       number, soldOn: riyadhDay(sale.createdAt), branches, branchId, customer: sale.customer.walkIn || sale.customer.deletedAt ? null : sale.customer.name,
       lines: sale.lines.map(({ id, nameAr, nameEn, quantity, unitPrice, discount, total, whole }) => ({ id, nameAr, nameEn, quantity, unitPrice, discount, total, whole })),
-      paid: sale.paid, total: sale.total, goods: await onSale(tx, branchId), vat: await chargesVat(tx),
+      paid: sale.paid, total: sale.total, goods: await onSale(tx, branchId), vat: await chargesVat(tx), manages: managesProducts(viewer.role),
     };
   });
 }

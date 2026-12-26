@@ -5,6 +5,9 @@
  */
 import type { GoodsUnit } from './item';
 
+/** Items of the shop's own typed at once, at most. */
+export const OWN_ITEMS_MAX = 20;
+
 /** In the order they are shown. */
 export const GOODS_GROUPS = ['head', 'ready', 'under', 'access', 'feet', 'scent', 'cloth', 'gifts', 'other'] as const;
 export type GoodsGroup = (typeof GOODS_GROUPS)[number];

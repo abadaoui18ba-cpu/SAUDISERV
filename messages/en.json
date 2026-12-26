@@ -3027,6 +3027,7 @@
     "sales": {
       "title": "Sales, last 12 weeks (SAR)",
       "lead": "The orders taken, less those cancelled since, in weeks from Saturday.",
+      "leadSells": "The orders taken and what was sold at the counter, less what was cancelled since, in weeks from Saturday.",
       "vat": "VAT included.",
       "chart": "Sales per week for the last 12 weeks, this week last",
       "week": "Week of {date}",
@@ -3043,7 +3044,8 @@
       "today": "today",
       "tomorrow": "tomorrow",
       "yesterday": "yesterday"
-    }
+    },
+    "sell": "Sell from the counter"
   },
   "activity": {
     "title": "Activity log",
@@ -7711,6 +7713,368 @@
     "timeline": {
       "sold": "Sold at the counter",
       "takenBack": "Taken back. Reason: {reason}"
+    },
+    "done": {
+      "takenBack": "The return is recorded, and the money given back to the customer.",
+      "exchanged": "The return is recorded. This sale holds what the customer kept, and what they took instead."
+    }
+  },
+  "retail": {
+    "title": "Products",
+    "lead": "What you sell beside the thobes: its prices, its sale at the counter and what is left.",
+    "tabs": {
+      "label": "Parts of the products",
+      "items": "Items",
+      "sales": "Sales",
+      "earned": "What they earned"
+    },
+    "actions": {
+      "sell": "Sell",
+      "new": "Add items",
+      "count": "Count",
+      "in": "Goods came in"
+    },
+    "groups": {
+      "head": "Headwear",
+      "ready": "Ready-made",
+      "under": "Underwear",
+      "access": "Accessories",
+      "feet": "Footwear",
+      "scent": "Perfume and incense",
+      "cloth": "Cloth by the metre",
+      "gifts": "Gifts and home",
+      "other": "Other"
+    },
+    "unit": {
+      "piece": "By the piece",
+      "metre": "By the metre"
+    },
+    "per": {
+      "piece": "{price}",
+      "metre": "{price} a metre"
+    },
+    "branch": "Branch",
+    "allBranches": "All branches",
+    "show": {
+      "label": "Which items",
+      "all": "All ({count})",
+      "low": "To buy more of ({count})",
+      "under": "Sold beyond what was there ({count})",
+      "unknown": "Never counted ({count})",
+      "gone": "No longer sold ({count})"
+    },
+    "columns": {
+      "item": "Item",
+      "price": "Price",
+      "has": "In stock",
+      "state": "State"
+    },
+    "states": {
+      "unknown": "Not counted",
+      "under": "Sold beyond what was there",
+      "none": "Out of stock",
+      "outOfSize": "A size is out",
+      "outInBranch": "Out in one branch",
+      "low": "Running low",
+      "enough": "In stock",
+      "gone": "No longer sold"
+    },
+    "items": {
+      "empty": {
+        "title": "Start with what you sell beside the thobes",
+        "body": "Tick what you sell in a ready list, such as shemaghs, igals and perfume, and type each price. What isn’t in the list, you type yourself.",
+        "wait": "The owner hasn’t added any items yet. Once they do, you sell them from here."
+      },
+      "none": "No items here.",
+      "unknownHas": "Not counted",
+      "sizeHas": "{size}: {amount}"
+    },
+    "done": {
+      "added": "{count, plural, one {# item added.} other {# items added.}} Now type how many you have of each, or leave them and count later.",
+      "saved": "The item is saved.",
+      "counted": "{count, plural, one {# size counted.} other {# sizes counted.}} {differed, plural, =0 {All of them were as recorded.} one {# of them differed from what was recorded, and was put right.} other {# of them differed from what was recorded, and were put right.}}",
+      "in": "What came was added to what is there.",
+      "moved": "The move between the branches is recorded.",
+      "off": "The write-off is recorded.",
+      "cost": "The cost is saved."
+    },
+    "sales": {
+      "today": "Sold today",
+      "todayCount": "{count, plural, one {# sale} other {# sales}}",
+      "find": {
+        "label": "Search the sales",
+        "placeholder": "Receipt number, or the customer’s name or mobile",
+        "go": "Search"
+      },
+      "columns": {
+        "number": "Sale",
+        "what": "What was sold",
+        "customer": "Customer",
+        "paid": "Paid by",
+        "total": "Total",
+        "state": "State"
+      },
+      "back": "Returned",
+      "again": "Replaced by {number}",
+      "insteadOf": "In place of {number}",
+      "withOrder": "With order {number}",
+      "empty": "No sales yet. What you sell at the counter shows here.",
+      "notFound": "No sale has this number, and none was made to this customer.",
+      "older": "Older",
+      "latest": "The latest sales"
+    },
+    "earned": {
+      "months": "Month",
+      "sales": "Sales of products",
+      "beforeVat": "Before VAT",
+      "cost": "What they cost you",
+      "earned": "What they earned",
+      "share": "{percent}% of the sales",
+      "none": "No products were sold in {month}.",
+      "unpriced": "{count, plural, one {We don’t know what # item cost you, so its earnings aren’t counted.} other {We don’t know what # items cost you, so their earnings aren’t counted.}} Open the item and type its cost.",
+      "lost": "Damaged, missing and given away: {amount}",
+      "columns": {
+        "sold": "Sold",
+        "sales": "Sales",
+        "cost": "Cost",
+        "earned": "Earned"
+      },
+      "noCost": "Unknown",
+      "brief": "{sold} sold for {sales}",
+      "briefNoCost": "its cost isn’t known"
+    },
+    "sell": {
+      "title": "Sell",
+      "lead": "Choose what the customer buys, then how they pay.",
+      "withOrder": "With order {number} · {customer}",
+      "done": "Sold: {number}.",
+      "receipt": "Print the receipt",
+      "open": "Open the sale",
+      "noGoods": "Nothing is for sale in this branch yet.",
+      "orderLink": "Open order {number}"
+    },
+    "back": {
+      "title": "Return from sale {number}",
+      "lead": "Sold on {date}. Mark what comes back, and add what the customer takes instead, if anything.",
+      "gone": "This sale isn’t there, or was taken back already."
+    },
+    "new": {
+      "title": "Add items",
+      "lead": "Tick what you sell and type its price.",
+      "have": "Added"
+    },
+    "edit": {
+      "title": "Change {item}"
+    },
+    "count": {
+      "title": "Count the products",
+      "lead": "Type what is on the shelf now. Leave empty what you didn’t count.",
+      "columns": {
+        "name": "Item",
+        "written": "Recorded",
+        "counted": "Counted"
+      },
+      "label": "How many of {item}",
+      "never": "Never counted",
+      "countedOn": "Counted on {date}",
+      "save": "Save the count",
+      "empty": "Nothing to count here."
+    },
+    "in": {
+      "title": "Goods that came",
+      "lead": "For goods that came without a purchase order. They are added to what is there in the branch."
+    },
+    "item": {
+      "sizes": "Sizes, and what is left of them",
+      "has": "What is left",
+      "noSize": "No size",
+      "code": "Barcode {code}",
+      "min": "Tell me when it falls below {amount}",
+      "coming": "On its way: {amount}",
+      "comingFrom": "{amount} with purchase order {number}, expected {date}",
+      "columns": {
+        "size": "Size"
+      },
+      "edit": "Edit",
+      "sell": "Sell it",
+      "cost": {
+        "title": "What it costs and earns",
+        "each": "{unit, select, metre {Cost of a metre} other {Cost of one}}",
+        "typed": "As you typed it",
+        "average": "The average of what came",
+        "unknown": "We don’t know what it costs you yet, so its earnings aren’t counted. Type its cost, before VAT if you are registered for it.",
+        "earned": "{unit, select, metre {You earn on a metre} other {You earn on each}}",
+        "field": "{unit, select, metre {Cost of a metre, in riyals} other {Cost of one, in riyals}}",
+        "save": "Save the cost"
+      },
+      "move": {
+        "title": "Move between branches",
+        "size": "Size",
+        "from": "From",
+        "to": "To",
+        "save": "Record the move"
+      },
+      "off": {
+        "title": "Write off",
+        "lead": "What was damaged, given away or used by the shop. The accounts count it as a loss, except what went back to who sold it or was recorded by mistake.",
+        "reason": "Why",
+        "save": "Write off"
+      },
+      "quantity": "How many",
+      "metres": "Metres",
+      "moves": {
+        "title": "Latest movements",
+        "none": "No movements yet.",
+        "kinds": "{kind, select, start {First count} in {Came in} sold {Sold} back {Came back} count {Count} off {Written off} moved {Moved} other {—}}",
+        "reasons": "{reason, select, damaged {Damaged} gift {Given away} own {Used by the shop} returned {Back to the seller} mistake {Recorded by mistake} other {—}}",
+        "toBranch": "To {branch}",
+        "fromBranch": "From {branch}",
+        "columns": {
+          "what": "Movement",
+          "amount": "Amount",
+          "when": "When",
+          "who": "Who",
+          "about": "About"
+        }
+      },
+      "stopped": "This item isn’t sold any more. What was sold of it stays on record."
+    },
+    "errors": {
+      "gone": "This item isn’t there any more.",
+      "goneBasket": "Something in the basket isn’t sold any more. Take it out and try again.",
+      "price": "A price changed since you opened the page: it now comes to {total}. Check it, then go on.",
+      "backPrice": "The amount changed since you opened the page. Check it, then go on.",
+      "empty": "Choose what the customer buys first.",
+      "branch": "Choose the branch.",
+      "customer": "This customer isn’t there any more. Choose another, or sell without a name.",
+      "method": "Choose how it is paid.",
+      "discount": "The discount has to be less than what the basket comes to.",
+      "tooMuch": "This is more than one sale records. Split it.",
+      "nothing": "Choose what comes back first.",
+      "noSale": "This sale isn’t there, or was taken back already.",
+      "reasonLong": "The reason is longer than {max} characters.",
+      "name": "Type the name.",
+      "nameLong": "The name is longer than {max} characters.",
+      "priceMissing": "Type the price.",
+      "priceWrong": "Type the price in riyals, such as 45 or 45.50.",
+      "costWrong": "Type the cost in riyals, such as 30 or 30.50.",
+      "sizesMany": "{max} sizes at most.",
+      "sizeLong": "A size is longer than {max} characters.",
+      "sizeTwice": "This size is there twice.",
+      "sizeMissing": "Type the size.",
+      "sizeOne": "It needs one size at least.",
+      "codeLong": "A barcode is longer than {max} characters.",
+      "codeTwice": "This barcode is here twice.",
+      "codeTaken": "This barcode is on {item}.",
+      "min": "Type a number.",
+      "quantity": "Type a whole number.",
+      "metres": "Type the metres, such as 3.5.",
+      "changed": "It is now recorded as {has}, since you opened the page. Count again.",
+      "nothingCounted": "Type at least one count.",
+      "nothingCame": "Type how many came of one item at least.",
+      "same": "Choose two different branches.",
+      "reason": "Choose why.",
+      "tooMany": "Add {max} items at most at a time.",
+      "noneNew": "Tick one item at least, or type one of your own.",
+      "basket": "Put the basket right: whole numbers for pieces, metres for cloth.",
+      "discountWrong": "Type the discount in riyals, such as 10.",
+      "chooseSize": "Choose the size."
+    },
+    "fields": {
+      "search": "Search, or scan a barcode",
+      "searchHint": "A scanner types the barcode and adds the item by itself.",
+      "allGroups": "All",
+      "groupsLabel": "Kinds of items",
+      "nothingFound": "No item has this name or barcode.",
+      "nothingFoundDesk": "No item has this name or barcode. The owner adds items.",
+      "noCode": "No item has the barcode {code}.",
+      "findOnShelf": "Find an item, or scan its barcode",
+      "add": "Add {item}",
+      "left": "{amount} left",
+      "leftNone": "None left",
+      "leftUnknown": "Not counted",
+      "basket": "Basket",
+      "basketEmpty": "Choose what the customer buys from the items.",
+      "insteadEmpty": "Nothing.",
+      "quantity": "How many of {item}",
+      "metres": "Metres of {item}",
+      "metresUnit": "m",
+      "more": "One more {item}",
+      "fewer": "One fewer {item}",
+      "remove": "Take out {item}",
+      "tooFew": "There may not be enough: {amount} recorded.",
+      "discount": "Discount in riyals",
+      "total": "Total",
+      "before": "Before the discount",
+      "vat": "VAT included",
+      "method": "Paid by",
+      "received": "Cash received",
+      "change": "Change to give back",
+      "customer": "Customer",
+      "customerOptional": "Optional: it shows on their record, and you can send them the receipt.",
+      "findCustomer": "Search by name or mobile",
+      "walkIn": "No name",
+      "removeCustomer": "Without a name",
+      "noCustomer": "No customer has this name or mobile.",
+      "moreCustomers": "More customers match: type more.",
+      "sell": "Sell",
+      "sellFor": "Sell · {total}",
+      "comesBack": "What comes back",
+      "of": "of {count}",
+      "backAll": "All of it",
+      "damaged": "Of these, damaged and can’t be sold",
+      "instead": "What they take instead",
+      "reason": "Why (optional)",
+      "giveBack": "Give the customer back",
+      "pays": "The customer pays",
+      "even": "Nothing to pay or give back.",
+      "giveBackBy": "Given back by",
+      "paysBy": "They pay by",
+      "takeBack": "Record the return",
+      "price": "Price in riyals",
+      "priceVat": "Price with VAT, in riyals",
+      "sizes": "Sizes or colours",
+      "sizesHint": "With commas between them. Leave empty for a single one.",
+      "cost": "What it costs you (optional)",
+      "costHint": "Before VAT, if you are registered for it. With it, you know what you earn.",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English (optional)",
+      "group": "Section",
+      "unit": "How it is sold",
+      "other": "An item of your own",
+      "addOther": "Add another",
+      "otherHint": "Not in the list? Type it yourself, with its name and price.",
+      "ownLead": "Type its name and price. It stays among your items.",
+      "ownAdd": "Add it to the basket",
+      "removeOther": "Take this item out",
+      "addItems": "{count, plural, one {Add # item} other {Add # items}}",
+      "addNone": "Add the items",
+      "min": "Tell me when it falls below (optional)",
+      "active": "Sold in the shop",
+      "activeHint": "Turn it off once you no longer sell it. What was sold stays on record.",
+      "size": "Size or colour",
+      "code": "Barcode (optional)",
+      "sizeStopped": "Stopped",
+      "sizeSold": "Sold",
+      "addSize": "Add a size",
+      "removeSize": "Take size {size} out",
+      "save": "Save",
+      "came": "How many of {item} came",
+      "costEach": "{unit, select, metre {Cost of a metre (optional)} other {Cost of one (optional)}}",
+      "takeIn": "Add to what is there",
+      "perMetre": "{price} a metre",
+      "addOne": "Add",
+      "added": "{item} is in the basket.",
+      "goPay": "{count, plural, one {# item} other {# items}} · {total}",
+      "pay": "Go to payment",
+      "goBack": "Finish the return",
+      "wrongAmount": "Type a whole number.",
+      "wrongMetres": "Type the metres, such as 3.5.",
+      "wrongMoney": "Type the amount in riyals, such as 10.",
+      "searching": "Searching…",
+      "chooseCustomer": "Choose {name}",
+      "endsIn": "Mobile ends in {tail}",
+      "itCameBack": "It came back"
     }
   }
 }
