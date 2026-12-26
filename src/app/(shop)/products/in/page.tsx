@@ -30,7 +30,7 @@ export default async function TakeInPage({ searchParams }: { searchParams: Promi
   if (!sellsProducts(viewer.role)) notFound();
   const search = await searchParams, one = (name: keyof Search) => (typeof search[name] === 'string' ? search[name] : '');
   const [view, locale, t, tf] = await Promise.all([countView(viewer, { branchId: one('branch') || null, itemId: one('item') || null }), getLocale(), getTranslations('retail'), getTranslations('retail.fields')]);
-  const owner = managesProducts(viewer.role), item = one('item') && view.items.length === 1 ? view.items[0]! : null;
+  const owner = managesProducts(viewer.role), vat = view.vat ? 'yes' : 'no', item = one('item') && view.items.length === 1 ? view.items[0]! : null;
   return (
     <>
       {item ? <BackLink href={`/products/${item.id}`} label={nameOf(item, locale)} /> : <BackLink href={`/products${view.branch ? `?branch=${view.branch.id}` : ''}`} label={t('title')} />}
@@ -53,7 +53,7 @@ export default async function TakeInPage({ searchParams }: { searchParams: Promi
             groups={Object.fromEntries(GOODS_GROUPS.map((g) => [g, t(`groups.${g}`)])) as Record<GoodsGroup, string>}
             items={view.items.map((i) => ({
               id: i.id, group: isGoodsGroup(i.group) ? i.group : 'other', name: nameOf(i, locale), names: `${i.nameAr} ${i.nameEn ?? ''}`,
-              extra: owner ? { label: tf('costEach', { unit: i.unit }), field: <CellField name={`cost:${i.id}`} label={`${tf('costEach', { unit: i.unit })} · ${nameOf(i, locale)}`} /> } : undefined,
+              extra: owner ? { label: tf('costEach', { unit: i.unit, vat }), field: <CellField name={`cost:${i.id}`} label={`${tf('costEach', { unit: i.unit, vat })} · ${nameOf(i, locale)}`} /> } : undefined,
               rows: i.sizes.map((s) => ({
                 key: s.id, label: s.label, code: s.code, written: s.known ? amountText(s.has, i.unit, locale) : t('count.never'),
                 field: (

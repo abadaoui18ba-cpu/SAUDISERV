@@ -108,7 +108,7 @@ function Details({ name, label, sizes, vat }: { name: string; label: string; siz
     <div className="flex flex-wrap gap-3">
       <Field name={`price:${name}`} label={t(vat ? 'priceVat' : 'price')} aria={of(t(vat ? 'priceVat' : 'price'))} max={10} className="flex-[1_1_110px]" />
       <Field name={`sizes:${name}`} label={t('sizes')} aria={of(t('sizes'))} hint={t('sizesHint')} value={sizes} max={400} text className="flex-[3_1_220px]" />
-      <Field name={`cost:${name}`} label={t('cost')} aria={of(t('cost'))} max={10} className="flex-[1_1_110px]" />
+      <Field name={`cost:${name}`} label={t('cost')} aria={of(t('cost'))} hint={t('costHint', { vat: vat ? 'yes' : 'no' })} max={10} className="flex-[1_1_150px]" />
     </div>
   );
 }

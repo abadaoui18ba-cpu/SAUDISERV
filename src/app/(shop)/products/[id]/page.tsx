@@ -3,7 +3,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
-import { SelectField, SubmitButton, TextField } from '@/components/forms/fields';
+import { CheckboxField, SelectField, SubmitButton, TextField } from '@/components/forms/fields';
 import { amountText, LINK, nameOf, priceText, STATE_INK, StateChip, type RetailT } from '@/components/modules/retail/text';
 import { BackLink } from '@/components/ui/BackLink';
 import { ButtonLink } from '@/components/ui/Button';
@@ -24,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('retail'))('title') };
 }
 
-const DONE = ['saved', 'cost', 'moved', 'off', 'in'] as const;
+const DONE = ['saved', 'cost', 'costPast', 'moved', 'off', 'in'] as const;
 type Search = Partial<Record<'done' | 'n' | 'differed', string | string[]>>;
 type Shelf = ItemView['sizes'][number]['shelves'][number];
 
@@ -99,7 +99,6 @@ export default async function ItemPage({ params, searchParams }: { params: Promi
   );
 }
 
-/** Each size in each branch, with what is on its way: a table on a computer, a row a size on a phone. */
 /** What each branch has of a size, on a phone. */
 function Stock({ shelves, many, said }: { shelves: (Shelf & { name: string })[]; many: boolean; said: (x: Shelf) => string }) {
   return (
@@ -109,6 +108,7 @@ function Stock({ shelves, many, said }: { shelves: (Shelf & { name: string })[];
   );
 }
 
+/** Each size in each branch, with what is on its way: a table on a computer, a row a size on a phone. */
 function Shelves({ item, locale, t }: { item: ItemView; locale: string; t: RetailT }) {
   const amount = (n: number) => amountText(n, item.unit, locale), said = (x: Shelf) => (x.known ? amount(x.has) : t('states.unknown'));
   // A workshop is there only once something is kept in it.
@@ -179,7 +179,6 @@ function Shelves({ item, locale, t }: { item: ItemView; locale: string; t: Retai
 /** What one costs the shop and what it left, the owner's; typed where nobody said it. */
 function Cost({ item, cost, locale, t }: { item: ItemView; cost: NonNullable<ItemView['cost']>; locale: string; t: RetailT }) {
   const money = (n: number) => (n < 0 ? signedMoney(n, locale) : formatMoney(n, locale));
-  const typed = cost.typed !== '';
   return (
     <Card title={t('item.cost.title')} titleId="cost">
       {cost.each === null ? (
@@ -187,16 +186,17 @@ function Cost({ item, cost, locale, t }: { item: ItemView; cost: NonNullable<Ite
       ) : (
         <DefinitionList
           items={[
-            { key: 'each', term: `${t('item.cost.each', { unit: item.unit })} · ${t(typed ? 'item.cost.typed' : 'item.cost.average')}`, value: `${money(cost.each)}${cost.vat ? ` · ${t('earned.beforeVat')}` : ''}` },
+            { key: 'each', term: `${t('item.cost.each', { unit: item.unit })} · ${t(cost.byHand ? 'item.cost.typed' : 'item.cost.average')}`, value: `${money(cost.each)}${cost.vat ? ` · ${t('earned.beforeVat')}` : ''}` },
             ...(cost.earned === null ? [] : [{ key: 'earned', term: t('item.cost.earned', { unit: item.unit }), value: <b className={cost.earned < 0 ? 'text-bad' : 'text-good'}>{money(cost.earned)}</b> }]),
           ]}
         />
       )}
       <ActionForm action={saveCostAction.bind(null, item.id)} className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end gap-3">
-          <TextField name="cost" label={t('item.cost.field', { unit: item.unit })} defaultValue={cost.typed} inputMode="decimal" dir="ltr" maxLength={10} autoComplete="off" className="flex-[1_1_140px]" />
+          <TextField name="cost" label={t('item.cost.field', { unit: item.unit, vat: cost.vat ? 'yes' : 'no' })} defaultValue={cost.typed} inputMode="decimal" dir="ltr" maxLength={10} autoComplete="off" className="flex-[1_1_140px]" />
           <SubmitButton variant="secondary">{t('item.cost.save')}</SubmitButton>
         </div>
+        {cost.used ? <CheckboxField name="past" label={t('item.cost.past')} hint={t('item.cost.pastHint')} /> : null}
         <FormMessage />
       </ActionForm>
     </Card>

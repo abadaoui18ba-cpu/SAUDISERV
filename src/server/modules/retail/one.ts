@@ -12,6 +12,7 @@ import { chargesVat } from '../../shops';
 import { withTenant } from '../../tenant';
 import { askModule, assertModule } from '../gate';
 import { assertSellsProducts } from './access';
+import { lastCost } from './costs';
 import { toShelf } from './goods';
 import { goodsBranches, type GoodsBranch } from './items';
 
@@ -62,7 +63,17 @@ export interface ItemView {
   sizes: ItemSize[];
   moves: ItemMove[];
   /** The owner's: what one costs, as a field has it too, and what it leaves; null for the front desk */
-  cost: { each: number | null; typed: string; earned: number | null; /** Both without VAT: the shop is registered */ vat: boolean } | null;
+  cost: {
+    each: number | null;
+    typed: string;
+    earned: number | null;
+    /** Both without VAT: the shop is registered */
+    vat: boolean;
+    /** Somebody typed it, and nothing came at a price since */
+    byHand: boolean;
+    /** Something was sold at it: another one typed says whether that is put right too */
+    used: boolean;
+  } | null;
 }
 
 export async function itemView(viewer: Viewer, id: string, now: Date = new Date()): Promise<ItemView | null> {
@@ -80,7 +91,7 @@ export async function itemView(viewer: Viewer, id: string, now: Date = new Date(
       select: { id: true, at: true, kind: true, quantity: true, reason: true, ref: true, pairId: true, size: { select: { label: true } }, branch: names, staff: names, item: { select: { order: { select: { number: true } } } } },
     });
     const pairs = await tx.retailMove.findMany({ where: { pairId: { in: moves.flatMap((m) => m.pairId ?? []) } }, select: { id: true, pairId: true, branch: names } });
-    const vat = await chargesVat(tx), each = i.costs[0]?.cost ?? null, unit = isGoodsUnit(i.unit) ? i.unit : 'piece';
+    const vat = await chargesVat(tx), each = i.costs[0]?.cost ?? null, last = managesProducts(viewer.role) ? await lastCost(tx, i.id) : null, unit = isGoodsUnit(i.unit) ? i.unit : 'piece';
     return {
       id: i.id, group: isGoodsGroup(i.group) ? i.group : 'other', nameAr: i.nameAr, nameEn: i.nameEn, unit, price: i.price, min: i.min, active: i.active, branches,
       sizes: i.sizes.map((s) => {
@@ -96,7 +107,7 @@ export async function itemView(viewer: Viewer, id: string, now: Date = new Date(
         id: m.id, at: m.at, kind: m.kind, quantity: m.quantity, label: m.size.label, branch: m.branch, staff: m.staff, reason: m.reason, ref: m.ref,
         other: m.pairId === null ? null : (pairs.find((p) => p.pairId === m.pairId && p.id !== m.id)?.branch ?? null), sale: m.item?.order.number ?? null,
       })),
-      cost: managesProducts(viewer.role) ? { each, typed: each === null ? '' : priceInput(each), earned: earnedOn(i.price, each, vat ? VAT_PERCENT : 0), vat } : null,
+      cost: managesProducts(viewer.role) ? { each, typed: each === null ? '' : priceInput(each), earned: earnedOn(i.price, each, vat ? VAT_PERCENT : 0), vat, byHand: last?.typed ?? false, used: last?.used ?? false } : null,
     };
   });
 }

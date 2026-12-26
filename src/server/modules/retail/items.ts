@@ -139,7 +139,7 @@ export async function addItems(viewer: Viewer, typed: readonly NewItem[], send: 
     for (const { data, labels, cost } of items) {
       const { id } = await tx.retailItem.create({ data: { ...data, createdAt: now }, select: { id: true } });
       await tx.retailSize.createMany({ data: (labels.length ? labels : [null]).map((label, position) => ({ itemId: id, label, position })) });
-      if (cost !== null) await typeCost(tx, id, cost, now);
+      if (cost !== null) await typeCost(tx, id, cost, false, now);
     }
     await recordAdded(tx, viewer, items.map((i) => i.data));
     return { ok: true, added: items.length };
@@ -328,8 +328,8 @@ export async function saveItem(viewer: Viewer, id: string, input: ItemInput, sen
 }
 
 type Typed = { ok: true };
-/** Says what one costs the shop (decision 497), where what came didn't say it, or said it wrong. */
-export async function saveCost(viewer: Viewer, id: string, typed: string, send: Send | null = null): Promise<Typed | { ok: false; reason: 'notFound' | 'required' | 'invalid' } | SavedBefore<Typed>> {
+/** Says what one costs the shop from now on (decision 497). `past`: what was said last was a mistake, and what was sold at it is put right too. */
+export async function saveCost(viewer: Viewer, id: string, typed: string, past = false, send: Send | null = null): Promise<Typed | { ok: false; reason: 'notFound' | 'required' | 'invalid' } | SavedBefore<Typed>> {
   assertManagesProducts(viewer);
   if (!isUuid(id)) return { ok: false, reason: 'notFound' };
   if (!typed.trim()) return { ok: false, reason: 'required' };
@@ -341,8 +341,8 @@ export async function saveCost(viewer: Viewer, id: string, typed: string, send: 
     await lockItems(tx, [id]);
     const item = await tx.retailItem.findUnique({ where: { id }, select: { nameAr: true, nameEn: true } });
     if (!item) return { ok: false, reason: 'notFound' };
-    await typeCost(tx, id, each, now);
-    await audit(tx, { actorId: viewer.staffId, action: 'retail.cost_typed', entity: 'retail_item', entityId: id, after: { ...item, each } });
+    await typeCost(tx, id, each, past, now);
+    await audit(tx, { actorId: viewer.staffId, action: 'retail.cost_typed', entity: 'retail_item', entityId: id, after: { ...item, each, past } });
     return { ok: true };
   });
 }

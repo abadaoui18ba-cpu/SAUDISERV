@@ -10,7 +10,7 @@ import { withTenant, type TenantDb } from '../../tenant';
 import type { GoodsCost } from '../registry';
 import { assertModule } from '../gate';
 import { assertManagesProducts } from './access';
-import { COSTS, WORTH } from './costs';
+import { COSTS, LOST, WORTH } from './costs';
 
 /*
  * What the products earned (decisions 497 and 499): what they sold for, before VAT, less what they cost the shop on the day they
@@ -28,9 +28,6 @@ const MOVED = Prisma.sql`retail_moves m
 const SOLD = Prisma.sql`${MOVED}
   JOIN order_items l ON l.tenant_id = m.tenant_id AND l.id = m.item_id JOIN orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id
   JOIN retail_moves f ON f.tenant_id = m.tenant_id AND f.item_id = m.item_id AND f.kind = 'sold'`;
-
-/** What a count didn't find, less what it did, and what was written off that isn't a mistake and didn't go back to who sold it. */
-const LOST = Prisma.sql`(m.kind = 'count' OR (m.kind = 'off' AND m.reason IN ('damaged', 'gift', 'own')))`;
 
 export interface EarnedRow {
   id: string;
@@ -87,7 +84,8 @@ export async function earnedView(viewer: Viewer, asked: { month: string | null; 
       FROM ${SOLD} WHERE m.kind IN ('sold', 'back') AND ${during} ${branchId ? Prisma.sql`AND o.branch_id = ${branchId}::uuid` : Prisma.empty} GROUP BY i.tenant_id, i.id`;
     const [lost] = await tx.$queryRaw<{ worth: number }[]>`
       SELECT COALESCE(SUM(-${WORTH}), 0)::float8 AS worth FROM ${MOVED} WHERE ${LOST} AND ${during} ${branchId ? Prisma.sql`AND m.branch_id = ${branchId}::uuid` : Prisma.empty}`;
-    const all = rows.filter((r) => r.sold || r.sales).map((r): EarnedRow => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en, unit: isGoodsUnit(r.unit) ? r.unit : 'piece', sold: r.sold, sales: r.sales, cost: r.unknown ? null : (r.cost ?? 0) }));
+    // One sold and one brought back of another day may have cost otherwise.
+    const all = rows.filter((r) => r.sold || r.sales || r.cost).map((r): EarnedRow => ({ id: r.id, nameAr: r.name_ar, nameEn: r.name_en, unit: isGoodsUnit(r.unit) ? r.unit : 'piece', sold: r.sold, sales: r.sales, cost: r.unknown ? null : (r.cost ?? 0) }));
     const known = all.filter((r) => r.cost !== null), sales = all.reduce((s, r) => s + r.sales, 0), cost = known.reduce((s, r) => s + (r.cost ?? 0), 0);
     const earned = (r: EarnedRow) => (r.cost === null ? -Infinity : r.sales - r.cost);
     return {

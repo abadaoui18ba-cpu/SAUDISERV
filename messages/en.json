@@ -3304,6 +3304,7 @@
         "itemsAdded": "{count, plural, one {A new product} other {# new products}}",
         "itemChanged": "{item} changed",
         "costTyped": "What {item} costs the shop: {amount}",
+        "costPast": "What {item} costs the shop: {amount}, put right in what was sold at the one before too",
         "takenIn": "Products taken in at {branch}",
         "counted": "Products counted at {branch}",
         "moved": "Products moved from {from} to {to}",
@@ -7799,7 +7800,8 @@
       "in": "What came was added to what is there.",
       "moved": "The move between the branches is recorded.",
       "off": "The write-off is recorded.",
-      "cost": "The cost is saved."
+      "cost": "The cost is saved.",
+      "costPast": "The cost is saved, and what was sold at the one before is put right."
     },
     "sales": {
       "today": "Sold today",
@@ -7906,10 +7908,12 @@
         "each": "{unit, select, metre {Cost of a metre} other {Cost of one}}",
         "typed": "As you typed it",
         "average": "The average of what came",
-        "unknown": "We don’t know what it costs you yet, so its earnings aren’t counted. Type its cost, before VAT if you are registered for it.",
+        "unknown": "We don’t know what it costs you yet, so its earnings aren’t counted. Type its cost.",
         "earned": "{unit, select, metre {You earn on a metre} other {You earn on each}}",
-        "field": "{unit, select, metre {Cost of a metre, in riyals} other {Cost of one, in riyals}}",
-        "save": "Save the cost"
+        "field": "{unit, select, metre {Cost of a metre} other {Cost of one}}{vat, select, yes { before VAT} other {}}, in riyals",
+        "save": "Save the cost",
+        "past": "The cost before was a mistake: put right what was sold at it too",
+        "pastHint": "Leave it empty if only the price changed: what was sold keeps the cost of its day."
       },
       "move": {
         "title": "Move between branches",
@@ -7954,6 +7958,7 @@
       "method": "Choose how it is paid.",
       "discount": "The discount has to be less than what the basket comes to.",
       "tooMuch": "This is more than one sale records. Split it.",
+      "sizesAtOnce": "{max} sizes at most at a time. Save these, then go on with the rest.",
       "nothing": "Choose what comes back first.",
       "noSale": "This sale isn’t there, or was taken back already.",
       "reasonLong": "The reason is longer than {max} characters.",
@@ -7962,6 +7967,7 @@
       "priceMissing": "Type the price.",
       "priceWrong": "Type the price in riyals, such as 45 or 45.50.",
       "costWrong": "Type the cost in riyals, such as 30 or 30.50.",
+      "costAlone": "Type how many of this item came, or clear its cost.",
       "sizesMany": "{max} sizes at most.",
       "sizeLong": "A size is longer than {max} characters.",
       "sizeTwice": "This size is there twice.",
@@ -8040,7 +8046,7 @@
       "sizes": "Sizes or colours",
       "sizesHint": "With commas between them. Leave empty for a single one.",
       "cost": "What it costs you (optional)",
-      "costHint": "Before VAT, if you are registered for it. With it, you know what you earn.",
+      "costHint": "{vat, select, yes {Before VAT. } other {}}With it, you know what you earn.",
       "nameAr": "Name in Arabic",
       "nameEn": "Name in English (optional)",
       "group": "Section",
@@ -8064,7 +8070,7 @@
       "removeSize": "Take size {size} out",
       "save": "Save",
       "came": "How many of {item} came",
-      "costEach": "{unit, select, metre {Cost of a metre (optional)} other {Cost of one (optional)}}",
+      "costEach": "{unit, select, metre {Cost of a metre} other {Cost of one}}{vat, select, yes { before VAT} other {}} (optional)",
       "takeIn": "Add to what is there",
       "perMetre": "{price} a metre",
       "addOne": "Add",

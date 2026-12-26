@@ -16,7 +16,7 @@ import { FormReader } from '@/server/form';
 import type { OwnState } from '@/components/modules/retail/OwnItem';
 import { addAtTill, addItems, NEW_ITEMS_MAX, saveCost, saveItem, type ItemProblem, type NewItem, type NewItemField } from '@/server/modules/retail/items';
 import { BACK_REASON_MAX, sell, takeBack } from '@/server/modules/retail/sell';
-import { countShelf, moveGoods, takeInGoods, writeOff } from '@/server/modules/retail/shelf';
+import { CAME_MAX, countShelf, moveGoods, takeInGoods, writeOff } from '@/server/modules/retail/shelf';
 import { requireModule, type Viewer } from '@/server/viewer';
 
 /* The products' forms. The services check the role and every value again; what a page says once its form is gone comes with `?done=`. */
@@ -235,8 +235,8 @@ export async function saveCostAction(id: string, _: FormState, formData: FormDat
   const { viewer, no } = await allowed(managesProducts);
   if (no) return no;
   const [form, t] = await Promise.all([FormReader.from(formData), words()]);
-  const result = await saveCost(viewer, id, form.raw('cost'), form.send());
-  if (result.ok) finish(`/products/${id}?done=cost`);
+  const past = form.checkbox('past'), result = await saveCost(viewer, id, form.raw('cost'), past, form.send());
+  if (result.ok) finish(`/products/${id}?done=${past ? 'costPast' : 'cost'}`);
   if (result.reason === 'savedBefore') return form.savedBefore(`/products/${id}`);
   if (result.reason === 'notFound') return form.refused(t('gone'));
   form.fail('cost', t('costWrong'));
@@ -281,6 +281,12 @@ export async function takeInAction(branchId: string, itemId: string | null, _: F
   const [form, t] = await Promise.all([FormReader.from(formData), words()]);
   // What one cost is typed once for an item, and goes for each of its sizes that came: `came:<item>:<size>`, `cost:<item>`.
   const lines = keysOf(formData, 'came').map((key) => ({ key, size: key.split(':')[1] ?? '', item: key.split(':')[0] ?? '' }));
+  // A cost says nothing by itself: nobody said how many came at it.
+  const alone = keysOf(formData, 'cost').filter((item) => !lines.some((l) => l.item === item));
+  if (alone.length) {
+    for (const item of alone) form.fail(`cost:${item}`, t('costAlone'));
+    return form.refused();
+  }
   const result = await takeInGoods(viewer, branchId, lines.map((l) => ({ id: l.size, quantity: form.raw(`came:${l.key}`), cost: form.raw(`cost:${l.item}`) })), form.send());
   if (result.ok) finish(`${shelfPage(branchId, itemId)}done=in`);
   switch (result.reason) {
@@ -297,7 +303,7 @@ export async function takeInAction(branchId: string, itemId: string | null, _: F
     case 'empty':
       return form.refused(t('nothingCame'));
     case 'tooMany':
-      return form.refused(t('tooMuch'));
+      return form.refused(t('sizesAtOnce', { max: CAME_MAX }));
     default:
       revalidatePath('/', 'layout');
       return form.refused(t(result.reason === 'branch' ? 'branch' : 'gone'));

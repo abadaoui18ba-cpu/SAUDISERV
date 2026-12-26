@@ -548,7 +548,7 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     case 'retail.item_changed':
     case 'retail.cost_typed': {
       const known = names.modules[id ?? ''] ?? shopName(after), item = known ? isolate(local(known)) : '—', href = id ? `/products/${id}` : null;
-      if (entry.action === 'retail.cost_typed') return done(t('entries.retail.costTyped', { item, amount: f.money(num(after.each) ?? 0) }), href);
+      if (entry.action === 'retail.cost_typed') return done(t(after.past ? 'entries.retail.costPast' : 'entries.retail.costTyped', { item, amount: f.money(num(after.each) ?? 0) }), href);
       const label: Record<string, string> = { nameAr: 'name', nameEn: 'name', group: 'group', min: 'minimum', active: 'active', sizes: 'sizes' };
       const lines = num(after.price) === null ? [] : [t('details.price', { change: change(f.money(num(before.price) ?? 0), f.money(num(after.price) ?? 0)) })];
       return done(t('entries.retail.itemChanged', { item }), href, [...lines, ...changed([...new Set(strs(after.changed).flatMap((k) => label[k] ?? []))].map((k) => t(`fields.retail.${k}`)))]);

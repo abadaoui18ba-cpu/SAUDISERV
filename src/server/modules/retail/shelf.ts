@@ -8,10 +8,11 @@ import { audit } from '../../audit';
 import { isUuid, uuidv7 } from '../../ids';
 import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
+import { chargesVat } from '../../shops';
 import { withTenant, type TenantDb } from '../../tenant';
 import { assertModule } from '../gate';
 import { assertManagesProducts, assertSellsProducts } from './access';
-import { cameAt, lockItems } from './costs';
+import { cameAt, foundBefore, lockItems } from './costs';
 import { goodsBranches, type GoodsBranch } from './items';
 
 /* What a branch has of each size (decisions 489 and 490). It changes only by a movement: a trigger does the sum. */
@@ -114,6 +115,8 @@ export interface CountView {
   branches: GoodsBranch[];
   branch: GoodsBranch | null;
   items: CountItem[];
+  /** The shop is registered: a cost is typed without VAT */
+  vat: boolean;
 }
 
 /** What a count of a branch asks for: every item sold, or one of them. */
@@ -123,7 +126,8 @@ export async function countView(viewer: Viewer, asked: { branchId: string | null
     await assertModule(tx, 'retail', now);
     const branches = await goodsBranches(tx);
     const branch = branches.find((b) => b.id === asked.branchId) ?? branches.find((b) => b.id === viewer.branchId) ?? branches[0] ?? null;
-    if (!branch) return { branches, branch, items: [] };
+    const vat = await chargesVat(tx);
+    if (!branch) return { branches, branch, items: [], vat };
     const rows = await tx.retailItem.findMany({
       where: { active: true, ...(isUuid(asked.itemId) ? { id: asked.itemId } : {}) },
       select: {
@@ -135,7 +139,7 @@ export async function countView(viewer: Viewer, asked: { branchId: string | null
       id: i.id, nameAr: i.nameAr, nameEn: i.nameEn, group: i.group, unit: isGoodsUnit(i.unit) ? i.unit : 'piece',
       sizes: i.sizes.map(({ shelf: [at], ...s }) => ({ ...s, has: at?.has ?? 0, known: (at?.knownSince ?? null) !== null, countedAt: at?.countedAt ?? null })),
     }));
-    return { branches, branch, items };
+    return { branches, branch, items, vat };
   });
 }
 
@@ -164,6 +168,9 @@ export async function countShelf(viewer: Viewer, branchId: string, typed: readon
     if (!(await goodsBranches(tx)).some((b) => b.id === branchId)) return { ok: false, reason: 'branch' };
     const ids = [...new Set(named.map((n) => n.id))].sort(), sizes = await sizesOf(tx, ids);
     if (sizes.size < ids.length) return { ok: false, reason: 'gone' };
+    // A first count may find what was there before something came at a price: what those items cost is worked out again, and they are held before the shelves.
+    const known = new Set((await tx.retailShelf.findMany({ where: { branchId, sizeId: { in: ids }, countedAt: { not: null } }, select: { sizeId: true } })).map((s) => s.sizeId));
+    await lockItems(tx, [...sizes.values()].flatMap((s) => (known.has(s.id) ? [] : [s.itemId])));
     // Two people counting a size for the first time: the second finds the first one's.
     await tx.retailShelf.createMany({ data: ids.map((sizeId) => ({ sizeId, branchId })), skipDuplicates: true });
     const rows = await tx.$queryRaw<{ size_id: string; has: number; counted: boolean }[]>`
@@ -181,6 +188,7 @@ export async function countShelf(viewer: Viewer, branchId: string, typed: readon
     if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
     await addMoves(tx, counts.filter((c) => c.difference).map((c) => ({ sizeId: c.sizeId, branchId, kind: c.first ? 'start' : 'count', quantity: c.difference, staffId: viewer.staffId, at: now })));
     await tx.$executeRaw`UPDATE retail_shelf SET counted_at = ${now}, known_since = COALESCE(known_since, ${now}) WHERE branch_id = ${branchId}::uuid AND size_id = ANY(${ids}::uuid[])`;
+    await foundBefore(tx, [...new Set(counts.flatMap((c) => (c.first ? (sizes.get(c.sizeId)?.itemId ?? []) : [])))]);
     const differed = counts.filter((c) => c.difference && !c.first).length;
     await audit(tx, { actorId: viewer.staffId, action: 'retail.counted', entity: 'retail_shelf', after: { branchId, sizes: counts.length, differed } });
     return { ok: true, counted: counts.length, differed };

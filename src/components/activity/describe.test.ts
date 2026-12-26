@@ -257,7 +257,7 @@ const FIXTURES: Record<string, ActivityEntry> = {
   'team.place_saved': entry('team.place_saved', 'team_place', id(147), { branchId: IDS.branch, zone: 80 }),
   'retail.items_added': entry('retail.items_added', 'tenant', IDS.tenant, { items: [{ nameAr: 'شماغ', nameEn: 'Shemagh', price: 12_000 }, { nameAr: 'مسك', nameEn: null, price: 4_550 }] }),
   'retail.item_changed': entry('retail.item_changed', 'retail_item', IDS.item, { nameAr: 'شماغ', nameEn: 'Shemagh', changed: ['nameEn', 'price', 'min', 'sizes'], price: 13_000 }, { price: 12_000 }),
-  'retail.cost_typed': entry('retail.cost_typed', 'retail_item', IDS.item, { nameAr: 'شماغ', nameEn: 'Shemagh', each: 6_050 }),
+  'retail.cost_typed': entry('retail.cost_typed', 'retail_item', IDS.item, { nameAr: 'شماغ', nameEn: 'Shemagh', each: 6_050, past: false }),
   'retail.taken_in': entry('retail.taken_in', 'retail_shelf', null, { branchId: IDS.branch, goods: [{ nameAr: 'شماغ (58)', nameEn: 'Shemagh (58)', quantity: 12, unit: 'piece' }, { nameAr: 'قماش بالمتر', nameEn: 'Cloth by the metre', quantity: 2_550, unit: 'metre' }] }, undefined, IDS.reception),
   'retail.counted': entry('retail.counted', 'retail_shelf', null, { branchId: IDS.branch, sizes: 14, differed: 2 }),
   'retail.moved': entry('retail.moved', 'retail_item', IDS.item, { branchId: IDS.branch, toBranchId: IDS.branch, goods: [{ nameAr: 'شماغ (58)', nameEn: 'Shemagh (58)', quantity: 3, unit: 'piece' }] }),

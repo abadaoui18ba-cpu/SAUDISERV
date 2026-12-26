@@ -22,9 +22,9 @@ export async function workOut(tx: TenantDb, itemId: string): Promise<void> {
     WHERE c.item_id = ${itemId}::uuid ORDER BY c.since, c.id`;
   if (!rows.length) return;
   const moments = [...new Set(rows.map((r) => r.since.getTime()))];
-  // What moved before the first moment, between the first and the second, and so on.
+  // What moved before the first moment, between the first and the second, and so on. What a first count found was there before all of it.
   const moved = await tx.$queryRaw<{ part: number; sum: number }[]>`
-    SELECT width_bucket(m.at, ${moments.map((t) => new Date(t))}::timestamptz[]) AS part, SUM(m.quantity)::float8 AS sum
+    SELECT CASE m.kind WHEN 'start' THEN 0 ELSE width_bucket(m.at, ${moments.map((t) => new Date(t))}::timestamptz[]) END AS part, SUM(m.quantity)::float8 AS sum
     FROM retail_moves m JOIN retail_sizes s ON s.tenant_id = m.tenant_id AND s.id = m.size_id WHERE s.item_id = ${itemId}::uuid GROUP BY 1`;
   // What came at one moment in several sizes came one after the other.
   let moment = -1, came = 0;
@@ -47,11 +47,45 @@ export async function cameAt(tx: TenantDb, came: readonly { itemId: string; move
   for (const id of new Set(came.map((c) => c.itemId))) await workOut(tx, id);
 }
 
-/** Somebody typed what one costs: from now on, or in place of what was typed last. The item is held. */
-export async function typeCost(tx: TenantDb, itemId: string, each: number, now: Date): Promise<void> {
-  const last = await tx.retailCost.findFirst({ where: { itemId }, orderBy: [{ since: 'desc' }, { id: 'desc' }], select: { id: true, moveId: true } });
-  if (last?.moveId === null) await tx.retailCost.update({ where: { id: last.id }, data: { each } });
-  else await tx.retailCost.create({ data: { itemId, since: now, each } });
+/** First counts of these items found what was there before: what came at a price since is averaged with it. The items are held. */
+export async function foundBefore(tx: TenantDb, itemIds: readonly string[]): Promise<void> {
+  const priced = await tx.retailCost.findMany({ where: { itemId: { in: [...itemIds] }, moveId: { not: null }, each: { not: null } }, distinct: ['itemId'], select: { itemId: true } });
+  for (const { itemId } of priced) await workOut(tx, itemId);
+}
+
+/** In a query: the movement `m` is what a count didn't find, less what it did, or what was written off that isn't a mistake and didn't go back to who sold it. */
+export const LOST = Prisma.sql`(m.kind = 'count' OR (m.kind = 'off' AND m.reason IN ('damaged', 'gift', 'own')))`;
+
+export interface LastCost {
+  id: string;
+  since: Date;
+  /** Somebody typed it; else it came with goods */
+  typed: boolean;
+  /** Something was sold or lost at it: another cost in its place would change what that left */
+  used: boolean;
+}
+
+/** What was said last of what one costs; null while nobody said it. What was sold before anybody did takes what was said first. */
+export async function lastCost(tx: TenantDb, itemId: string): Promise<LastCost | null> {
+  const [last] = await tx.$queryRaw<LastCost[]>`
+    SELECT c.id, c.since, c.move_id IS NULL AS typed, EXISTS (
+      SELECT 1 FROM retail_moves m JOIN retail_sizes s ON s.tenant_id = m.tenant_id AND s.id = m.size_id
+       WHERE s.item_id = c.item_id AND (m.kind IN ('sold', 'back') OR ${LOST}) AND (COALESCE(m.sold_at, m.at) >= c.since
+          OR NOT EXISTS (SELECT 1 FROM retail_costs e WHERE e.item_id = c.item_id AND e.each IS NOT NULL AND (e.since, e.id) < (c.since, c.id)))
+    ) AS used
+    FROM retail_costs c WHERE c.item_id = ${itemId}::uuid AND c.each IS NOT NULL ORDER BY c.since DESC, c.id DESC LIMIT 1`;
+  return last ?? null;
+}
+
+/**
+ * Somebody typed what one costs: from now on, and what was sold keeps the cost of its day. `past`: what was said last was
+ * a mistake, and this takes its place for what was sold at it too. The item is held.
+ */
+export async function typeCost(tx: TenantDb, itemId: string, each: number, past: boolean, now: Date): Promise<void> {
+  const last = await lastCost(tx, itemId);
+  if (last?.typed && (past || !last.used)) await tx.retailCost.update({ where: { id: last.id }, data: { each } });
+  // One that came with goods stays as it came: what is typed at the same moment is read after it.
+  else await tx.retailCost.create({ data: { itemId, since: last && past ? last.since : now, each } });
   await workOut(tx, itemId);
 }
 

@@ -607,9 +607,62 @@ describe('what it costs and earns', () => {
     expect(await each('شماغ')).toBe(7_000);
     await sold(shop, basket([size, 2]), 24_000);
     expect(await earned()).toMatchObject({ sales: 31_305, cost: 20_000, earned: 11_305, rows: [{ sold: 3 }] });
-    expect(await itemView(shop.owner, itemOf(shop, 'شماغ'))).toMatchObject({ cost: { each: 7_000, typed: '70', earned: 3_435, vat: true } });
+    expect(await itemView(shop.owner, itemOf(shop, 'شماغ'))).toMatchObject({ cost: { each: 7_000, typed: '70', earned: 3_435, vat: true, byHand: false, used: true } });
     expect(await saveCost(shop.owner, itemOf(shop, 'شماغ'), '')).toEqual({ ok: false, reason: 'required' });
     expect(await saveCost(shop.owner, itemOf(shop, 'شماغ'), '-1')).toEqual({ ok: false, reason: 'invalid' });
+  });
+
+  it('counts from now on when somebody types it, and for what was sold before only when the old one was a mistake', async () => {
+    const small = await newShop('R14'), item = itemOf(small, 'قلم'), pen = PEN(small);
+    const cost = async () => (await earnedView(small.owner, { month: null, branchId: null })).cost, card = async () => (await itemView(small.owner, item))?.cost;
+    expect(await card()).toMatchObject({ each: null, byHand: false, used: false });
+    expect(await saveCost(small.owner, item, '20')).toEqual({ ok: true });
+    // Nothing was sold yet: a slip is put right in its place, without a question.
+    expect(await card()).toMatchObject({ each: 2_000, byHand: true, used: false });
+    expect(await saveCost(small.owner, item, '25')).toEqual({ ok: true });
+    await sold(small, basket([pen, 2]), 9_000);
+    expect(await cost()).toBe(5_000);
+    // Its supplier asks for more from now on: what was sold keeps its own.
+    expect(await card()).toMatchObject({ each: 2_500, used: true });
+    expect(await saveCost(small.owner, item, '30')).toEqual({ ok: true });
+    expect(await cost()).toBe(5_000);
+    await sold(small, basket([pen, 1]), 4_500);
+    expect(await cost()).toBe(8_000);
+    // The last one was a mistake: only what was sold at it changes.
+    expect(await saveCost(small.owner, item, '40', true)).toEqual({ ok: true });
+    expect(await cost()).toBe(9_000);
+    // One that came with goods stays as it came, and what is typed counts from the same moment.
+    expect(await takeInGoods(small.owner, small.branchId, [{ id: pen, quantity: '10', cost: '50' }])).toEqual({ ok: true, sizes: 1 });
+    await sold(small, basket([pen, 1]), 4_500);
+    expect(await card()).toMatchObject({ each: 5_000, byHand: false, used: true });
+    expect(await cost()).toBe(14_000);
+    expect(await saveCost(small.owner, item, '60', true)).toEqual({ ok: true });
+    expect([await cost(), (await card())?.byHand]).toEqual([15_000, true]);
+  });
+
+  it('is told after a first sale without one: that sale takes the first, and keeps it', async () => {
+    const small = await newShop('R15'), item = itemOf(small, 'قلم'), cost = async () => (await earnedView(small.owner, { month: null, branchId: null })).cost;
+    await sold(small, basket([PEN(small), 1]), 4_500);
+    expect(await saveCost(small.owner, item, '20')).toEqual({ ok: true });
+    expect(await cost()).toBe(2_000);
+    // Nothing was sold since it was typed, and yet a sale has it.
+    expect((await itemView(small.owner, item))?.cost?.used).toBe(true);
+    expect(await saveCost(small.owner, item, '30')).toEqual({ ok: true });
+    expect(await cost()).toBe(2_000);
+  });
+
+  it('counts what a first count finds as there before what came', async () => {
+    const small = await newShop('R16'), item = itemOf(small, 'قلم'), pen = PEN(small), each = async () => (await itemView(small.owner, item))?.cost?.each;
+    expect(await saveCost(small.owner, item, '40')).toEqual({ ok: true });
+    // Nobody knows yet what was there: ten that come at 60 say what one costs.
+    expect(await takeInGoods(small.owner, small.branchId, [{ id: pen, quantity: '10', cost: '60' }])).toEqual({ ok: true, sizes: 1 });
+    expect(await each()).toBe(6_000);
+    // Forty are found: thirty were there at 40.
+    expect(await count(small, pen, '40')).toMatchObject({ ok: true });
+    expect(await each()).toBe(4_500);
+    // A count after that is what was found or lost since: the average stays.
+    expect(await count(small, pen, '50')).toMatchObject({ differed: 1 });
+    expect(await each()).toBe(4_500);
   });
 
   it('is taken off again with what comes back, and what is lost is said apart', async () => {
@@ -761,7 +814,7 @@ describe('with the accounts', () => {
     expect(written.map((l) => [l.account, l.branchId, l.amount])).toEqual(expect.arrayContaining([['goods', old.branchId, 12_000], ['goods', old.other, 6_000], ['loss', old.branchId, 6_000]]));
     expect(await monthView(old.owner, LAST)).toMatchObject({ closed: true, figures: { goods: 18_000, losses: 6_000 } });
     // One cost 70 after all, the owner says later: the month that was closed stays, and the difference is this month's.
-    expect(await saveCost(old.owner, itemOf(old, 'شماغ'), '70')).toEqual({ ok: true });
+    expect(await saveCost(old.owner, itemOf(old, 'شماغ'), '70', true)).toEqual({ ok: true });
     expect(await monthView(old.owner, LAST)).toMatchObject({ figures: { goods: 18_000, losses: 6_000 } });
     expect(await monthView(old.owner, null)).toMatchObject({ figures: { goods: 3_000, losses: 1_000 } });
     // Opened again, it is worked out with what is known now.
