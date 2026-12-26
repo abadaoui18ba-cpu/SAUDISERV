@@ -300,6 +300,8 @@ export interface ModulePort {
   shelfUndo?: (tx: TenantDb, moves: readonly string[], by: GoodsBy) => Promise<boolean>;
   /** What one of these cost was said after they came, or put right: by their movement. */
   priceShelf?: (tx: TenantDb, prices: readonly { move: string; each: number | null }[]) => Promise<void>;
+  /** How many products a branch has something of, as it is written: with any, it isn't closed (decision 505). */
+  stillAt?: (tx: TenantDb, branchId: string) => Promise<number>;
   /** What the products sold in each month cost, and what was lost of them, by the showroom or the branch. */
   goodsByMonth?: (tx: TenantDb) => Promise<Map<Month, GoodsCost[]>>;
   /** What is on its way, by the id of the cloth, the supply or the size of a product: the soonest first. No amounts. */

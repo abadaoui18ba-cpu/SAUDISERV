@@ -11,6 +11,7 @@ import type { Account } from '@/domain/ledger';
 import { ROLES, type Role } from '@/domain/roles';
 import { nameKey } from '@/domain/search';
 import { activityLog } from '@/server/activity';
+import { saveBranch } from '@/server/branches';
 import { customerDeletion, deleteCustomer, exportCustomer, getCustomer, searchCustomers } from '@/server/customers';
 import { getDashboard } from '@/server/dashboard';
 import { cashDrawer, closeDay } from '@/server/drawer';
@@ -29,6 +30,7 @@ import { sendOrderLink } from '@/server/messages';
 import { moduleAlerts, ModuleOffError, switchModule } from '@/server/modules/gate';
 import { loadPeople } from '@/server/modules/reach/people';
 import { earnedView } from '@/server/modules/retail/earned';
+import { goods } from '@/server/modules/retail/goods';
 import { addAtTill, addItems, itemFields, itemsView, newItemsView, saveCost, saveItem, type ItemInput, type NewItem } from '@/server/modules/retail/items';
 import { itemView } from '@/server/modules/retail/one';
 import { salesView } from '@/server/modules/retail/sales';
@@ -236,8 +238,10 @@ describe('the items', () => {
     expect(await addAtTill(shop.owner, { nameAr: '', price: '', code: '1'.repeat(41) })).toEqual({ ok: false, reason: 'invalid', problems: { nameAr: 'required', price: 'required', code: 'tooLong' } });
     expect(await addAtTill(shop.owner, { nameAr: 'محفظة أخرى', price: '0', code: '' })).toEqual({ ok: false, reason: 'invalid', problems: { price: 'invalid' } });
     // Its barcode is that one's from then on.
-    expect(await addAtTill(shop.owner, { nameAr: 'محفظة أخرى', price: '80', code: '7770001' })).toEqual({ ok: false, reason: 'invalid', problems: { code: 'taken' }, other: { nameAr: 'محفظة جلد', nameEn: null } });
+    expect(await addAtTill(shop.owner, { nameAr: 'محفظة أخرى', price: '80', code: '7770001' })).toEqual({ ok: false, reason: 'invalid', problems: { code: 'taken' }, other: { nameAr: 'محفظة جلد', nameEn: null, active: true } });
+    // Still when it isn't sold any more, which is said: it is in no list to be looked for in.
     await withTenant(shop.tenantId, (tx) => tx.retailItem.updateMany({ where: { nameAr: 'محفظة جلد' }, data: { active: false } }));
+    expect(await addAtTill(shop.owner, { nameAr: 'محفظة أخرى', price: '80', code: '7770001' })).toMatchObject({ problems: { code: 'taken' }, other: { active: false } });
   });
 
   it('change, with their barcodes, and are put aside but never deleted', async () => {
@@ -252,7 +256,7 @@ describe('the items', () => {
     expect(await itemFields(shop.owner, id)).toMatchObject({ nameAr: 'شماغ أحمر', price: '125', min: '4', sizes: [{ label: '55', code: 'A1' }, { label: '58', code: '6281' }, { label: '60', active: false }, { label: '62', code: '' }] });
     const pen = itemOf(shop, 'قلم'), penFields = await itemFields(shop.owner, pen);
     if (!penFields?.sizes[0]) throw new Error('no pen');
-    expect(await saveItem(shop.owner, pen, { ...penFields, sizes: [{ ...penFields.sizes[0], code: 'A1' }] })).toEqual({ ok: false, reason: 'invalid', problems: {}, sizes: { 0: { code: 'taken', other: { nameAr: 'شماغ أحمر', nameEn: 'Shemagh' } } } });
+    expect(await saveItem(shop.owner, pen, { ...penFields, sizes: [{ ...penFields.sizes[0], code: 'A1' }] })).toEqual({ ok: false, reason: 'invalid', problems: {}, sizes: { 0: { code: 'taken', other: { nameAr: 'شماغ أحمر', nameEn: 'Shemagh', active: true } } } });
     // The two barcodes change places in one go.
     const now = await itemFields(shop.owner, id);
     expect(await saveItem(shop.owner, id, { ...now!, sizes: now!.sizes.map((s) => ({ ...s, code: s.code === 'A1' ? '6281' : s.code === '6281' ? 'A1' : s.code })) })).toEqual({ ok: true });
@@ -397,8 +401,10 @@ describe('a sale at the counter', () => {
   it('says what is wrong, and moves nothing', async () => {
     const size = S58(shop), before = await has(shop, size), orders = () => withTenant(shop.tenantId, (tx) => tx.order.count()), count0 = await orders();
     for (const [over, reason] of [
-      [{ basket: 'x' }, 'invalid'], [{ basket: '[]' }, 'empty'], [{ branchId: randomUUID() }, 'branch'], [{ method: 'later' }, 'method'], [{ basket: basket([randomUUID(), 1]) }, 'gone'], [{ basket: basket([size, 501]) }, 'invalid'], [{ customerId: 'x' }, 'customer'], [{ customerId: randomUUID() }, 'customer'], [{ order: 1 }, 'customer'],
+      [{ basket: 'x' }, 'invalid'], [{ basket: '[]' }, 'empty'], [{ branchId: randomUUID() }, 'branch'], [{ method: 'later' }, 'method'], [{ basket: basket([randomUUID(), 1]) }, 'gone'], [{ basket: basket([size, 501]) }, 'invalid'], [{ customerId: 'x' }, 'customer'], [{ customerId: randomUUID() }, 'customer'], [{ order: 1 }, 'order'],
     ] as [Partial<SellInput>, string][]) expect([over, (await sell(shop.owner, saleOf(shop, basket([size, 1]), 12_000, over)) as { reason?: string }).reason]).toEqual([over, reason]);
+    // A basket of more than one sale takes is said to be that, not a mistake in it.
+    expect(await sell(shop.owner, saleOf(shop, JSON.stringify(Array.from({ length: 41 }, () => ({ s: randomUUID(), q: 1 }))), 12_000))).toEqual({ ok: false, reason: 'tooMuch' });
     for (const discount of [12_000, 99_999, -5]) expect(await sell(shop.owner, saleOf(shop, basket([size, 1]), 12_000 - discount, { discount }))).toEqual({ ok: false, reason: 'discount' });
     expect([await has(shop, size), await orders()]).toEqual([before, count0]);
   });
@@ -418,6 +424,12 @@ describe('a sale at the counter', () => {
     // Not with another sale, nor with an order that isn't there.
     expect(await sellView(shop.desk, { branchId: null, order: number })).toBeNull();
     expect(await sellView(shop.desk, { branchId: null, order: 987_654 })).toBeNull();
+    // One that was cancelled while the page was open: it says so, and nothing is sold.
+    const at = await has(shop, PEN(shop));
+    await withTenant(shop.tenantId, (tx) => tx.order.updateMany({ where: { number: first }, data: { cancelledAt: NOW, cancelReason: 'تجربة' } }));
+    expect(await sell(shop.desk, saleOf(shop, basket([PEN(shop), 1]), 4_500, { order: first }))).toEqual({ ok: false, reason: 'order' });
+    await withTenant(shop.tenantId, (tx) => tx.order.updateMany({ where: { number: first }, data: { cancelledAt: null, cancelReason: null } }));
+    expect(await has(shop, PEN(shop))).toBe(at);
   });
 
   it('is a customer’s when one is chosen: on their page, in the copy of their data, and it stays when they are deleted', async () => {
@@ -564,6 +576,20 @@ describe('what comes back', () => {
     expect((await itemView(shop.owner, itemOf(shop, 'قماش بالمتر')))?.moves[0]).toMatchObject({ kind: 'back', quantity: 250, branch: { nameAr: 'معرض ثانٍ' }, sale: number });
   });
 
+  it('shows what is on the shelves where the customer stands: the desk’s own showroom, or the one that is asked for', async () => {
+    await count(shop, S58(shop), '9');
+    await count(shop, S58(shop), '4', shop.other);
+    const number = await sold(shop, basket([S58(shop), 1]), 12_000), there = { ...shop.desk, branchId: shop.other };
+    const seen = async (viewer: Viewer, asked: string | null) => { const b = await backView(viewer, number, asked); return [b?.branchId, b?.goods.flatMap((g) => g.sizes).find((s) => s.id === S58(shop))?.has]; };
+    // Sold in the first, brought back to the second.
+    expect(await seen(there, null)).toEqual([shop.other, 4]);
+    expect(await seen(there, shop.branchId)).toEqual([shop.branchId, 8]);
+    // The owner stands anywhere: it is where it was sold, until another is chosen.
+    expect(await seen({ ...shop.owner, branchId: shop.other }, null)).toEqual([shop.branchId, 8]);
+    expect(await seen(shop.owner, shop.other)).toEqual([shop.other, 4]);
+    expect(await seen(shop.owner, randomUUID())).toEqual([shop.branchId, 8]);
+  });
+
   it('says what is wrong, and changes nothing', async () => {
     const number = await sold(shop, basket([S58(shop), 2]), 24_000), [line] = await linesOf(shop, number), id = line!.id, before = await has(shop, S58(shop));
     const tried = async (over: Partial<BackInput>) => (await takeBack(shop.desk, number, back({ back: { [id]: { quantity: 1, damaged: 0 } }, shown: { back: 12_000, due: 0 }, ...over }, shop)) as { reason?: string }).reason;
@@ -587,6 +613,31 @@ describe('what comes back', () => {
   it('is written once in the shop’s record, with what it came to', async () => {
     const log = (await activityLog(shop.owner, 'all', null)).entries.map((e) => e.action);
     expect(log).toEqual(expect.arrayContaining(['order.sold', 'order.taken_back', 'retail.counted']));
+  });
+});
+
+describe('a branch that closes', () => {
+  it('is emptied first: what is on its shelves would be in no list any more', async () => {
+    const shop = await newShop('R18', { modules: ['buy'] }), size = S58(shop), item = itemOf(shop, 'شماغ'), row = await withTenant(shop.tenantId, (tx) => tx.branch.findUniqueOrThrow({ where: { id: shop.other } }));
+    const close = (active = false) => saveBranch(shop.owner, shop.other, { nameAr: row.nameAr, nameEn: row.nameEn, kind: 'showroom', phone: row.phone, address: row.address, active });
+    const known = async () => (await withTenant(shop.tenantId, (tx) => goods(tx))).find((g) => g.id === size)?.free;
+    await count(shop, size, '6');
+    await count(shop, size, '3', shop.other);
+    await count(shop, PEN(shop), '2', shop.other);
+    expect(await close()).toEqual({ ok: false, reason: 'hasGoods', products: 2 });
+    expect(await moveGoods(shop.owner, item, { size, from: shop.other, to: shop.branchId, quantity: '3' })).toMatchObject({ ok: true });
+    expect(await close()).toEqual({ ok: false, reason: 'hasGoods', products: 1 });
+    await count(shop, PEN(shop), '0', shop.other);
+    expect(await close()).toMatchObject({ ok: true });
+    expect(await known()).toBe(9_000);
+    // Closed while the section was off, with something in it: that isn't there to be sold, nor taken off what is to be bought.
+    expect(await close(true)).toMatchObject({ ok: true });
+    await count(shop, size, '5', shop.other);
+    expect(await known()).toBe(14_000);
+    expect(await switchModule(shop.owner, 'retail', false)).toEqual({ ok: true });
+    expect(await close()).toMatchObject({ ok: true });
+    expect(await switchModule(shop.owner, 'retail', true)).toEqual({ ok: true });
+    expect(await known()).toBe(9_000);
   });
 });
 
@@ -806,14 +857,14 @@ describe('with the accounts', () => {
     expect(await asks()).toEqual({ bought: null });
     expect(await saveBill(shop.owner, null, bill())).toEqual({ ok: false, reason: 'invalid', problems: { bought: 'required' }, other: null });
     expect(await saveBill(shop.owner, null, bill({ bought: 'thread' }))).toMatchObject({ ok: false, problems: { bought: 'required' } });
-    const goods = await saveBill(shop.owner, null, bill({ bought: 'goods' }));
-    if (!goods.ok) throw new Error(JSON.stringify(goods));
+    const products = await saveBill(shop.owner, null, bill({ bought: 'goods' }));
+    if (!products.ok) throw new Error(JSON.stringify(products));
     expect(await costs()).toEqual(before);
     // The next one is taken to be for the same, until somebody says otherwise.
     expect(await asks()).toEqual({ bought: 'goods' });
-    expect((await billPage(shop.owner, goods.id))?.bought).toBe('goods');
+    expect((await billPage(shop.owner, products.id))?.bought).toBe('goods');
     // A credit note for it needs no answer: it takes back what its invoice was for.
-    expect(await saveBill(shop.owner, null, bill({ kind: 'credit', number: 'CN-1', total: '230', creditsId: goods.id }))).toMatchObject({ ok: true });
+    expect(await saveBill(shop.owner, null, bill({ kind: 'credit', number: 'CN-1', total: '230', creditsId: products.id }))).toMatchObject({ ok: true });
     expect(await costs()).toEqual(before);
     // One for cloth is a cost at once in a shop that keeps no stock of it. It was thread and buttons after all, then products: put right, so are the accounts.
     const cloth = await saveBill(shop.owner, null, bill({ number: 'SH-2', bought: 'cloth' }));

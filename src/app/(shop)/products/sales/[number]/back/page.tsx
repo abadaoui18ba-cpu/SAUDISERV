@@ -3,7 +3,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { ActionForm } from '@/components/forms/ActionForm';
 import { BackFields } from '@/components/modules/retail/BackFields';
-import { AutoSelect } from '@/components/ui/AutoSelect';
+import { BranchChoice } from '@/components/modules/retail/BranchChoice';
 import { BackLink } from '@/components/ui/BackLink';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -27,7 +27,7 @@ export default async function BackPage({ params, searchParams }: { params: Promi
   const [{ number: typed }, search, locale, t, to] = await Promise.all([params, searchParams, getLocale(), getTranslations('retail'), getTranslations('orders')]);
   const number = parseOrderNumber(typed);
   if (number === null) notFound();
-  const view = await backView(viewer, number), branchId = typeof search.branch === 'string' ? search.branch : null;
+  const view = await backView(viewer, number, typeof search.branch === 'string' ? search.branch : null);
   const back = { href: `/orders/${number}`, label: isolate(ltr(orderNumber(number))) };
   if (!view) {
     return (
@@ -37,7 +37,6 @@ export default async function BackPage({ params, searchParams }: { params: Promi
       </>
     );
   }
-  const here = view.branches.find((b) => b.id === branchId) ?? view.branches.find((b) => b.id === view.branchId) ?? view.branches[0];
   const groups = Object.fromEntries(GOODS_GROUPS.map((g) => [g, t(`groups.${g}`)])) as Record<(typeof GOODS_GROUPS)[number], string>;
   return (
     <>
@@ -46,15 +45,13 @@ export default async function BackPage({ params, searchParams }: { params: Promi
         title={t('back.title', { number: isolate(ltr(orderNumber(number))) })}
         subtitle={t('back.lead', { date: formatDay(view.soldOn, locale) })}
         actions={
-          view.branches.length > 1 && here ? (
-            <form action={`/products/sales/${number}/back`} method="get">
-              <AutoSelect name="branch" label={t('branch')} value={here.id} options={view.branches.map((b) => ({ value: b.id, label: localName(locale, b.nameAr, b.nameEn) }))} />
-            </form>
+          view.branches.length > 1 ? (
+            <BranchChoice of="comes-back" page={`/products/sales/${number}/back`} value={view.branchId} options={view.branches.map((b) => ({ value: b.id, label: localName(locale, b.nameAr, b.nameEn) }))} />
           ) : null
         }
       />
-      <ActionForm action={takeBackAction.bind(null, number)} className="flex flex-col gap-4">
-        <input type="hidden" name="branch" value={here?.id ?? view.branchId} />
+      <ActionForm id="comes-back" action={takeBackAction.bind(null, number)} className="flex flex-col gap-4">
+        <input type="hidden" name="branch" value={view.branchId} />
         <BackFields view={view} groups={groups} methods={PAYMENT_METHODS.map((m) => ({ value: m, label: to(`methods.${m}`) }))} add={addOwnAction} />
       </ActionForm>
     </>

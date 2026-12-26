@@ -7,11 +7,12 @@ describe('a basket', () => {
   it('has one line for each size', () => {
     expect(readBasket(JSON.stringify([{ s: id(1), q: 2 }, { s: id(2), q: 1 }, { s: id(1), q: 3 }]))).toEqual([{ s: id(1), q: 5 }, { s: id(2), q: 1 }]);
     expect(readBasket('[]')).toEqual([]);
+    // More than one sale takes is still a basket: whoever sells it says so.
+    expect(readBasket(JSON.stringify(Array.from({ length: SALE_LINES_MAX + 1 }, (_, i) => ({ s: id(i), q: 1 }))))).toHaveLength(SALE_LINES_MAX + 1);
   });
 
   it('is refused when it isn’t one', () => {
     for (const bad of ['', 'x', '{}', '[1]', '[null]', `[{"s":"x","q":1}]`, `[{"s":"${id(1)}","q":0}]`, `[{"s":"${id(1)}","q":1.5}]`, `[{"s":"${id(1)}","q":"1"}]`, `[{"s":"${id(1)}","q":50001}]`]) expect(readBasket(bad), bad).toBeNull();
-    expect(readBasket(JSON.stringify(Array.from({ length: SALE_LINES_MAX + 1 }, (_, i) => ({ s: id(i), q: 1 }))))).toBeNull();
   });
 });
 

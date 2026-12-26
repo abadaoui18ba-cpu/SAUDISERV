@@ -509,6 +509,7 @@
     "errors": {
       "notFound": "This branch was not found.",
       "hasPeople": "{count, plural, one {# person works} other {# people work}} at this branch. Move them to another branch first.",
+      "hasGoods": "{count, plural, one {# product is} other {# products are}} still recorded at this branch. Move them to another branch, or count them, first.",
       "lastBranch": "The shop needs at least one open branch."
     }
   },
@@ -7963,6 +7964,7 @@
       "empty": "Choose what the customer buys first.",
       "branch": "Choose the branch.",
       "customer": "This customer isn’t there any more. Choose another, or sell without a name.",
+      "orderGone": "This order was cancelled since you opened the page. Sell these on their own: Products, then Sell.",
       "method": "Choose how it is paid.",
       "discount": "The discount has to be less than what the basket comes to.",
       "tooMuch": "This is more than one sale records. Split it.",
@@ -7984,6 +7986,7 @@
       "codeLong": "A barcode is longer than {max} characters.",
       "codeTwice": "This barcode is here twice.",
       "codeTaken": "This barcode is on {item}.",
+      "codeStopped": "This barcode is on {item}, which is no longer sold. Put it back on sale from its page, or clear its barcode.",
       "min": "Type a number.",
       "quantity": "Type a whole number.",
       "metres": "Type the metres, such as 3.5.",
@@ -8088,11 +8091,16 @@
       "goBack": "Finish the return",
       "wrongAmount": "Type a whole number.",
       "wrongMetres": "Type the metres, such as 3.5.",
+      "mostSold": "{amount} at most in one sale.",
       "wrongMoney": "Type the amount in riyals, such as 10.",
       "searching": "Searching…",
       "chooseCustomer": "Choose {name}",
       "endsIn": "Mobile ends in {tail}",
-      "itCameBack": "It came back"
+      "itCameBack": "It came back",
+      "branchTyped": "You typed figures for {branch} that aren’t saved.",
+      "branchStay": "Stay here",
+      "branchGo": "Go to {branch} without them",
+      "branch": "Branch"
     }
   }
 }

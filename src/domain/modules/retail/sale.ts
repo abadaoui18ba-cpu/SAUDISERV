@@ -18,7 +18,7 @@ export interface BasketLine {
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-/** What was put in the basket, one line for each size; null when it isn't a basket. */
+/** What was put in the basket, one line for each size, however many; null when it isn't a basket. */
 export function readBasket(json: string): BasketLine[] | null {
   let typed: unknown;
   try {
@@ -26,14 +26,14 @@ export function readBasket(json: string): BasketLine[] | null {
   } catch {
     return null;
   }
-  if (!Array.isArray(typed) || typed.length > 2 * SALE_LINES_MAX) return null;
+  if (!Array.isArray(typed) || typed.length > 50 * SALE_LINES_MAX) return null;
   const sums = new Map<string, number>();
   for (const line of typed as unknown[]) {
     const { s, q } = (line ?? {}) as Record<string, unknown>;
     if (typeof s !== 'string' || !UUID.test(s) || typeof q !== 'number' || !Number.isInteger(q) || q < 1 || q > SOLD_MAX.metre) return null;
     sums.set(s, (sums.get(s) ?? 0) + q);
   }
-  return sums.size <= SALE_LINES_MAX ? [...sums].map(([s, q]) => ({ s, q })) : null;
+  return [...sums].map(([s, q]) => ({ s, q }));
 }
 
 /** A line of a sale as an order keeps it: what is sold by the metre is one thing, at the price of its metres. */

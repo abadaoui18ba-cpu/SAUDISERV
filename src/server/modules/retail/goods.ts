@@ -27,13 +27,19 @@ export async function goods(tx: TenantDb): Promise<StockGood[]> {
   return items.sort(byShelf).flatMap((i) => {
     const unit = isGoodsUnit(i.unit) ? i.unit : 'piece';
     return i.sizes.map((s): StockGood => {
-      const known = s.shelf.filter((x) => x.knownSince), rooms = known.filter((x) => branches.some((b) => b.id === x.branchId && b.showroom)).length;
+      const at = (branchId: string) => branches.find((b) => b.id === branchId), known = s.shelf.filter((x) => x.knownSince && at(x.branchId)), rooms = known.filter((x) => at(x.branchId)?.showroom).length;
       return {
         kind: 'goods', id: s.id, ...sizeName(i, s.label), studio: null, unit, active: i.active && s.active, free: fromShelf(known.reduce((sum, x) => sum + x.has, 0), unit), short: 0,
         min: i.min === null || !rooms ? null : fromShelf(i.min * rooms, unit), roll: null, supplier: null,
       };
     });
   });
+}
+
+/** What isn't sold any more isn't counted: nobody could count it to nothing. */
+export async function stillAt(tx: TenantDb, branchId: string): Promise<number> {
+  const there = await tx.retailSize.findMany({ where: { active: true, item: { active: true }, shelf: { some: { branchId, has: { gt: 0 } } } }, distinct: ['itemId'], select: { itemId: true } });
+  return there.length;
 }
 
 export async function shelfIn(tx: TenantDb, { branchId, ref, sizes: came }: ShelfGoods<{ each: number | null }>, by: GoodsBy): Promise<string[] | null> {

@@ -98,7 +98,7 @@ export interface SellInput {
 
 type Sold = { ok: true; number: number; total: number };
 export type SellRefusal =
-  | { ok: false; reason: 'invalid' | 'empty' | 'branch' | 'gone' | 'customer' | 'method' | 'discount' | 'tooMuch' }
+  | { ok: false; reason: 'invalid' | 'empty' | 'branch' | 'gone' | 'customer' | 'order' | 'method' | 'discount' | 'tooMuch' }
   /** A price changed since the page showed it: what it comes to now */
   | { ok: false; reason: 'price'; total: number };
 export type SellResult = Sold | SellRefusal | SavedBefore<Sold>;
@@ -140,6 +140,7 @@ export async function sell(viewer: Viewer, input: SellInput, send: Send | null =
   const basket = readBasket(input.basket), { method, order: number } = input;
   if (!basket) return { ok: false, reason: 'invalid' };
   if (!basket.length) return { ok: false, reason: 'empty' };
+  if (basket.length > SALE_LINES_MAX) return { ok: false, reason: 'tooMuch' };
   if (!isPaymentMethod(method)) return { ok: false, reason: 'method' };
   if (input.customerId && !isUuid(input.customerId)) return { ok: false, reason: 'customer' };
   const now = new Date();
@@ -154,7 +155,7 @@ export async function sell(viewer: Viewer, input: SellInput, send: Send | null =
     if (total > SALE_MAX) return { ok: false, reason: 'tooMuch' };
     if (total !== input.shown) return { ok: false, reason: 'price', total };
     const order = number === null ? null : await thobesOrder(tx, number);
-    if (number !== null && !order) return { ok: false, reason: 'customer' };
+    if (number !== null && !order) return { ok: false, reason: 'order' };
     const buyer = order ?? (input.customerId ? await buyerOf(tx, input.customerId) : null);
     if (input.customerId && !buyer) return { ok: false, reason: 'customer' };
     const cuts = spread(input.discount, totals);
@@ -186,7 +187,7 @@ export interface SaleLine {
 export interface BackView {
   number: number;
   soldOn: string;
-  /** The showroom it was sold in, unless the customer comes to another */
+  /** Where it comes back to: what is taken instead is from its shelves */
   branches: BranchOption[];
   branchId: string;
   customer: string | null;
@@ -221,14 +222,17 @@ async function standingSale(tx: TenantDb, number: number) {
   return { ...o, lines, paid: byMethod(o.payments) };
 }
 
-/** The page where a sale, or a part of it, comes back; null for one that isn't there, or was taken back. */
-export async function backView(viewer: Viewer, number: number, now: Date = new Date()): Promise<BackView | null> {
+/**
+ * The page where a sale, or a part of it, comes back; null for one that isn't there, or was taken back. It comes to the
+ * branch that is asked for; else to the front desk's own, where the customer stands, and for the owner to where it was sold.
+ */
+export async function backView(viewer: Viewer, number: number, asked: string | null = null, now: Date = new Date()): Promise<BackView | null> {
   assertSellsProducts(viewer);
   return withTenant(viewer.tenantId, async (tx) => {
     await assertModule(tx, 'retail', now);
     const sale = await standingSale(tx, number), branches = await showrooms(tx);
     if (!sale) return null;
-    const branchId = [sale.branchId, viewer.branchId, branches[0]?.id].find((id) => branches.some((b) => b.id === id));
+    const branchId = [asked, managesProducts(viewer.role) ? null : viewer.branchId, sale.branchId, branches[0]?.id].find((id) => branches.some((b) => b.id === id));
     if (!branchId) return null;
     return {
       number, soldOn: riyadhDay(sale.createdAt), branches, branchId, customer: sale.customer.walkIn || sale.customer.deletedAt ? null : sale.customer.name,

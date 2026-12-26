@@ -153,7 +153,7 @@ export async function saveBranchAction(id: string | null, _: FormState, formData
     if (result.reason === 'savedBefore') return form.savedBefore('/settings/branches');
     if (result.reason === 'planLimit') return form.refused(await planLimitText(result));
     const t = await getTranslations('branches.errors');
-    return form.refused(result.reason === 'hasPeople' ? t('hasPeople', { count: result.people }) : t(result.reason));
+    return form.refused(result.reason === 'hasPeople' ? t('hasPeople', { count: result.people }) : result.reason === 'hasGoods' ? t('hasGoods', { count: result.products }) : t(result.reason));
   }
   if (id === null) {
     revalidatePath('/', 'layout');

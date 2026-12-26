@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { ActionForm } from '@/components/forms/ActionForm';
+import { BranchChoice } from '@/components/modules/retail/BranchChoice';
 import { SellFields } from '@/components/modules/retail/SellFields';
-import { AutoSelect } from '@/components/ui/AutoSelect';
 import { BackLink } from '@/components/ui/BackLink';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
@@ -47,11 +47,8 @@ export default async function SellPage({ searchParams }: { searchParams: Promise
         subtitle={view.order ? t('sell.withOrder', { number: isolate(ltr(orderNumber(view.order.number))), customer: isolate(view.order.customer) }) : t('sell.lead')}
         actions={
           view.branches.length > 1 ? (
-            <form action="/products/sell" method="get">
-              {view.order ? <input type="hidden" name="order" value={view.order.number} /> : null}
-              {wanted ? <input type="hidden" name="item" value={wanted.id} /> : null}
-              <AutoSelect name="branch" label={t('branch')} value={view.branchId ?? ''} options={view.branches.map((b) => ({ value: b.id, label: localName(locale, b.nameAr, b.nameEn) }))} />
-            </form>
+            // What the last sale was stays said: with it the form is the same one, and so is what is in the basket.
+            <BranchChoice of="sale" page="/products/sell" keep={{ order: view.order?.number, item: wanted?.id, with: before, done }} value={view.branchId ?? ''} options={view.branches.map((b) => ({ value: b.id, label: localName(locale, b.nameAr, b.nameEn) }))} />
           ) : null
         }
       />
@@ -68,7 +65,7 @@ export default async function SellPage({ searchParams }: { searchParams: Promise
       ) : null}
       {view.branchId && view.goods.length ? (
         // Another sale starts empty: the page is the same, so its key says which one this is.
-        <ActionForm key={`${view.branchId}-${done ?? 'new'}`} action={sellAction.bind(null, view.order?.number ?? null)} className="flex flex-col gap-4">
+        <ActionForm key={done ?? 'new'} id="sale" action={sellAction.bind(null, view.order?.number ?? null)} className="flex flex-col gap-4">
           <input type="hidden" name="branch" value={view.branchId} />
           <SellFields view={view} groups={groups} methods={PAYMENT_METHODS.map((m) => ({ value: m, label: to(`methods.${m}`) }))} find={findBuyersAction} add={addOwnAction} start={wanted ? localName(locale, wanted.nameAr, wanted.nameEn) : ''} />
         </ActionForm>

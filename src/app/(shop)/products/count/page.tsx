@@ -4,9 +4,9 @@ import { notFound } from 'next/navigation';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { CellField } from '@/components/forms/CellField';
 import { SubmitButton } from '@/components/forms/fields';
+import { BranchChoice } from '@/components/modules/retail/BranchChoice';
 import { ShelfList } from '@/components/modules/retail/ShelfList';
 import { amountText, IN_REACH, nameOf } from '@/components/modules/retail/text';
-import { AutoSelect } from '@/components/ui/AutoSelect';
 import { BackLink } from '@/components/ui/BackLink';
 import { Card } from '@/components/ui/Card';
 import { Note } from '@/components/ui/Note';
@@ -43,16 +43,14 @@ export default async function CountPage({ searchParams }: { searchParams: Promis
         subtitle={t('count.lead')}
         actions={
           view.branches.length > 1 ? (
-            <form action="/products/count" method="get">
-              {one('item') ? <input type="hidden" name="item" value={one('item')} /> : null}
-              <AutoSelect name="branch" label={t('branch')} value={view.branch?.id ?? ''} options={view.branches.map((b) => ({ value: b.id, label: localName(locale, b.nameAr, b.nameEn) }))} />
-            </form>
+            <BranchChoice alone of="count" page="/products/count" keep={{ item: one('item') }} value={view.branch?.id ?? ''} options={view.branches.map((b) => ({ value: b.id, label: localName(locale, b.nameAr, b.nameEn) }))} />
           ) : null
         }
       />
       {added !== null ? <Note tone="good" icon="check"><span role="status">{t('done.added', { count: added })}</span></Note> : null}
       {view.branch && view.items.length ? (
-        <ActionForm action={countAction.bind(null, view.branch.id, item?.id ?? null)} className="flex flex-col gap-4 wide:max-w-[820px]">
+        // Its figures are of one branch's shelves: another branch starts empty.
+        <ActionForm key={view.branch.id} id="count" action={countAction.bind(null, view.branch.id, item?.id ?? null)} className="flex flex-col gap-4 wide:max-w-[820px]">
           <ShelfList
             heads={heads}
             groups={Object.fromEntries(GOODS_GROUPS.map((g) => [g, t(`groups.${g}`)])) as Record<GoodsGroup, string>}

@@ -204,7 +204,8 @@ export function BasketRows({ rows, sizes, onChange, empty, locale }: { rows: rea
       {rows.map((row) => {
         const found = sizes.get(row.size);
         if (!found) return null;
-        const item = goodName(found, locale), metre = found.good.unit === 'metre', n = rowQuantity(row, found), wrong = row.typed.trim() !== '' && n === null;
+        const item = goodName(found, locale), metre = found.good.unit === 'metre', n = rowQuantity(row, found), wrong = row.typed.trim() !== '' && n === null, most = SOLD_MAX[found.good.unit];
+        const over = wrong && (parseGoods(row.typed, found.good.unit) ?? 0) > most;
         const step = (by: number) => {
           const next = (parseGoods(row.typed, 'piece') ?? 0) + by;
           if (next < 1) onChange(rows.filter((r) => r.size !== row.size));
@@ -222,7 +223,7 @@ export function BasketRows({ rows, sizes, onChange, empty, locale }: { rows: rea
               {metre ? <span className="text-muted">{t('metresUnit')}</span> : <button type="button" onClick={() => step(1)} aria-label={t('more', { item })} className={iconButtonClass()}><Icon name="plus" size={15} /></button>}
               <Button variant="quiet" size="sm" onClick={() => onChange(rows.filter((r) => r.size !== row.size))} aria-label={t('remove', { item })} className="ms-auto text-muted"><Icon name="x" size={15} /></Button>
             </span>
-            {wrong ? <FieldError id={`${row.size}-wrong`} error={t(metre ? 'wrongMetres' : 'wrongAmount')} /> : null}
+            {wrong ? <FieldError id={`${row.size}-wrong`} error={over ? t('mostSold', { amount: metre ? formatMetres(most, locale) : String(most) }) : t(metre ? 'wrongMetres' : 'wrongAmount')} /> : null}
             {n !== null && found.size.known && n > found.size.has ? (
               <small className="text-[12.5px] text-late">{t('tooFew', { amount: found.good.unit === 'metre' ? formatMetres(Math.max(0, found.size.has), locale) : String(Math.max(0, found.size.has)) })}</small>
             ) : null}

@@ -149,13 +149,20 @@ export async function addItems(viewer: Viewer, typed: readonly NewItem[], send: 
 type AtTill = { ok: true; size: string };
 export type AddAtTillResult =
   | AtTill
-  | { ok: false; reason: 'invalid'; problems: Partial<Record<'nameAr' | 'price' | 'code', ItemProblem>>; /** What has that barcode already */ other?: { nameAr: string; nameEn: string | null } }
+  | { ok: false; reason: 'invalid'; problems: Partial<Record<'nameAr' | 'price' | 'code', ItemProblem>>; /** What has that barcode already */ other?: HasCode }
   | SavedBefore<AtTill>;
 
 /**
  * Something being sold that isn't in the list (decision 501): the owner names it and prices it at the counter, with
  * the barcode it was scanned by if it has one, and it is one of the shop's items from then on. `size` is what goes in the basket.
  */
+/** What has a barcode already; it may be something that isn't sold any more. */
+export interface HasCode {
+  nameAr: string;
+  nameEn: string | null;
+  active: boolean;
+}
+
 export async function addAtTill(viewer: Viewer, typed: { nameAr: string; price: string; code: string }, send: Send | null = null): Promise<AddAtTillResult> {
   assertManagesProducts(viewer);
   const { wrong, data } = readNew({ ready: null, group: 'other', nameAr: typed.nameAr, nameEn: '', unit: 'piece', price: typed.price, sizes: '', cost: '' });
@@ -166,7 +173,7 @@ export async function addAtTill(viewer: Viewer, typed: { nameAr: string; price: 
   const now = new Date();
   return saveOnce(viewer.tenantId, send, 'retail.till', async (tx): Promise<Exclude<AddAtTillResult, SavedBefore<AtTill>>> => {
     await assertModule(tx, 'retail', now);
-    const taken = code && (await tx.retailSize.findFirst({ where: { code, active: true }, select: { item: { select: { nameAr: true, nameEn: true } } } }));
+    const taken = code && (await tx.retailSize.findFirst({ where: { code, active: true }, select: { item: { select: { nameAr: true, nameEn: true, active: true } } } }));
     if (taken) return { ok: false, reason: 'invalid', problems: { code: 'taken' }, other: taken.item };
     const item = await tx.retailItem.create({ data: { ...data, createdAt: now }, select: { id: true } });
     const size = await tx.retailSize.create({ data: { itemId: item.id, code, position: 0 }, select: { id: true } });
@@ -250,7 +257,7 @@ export type SaveItemResult =
       reason: 'invalid';
       problems: Partial<Record<'nameAr' | 'nameEn' | 'price' | 'min' | 'sizes', ItemProblem>>;
       /** By the size's place in what was sent; `other`: what has that barcode already */
-      sizes: Record<number, { label?: ItemProblem; code?: ItemProblem; other?: { nameAr: string; nameEn: string | null } }>;
+      sizes: Record<number, { label?: ItemProblem; code?: ItemProblem; other?: HasCode }>;
     }
   | SavedBefore<Saved>;
 
@@ -276,7 +283,7 @@ export async function saveItem(viewer: Viewer, id: string, input: ItemInput, sen
     const min = input.min.trim() ? parseGoods(input.min, unit) : null;
     if (input.min.trim() && (min === null || min > SHELF_MAX[unit])) problems.min = 'invalid';
 
-    const wrong: Record<number, { label?: ItemProblem; code?: ItemProblem; other?: { nameAr: string; nameEn: string | null } }> = {};
+    const wrong: Record<number, { label?: ItemProblem; code?: ItemProblem; other?: HasCode }> = {};
     const known = new Map(before.sizes.map((s) => [s.id, s]));
     const sizes = input.sizes.flatMap((s, at) => {
       const label = words(s.label) || null, code = readCode(s.code);
@@ -296,7 +303,7 @@ export async function saveItem(viewer: Viewer, id: string, input: ItemInput, sen
       if (s.code && s.code.length > CODE_MAX) at.code = 'tooLong';
       else if (s.code && there.some((x) => x.at < s.at && x.code === s.code)) at.code = 'twice';
       else if (s.code) {
-        const other = await tx.retailSize.findFirst({ where: { code: s.code, active: true, itemId: { not: id } }, select: { item: { select: { nameAr: true, nameEn: true } } } });
+        const other = await tx.retailSize.findFirst({ where: { code: s.code, active: true, itemId: { not: id } }, select: { item: { select: { nameAr: true, nameEn: true, active: true } } } });
         if (other) Object.assign(at, { code: 'taken', other: other.item });
       }
       if (!at.label && !at.code) delete wrong[s.at];

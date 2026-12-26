@@ -7,7 +7,7 @@ import { Card, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { orderNumber } from '@/domain/order';
-import { formatDateTime, formatMoney } from '@/i18n/format';
+import { formatDateTime, formatMoney, signedMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import type { OrderView } from '@/server/orders';
 import { CustomerName } from './CustomerName';
@@ -56,6 +56,9 @@ export async function SaleOverview({ order, seesCustomers, locale }: { order: Or
   const rows: { key: string; term: ReactNode; value: ReactNode }[] = order.items.map((i) => ({
     key: i.id, term: <bdi>{localName(locale, i.garment.nameAr, i.garment.nameEn)}</bdi>, value: to('page.payments.line', { quantity: i.quantity, price: formatMoney(i.unitPrice, locale) }),
   }));
+  // An amount off the whole sale is kept on its lines, each with its share: here it is one again.
+  const off = order.items.reduce((sum, i) => sum + (i.discount?.amount ?? 0), 0), named = order.items.find((i) => i.discount)?.discount;
+  if (named) rows.push({ key: 'off', term: <bdi>{localName(locale, named.nameAr, named.nameEn)}</bdi>, value: signedMoney(-off, locale) });
   rows.push({ key: 'total', term: to('columns.total'), value: <b>{formatMoney(order.total, locale)}</b> });
   if (!customer.walkIn) {
     const name = customer.deleted || !seesCustomers ? <CustomerName name={customer.deleted ? null : customer.name} walkIn={false} /> : <Link href={`/customers/${customer.id}`} className="text-info underline underline-offset-[3px]"><bdi>{customer.name}</bdi></Link>;

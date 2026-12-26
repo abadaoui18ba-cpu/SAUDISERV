@@ -3,6 +3,7 @@ import type { PackItem } from '@/domain/packs';
 import { audit } from './audit';
 import { isUuid } from './ids';
 import { overLimit, type PlanLimit } from './limits';
+import { askModule } from './modules/gate';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
@@ -60,6 +61,8 @@ export type SaveBranchResult =
   | { ok: false; reason: 'notFound' }
   /** People still work there: move them first. */
   | { ok: false; reason: 'hasPeople'; people: number }
+  /** Products are still on its shelves: no page would show them any more. */
+  | { ok: false; reason: 'hasGoods'; products: number }
   /** A shop keeps at least one active branch. */
   | { ok: false; reason: 'lastBranch' }
   /** The shop's plan covers no more of this kind (decision 317). */
@@ -100,6 +103,8 @@ export async function saveBranch(viewer: Viewer, id: string | null, input: Branc
       if (people > 0) return { ok: false, reason: 'hasPeople', people };
       const others = await tx.branch.count({ where: { active: true, id: { not: id } } });
       if (others === 0) return { ok: false, reason: 'lastBranch' };
+      const products = (await askModule(tx, 'retail', (port) => port.stillAt?.(tx, id))) ?? 0;
+      if (products > 0) return { ok: false, reason: 'hasGoods', products };
     }
     await tx.branch.update({ where: { id }, data: input });
     await audit(tx, { actorId: viewer.staffId, action: 'branch.updated', entity: 'branch', entityId: id, before, after: { ...input } });

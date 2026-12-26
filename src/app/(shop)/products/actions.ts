@@ -14,7 +14,7 @@ import { isolate, localName } from '@/i18n/text';
 import { searchCustomers } from '@/server/customers';
 import { FormReader } from '@/server/form';
 import type { OwnState } from '@/components/modules/retail/OwnItem';
-import { addAtTill, addItems, NEW_ITEMS_MAX, saveCost, saveItem, type ItemProblem, type NewItem, type NewItemField } from '@/server/modules/retail/items';
+import { addAtTill, addItems, NEW_ITEMS_MAX, saveCost, saveItem, type HasCode, type ItemProblem, type NewItem, type NewItemField } from '@/server/modules/retail/items';
 import { BACK_REASON_MAX, sell, takeBack } from '@/server/modules/retail/sell';
 import { CAME_MAX, countShelf, moveGoods, takeInGoods, writeOff } from '@/server/modules/retail/shelf';
 import { requireModule, type Viewer } from '@/server/viewer';
@@ -76,6 +76,9 @@ export async function sellAction(order: number | null, _: FormState, formData: F
     case 'customer':
       form.fail('customer', t('customer'));
       return form.refused();
+    // The order it goes with was cancelled since: said beside the button, for there is nothing to put right in a field.
+    case 'order':
+      return form.refused(t('orderGone'));
     case 'gone':
       revalidatePath('/', 'layout');
       form.fail('basket', t('goneBasket'));
@@ -158,6 +161,9 @@ function itemProblem(t: ItemT, field: NewItemField, problem: ItemProblem): strin
   return problem === 'required' ? t('name') : t('nameLong', { max: GOODS_NAME_MAX });
 }
 
+/** Another item has the barcode: one that isn't sold any more is in no list the owner looks at, so it says that too. */
+const codeTaken = (t: ItemT, other: HasCode, locale: string) => t(other.active ? 'codeTaken' : 'codeStopped', { item: isolate(localName(locale, other.nameAr, other.nameEn)) });
+
 export async function addItemsAction(_: FormState, formData: FormData): Promise<FormState> {
   const { viewer, no } = await allowed(managesProducts);
   if (no) return no;
@@ -195,7 +201,7 @@ export async function addOwnAction(_: OwnState, formData: FormData): Promise<Own
   const { nameAr, price, code } = result.problems;
   if (nameAr) form.fail('nameAr', itemProblem(t, 'nameAr', nameAr));
   if (price) form.fail('price', itemProblem(t, 'price', price));
-  if (code) form.fail('code', result.other ? t('codeTaken', { item: isolate(localName(locale, result.other.nameAr, result.other.nameEn)) }) : t('codeLong', { max: CODE_MAX }));
+  if (code) form.fail('code', result.other ? codeTaken(t, result.other, locale) : t('codeLong', { max: CODE_MAX }));
   return form.refused();
 }
 
@@ -226,7 +232,7 @@ export async function saveItemAction(id: string, _: FormState, formData: FormDat
     const i = rows[Number(at)];
     if (i === undefined) continue;
     if (wrong.label) form.fail(`label:${i}`, wrong.label === 'required' ? t('sizeMissing') : wrong.label === 'twice' ? t('sizeTwice') : t('sizeLong', { max: SIZE_LABEL_MAX }));
-    if (wrong.code) form.fail(`code:${i}`, wrong.code === 'taken' ? t('codeTaken', { item: wrong.other ? isolate(localName(locale, wrong.other.nameAr, wrong.other.nameEn)) : '' }) : wrong.code === 'twice' ? t('codeTwice') : t('codeLong', { max: CODE_MAX }));
+    if (wrong.code) form.fail(`code:${i}`, wrong.other ? codeTaken(t, wrong.other, locale) : wrong.code === 'twice' ? t('codeTwice') : t('codeLong', { max: CODE_MAX }));
   }
   return form.refused();
 }

@@ -4,10 +4,11 @@ import { expectNoSidewaysScroll, expectPdf, signInAsColleague, signUpNewShop } f
 import { expect, test } from './support/test';
 
 /**
- * The products (decisions 487 to 501), each part in a new shop. The owner switches the section on, ticks
+ * The products (decisions 487 to 509), each part in a new shop. The owner switches the section on, ticks
  * what the shop sells in the ready list and types an item of its own with its name and price, then counts
  * the shelf. The front desk sells and exchanges, without seeing what anything costs, and the owner sees
- * what was earned. Barcodes are read by a scanner, and what a supplier brings goes on the shelf.
+ * what was earned. Barcodes are read by a scanner, and what a supplier brings goes on the shelf. In a shop
+ * of two showrooms, choosing the other one loses nothing that was typed.
  */
 
 /** A number or a name as the app puts it in a sentence: isolated from the words around it. */
@@ -376,4 +377,78 @@ test('a scanner sells and counts, and what a supplier brings goes on the shelf',
   await page.getByRole('button', { name: 'أضف إلى الموجود' }).click();
   await expect(said(page, 'أُضيف ما وصل إلى الموجود.')).toBeVisible();
   expect(await shelves(shopId)).toEqual({ 'شماغ 55': 8, 'شماغ 58': 10, كبك: 2, 'محفظة جلد': -2 });
+});
+
+test('another showroom keeps the basket and the delivery that were typed, and a count is asked about first', async ({ page }, info) => {
+  test.setTimeout(150_000);
+  const shopId = await withGoods(page, info, { nameAr: 'محل المعرضين', nameEn: 'Two Showrooms' }, [SHEMAGH, CUFFLINKS]);
+  const { rows: [first] } = await asOwner((c) => c.query<{ name: string }>(`SELECT name_ar AS name FROM branches WHERE tenant_id = $1`, [shopId]));
+  await asOwner((c) => c.query(`INSERT INTO branches (id, tenant_id, name_ar, name_en, kind, sort_order, updated_at) VALUES (gen_random_uuid(), $1, 'معرض الملقا', 'Al Malqa', 'showroom', 5, now())`, [shopId]));
+  await asOwner((c) => c.query('UPDATE retail_shelf SET known_since = now(), counted_at = now() WHERE tenant_id = $1', [shopId]));
+  const here = first!.name, there = 'معرض الملقا', branch = page.getByRole('combobox', { name: 'الفرع' });
+  const chosen = () => branch.evaluate((s: HTMLSelectElement) => s.selectedOptions[0]?.text);
+  const shelf = async (name: string, item: string, label: string | null) => (await asOwner((c) => c.query<{ has: number }>(
+    `SELECT s."left" AS has FROM retail_shelf s JOIN branches b ON b.id = s.branch_id JOIN retail_sizes z ON z.id = s.size_id JOIN retail_items i ON i.id = z.item_id
+      WHERE s.tenant_id = $1 AND b.name_ar = $2 AND i.name_ar = $3 AND z.label IS NOT DISTINCT FROM $4`, [shopId, name, item, label]))).rows[0]?.has;
+
+  // The basket was filled before anybody saw which showroom it was for: it stays, and what is left is the other's.
+  await page.goto('/products/sell');
+  const add = page.getByRole('button', { name: `أضف ${iso('شماغ (58)')}` }), many = page.getByLabel(`عدد ${iso('شماغ (58)')}`);
+  await expect(add).toContainText('2');
+  await add.click();
+  await page.getByLabel('خصم بالريال').fill('5');
+  await page.getByRole('radio', { name: 'مدى' }).check();
+  await branch.selectOption({ label: there });
+  await expect(add).toContainText('لم يُجرد');
+  await expect(page).toHaveURL(/branch=/);
+  await expect(many).toHaveValue('1');
+  await expect(page.getByLabel('خصم بالريال')).toHaveValue('5');
+  await page.getByRole('button', { name: 'تم البيع · 110 ر.س' }).click();
+  await expect(said(page, /^تم البيع/)).toBeVisible();
+  expect([await shelf(here, 'شماغ', '58'), await shelf(there, 'شماغ', '58')]).toEqual([2, -1]);
+  // So does the next one's, begun on the page of the one before.
+  await page.getByRole('button', { name: `أضف ${iso('كبك')}` }).click();
+  await branch.selectOption({ label: here });
+  await expect(add).toContainText('2');
+  await expect(page.getByLabel(`عدد ${iso('كبك')}`)).toHaveValue('1');
+  await expect(many).toHaveCount(0);
+
+  // The page of what comes back says the discount once, and is for where it was sold until another is chosen.
+  await page.getByRole('link', { name: 'افتح البيع' }).click();
+  await expect(page.getByRole('main').getByRole('definition').filter({ hasText: /^\D*−5\sر\.س$/ })).toBeVisible();
+  await page.getByRole('link', { name: 'أرجع أو استبدل' }).click();
+  await expect.poll(chosen).toBe(there);
+  await page.getByRole('checkbox', { name: 'رجع' }).check();
+  await branch.selectOption({ label: here });
+  await expect(page).toHaveURL(/branch=/);
+  await expect(page.getByRole('checkbox', { name: 'رجع' })).toBeChecked();
+
+  // What came is typed once, whichever showroom it turns out to be for.
+  await page.goto('/products/in');
+  await page.getByLabel(`وصل من ${iso('شماغ (55)')}`).fill('6');
+  await branch.selectOption({ label: there });
+  await expect(page).toHaveURL(/branch=/);
+  await expect(page.getByLabel(`وصل من ${iso('شماغ (55)')}`)).toHaveValue('6');
+  await page.getByRole('button', { name: 'أضف إلى الموجود' }).click();
+  await expect(said(page, 'أُضيف ما وصل إلى الموجود.')).toBeVisible();
+  expect(await shelf(there, 'شماغ', '55')).toBe(6);
+
+  // A count is of one showroom's shelves: with some of it typed, the page asks before it goes.
+  await page.goto('/products/count');
+  const counted = page.getByLabel(`الموجود من ${iso('كبك')}`);
+  await counted.fill('9');
+  await branch.selectOption({ label: there });
+  await expect(page.getByRole('alert').filter({ hasText: here })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  expect(await chosen()).toBe(here);
+  await page.getByRole('button', { name: 'ابقَ هنا' }).click();
+  await expect(counted).toHaveValue('9');
+  await branch.selectOption({ label: there });
+  await page.getByRole('button', { name: `انتقل إلى ${iso(there)} بدونها` }).click();
+  await expect(counted).toHaveValue('');
+  expect(await chosen()).toBe(there);
+  // With nothing typed it goes at once.
+  await branch.selectOption({ label: here });
+  await expect.poll(chosen).toBe(here);
+  await expect(page.getByRole('button', { name: 'ابقَ هنا' })).toHaveCount(0);
 });
