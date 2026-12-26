@@ -249,6 +249,11 @@ export async function createShop(label: string): Promise<TestShop> {
     const offer = await tx.reachOffer.create({ data: { kind: 'family', nameAr: 'الأب وأولاده', percent: 15, since: new Date('2025-01-01'), active: false }, select: { id: true } });
     await tx.reachUse.create({ data: { offerId: offer.id, orderId: order.id, pieces: 1, amount: 100 } });
     await tx.reachOccasion.create({ data: { customerId: customer.id, kind: 'wedding', day: new Date('2025-01-01'), pieces: 2, remind: false, createdById: staff.id } });
+    // A product the shop no longer sells, out of the way of the tests of the others; its shelf is made by the movement.
+    const goods = await tx.retailItem.create({ data: { group: 'head', nameAr: `شماغ ${label}`, unit: 'piece', price: 12_000, active: false } });
+    const size = await tx.retailSize.create({ data: { itemId: goods.id, label: '58', position: 0, active: false } });
+    const came = await tx.retailMove.create({ data: { sizeId: size.id, branchId: branch.id, kind: 'in', quantity: 3, staffId: staff.id, at: new Date('2025-01-01') } });
+    await tx.retailCost.create({ data: { itemId: goods.id, since: came.at, moveId: came.id, each: 7_000, cost: 7_000 } });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {

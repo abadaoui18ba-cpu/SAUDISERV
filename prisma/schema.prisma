@@ -140,6 +140,11 @@ model Tenant {
   reachOffers       ReachOffer[]
   reachUses         ReachUse[]
   reachOccasions    ReachOccasion[]
+  retailItems       RetailItem[]
+  retailSizes       RetailSize[]
+  retailCosts       RetailCost[]
+  retailShelf       RetailShelf[]
+  retailMoves       RetailMove[]
   pageViews         PageView[]
   adminNotes        AdminNote[]
   adminEvents       AdminEvent[]
@@ -187,6 +192,8 @@ model Branch {
   booksDrawer  BooksExpense[] @relation("ExpenseDrawer")
   booksSpent   BooksExpense[] @relation("ExpenseFor")
   booksMoves   BooksMove[]
+  retailShelf  RetailShelf[]
+  retailMoves  RetailMove[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -284,6 +291,7 @@ model Staff {
   booksReminders  BooksReminder[]
   reachCampaigns  ReachCampaign[]
   reachOccasions  ReachOccasion[]
+  retailMoves     RetailMove[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -410,6 +418,9 @@ model Customer {
   /// Deleted at the customer's request while the shop keeps their orders and invoices: the
   /// personal data is gone and the row only holds those records together (src/server/customers.ts)
   deletedAt          DateTime?       @map("deleted_at") @db.Timestamptz(3)
+  /// The shop's cash customer (decision 493): whoever buys something at the counter without giving a name. One in a
+  /// shop. It has a `deletedAt` from the start, so nothing that lists customers has it
+  walkIn             Boolean         @default(false) @map("walk_in")
 
   tenant     Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   homeBranch Branch            @relation(fields: [tenantId, homeBranchId], references: [tenantId, id], onDelete: NoAction)
@@ -782,6 +793,11 @@ model Order {
   cancelReason String?    @map("cancel_reason")
   /// Handed over to the customer (rule 9)
   deliveredAt  DateTime?  @map("delivered_at") @db.Timestamptz(3)
+  /// Things sold at the counter and handed over at once (decision 491): nothing to make, and in no list of orders
+  counter      Boolean    @default(false)
+  /// For one of those: the order its customer had here (decision 494), and the sale it was made in place of when something came back (495)
+  withOrderId  String?    @map("with_order_id") @db.Uuid
+  insteadOfId  String?    @map("instead_of_id") @db.Uuid
 
   tenant    Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   customer  Customer          @relation(fields: [tenantId, customerId], references: [tenantId, id], onDelete: NoAction)
@@ -790,6 +806,10 @@ model Order {
   createdBy Staff             @relation(fields: [tenantId, createdById], references: [tenantId, id], onDelete: NoAction)
   reworkOf  Order?            @relation("Rework", fields: [tenantId, reworkOfId], references: [tenantId, id], onDelete: NoAction)
   reworks   Order[]           @relation("Rework")
+  withOrder Order?            @relation("SoldWith", fields: [tenantId, withOrderId], references: [tenantId, id], onDelete: NoAction)
+  soldWith  Order[]           @relation("SoldWith")
+  insteadOf Order?            @relation("SoldInstead", fields: [tenantId, insteadOfId], references: [tenantId, id], onDelete: NoAction)
+  soldAgain Order[]           @relation("SoldInstead")
   items     OrderItem[]
   events    OrderEvent[]
   payments  Payment[]
@@ -805,6 +825,8 @@ model Order {
   @@index([tenantId, customerId])
   @@index([tenantId, stage, promisedOn])
   @@index([tenantId, createdAt])
+  @@index([tenantId, withOrderId])
+  @@index([tenantId, insteadOfId])
   @@map("orders")
 }
 
@@ -859,6 +881,7 @@ model OrderItem {
   stockItem   StockItem?
   stockMoves  StockMove[]
   supplyMoves StockSupplyMove[]
+  retailMoves RetailMove[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, orderId, position])
@@ -2273,9 +2296,11 @@ model BuyLine {
   tenantId String  @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
   orderId  String  @map("order_id") @db.Uuid
   position Int
-  /// "cloth" or "supply" of the stock's lists, which `stockId` names; "other": anything else a shop buys
+  /// "cloth" or "supply" of the stock's lists, which `stockId` names; "other": anything else a shop buys, or
+  /// something it sells beside its thobes, which `goodsId` names by its size (decision 498)
   kind     String
   stockId  String? @map("stock_id") @db.Uuid
+  goodsId  String? @map("goods_id") @db.Uuid
   /// As it was called then
   nameAr   String  @map("name_ar")
   nameEn   String? @map("name_en")
@@ -2294,6 +2319,7 @@ model BuyLine {
   @@unique([tenantId, id])
   @@index([tenantId, orderId])
   @@index([tenantId, stockId])
+  @@index([tenantId, goodsId])
   @@map("buy_lines")
 }
 
@@ -3106,4 +3132,138 @@ model ReachOccasion {
   @@index([tenantId, day])
   @@index([tenantId, customerId])
   @@map("reach_occasions")
+}
+
+/// Something a shop sells beside what it makes (decisions 487 to 500): a shemagh, a perfume, cloth by the metre.
+model RetailItem {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  /// A name of GOODS_GROUPS (src/domain/modules/retail/ready.ts)
+  group     String
+  /// The one of Khayt's ready list it was made from; null for the shop's own
+  ready     String?
+  nameAr    String   @map("name_ar")
+  nameEn    String?  @map("name_en")
+  /// How it is sold, and counted: "piece", or "metre", counted in centimetres
+  unit      String
+  /// For one piece or one metre, halalas; VAT included in a shop registered for it
+  price     Int
+  /// What the shop wants to have of each size in a showroom: pieces, or centimetres
+  min       Int?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sizes  RetailSize[]
+  costs  RetailCost[]
+
+  @@unique([tenantId, id])
+  @@map("retail_items")
+}
+
+/// What one piece or metre costs the shop, from a moment on (decision 497): a row each time some came with a cost, and
+/// one where somebody typed it. A price put right later is put right here, and so is what was sold since.
+model RetailCost {
+  id       String   @id @default(uuid(7)) @db.Uuid
+  tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  itemId   String   @map("item_id") @db.Uuid
+  since    DateTime @db.Timestamptz(3)
+  /// The movement that brought some; null where somebody typed what one costs
+  moveId   String?  @map("move_id") @db.Uuid
+  /// What one of those cost, or what was typed: halalas, before VAT in a shop that takes it off its own. Null while nobody knows it
+  each     Int?
+  /// What one costs from then on: the average of what was there and what came. Null while nobody knows it
+  cost     Int?
+
+  tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  item   RetailItem  @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: NoAction)
+  move   RetailMove? @relation(fields: [tenantId, moveId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, moveId])
+  @@index([tenantId, itemId, since])
+  @@map("retail_costs")
+}
+
+/// A size of it; one without a label where it has none. It is what is sold, counted and bought.
+model RetailSize {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  tenantId String  @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  itemId   String  @map("item_id") @db.Uuid
+  label    String?
+  /// The barcode on it, or one of the shop's own
+  code     String?
+  active   Boolean @default(true)
+  position Int
+
+  tenant Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  item   RetailItem    @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: NoAction)
+  shelf  RetailShelf[]
+  moves  RetailMove[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, itemId])
+  @@map("retail_sizes")
+}
+
+/// What a branch has of a size: the sum of its movements, which a trigger keeps. It may be less than nothing (decision 490).
+model RetailShelf {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId   String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  sizeId     String    @map("size_id") @db.Uuid
+  branchId   String    @map("branch_id") @db.Uuid
+  /// Pieces, or centimetres
+  has        Int       @default(0) @map("left")
+  /// From when that says what is there: the first count, or the first that came. Null while neither was (decision 490)
+  knownSince DateTime? @map("known_since") @db.Timestamptz(3)
+  /// When it was last counted here
+  countedAt  DateTime? @map("counted_at") @db.Timestamptz(3)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  size   RetailSize @relation(fields: [tenantId, sizeId], references: [tenantId, id], onDelete: NoAction)
+  branch Branch     @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, sizeId, branchId])
+  @@index([tenantId, branchId])
+  @@map("retail_shelf")
+}
+
+/// What came to a shelf and what left it: added to only.
+model RetailMove {
+  id       String    @id @default(uuid(7)) @db.Uuid
+  tenantId String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  sizeId   String    @map("size_id") @db.Uuid
+  branchId String    @map("branch_id") @db.Uuid
+  /// "in", "sold", "back" (of a sale), "count", "off", "moved" (to or from another branch)
+  kind     String
+  /// Pieces or centimetres: more than nothing when they came
+  quantity Int
+  /// The line of the sale, for "sold" and "back"
+  itemId   String?   @map("item_id") @db.Uuid
+  /// Why it was written off: "damaged", "gift", "own", "returned" (to who sold it), "mistake"
+  reason   String?
+  /// The same for what left one branch and what came to the other
+  pairId   String?   @map("pair_id") @db.Uuid
+  /// The purchase order it came with, or went back from: "PO-12"
+  ref      String?
+  staffId  String?   @map("staff_id") @db.Uuid
+  at       DateTime  @default(now()) @db.Timestamptz(3)
+  /// For what came back, and what its customer kept of a sale that was taken back: when it was first sold, which is when
+  /// what it cost is read (decision 497)
+  soldAt   DateTime? @map("sold_at") @db.Timestamptz(3)
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  size   RetailSize @relation(fields: [tenantId, sizeId], references: [tenantId, id], onDelete: NoAction)
+  branch Branch     @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  item   OrderItem? @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff?     @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  costs  RetailCost[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, sizeId, at])
+  @@index([tenantId, itemId])
+  @@index([tenantId, at])
+  @@map("retail_moves")
 }
