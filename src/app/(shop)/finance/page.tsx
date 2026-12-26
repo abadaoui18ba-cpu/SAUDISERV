@@ -19,10 +19,10 @@ import { maskedMobile } from '@/domain/customer';
 import { orderNumber } from '@/domain/order';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatMonth, formatTime, signedMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
+import { cashDrawer, type CashCloseRow, type CashDrawer } from '@/server/drawer';
 import { hasInvoices, invoiceMonth, ordersWithoutInvoice, type InvoiceListRow, type OwedInvoicesList } from '@/server/invoices';
 import { moduleRunning } from '@/server/modules/gate';
 import { openBalances, ORDER_LIST_LIMIT, type BranchOption, type OrderListItem } from '@/server/orders';
-import { cashDrawer, type CashCloseRow, type CashDrawer } from '@/server/payments';
 import { withTenant } from '@/server/tenant';
 import { requireSection, type Viewer } from '@/server/viewer';
 import { closeDayAction, issueOwedInvoicesAction, leaveWithoutInvoicesAction } from './actions';
@@ -532,6 +532,7 @@ async function CashClose({ viewer, branch, done, locale, t, to }: { viewer: View
         </Card>
       </div>
       <Payments drawer={drawer} locale={locale} t={t} to={to} />
+      {drawer.moves.length ? <PaidOut drawer={drawer} locale={locale} t={t} to={to} /> : null}
       <History closes={drawer.history} locale={locale} t={t} />
     </>
   );
@@ -548,6 +549,7 @@ function ByMethod({ drawer, locale, t }: { drawer: CashDrawer; locale: string; t
     ...(first ? [] : [{ key: 'opening', term: t('cash.opening'), value: formatMoney(drawer.openingFloat, locale) }]),
     { key: 'cashIn', term: t('cash.cashIn'), value: formatMoney(totals.cashIn, locale) },
     ...(totals.cashOut ? [{ key: 'cashOut', term: t('cash.cashOut'), value: formatMoney(-totals.cashOut, locale) }] : []),
+    ...(totals.paidOut ? [{ key: 'paidOut', term: t('cash.paidOut'), value: formatMoney(-totals.paidOut, locale) }] : []),
     { key: 'mada', term: t('cash.mada'), value: formatMoney(totals.mada, locale) },
     { key: 'bank', term: t('cash.bank'), value: formatMoney(totals.bank, locale) },
     {
@@ -613,6 +615,30 @@ function Payments({ drawer, locale, t, to }: { drawer: CashDrawer; locale: strin
       ) : (
         <p className="m-0 text-muted">{t('cash.paymentsNone')}</p>
       )}
+    </Card>
+  );
+}
+
+/** What else left the drawer since the last close: a supplier paid in cash (decision 441). */
+function PaidOut({ drawer, locale, t, to }: { drawer: CashDrawer; locale: string; t: T; to: OrdersT }) {
+  return (
+    <Card title={t('cash.moves.title')} titleId="drawer-moves">
+      <ul className="m-0 flex list-none flex-col p-0">
+        {drawer.moves.map((m) => (
+          <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line py-2.5 first:pt-0 last:border-b-0 last:pb-0">
+            <span className="min-w-0">
+              {t(m.correction ? `cash.moves.back.${m.kind}` : `cash.moves.${m.kind}`, { name: isolate(localName(locale, m.nameAr, m.nameEn)) })}{' '}
+              {m.corrected ? <Chip tone="late">{to('page.payments.corrected')}</Chip> : null}
+              <small className="block text-[12.5px] text-muted">
+                {formatDateTime(m.at, locale)} · <bdi>{localName(locale, m.staffNameAr, m.staffNameEn)}</bdi>
+              </small>
+            </span>
+            <span className={`whitespace-nowrap [font-variant-numeric:tabular-nums] ${m.amount < 0 ? 'text-bad' : ''}`}>
+              {m.corrected ? <s className="text-muted">{formatMoney(m.amount, locale)}</s> : formatMoney(m.amount, locale)}
+            </span>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

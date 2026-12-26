@@ -170,23 +170,33 @@ describe('the cash close', () => {
   ];
 
   it('adds the payments up by method, cash given back apart', () => {
-    expect(drawerTotals(payments)).toEqual({ cashIn: SAR(450), cashOut: SAR(100), mada: SAR(480), bank: SAR(1000) });
-    expect(drawerTotals([])).toEqual({ cashIn: 0, cashOut: 0, mada: 0, bank: 0 });
+    expect(drawerTotals(payments)).toEqual({ cashIn: SAR(450), cashOut: SAR(100), paidOut: 0, mada: SAR(480), bank: SAR(1000) });
+    expect(drawerTotals([])).toEqual({ cashIn: 0, cashOut: 0, paidOut: 0, mada: 0, bank: 0 });
   });
 
   it('leaves out cash recorded wrongly and corrected before the close, and takes off what an earlier close counted', () => {
     const wrong = { id: 'a', method: 'cash' as const, amount: SAR(500) };
     const back = { id: 'b', method: 'cash' as const, amount: -SAR(500), correctsId: 'a' };
     const right = { id: 'c', method: 'cash' as const, amount: SAR(50) };
-    expect(drawerTotals([wrong, back, right])).toEqual({ cashIn: SAR(50), cashOut: 0, mada: 0, bank: 0 });
-    expect(drawerTotals([back, right])).toEqual({ cashIn: SAR(50), cashOut: SAR(500), mada: 0, bank: 0 });
+    expect(drawerTotals([wrong, back, right])).toEqual({ cashIn: SAR(50), cashOut: 0, paidOut: 0, mada: 0, bank: 0 });
+    expect(drawerTotals([back, right])).toEqual({ cashIn: SAR(50), cashOut: SAR(500), paidOut: 0, mada: 0, bank: 0 });
     const card = { id: 'd', method: 'mada' as const, amount: SAR(500) };
-    expect(drawerTotals([wrong, back, card])).toEqual({ cashIn: 0, cashOut: 0, mada: SAR(500), bank: 0 });
+    expect(drawerTotals([wrong, back, card])).toEqual({ cashIn: 0, cashOut: 0, paidOut: 0, mada: SAR(500), bank: 0 });
+  });
+
+  it('takes off what a supplier was paid from the drawer, and counts it back in when that was a mistake', () => {
+    const out = { id: 'm', amount: -SAR(200), correctsId: null };
+    const undone = { id: 'n', amount: SAR(200), correctsId: 'm' };
+    expect(drawerTotals(payments, [out])).toEqual({ cashIn: SAR(450), cashOut: SAR(100), paidOut: SAR(200), mada: SAR(480), bank: SAR(1000) });
+    expect(expectedCash(SAR(500), drawerTotals(payments, [out]))).toBe(SAR(650));
+    // Taken back before the drawer is closed, it never left; an earlier close counted it, and the cash comes in.
+    expect(drawerTotals([], [out, undone])).toEqual({ cashIn: 0, cashOut: 0, paidOut: 0, mada: 0, bank: 0 });
+    expect(drawerTotals([], [undone])).toEqual({ cashIn: SAR(200), cashOut: 0, paidOut: 0, mada: 0, bank: 0 });
   });
 
   it('expects the float left at the last close, plus cash in, less cash out', () => {
     expect(expectedCash(SAR(500), drawerTotals(payments))).toBe(SAR(850));
-    expect(expectedCash(0, { cashIn: 0, cashOut: SAR(30) })).toBe(-SAR(30));
+    expect(expectedCash(0, { cashIn: 0, cashOut: SAR(30), paidOut: 0 })).toBe(-SAR(30));
   });
 
   it('counts the hours after midnight with the evening before, until 5 am in Riyadh', () => {

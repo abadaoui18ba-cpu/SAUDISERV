@@ -10,8 +10,9 @@ import { addDays, riyadhDay } from '@/domain/calendar';
 import { drawerDay } from '@/domain/payment';
 import type { Role } from '@/domain/roles';
 import { saveDirectGarment } from '@/server/catalog';
+import { cashDrawer, closeDay, drawersToPayFrom, payFromDrawer, putBackInDrawer } from '@/server/drawer';
 import { bookFitting, cancelOrder, createOrder, fittingsWeek, getOrder, openBalances, type NewOrderInput } from '@/server/orders';
-import { cashDrawer, closeDay, correctPayment, handOver, recordPayment, type HandOverInput } from '@/server/payments';
+import { correctPayment, handOver, recordPayment, type HandOverInput } from '@/server/payments';
 import { linkToken } from '@/server/link-tokens';
 import { openReceipt } from '@/server/receipts';
 import { withTenant } from '@/server/tenant';
@@ -267,7 +268,7 @@ describe('correcting a payment (decision 348)', () => {
     expect(await handOver(reception, o.id, hand(o.pickupCode, { paid: 6_000, method: 'mada' }))).toMatchObject({ ok: true, owed: 0 });
     const [deposit] = await paymentsOf(reception, o.number);
     expect(await correctPayment(reception, o.id, deposit!.id, fix(3_000))).toMatchObject({ ok: true, balance: 27_000 });
-    expect((await cashDrawer(owner, branch)).totals).toEqual({ cashIn: 3_000, cashOut: 0, mada: 6_000, bank: 0 });
+    expect((await cashDrawer(owner, branch)).totals).toEqual({ cashIn: 3_000, cashOut: 0, paidOut: 0, mada: 6_000, bank: 0 });
     expect((await openBalances(owner, branch)).items.map((i) => [i.number, i.balance])).toEqual([[o.number, 27_000]]);
   });
 
@@ -412,7 +413,7 @@ describe('the daily cash close', () => {
     expect(await recordPayment(reception, b.id, 4_000, 'cash')).toMatchObject({ ok: true });
 
     const drawer = await cashDrawer(owner, room);
-    expect(drawer.totals).toEqual({ cashIn: 14_000, cashOut: 0, mada: 20_000, bank: 5_000 });
+    expect(drawer.totals).toEqual({ cashIn: 14_000, cashOut: 0, paidOut: 0, mada: 20_000, bank: 5_000 });
     expect(drawer).toMatchObject({ cash: 14_000, expected: 14_000 });
     expect(drawer.payments.map((p) => [p.orderNumber, p.kind, p.method, p.amount])).toEqual([
       [a.number, 'deposit', 'cash', 10_000],
@@ -504,6 +505,43 @@ describe('the daily cash close', () => {
     expect(await closeDay(owner, branch, { opening: null, counted: 0, kept: null, reason: null, cash: 0 })).toEqual({ ok: false, reason: 'notFound' });
   });
 
+  it('counts what a supplier was paid from the drawer, and what was put back (decision 441)', async () => {
+    const branch = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'معرض يدفع', kind: 'showroom' } }))).id;
+    const by = { branchId: branch, kind: 'supplier' as const, nameAr: 'مؤسسة النجد', nameEn: null, staffId: owner.staffId };
+    const pay = (amount: number, entityId = randomUUID()) => withTenant(shop.tenantId, (tx) => payFromDrawer(tx, { ...by, amount, entityId, at: new Date() }));
+    const held = () => withTenant(shop.tenantId, async (tx) => (await drawersToPayFrom(tx)).find((d) => d.id === branch)?.held);
+    // Before its first close nobody said what the drawer started with: nothing is refused.
+    await abayaOrder(branch, { amount: 10_000, method: 'cash' });
+    expect(await held()).toBeNull();
+    const first = randomUUID();
+    expect(await pay(12_000, first)).toEqual({ ok: true });
+    const drawer = await cashDrawer(owner, branch);
+    expect(drawer).toMatchObject({ cash: -2_000, totals: { cashIn: 10_000, cashOut: 0, paidOut: 12_000 }, moves: [{ kind: 'supplier', amount: -12_000, nameAr: 'مؤسسة النجد', corrected: false, correction: false, staffNameAr: owner.nameAr }] });
+    // The close asks for the figures as they are now, and covers it.
+    const input = { opening: 5_000, counted: 3_000, kept: 3_000, reason: null, cash: 10_000 };
+    expect(await closeDay(owner, branch, input)).toEqual({ ok: false, reason: 'changed' });
+    expect(await closeDay(owner, branch, { ...input, cash: -2_000 })).toEqual({ ok: true, difference: 0 });
+    expect(await cashDrawer(owner, branch)).toMatchObject({ cash: 0, moves: [], last: { cashIn: 10_000, paidOut: 12_000, expected: 3_000 } });
+
+    // From then on, no more leaves it than it should hold.
+    expect(await held()).toBe(3_000);
+    expect(await pay(3_001)).toEqual({ ok: false, reason: 'notEnough', held: 3_000 });
+    const second = randomUUID();
+    expect(await pay(1_000, second)).toEqual({ ok: true });
+    // Neither was paid after all: the cash is back, and the next close counts it.
+    const back = (entityId: string) => withTenant(shop.tenantId, (tx) => putBackInDrawer(tx, { entityId, correctedBy: randomUUID(), staffId: owner.staffId, at: new Date() }));
+    await back(second);
+    await back(first);
+    expect(await cashDrawer(owner, branch)).toMatchObject({ cash: 12_000, totals: { cashIn: 12_000, paidOut: 0 } });
+    expect((await cashDrawer(owner, branch)).moves.map((m) => [m.amount, m.corrected, m.correction])).toEqual([[-1_000, true, false], [1_000, false, true], [12_000, false, true]]);
+    // Once is enough.
+    await expect(back(first)).rejects.toThrow();
+    // A workshop has no drawer, nor has another shop's showroom.
+    const workshop = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'ورشة', kind: 'workshop' } }))).id;
+    expect(await withTenant(shop.tenantId, (tx) => payFromDrawer(tx, { ...by, branchId: workshop, amount: 100, entityId: randomUUID(), at: new Date() }))).toEqual({ ok: false, reason: 'noDrawer' });
+    expect(await withTenant(other.tenantId, (tx) => payFromDrawer(tx, { ...by, amount: 100, entityId: randomUUID(), at: new Date() }))).toEqual({ ok: false, reason: 'noDrawer' });
+  });
+
   it('is for the owner, at a showroom of their own shop', async () => {
     await expect(cashDrawer(reception, room)).rejects.toBeInstanceOf(PermissionError);
     await expect(closeDay(reception, room, { opening: null, counted: 0, kept: null, reason: null, cash: 0 })).rejects.toBeInstanceOf(PermissionError);
@@ -541,5 +579,9 @@ describe('the daily cash close', () => {
       }),
     );
     await expect(withTenant(shop.tenantId, (tx) => tx.cashClosePayment.create({ data: { closeId: another.id, paymentId: close.paymentId } }))).rejects.toThrow();
+    // Nor does what left the drawer change, or go.
+    const move = await withTenant(shop.tenantId, (tx) => tx.drawerMove.findFirstOrThrow({ select: { id: true } }));
+    await expect(withTenant(shop.tenantId, (tx) => tx.drawerMove.update({ where: { id: move.id }, data: { amount: -1 } }))).rejects.toThrow();
+    await expect(withTenant(shop.tenantId, (tx) => tx.drawerMove.delete({ where: { id: move.id } }))).rejects.toThrow();
   });
 });

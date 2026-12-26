@@ -1,43 +1,32 @@
 import 'server-only';
-import type { Day } from '@/domain/calendar';
 import { isPaymentMethod, type PaymentMethod } from '@/domain/order';
 import {
   balanceOf,
   canHandOver,
-  checkClose,
   checkCorrection,
   checkPayment,
-  closedOn,
   CORRECTION_REASON_MAX,
   correctionLimit,
   drawerDay,
-  drawerTotals,
-  expectedCash,
   isCorrectable,
   mayCorrect,
-  type CloseCheck,
   pickupCodeMatches,
   settle,
-  type DrawerTotals,
-  type PaymentKind,
 } from '@/domain/payment';
 import { can, canManageShop, canOpen } from '@/domain/roles';
 import { audit } from './audit';
 import { isUuid } from './ids';
 import { lockOrder } from './locks';
 import { emit } from './modules/events';
-import { showrooms, type BranchOption } from './orders';
 import { orderMessage, refreshOrderMessages, stopOrderMessages } from './messages';
 import { saveOnce, type SavedBefore, type Send } from './once';
-import { withTenant, type TenantDb } from './tenant';
+import type { TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
 
 /**
- * Money at the counter (rules 9 and 10): payments after the deposit, handing an order over with
- * its pickup code, and each showroom's daily cash close.
- *
- * The front desk and the driver take payments and hand orders over (PERMS); the cash close is in
- * Finance, which only the owner opens (ROLEV).
+ * Money at the counter (rules 9 and 10): payments after the deposit, and handing an order over with its
+ * pickup code. The front desk and the driver do both (PERMS). Each showroom's drawer and its daily close
+ * are in drawer.ts.
  */
 
 function assertPayments(viewer: Viewer): void {
@@ -47,14 +36,6 @@ function assertPayments(viewer: Viewer): void {
 function assertHandOver(viewer: Viewer): void {
   if (!canOpen(viewer.role, 'orders') || !can(viewer.role, 'handOver')) throw new PermissionError('This role does not hand orders over');
 }
-
-function assertFinance(viewer: Viewer): void {
-  if (!canOpen(viewer.role, 'finance')) throw new PermissionError('This role does not open finance');
-}
-
-/** A day as stored in a date column, and back. */
-const dateOf = (day: Day) => new Date(`${day}T00:00:00.000Z`);
-const dayOf = (date: Date): Day => date.toISOString().slice(0, 10);
 
 async function paidSoFar(tx: TenantDb, orderId: string): Promise<number> {
   const sum = await tx.payment.aggregate({ where: { orderId }, _sum: { amount: true } });
@@ -263,235 +244,5 @@ export async function handOver(viewer: Viewer, orderId: string, input: HandOverI
     await stopOrderMessages(tx, o.id, null);
     const message = await orderMessage(tx, viewer.tenantId, 'delivered', o.id, { actorId: viewer.staffId, now });
     return { ok: true, number: o.number, owed: settled.owed, receipt: message.ok ? (message.byHand ? 'byHand' : 'queued') : 'none' };
-  });
-}
-
-/* ---------- cash close ---------- */
-
-export interface DrawerPaymentRow {
-  id: string;
-  at: Date;
-  orderNumber: number;
-  customerName: string;
-  kind: PaymentKind;
-  method: PaymentMethod;
-  /** Halalas; negative for a refund and for a correction */
-  amount: number;
-  /** Taken back by a correction since */
-  corrected: boolean;
-  /** On a correction, why */
-  note: string | null;
-  staffNameAr: string;
-  staffNameEn: string | null;
-}
-
-export interface CashCloseRow {
-  id: string;
-  day: Day;
-  at: Date;
-  openingFloat: number;
-  cashIn: number;
-  cashOut: number;
-  mada: number;
-  bank: number;
-  expected: number;
-  counted: number;
-  difference: number;
-  kept: number;
-  reason: string | null;
-  staffNameAr: string;
-  staffNameEn: string | null;
-}
-
-export interface CashDrawer {
-  today: Day;
-  branches: BranchOption[];
-  /** The showroom whose drawer this is; none when the shop has no showroom */
-  branch: BranchOption | null;
-  /** The close before this one: what it left in the drawer is today's opening float */
-  last: CashCloseRow | null;
-  closedToday: boolean;
-  /** What the last close left in the drawer; none before the showroom's first close, which says it */
-  openingFloat: number;
-  totals: DrawerTotals;
-  /** The cash the payments brought in, less what was given back */
-  cash: number;
-  expected: number;
-  /** Payments no close has covered yet, oldest first */
-  payments: DrawerPaymentRow[];
-  /** Earlier closes, newest first */
-  history: CashCloseRow[];
-}
-
-/** Closes kept on the page. */
-const HISTORY = 30;
-
-const CLOSE_SELECT = {
-  id: true,
-  day: true,
-  at: true,
-  openingFloat: true,
-  cashIn: true,
-  cashOut: true,
-  mada: true,
-  bank: true,
-  expected: true,
-  counted: true,
-  difference: true,
-  kept: true,
-  reason: true,
-  staff: { select: { nameAr: true, nameEn: true } },
-} as const;
-
-type CloseRecord = { day: Date; staff: { nameAr: string; nameEn: string | null } } & Omit<CashCloseRow, 'day' | 'staffNameAr' | 'staffNameEn'>;
-
-function closeRow({ staff, day, ...c }: CloseRecord): CashCloseRow {
-  return { ...c, day: dayOf(day), staffNameAr: staff.nameAr, staffNameEn: staff.nameEn };
-}
-
-/** The payments of a showroom that no close has covered yet. */
-async function openPayments(tx: TenantDb, branchId: string) {
-  return tx.payment.findMany({
-    where: { branchId, closes: { none: {} } },
-    orderBy: [{ at: 'asc' }, { id: 'asc' }],
-    select: {
-      id: true,
-      at: true,
-      kind: true,
-      method: true,
-      amount: true,
-      correctsId: true,
-      note: true,
-      correctedBy: { select: { id: true } },
-      staff: { select: { nameAr: true, nameEn: true } },
-      order: { select: { number: true, customer: { select: { name: true } } } },
-    },
-  });
-}
-
-/** The drawers to count: the open showrooms', and any other branch's with payments nobody has counted yet, such as a showroom closed since. */
-async function drawers(tx: TenantDb): Promise<BranchOption[]> {
-  const open = await showrooms(tx);
-  const uncounted = await tx.payment.groupBy({ by: ['branchId'], where: { branchId: { notIn: open.map((b) => b.id) }, closes: { none: {} } } });
-  if (!uncounted.length) return open;
-  const others = await tx.branch.findMany({
-    where: { id: { in: uncounted.map((u) => u.branchId) } },
-    orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-    select: { id: true, nameAr: true, nameEn: true },
-  });
-  return [...open, ...others];
-}
-
-/**
- * A showroom's drawer (the prototype's cash close): the float left at the last close, the
- * payments taken since by method, the cash that should be there, and the closes before.
- */
-export async function cashDrawer(viewer: Viewer, branchId: string | null): Promise<CashDrawer> {
-  assertFinance(viewer);
-  const today = drawerDay(new Date());
-  return withTenant(viewer.tenantId, async (tx): Promise<CashDrawer> => {
-    const branches = await drawers(tx);
-    const branch = branches.find((b) => b.id === branchId) ?? branches[0] ?? null;
-    const empty = { cashIn: 0, cashOut: 0, mada: 0, bank: 0 };
-    if (!branch) return { today, branches, branch: null, last: null, closedToday: false, openingFloat: 0, totals: empty, cash: 0, expected: 0, payments: [], history: [] };
-    const closes = await tx.cashClose.findMany({ where: { branchId: branch.id }, orderBy: [{ at: 'desc' }, { id: 'desc' }], take: HISTORY, select: CLOSE_SELECT });
-    const history = closes.map(closeRow);
-    const last = history[0] ?? null;
-    const rows = await openPayments(tx, branch.id);
-    const totals = drawerTotals(rows);
-    const openingFloat = last?.kept ?? 0;
-    return {
-      today,
-      branches,
-      branch,
-      last,
-      closedToday: closedOn(last, today),
-      openingFloat,
-      totals,
-      cash: expectedCash(0, totals),
-      expected: expectedCash(openingFloat, totals),
-      payments: rows.map((p) => ({
-        id: p.id,
-        at: p.at,
-        orderNumber: p.order.number,
-        customerName: p.order.customer.name,
-        kind: p.kind,
-        method: p.method,
-        amount: p.amount,
-        corrected: p.correctedBy !== null,
-        note: p.note,
-        staffNameAr: p.staff.nameAr,
-        staffNameEn: p.staff.nameEn,
-      })),
-      history,
-    };
-  });
-}
-
-export interface CloseDayInput {
-  /** At a showroom's first close, the float its drawer started with; after that the last close says it */
-  opening: number | null;
-  counted: number | null;
-  kept: number | null;
-  reason: string | null;
-  /** The cash from payments the page showed: one taken or given back since changes it */
-  cash: number;
-}
-
-export type CloseDayResult =
-  | { ok: true; difference: number }
-  | { ok: false; reason: 'notFound' | 'closed' | 'changed' }
-  | { ok: false; reason: 'invalid'; problems: Extract<CloseCheck, { ok: false }>['problems'] }
-  | SavedBefore<{ ok: true; difference: number }>;
-
-/**
- * Counts the drawer and closes the day: covers every payment no close has, keeps the difference
- * with its reason and the name of whoever closed, and what stays in the drawer for tomorrow.
- * Once a day per showroom; what is paid afterwards goes into the next close.
- */
-export async function closeDay(viewer: Viewer, branchId: string, input: CloseDayInput, send: Send | null = null): Promise<CloseDayResult> {
-  assertFinance(viewer);
-  if (!isUuid(branchId)) return { ok: false, reason: 'notFound' };
-  const now = new Date();
-  const today = drawerDay(now);
-  return saveOnce(viewer.tenantId, send, `close:${branchId}`, async (tx): Promise<CloseDayResult> => {
-    // One close at a time per showroom.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`cash-close:${branchId}`}))`;
-    if (!(await drawers(tx)).some((b) => b.id === branchId)) return { ok: false, reason: 'notFound' };
-    const last = await tx.cashClose.findFirst({ where: { branchId }, orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { day: true, kept: true } });
-    if (closedOn(last ? { day: dayOf(last.day) } : null, today)) return { ok: false, reason: 'closed' };
-    const rows = await openPayments(tx, branchId);
-    const totals = drawerTotals(rows);
-    const cash = expectedCash(0, totals);
-    if (cash !== input.cash) return { ok: false, reason: 'changed' };
-    const check = checkClose({ opening: last ? last.kept : input.opening, cash, counted: input.counted, kept: input.kept, reason: input.reason });
-    if (!check.ok || input.counted === null) return { ok: false, reason: 'invalid', problems: check.ok ? { counted: 'amount' } : check.problems };
-    const { expected } = check;
-    const reason = check.difference === 0 ? null : (input.reason?.trim() ?? null);
-    const close = await tx.cashClose.create({
-      data: {
-        branchId,
-        day: dateOf(today),
-        at: now,
-        openingFloat: check.opening,
-        ...totals,
-        expected,
-        counted: input.counted,
-        difference: check.difference,
-        kept: check.kept,
-        reason,
-        staffId: viewer.staffId,
-      },
-      select: { id: true },
-    });
-    if (rows.length) await tx.cashClosePayment.createMany({ data: rows.map((p) => ({ closeId: close.id, paymentId: p.id })) });
-    await audit(tx, {
-      actorId: viewer.staffId,
-      action: 'cash.closed',
-      entity: 'branch',
-      entityId: branchId,
-      after: { day: today, payments: rows.length, opening: check.opening, expected, counted: input.counted, difference: check.difference, kept: check.kept, reason },
-    });
-    return { ok: true, difference: check.difference };
   });
 }

@@ -147,16 +147,31 @@ export async function createShop(label: string): Promise<TestShop> {
         openingFloat: 0,
         cashIn: 14_000,
         cashOut: 0,
+        paidOut: 1_000,
         mada: 0,
         bank: 0,
-        expected: 14_000,
-        counted: 14_000,
+        expected: 13_000,
+        counted: 13_000,
         difference: 0,
         kept: 0,
         staffId: staff.id,
       },
     });
     await tx.cashClosePayment.create({ data: { closeId: cashClose.id, paymentId: payment.id } });
+    // A supplier paid from the drawer, which that close counted: nothing of it is left for the tests of the next one.
+    const supplier = await tx.buySupplier.create({ data: { nameAr: `مورد ${label}`, active: false } });
+    const purchase = await tx.buyOrder.create({
+      data: { number: await nextNumber(tx, 'purchase'), supplierId: supplier.id, branchId: branch.id, vatPercent: 0, expectedOn: new Date(new Date().toISOString().slice(0, 10)), sentAt: new Date(), doneAt: new Date(), staffId: staff.id },
+    });
+    const line = await tx.buyLine.create({ data: { orderId: purchase.id, position: 0, kind: 'other', nameAr: 'إبر', unit: 'pack', count: 1, price: 1_000 } });
+    const bill = await tx.buyBill.create({
+      data: { supplierId: supplier.id, orderId: purchase.id, kind: 'invoice', number: 'T-1', day: new Date('2026-01-01'), dueOn: new Date('2026-01-01'), total: 1_000, vat: 0, staffId: staff.id },
+    });
+    const receipt = await tx.buyReceipt.create({ data: { orderId: purchase.id, staffId: staff.id, billId: bill.id } });
+    await tx.buyMove.create({ data: { lineId: line.id, receiptId: receipt.id, kind: 'in', count: 1, staffId: staff.id } });
+    const buyPayment = await tx.buyPayment.create({ data: { supplierId: supplier.id, billId: bill.id, amount: 1_000, method: 'cash', branchId: branch.id, paidOn: new Date('2026-01-01'), staffId: staff.id } });
+    const drawerMove = await tx.drawerMove.create({ data: { branchId: branch.id, kind: 'supplier', amount: -1_000, nameAr: supplier.nameAr, entityId: buyPayment.id, staffId: staff.id } });
+    await tx.cashCloseMove.create({ data: { closeId: cashClose.id, moveId: drawerMove.id } });
     const invoice = await tx.invoice.create({
       data: {
         type: 'invoice',

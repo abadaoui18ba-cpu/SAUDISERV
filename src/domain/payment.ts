@@ -152,11 +152,22 @@ export interface DrawerPayment {
   correctsId?: string | null;
 }
 
+/** Cash that left the drawer for something other than an order, such as a supplier paid from it (decision 441). */
+export interface DrawerMovement {
+  id: string;
+  /** Halalas; negative out of the drawer */
+  amount: number;
+  /** The movement it takes back */
+  correctsId: string | null;
+}
+
 export interface DrawerTotals {
   /** Cash taken */
   cashIn: number;
   /** Cash given back, as a positive amount */
   cashOut: number;
+  /** Cash paid out of the drawer for the shop's own purchases, as a positive amount */
+  paidOut: number;
   /** Paid by mada card, less refunds to a card */
   mada: number;
   /** Paid by bank transfer, less refunds by transfer */
@@ -164,12 +175,12 @@ export interface DrawerTotals {
 }
 
 /**
- * The payments since the drawer was last closed, by method (the prototype's "Today by method"). A
- * payment corrected before the drawer is closed was never cash in or out; one that an earlier close
- * counted comes off this one.
+ * The payments since the drawer was last closed, by method (the prototype's "Today by method"), and what
+ * else left it. A payment corrected before the drawer is closed was never cash in or out; one that an
+ * earlier close counted comes off this one, and so does cash paid out: put back, it is cash in.
  */
-export function drawerTotals(payments: readonly DrawerPayment[]): DrawerTotals {
-  const totals: DrawerTotals = { cashIn: 0, cashOut: 0, mada: 0, bank: 0 };
+export function drawerTotals(payments: readonly DrawerPayment[], moves: readonly DrawerMovement[] = []): DrawerTotals {
+  const totals: DrawerTotals = { cashIn: 0, cashOut: 0, paidOut: 0, mada: 0, bank: 0 };
   const here = new Set(payments.map((p) => p.id));
   for (const p of payments) {
     if (p.method === 'cash') {
@@ -178,12 +189,17 @@ export function drawerTotals(payments: readonly DrawerPayment[]): DrawerTotals {
     } else if (p.method === 'mada') totals.mada += p.amount;
     else totals.bank += p.amount;
   }
+  const moved = new Set(moves.map((m) => m.id));
+  for (const m of moves) {
+    if (m.amount < 0 || (m.correctsId && moved.has(m.correctsId))) totals.paidOut -= m.amount;
+    else totals.cashIn += m.amount;
+  }
   return totals;
 }
 
 /** The cash that should be in the drawer: what was left in it at the last close, plus cash in, less cash out. */
-export function expectedCash(openingFloat: number, totals: Pick<DrawerTotals, 'cashIn' | 'cashOut'>): number {
-  return openingFloat + totals.cashIn - totals.cashOut;
+export function expectedCash(openingFloat: number, totals: Pick<DrawerTotals, 'cashIn' | 'cashOut' | 'paidOut'>): number {
+  return openingFloat + totals.cashIn - totals.cashOut - totals.paidOut;
 }
 
 /** The hour (in Riyadh) a drawer's new day starts: a shop that works past midnight is still closing the evening before. */

@@ -106,6 +106,15 @@ model Tenant {
   stockNeeds        StockNeed[]
   stockSupplies     StockSupply[]
   stockSupplyMoves  StockSupplyMove[]
+  drawerMoves       DrawerMove[]
+  cashCloseMoves    CashCloseMove[]
+  buySuppliers      BuySupplier[]
+  buyOrders         BuyOrder[]
+  buyLines          BuyLine[]
+  buyReceipts       BuyReceipt[]
+  buyMoves          BuyMove[]
+  buyBills          BuyBill[]
+  buyPayments       BuyPayment[]
   pageViews         PageView[]
   adminNotes        AdminNote[]
   adminEvents       AdminEvent[]
@@ -134,14 +143,17 @@ model Branch {
   createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime   @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  staff      Staff[]
-  customers  Customer[]
-  orders     Order[]
-  payments   Payment[]
-  cashCloses CashClose[]
-  invoices   Invoice[]
-  einvUnits  EinvUnit[]
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  staff       Staff[]
+  customers   Customer[]
+  orders      Order[]
+  payments    Payment[]
+  cashCloses  CashClose[]
+  invoices    Invoice[]
+  einvUnits   EinvUnit[]
+  drawerMoves DrawerMove[]
+  buyOrders   BuyOrder[]
+  buyPayments BuyPayment[]
 
   @@unique([tenantId, id])
   @@index([tenantId, sortOrder])
@@ -215,6 +227,12 @@ model Staff {
   messages        OutboundMessage[]
   stockMoves      StockMove[]
   supplyMoves     StockSupplyMove[]
+  drawerMoves     DrawerMove[]
+  buyOrders       BuyOrder[]
+  buyReceipts     BuyReceipt[]
+  buyMoves        BuyMove[]
+  buyBills        BuyBill[]
+  buyPayments     BuyPayment[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, mobile])
@@ -949,10 +967,12 @@ model CashClose {
   /// Cash taken, and cash given back (positive)
   cashIn       Int      @map("cash_in")
   cashOut      Int      @map("cash_out")
+  /// Cash taken out for something other than an order, such as a supplier paid from it (positive)
+  paidOut      Int      @default(0) @map("paid_out")
   /// Paid by mada card and by bank transfer, refunds taken off: not in the drawer
   mada         Int
   bank         Int
-  /// openingFloat + cashIn − cashOut
+  /// openingFloat + cashIn − cashOut − paidOut
   expected     Int
   counted      Int
   /// counted − expected
@@ -967,6 +987,7 @@ model CashClose {
   branch   Branch             @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
   staff    Staff              @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
   payments CashClosePayment[]
+  moves    CashCloseMove[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, branchId, day])
@@ -987,6 +1008,55 @@ model CashClosePayment {
   @@id([tenantId, paymentId])
   @@index([tenantId, closeId])
   @@map("cash_close_payments")
+}
+
+/// Cash that left a showroom's drawer for something other than an order, or came back into it (decision
+/// 441): its close counts it as it counts the payments. Append-only: one put right is an opposite row.
+model DrawerMove {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  branchId   String   @map("branch_id") @db.Uuid
+  at         DateTime @default(now()) @db.Timestamptz(3)
+  /// What for: "supplier"
+  kind       String
+  /// Halalas: less than nothing out of the drawer, more than nothing back in it
+  amount     Int
+  /// Who was paid, as they were called then
+  nameAr     String   @map("name_ar")
+  nameEn     String?  @map("name_en")
+  /// The row it goes with, in the section that recorded it: a supplier's payment
+  entityId   String   @map("entity_id") @db.Uuid
+  /// The movement it takes back
+  correctsId String?  @map("corrects_id") @db.Uuid
+  staffId    String   @map("staff_id") @db.Uuid
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch      Branch          @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff       Staff           @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  corrects    DrawerMove?     @relation("DrawerCorrection", fields: [tenantId, correctsId], references: [tenantId, id], onDelete: NoAction)
+  correctedBy DrawerMove?     @relation("DrawerCorrection")
+  closes      CashCloseMove[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, correctsId])
+  @@index([tenantId, branchId, at])
+  @@index([tenantId, entityId])
+  @@map("drawer_moves")
+}
+
+/// Which of those a close covered, once each, as cash_close_payments says it of the payments.
+model CashCloseMove {
+  tenantId String @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  closeId  String @map("close_id") @db.Uuid
+  moveId   String @map("move_id") @db.Uuid
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  close  CashClose  @relation(fields: [tenantId, closeId], references: [tenantId, id], onDelete: NoAction)
+  move   DrawerMove @relation(fields: [tenantId, moveId], references: [tenantId, id], onDelete: NoAction)
+
+  @@id([tenantId, moveId])
+  @@index([tenantId, closeId])
+  @@map("cash_close_moves")
 }
 
 enum InvoiceType {
@@ -2038,7 +2108,8 @@ model StockSupply {
   @@map("stock_supplies")
 }
 
-/// A supply in or out: "in", "cut", "back", "count". Append-only.
+/// A supply in or out: "in", "cut", "back", "count", "off" (given back to who sold it, or typed by
+/// mistake: `reason`). Append-only.
 model StockSupplyMove {
   id       String   @id @default(uuid(7)) @db.Uuid
   tenantId String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
@@ -2046,6 +2117,8 @@ model StockSupplyMove {
   kind     String
   quantity Int
   itemId   String?  @map("item_id") @db.Uuid
+  /// Why it was written off: "returned", "mistake"
+  reason   String?
   staffId  String?  @map("staff_id") @db.Uuid
   at       DateTime @default(now()) @db.Timestamptz(3)
 
@@ -2058,4 +2131,249 @@ model StockSupplyMove {
   @@index([tenantId, supplyId, at])
   @@index([tenantId, itemId])
   @@map("stock_supply_moves")
+}
+
+// ---------------------------------------------------------------------------
+// The module "buy" (docs/modules-architecture.md, decisions 431 to 446): suppliers, purchase orders, the
+// goods that arrive, the suppliers' invoices and what they are paid. Amounts are halalas.
+
+/// A supplier. Never deleted: one the shop no longer buys from is put away.
+model BuySupplier {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  tenantId   String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  nameAr     String   @map("name_ar")
+  nameEn     String?  @map("name_en")
+  /// Who the shop deals with there, and their number, E.164, for WhatsApp
+  person     String?
+  mobile     String?
+  /// Where they are, and what they sell, as the shop says it
+  place      String?
+  sells      String?
+  /// Fifteen digits: they add VAT to their prices. Without one they add none
+  vatNumber  String?  @map("vat_number")
+  /// The account they are paid into by transfer
+  iban       String?
+  /// Days between their invoice and its payment; 0: paid as the goods come
+  creditDays Int      @default(0) @map("credit_days")
+  /// The language the shop writes to them in
+  language   Language @default(ar)
+  notes      String?
+  active     Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  orders   BuyOrder[]
+  bills    BuyBill[]
+  payments BuyPayment[]
+
+  @@unique([tenantId, id])
+  @@map("buy_suppliers")
+}
+
+/// A purchase order, PO-12 (decision 432). Where it stands follows from its dates and from what came.
+model BuyOrder {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  tenantId    String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  number      Int
+  supplierId  String    @map("supplier_id") @db.Uuid
+  /// Where the goods go
+  branchId    String    @map("branch_id") @db.Uuid
+  /// The VAT the supplier adds to these prices, percent: 0 for one that isn't registered
+  vatPercent  Int       @map("vat_percent")
+  /// When it should arrive; and the day that was asked for when it was sent, by which "on time" is judged
+  expectedOn  DateTime  @map("expected_on") @db.Date
+  askedOn     DateTime? @map("asked_on") @db.Date
+  /// Goes to the supplier with the message
+  note        String?
+  sentAt      DateTime? @map("sent_at") @db.Timestamptz(3)
+  /// Everything came, or the rest won't (`cutShort`)
+  doneAt      DateTime? @map("done_at") @db.Timestamptz(3)
+  cutShort    Boolean   @default(false) @map("cut_short")
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  staffId     String?   @map("staff_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplier BuySupplier  @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: NoAction)
+  branch   Branch       @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff    Staff?       @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  lines    BuyLine[]
+  receipts BuyReceipt[]
+  bills    BuyBill[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, supplierId])
+  @@map("buy_orders")
+}
+
+/// One thing of a purchase order.
+model BuyLine {
+  id       String  @id @default(uuid(7)) @db.Uuid
+  tenantId String  @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  orderId  String  @map("order_id") @db.Uuid
+  position Int
+  /// "cloth" or "supply" of the stock's lists, which `stockId` names; "other": anything else a shop buys
+  kind     String
+  stockId  String? @map("stock_id") @db.Uuid
+  /// As it was called then
+  nameAr   String  @map("name_ar")
+  nameEn   String? @map("name_en")
+  /// What it is bought by: "roll", "pack", "piece", "metre", "spool"; and how many
+  unit     String
+  count    Int
+  /// What one of them holds: a roll's centimetres, a pack's thousandths of the supply's unit
+  content  Int?
+  /// For one of them, before VAT; null while nobody knows it
+  price    Int?
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  BuyOrder  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  moves  BuyMove[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, orderId])
+  @@index([tenantId, stockId])
+  @@map("buy_lines")
+}
+
+/// Goods of an order that arrived together (decision 434).
+model BuyReceipt {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  tenantId    String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  orderId     String   @map("order_id") @db.Uuid
+  at          DateTime @default(now()) @db.Timestamptz(3)
+  staffId     String?  @map("staff_id") @db.Uuid
+  /// The number of the invoice that came with it, as whoever received it typed it
+  theirNumber String?  @map("their_number")
+  /// The invoice recorded for it; or none is to come (`noBill`)
+  billId      String?  @map("bill_id") @db.Uuid
+  noBill      Boolean  @default(false) @map("no_bill")
+
+  tenant Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  order  BuyOrder  @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  staff  Staff?    @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  bill   BuyBill?  @relation(fields: [tenantId, billId], references: [tenantId, id], onDelete: NoAction)
+  moves  BuyMove[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, orderId])
+  @@index([tenantId, billId])
+  @@map("buy_receipts")
+}
+
+/// What came of a line, a row for each roll, and what went back of what a delivery brought (decision
+/// 434): "in"; "back" for its value; "swap" for another one, which is then on its way; "less", kept at
+/// a lower price; "mistake", typed by mistake. Append-only.
+model BuyMove {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  tenantId  String   @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  lineId    String   @map("line_id") @db.Uuid
+  receiptId String   @map("receipt_id") @db.Uuid
+  kind      String
+  /// Of the line's unit: more than nothing in, less than nothing when it went
+  count     Int
+  /// What each of them held, or what was left of the roll that went back: as `buy_lines.content`
+  content   Int?
+  /// The number the stock gave the roll, and its dye lot
+  roll      Int?
+  lot       String?
+  /// Why it went back, or is kept for less: "colour", "flaw", "short", "other"
+  reason    String?
+  /// For "less": the reduction agreed, with VAT
+  amount    Int?
+  staffId   String?  @map("staff_id") @db.Uuid
+  at        DateTime @default(now()) @db.Timestamptz(3)
+
+  tenant  Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  line    BuyLine    @relation(fields: [tenantId, lineId], references: [tenantId, id], onDelete: NoAction)
+  receipt BuyReceipt @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: NoAction)
+  staff   Staff?     @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, lineId])
+  @@index([tenantId, receiptId])
+  @@index([tenantId, roll])
+  @@map("buy_moves")
+}
+
+/// A supplier's invoice, its credit note, or what the shop owed it before Khayt (decision 436).
+model BuyBill {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  tenantId   String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  supplierId String    @map("supplier_id") @db.Uuid
+  /// The order it is for, when it is for one; the deliveries it covers name it (`buy_receipts.bill_id`)
+  orderId    String?   @map("order_id") @db.Uuid
+  /// "invoice", "credit", "opening"
+  kind       String
+  /// The invoice a credit note lowers, when it names one
+  creditsId  String?   @map("credits_id") @db.Uuid
+  /// Their own number, in capitals; the same one twice from a supplier is refused
+  number     String?
+  day        DateTime  @db.Date
+  /// When it is to be paid; a credit note's own day
+  dueOn      DateTime  @map("due_on") @db.Date
+  /// With VAT, and the VAT in it
+  total      Int
+  vat        Int
+  note       String?
+  /// Recorded by mistake: in no figure any more
+  removedAt  DateTime? @map("removed_at") @db.Timestamptz(3)
+  staffId    String?   @map("staff_id") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplier BuySupplier  @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: NoAction)
+  order    BuyOrder?    @relation(fields: [tenantId, orderId], references: [tenantId, id], onDelete: NoAction)
+  credits  BuyBill?     @relation("BillCredit", fields: [tenantId, creditsId], references: [tenantId, id], onDelete: NoAction)
+  staff    Staff?       @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  lowered  BuyBill[]    @relation("BillCredit")
+  receipts BuyReceipt[]
+  payments BuyPayment[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, supplierId])
+  @@index([tenantId, orderId])
+  @@index([tenantId, creditsId])
+  @@index([tenantId, day])
+  @@map("buy_bills")
+}
+
+/// Money paid to a supplier, or given back by it (decision 437). Append-only: one recorded by mistake is
+/// taken back by an opposite row.
+model BuyPayment {
+  id         String        @id @default(uuid(7)) @db.Uuid
+  tenantId   String        @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
+  supplierId String        @map("supplier_id") @db.Uuid
+  /// The invoice it is for, when it is for one
+  billId     String?       @map("bill_id") @db.Uuid
+  /// More than nothing paid; less than nothing given back, or a payment taken back
+  amount     Int
+  method     PaymentMethod
+  /// The showroom whose drawer the cash came from
+  branchId   String?       @map("branch_id") @db.Uuid
+  paidOn     DateTime      @map("paid_on") @db.Date
+  /// The transfer's number, say
+  note       String?
+  /// The payment it takes back
+  correctsId String?       @map("corrects_id") @db.Uuid
+  staffId    String        @map("staff_id") @db.Uuid
+  at         DateTime      @default(now()) @db.Timestamptz(3)
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  supplier    BuySupplier @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: NoAction)
+  bill        BuyBill?    @relation(fields: [tenantId, billId], references: [tenantId, id], onDelete: NoAction)
+  branch      Branch?     @relation(fields: [tenantId, branchId], references: [tenantId, id], onDelete: NoAction)
+  staff       Staff       @relation(fields: [tenantId, staffId], references: [tenantId, id], onDelete: NoAction)
+  corrects    BuyPayment? @relation("BuyCorrection", fields: [tenantId, correctsId], references: [tenantId, id], onDelete: NoAction)
+  correctedBy BuyPayment? @relation("BuyCorrection")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, correctsId])
+  @@index([tenantId, supplierId])
+  @@index([tenantId, billId])
+  @@map("buy_payments")
 }

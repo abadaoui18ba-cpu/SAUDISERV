@@ -2137,9 +2137,10 @@
       "opening": "Opening float",
       "openingFirst": "In the drawer at the start",
       "openingFirstHint": "This showroom’s first close: the change its drawer held before the first payment.",
-      "cashNet": "Cash from payments",
+      "cashNet": "Cash since the start",
       "cashIn": "Cash",
       "cashOut": "Cash given back",
+      "paidOut": "Paid from the drawer",
       "mada": "Card (mada)",
       "bank": "Bank transfer",
       "expected": "Cash expected in drawer",
@@ -2156,6 +2157,13 @@
       "doneDifference": "Day closed with a difference of {amount}, logged with your name and the reason.",
       "payments": "Payments since the last close",
       "paymentsNone": "No payment since the last close.",
+      "moves": {
+        "title": "Taken from the drawer since the last close",
+        "supplier": "Paid to the supplier {name}",
+        "back": {
+          "supplier": "Put back: paid to the supplier {name}"
+        }
+      },
       "history": "Earlier closes",
       "historyNone": "The drawer hasn’t been closed yet.",
       "columns": {
@@ -2180,7 +2188,7 @@
         "kept": "Enter an amount, or leave it empty.",
         "keptTooMuch": "That is more than the cash counted.",
         "reason": "The count differs from what was expected: say why.",
-        "changed": "A payment was recorded since this page opened. Check the figures and count again.",
+        "changed": "The drawer’s cash changed since this page opened. Check the figures and count again.",
         "closed": "Today’s drawer is already closed.",
         "notFound": "This showroom is no longer here."
       }

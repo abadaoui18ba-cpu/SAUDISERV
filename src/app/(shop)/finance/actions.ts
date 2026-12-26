@@ -7,9 +7,9 @@ import type { FormState } from '@/components/forms/state';
 import { parsePrice } from '@/domain/catalog';
 import { CLOSE_REASON_MAX, type CloseField } from '@/domain/payment';
 import { canOpen } from '@/domain/roles';
+import { closeDay } from '@/server/drawer';
 import { FormReader } from '@/server/form';
 import { issueOwedInvoices, leaveWithoutInvoices } from '@/server/invoices';
-import { closeDay } from '@/server/payments';
 import { requireViewer } from '@/server/viewer';
 
 /** A typed amount: null when empty, NaN when it isn't one. */

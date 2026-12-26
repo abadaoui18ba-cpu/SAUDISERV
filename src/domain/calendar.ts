@@ -56,6 +56,25 @@ export function addDays(day: Day, n: number): Day {
   return fromUtc(utcDay(day) + n * DAY_MS);
 }
 
+export interface Quarter {
+  year: number;
+  /** 1 to 4 */
+  n: number;
+  /** Its first day, and its last */
+  from: Day;
+  to: Day;
+}
+
+/** The quarter of the year a day is in, as most shops file their VAT; `back`: that many quarters before it. */
+export function quarterOf(day: Day, back = 0): Quarter {
+  const [y, m] = day.split('-').map(Number) as [number, number];
+  const index = y * 4 + Math.floor((m - 1) / 3) - back;
+  const year = Math.floor(index / 4);
+  const n = (index % 4) + 1;
+  const first = (q: number) => fromUtc(Date.UTC(year, (q - 1) * 3, 1));
+  return { year, n, from: first(n), to: addDays(first(n + 1), -1) };
+}
+
 /** How many days from one day to another: 1 from today to tomorrow, −1 to yesterday. */
 export function daysBetween(from: Day, to: Day): number {
   return Math.round((utcDay(to) - utcDay(from)) / DAY_MS);

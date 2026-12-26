@@ -56,6 +56,15 @@ export const TENANT_MODELS = [
   'StockNeed',
   'StockSupply',
   'StockSupplyMove',
+  'DrawerMove',
+  'CashCloseMove',
+  'BuySupplier',
+  'BuyOrder',
+  'BuyLine',
+  'BuyReceipt',
+  'BuyMove',
+  'BuyBill',
+  'BuyPayment',
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**

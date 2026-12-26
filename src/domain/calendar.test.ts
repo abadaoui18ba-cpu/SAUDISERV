@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, addWorkDays, daysBetween, isDay, parseTime, riyadhDay, riyadhMoment, riyadhTime, weekdayOf, type Weekday } from './calendar';
+import { addDays, addWorkDays, daysBetween, isDay, parseTime, quarterOf, riyadhDay, riyadhMoment, riyadhTime, weekdayOf, type Weekday } from './calendar';
 
 const SAT_TO_THU: Weekday[] = [6, 0, 1, 2, 3, 4];
 
@@ -33,6 +33,16 @@ describe('days in Riyadh', () => {
     expect(isDay('2026-02-30')).toBe(false);
     expect(isDay('2026-1-1')).toBe(false);
     expect(isDay('19/12/2026')).toBe(false);
+  });
+});
+
+describe('the quarter of a VAT return', () => {
+  it('has its first and its last day', () => {
+    expect(quarterOf('2026-12-26')).toEqual({ year: 2026, n: 4, from: '2026-10-01', to: '2026-12-31' });
+    expect(quarterOf('2026-01-01')).toEqual({ year: 2026, n: 1, from: '2026-01-01', to: '2026-03-31' });
+    expect(quarterOf('2027-02-10', 1)).toEqual({ year: 2026, n: 4, from: '2026-10-01', to: '2026-12-31' });
+    expect(quarterOf('2027-02-10', 5)).toMatchObject({ year: 2025, n: 4 });
+    expect(quarterOf('2028-05-01', 1).to).toBe('2028-03-31');
   });
 });
 
