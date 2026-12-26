@@ -57,6 +57,13 @@ The owner's request (26 December 2026): everything shops like these sell beside 
 
 **Left out on purpose**: see the end of decisions 487 to 508.
 
+**Checked** (26 December 2026)
+- Lint and typecheck clean; 1,161 unit and static tests; 680 database tests in 38 files, 49 of them this section's; 194 browser tests (6 skipped), 8 of them new, on a computer and a phone, against a production build. The four new ones go through a new shop: the ready list and an item of its own, a sale and an exchange at the front desk, a scanner and a supplier's delivery, and two showrooms.
+- The screens by eye, in Arabic and English, on a computer and a phone, light and dark; the receipt and the tax invoice of a sale.
+- **A made-up shop of 40,000 sales in two years**: the page to sell opens in about a second and a sale is saved in under one; the accounts went from 3 seconds to 0.6 (decision 503).
+- **A second reading by somebody who hadn't written it**, for what would go wrong in a real shop: eighteen findings. Sixteen are put right, each with a test where one could be written, and two are as they should be and are now written down (497 and 498). The ones that mattered: today's cost, once typed, changed what was earned on last month's sales; a scanner's Enter could record a sale before the item it had just read; a supplier's invoice for shemaghs counted as cloth, and again when they were sold; choosing another showroom emptied the basket; and goods sent back to a supplier left part of their price in what stayed.
+- **It found one mistake that was live**, and it is put right here: in the accounts, a payment of VAT listed its quarters by the name they have in the code. A test now checks every section for words that don't reach the browser.
+
 **Not checked yet**
 - With a real barcode scanner and a receipt printer. The tests play the scanner, as something that types and presses Enter.
 - By a real shop: whether the list and its sizes are what they sell, and whether one price for all sizes is enough.
