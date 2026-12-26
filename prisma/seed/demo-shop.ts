@@ -42,6 +42,7 @@ import type {
 } from '../../src/generated/prisma/client';
 import { seedBooks } from './demo-books';
 import { seedBuy } from './demo-buy';
+import { daysSinceEid, demoSeason, demoSeasonCustomers, seedReach } from './demo-reach';
 import { seedStock } from './demo-stock';
 import { seedTeam } from './demo-team';
 
@@ -207,7 +208,7 @@ interface DemoSet {
  * The prototype's e-mail channel for the school becomes WhatsApp: release 1 has WhatsApp, SMS
  * and the printed receipt.
  */
-export const demoCustomers: {
+export interface DemoCustomer {
   name: string;
   tail: string | null;
   branch: string;
@@ -220,7 +221,8 @@ export const demoCustomers: {
   /** A company's address, which its tax invoices carry */
   address?: string;
   profiles: { name: string; relation: ProfileRelation; age?: number; sets: DemoSet[] }[];
-}[] = [
+}
+export const demoCustomers: DemoCustomer[] = [
   {
     name: 'خالد الحربي',
     tail: '4821',
@@ -798,7 +800,9 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       }
       const now = Date.now();
       const thisYear = new Date(now).getFullYear();
-      for (const c of demoCustomers) {
+      // Those of last Eid too, and what they ordered then.
+      const season = demoSeason(await daysSinceEid(tx, riyadhDay(new Date(now))), thobe);
+      for (const c of [...demoCustomers, ...demoSeasonCustomers]) {
         const days = c.profiles.flatMap((p) => p.sets.map((s) => s.daysAgo));
         // A customer is one from at least their first measurement.
         const since = new Date(now - Math.max(c.sinceDays, ...days) * DAY_MS);
@@ -846,12 +850,13 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
         }
       }
 
-      await seedDesigns(tx, staffIds, now);
-      await seedOrders(tx, staffIds, branchIds, now);
+      await seedDesigns(tx, [...season.designs, ...demoDesigns], staffIds, now);
+      await seedOrders(tx, season.orders, staffIds, branchIds, now);
       await seedStock(tx, DEMO_TENANT_ID, staffIds.get('imr') ?? '', demoCompanyOrders(riyadhDay(new Date(now))).map((o) => o.number), now);
       await seedBuy(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', keeper: staffIds.get('imr') ?? '', branchId: branchIds.get('workshop') ?? '' }, now);
       await seedTeam(tx, DEMO_TENANT_ID, { staff: staffIds, branches: branchIds, rates: new Map(demoStaff.map((p) => [p.key, p.pieceRate ?? 0])), branchOf: new Map(demoStaff.map((p) => [p.key, p.branch])) }, now);
       await seedBooks(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', branches: branchIds, since: demoSince(riyadhDay(new Date(now))) }, now);
+      await seedReach(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', desk: staffIds.get('lay') ?? '', perDay: demoStaff.reduce((sum, p) => sum + (p.role === 'tailor' ? (p.dailyCapacity ?? 0) : 0), 0) }, now);
     },
     { timeout: 60_000 },
   );
@@ -862,7 +867,7 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
 type SeedTx = Prisma.TransactionClient;
 
 /** The designs, their links, timelines and approvals, as the studio would have made them. */
-async function seedDesigns(tx: SeedTx, staffIds: Map<string | undefined, string>, now: number): Promise<void> {
+async function seedDesigns(tx: SeedTx, designs: typeof demoDesigns, staffIds: Map<string | undefined, string>, now: number): Promise<void> {
   const garments = await tx.garmentType.findMany({ where: { tenantId: DEMO_TENANT_ID, code: { in: ['thobe', 'kid_thobe'] } } });
   const catalog: ShopCatalog = {
     vat: true,
@@ -873,7 +878,7 @@ async function seedDesigns(tx: SeedTx, staffIds: Map<string | undefined, string>
   };
   const at = (daysAgo: number, minutes: number) => new Date(now - daysAgo * DAY_MS + minutes * 60_000);
 
-  for (const d of demoDesigns) {
+  for (const d of designs) {
     const customer = await tx.customer.findFirstOrThrow({
       where: { tenantId: DEMO_TENANT_ID, mobile: demoCustomerMobile(d.customer) },
       select: { id: true, profiles: { orderBy: { sortOrder: 'asc' }, select: { id: true, name: true, relation: true, birthYear: true } } },
@@ -983,7 +988,7 @@ async function seedDesigns(tx: SeedTx, staffIds: Map<string | undefined, string>
 export const demoPickupCode = (n: number) => String(1000 + ((n * 7919) % 9000));
 
 /** The orders, their pieces, deposits, fittings and first timeline entries, as the counter would have taken them. */
-async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>, branchIds: Map<string, string>, now: number): Promise<void> {
+async function seedOrders(tx: SeedTx, past: DemoOrder[], staffIds: Map<string | undefined, string>, branchIds: Map<string, string>, now: number): Promise<void> {
   const today = riyadhDay(new Date(now));
   const garments = await tx.garmentType.findMany({ where: { tenantId: DEMO_TENANT_ID } });
   const addOns = await tx.addOn.findMany({ where: { tenantId: DEMO_TENANT_ID } });
@@ -995,7 +1000,7 @@ async function seedOrders(tx: SeedTx, staffIds: Map<string | undefined, string>,
   // Orders taken today were taken half an hour ago; earlier ones twenty minutes after their design was approved.
   const takenAt = (daysAgo: number) => new Date(now - daysAgo * DAY_MS + (daysAgo > 0 ? 20 : -30) * 60_000);
 
-  for (const o of [...demoOrders, ...demoCompanyOrders(today)].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
+  for (const o of [...past, ...demoOrders, ...demoCompanyOrders(today)].sort((a, b) => b.createdDaysAgo - a.createdDaysAgo || a.number - b.number)) {
     const customer = await tx.customer.findFirstOrThrow({
       where: { tenantId: DEMO_TENANT_ID, mobile: o.customer ? demoCustomerMobile(o.customer) : null },
       select: {
@@ -1353,10 +1358,10 @@ async function seedMessage(
   });
 }
 
-/** The Eid offer went once, twelve days ago in the morning, to the customers who agreed to offers (rule 12). */
+/** The Eid offer went once, forty days ago in the morning, to the customers who agreed to offers (rule 12). */
 async function seedOffer(tx: SeedTx, ownerId: string, now: number): Promise<void> {
   const template = await tx.messageTemplate.findFirstOrThrow({ where: { tenantId: DEMO_TENANT_ID, purpose: 'marketing' }, select: { id: true } });
-  const at = riyadhMoment(addDays(riyadhDay(new Date(now)), -12), '10:15');
+  const at = riyadhMoment(addDays(riyadhDay(new Date(now)), -40), '10:15');
   const batchId = randomUUID();
   const customers = await tx.customer.findMany({
     where: { tenantId: DEMO_TENANT_ID, marketingConsent: true, marketingConsentAt: { lte: at }, deletedAt: null, mobile: { not: null }, channel: { not: 'receipt' } },

@@ -78,6 +78,8 @@ export default async function globalSetup(): Promise<void> {
       );
       await c.query(`DELETE FROM ${table} WHERE tenant_id = $1 AND item_id IN (${pieces})`, [DEMO_TENANT_ID, prefix]);
     }
+    // The offers they took.
+    await c.query(`DELETE FROM reach_uses WHERE tenant_id = $1 AND order_id IN (${orders})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`UPDATE orders SET rework_of_id = NULL WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM orders WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM access_logs WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);

@@ -5061,7 +5061,7 @@
       "buy": "Purchase orders and suppliers: from ordering cloth to receiving it, then the supplier’s invoice and what you owe.",
       "books": "Profit month by month from the shop’s own figures: expenses, what customers owe you, the VAT return’s figures, cash and bank, and the entries for your accountant.",
       "team": "Attendance from the worker’s phone inside the shop’s zone, pay from the pieces the workshop screen counts, advances, leave and papers.",
-      "reach": "Customers and marketing."
+      "reach": "Who to write to and when, from the shop’s own orders and measurements: the plan for Eid, WhatsApp campaigns to those who agreed, offers and a loyalty card, and family occasions."
     },
     "errors": {
       "notBuilt": "This section isn’t available.",
@@ -7196,6 +7196,356 @@
       "gone": "This changed a moment ago. See how it stands now.",
       "notOver": "That month isn’t over yet.",
       "closed": "That month is closed already."
+    }
+  },
+  "reach": {
+    "title": "Customers and marketing",
+    "lead": "The shop knows who had thobes made, when, and whose size has changed. Here that becomes a message at the right time, to those who agreed to it.",
+    "leadDesk": "The campaign messages waiting to be sent, and the customers’ occasions.",
+    "newCampaign": "New campaign",
+    "more": "and {count, plural, one {# more} other {# more}}",
+    "percent": "{n}% of them",
+    "about": "about {count}",
+    "inDays": "{count, plural, =0 {today} one {tomorrow} other {in # days}}",
+    "pieces": "{count, plural, one {# thobe} other {# thobes}}",
+    "tabs": {
+      "label": "Marketing pages",
+      "season": "Seasons",
+      "groups": "Customers",
+      "campaigns": "Campaigns",
+      "offers": "Offers and loyalty",
+      "family": "Families and occasions"
+    },
+    "done": {
+      "season": "Saved. The front desk sees the last day on the new order screen.",
+      "offerAdded": "The offer is added, and runs from now.",
+      "offerSaved": "The offer is saved.",
+      "offerOn": "The offer runs from now.",
+      "offerOff": "The offer has stopped. Orders that took it stay as they are.",
+      "occasion": "The occasion is saved.",
+      "reminded": "Written down: the customer was reminded.",
+      "aside": "The occasion is off the list.",
+      "written": "The campaign is written, and its messages go during the day’s hours.",
+      "madeByHand": "The messages are written. Send them from the shop’s own WhatsApp, one by one.",
+      "stopped": "The campaign has stopped. What wasn’t sent won’t be."
+    },
+    "season": {
+      "eids": {
+        "fitr": "Eid al-Fitr",
+        "adha": "Eid al-Adha"
+      },
+      "question": "Can the workshop cover {eid}?",
+      "when": "{eid} is on {day}, {count, plural, one {tomorrow} other {in # days}}. It may move by a day with the moon.",
+      "far": {
+        "title": "No Eid nearby",
+        "body": "What the workshop can sew, and what is promised of it, shows here from four months before Eid."
+      },
+      "capacity": "The workshop can sew",
+      "capacitySub": "{perDay} a day, {days, plural, one {# working day} other {# working days}}",
+      "noCapacity": "The tailors’ pieces a day aren’t set yet",
+      "booked": "Still to sew",
+      "bookedSub": "in orders due before Eid",
+      "toCome": "Expected to come",
+      "fromOwner": "you said {count} on {day}, less what came since",
+      "fromLastYear": "from last season’s orders, and 10% more",
+      "fromNobody": "no earlier season in Khayt yet",
+      "bar": "{asked} promised and expected, of {capacity}",
+      "setCapacity": "Say how many thobes each tailor sews a day, and Khayt works out what the workshop has room for.",
+      "openTeam": "Open the team",
+      "sayIt": "The workshop has room for {count, plural, one {# more thobe} other {# more thobes}} before Eid. Say how many you expect, and Khayt will tell you whether it is enough.",
+      "over": "That is {count, plural, one {# thobe} other {# thobes}} more than the workshop can sew.",
+      "fullOn": "At this pace it is full on {day}.",
+      "ways": "What you can do: extra hours in Ramadan, a tailor paid by the piece for the season, or an earlier last day.",
+      "enough": "{count, plural, =0 {The workshop has just enough room.} one {The workshop has enough room, and # thobe to spare.} other {The workshop has enough room, and # thobes to spare.}}",
+      "form": {
+        "lastDay": "The last day you take Eid orders",
+        "lastDayHint": "The front desk sees it on a new order. After it, only the owner can promise a day before Eid. Every shop has its own: there is no one date for all.",
+        "none": "Not set",
+        "before": "{day}, {days, plural, one {# day} other {# days}} before Eid",
+        "expected": "How many more thobes do you expect before Eid?",
+        "expectedHint": "Leave it empty and Khayt works it out from last season.",
+        "save": "Save"
+      },
+      "write": "Write to Eid customers",
+      "dates": {
+        "title": "The season calendar",
+        "moon": "Hijri days come from the Umm al-Qura calendar; the announcement may move them by a day with the moon.",
+        "founding": {
+          "name": "Founding Day",
+          "what": "White thobes and heritage embroidery, for men and boys."
+        },
+        "ramadan": {
+          "name": "Ramadan begins",
+          "what": "The rush starts in Sha’ban, the month before."
+        },
+        "lastDay": {
+          "name": "Last day for Eid orders",
+          "what": "as you set it here."
+        },
+        "fitr": {
+          "name": "Eid al-Fitr",
+          "what": "Every thobe is ready two days before it, at least."
+        },
+        "adha": {
+          "name": "Eid al-Adha",
+          "what": "A second, smaller season, then the summer weddings."
+        },
+        "national": {
+          "name": "National Day",
+          "what": "Orders for boys and for official events."
+        }
+      }
+    },
+    "groups": {
+      "customers": "The shop’s customers",
+      "agreed": "Agreed to offers",
+      "reachable": "Can be written to today",
+      "reachableSub": "without those who had an offer within two weeks",
+      "consent": "Consent first: an offer goes only to those who agreed, with the date they did, and every offer ends with a link that stops them. The others get only the messages about their orders. This is what the Personal Data Protection Law asks.",
+      "list": "Ready groups, from the shop’s own orders and measurements",
+      "group": "Group",
+      "people": "Customers",
+      "can": "Can get a message",
+      "resting": "{count, plural, one {# had an offer lately} other {# had an offer lately}}",
+      "write": "Message them",
+      "writeTo": "Message: {group}",
+      "nobody": "nobody to write to now",
+      "names": {
+        "eid": "Eid customers who haven’t ordered yet",
+        "kids": "Boys whose size has changed",
+        "away": "Away for over half a year",
+        "winter": "Had winter thobes made",
+        "best": "The most loyal",
+        "all": "All customers"
+      },
+      "why": {
+        "eid": "They ordered before the last Eid al-Fitr, and nothing in the past two months.",
+        "kids": "They have a boy under 18 whose measurements are more than 6 months old.",
+        "away": "Their last order was more than 6 months ago, and none is open.",
+        "winter": "They chose a winter cloth in an earlier winter, and none this winter.",
+        "best": "More than 8 thobes in the past year.",
+        "all": "Every customer of the shop. Only those who agreed get the message."
+      },
+      "sub": "{people, plural, one {# customer} other {# customers}}, {can, plural, =0 {none of whom can be written to now} other {# can get a message}}",
+      "customer": "Customer",
+      "lastOrder": "Last order",
+      "year": "Thobes this year",
+      "measured": "Boy measured",
+      "offers": "Offers",
+      "states": {
+        "can": "Can get them",
+        "resting": "Had one lately",
+        "unasked": "Hasn’t agreed",
+        "unreachable": "Can’t be written to"
+      },
+      "empty": "Nobody is in this group now.",
+      "unasked": "{count, plural, one {# of them hasn’t agreed to offers yet.} other {# of them haven’t agreed to offers yet.}} Ask at their next visit, and write the answer in the customer’s file."
+    },
+    "campaigns": {
+      "sent": "Sent",
+      "orders": "Orders after",
+      "sales": "Their sales",
+      "within": "opened within 14 days of the message",
+      "estimate": "an estimate, not a certainty",
+      "stopped": "{count, plural, =0 {nobody stopped offers after} one {# stopped offers after} other {# stopped offers after}}",
+      "failed": "{count, plural, one {# didn’t arrive} other {# didn’t arrive}}",
+      "what": "An order counts for a campaign when it is opened within 14 days of its message reaching the customer. Some would have come anyway, so it is an estimate. Sales are before VAT.",
+      "of": "{sent} of {people}",
+      "campaign": "Campaign",
+      "state": "State",
+      "toSend": "{count, plural, one {# to send} other {# to send}}",
+      "going": "{count, plural, one {# on its way} other {# on their way}}",
+      "counting": "Orders still counted",
+      "over": "Finished",
+      "emptyTitle": "No campaigns yet",
+      "empty": "Choose a group of your customers and write them a few words. Then see here how many orders came after.",
+      "noneTitle": "Nothing to send",
+      "none": "When the owner writes a campaign, its messages show here for you to send from the shop’s WhatsApp.",
+      "choose": "Choose a group"
+    },
+    "campaign": {
+      "title": "New campaign",
+      "one": "Campaign",
+      "lead": "A few words at the right time, to those who agreed to them.",
+      "to": "To whom?",
+      "show": "Show",
+      "people": "{count, plural, =0 {Nobody can get it now} one {Goes to # customer} other {Goes to # customers}}",
+      "who": "Only those who agreed to offers and have a mobile number.",
+      "resting": "{count, plural, one {# is left out} other {# are left out}}: they had an offer within {days} days, and nobody likes too many.",
+      "words": "The message",
+      "offersOn": "Offers running now, which you can mention:",
+      "name": "The campaign’s name",
+      "nameHint": "For you. Customers don’t see it.",
+      "bodyAr": "The message in Arabic",
+      "bodyEn": "The message in English, for those who read it",
+      "bodyHint": "The customer’s first name takes the place of {mark}.",
+      "previewAr": "As the first of them reads it",
+      "previewEn": "As the first who reads English sees it",
+      "stop": "To stop offers: (their own link)",
+      "make": "{count, plural, one {Write the message} other {Write the # messages}}",
+      "send": "{count, plural, one {Send to # customer} other {Send to # customers}}",
+      "cancel": "Back",
+      "byHand": "Khayt writes one message for each customer, by name, and you send them from the shop’s WhatsApp: one press opens the chat with the message written. {most} a day at most, so that WhatsApp doesn’t stop the shop’s number.",
+      "byItself": "The messages go by themselves between 9 am and 8 pm.",
+      "nobody": "Nobody in this group can get a message now: they haven’t agreed to offers, or had one lately.",
+      "seeGroup": "Who is in the group?",
+      "stopWhat": "{count, plural, one {# message hasn’t been sent yet.} other {# messages haven’t been sent yet.}} What was sent can’t be taken back.",
+      "stopIt": "Stop the campaign",
+      "someone": "(the customer’s name)"
+    },
+    "send": {
+      "title": "To send from the shop’s WhatsApp",
+      "how": "Each press opens the customer’s chat with the message written, and marks it as sent. Better with a few minutes between them.",
+      "today": "{sent} of {most} sent today",
+      "full": "That is enough for today. The rest waits until tomorrow, so that WhatsApp doesn’t stop the shop’s number.",
+      "closed": "Offers go between 9 am and 8 pm. They open {time}."
+    },
+    "offers": {
+      "title": "The shop’s offers",
+      "add": "New offer",
+      "how": "An offer that runs shows by itself on a new order it holds for, and Khayt picks the one that takes the most off. One offer an order, and none on alterations.",
+      "start": "Start with it",
+      "startOf": "Start with: {name}",
+      "on": "Running",
+      "off": "Off",
+      "over": "Ended",
+      "used": "{count, plural, one {# order took it} other {# orders took it}}, {amount} off in all",
+      "unused": "no order took it yet",
+      "change": "Change",
+      "changeOf": "Change: {name}",
+      "switchOff": "Switch off",
+      "switchOffOf": "Switch off: {name}",
+      "switchOn": "Switch on",
+      "switchOnOf": "Switch on: {name}",
+      "kinds": {
+        "every": {
+          "name": "One thobe of every few",
+          "what": "Such as four thobes and the fifth free, on one order."
+        },
+        "family": {
+          "name": "The family together",
+          "what": "Off an order when another of the family has ordered within a week."
+        },
+        "until": {
+          "name": "Until a day",
+          "what": "Off every thobe until a day you choose, such as ordering early before Ramadan."
+        },
+        "back": {
+          "name": "For those who were away",
+          "what": "Off the order of a customer whose last one was over half a year ago."
+        },
+        "card": {
+          "name": "The loyalty card",
+          "what": "A customer’s thobes are counted from order to order; when the card is full, one thobe gets its discount."
+        }
+      },
+      "rules": {
+        "every": "{percent, plural, =100 {One free} other {{percent}% off one}} of every {every, plural, other {#}} thobes on an order.",
+        "family": "{percent, plural, =100 {Thobes free} other {{percent}% off the thobes}} when another of the family ordered within a week.",
+        "until": "{percent, plural, =100 {Thobes free} other {{percent}% off the thobes}}.",
+        "back": "{percent, plural, =100 {Thobes free} other {{percent}% off the thobes}} after over half a year away.",
+        "card": "Every {every, plural, other {#}} thobes: {percent, plural, =100 {one free} other {{percent}% off one}}.",
+        "ends": "Until {day}."
+      }
+    },
+    "card": {
+      "title": "The loyalty card",
+      "none": "Paper cards get lost. Here the thobes are counted from the orders themselves, the person at the counter sees them in the customer’s file, and the gift comes off by itself on a new order.",
+      "start": "Start the card",
+      "since": "Thobes counted from",
+      "members": "Customers with a stamp",
+      "waiting": "Gifts not taken yet",
+      "given": "Given so far",
+      "where": "A thobe counts once it is handed over. A cancelled order doesn’t count, nor does the gift itself."
+    },
+    "offer": {
+      "title": "New offer",
+      "cardTitle": "The loyalty card",
+      "change": "Change the offer",
+      "kind": "The kind of offer",
+      "nameAr": "Its name in Arabic",
+      "nameEn": "Its name in English",
+      "nameHint": "The customer sees it on the receipt and the invoice.",
+      "percent": "Percent off",
+      "percentHint": "100 means free. It comes off the thobe’s price, extras included.",
+      "every": "Of how many thobes?",
+      "everyHint": "5 means: four, and the fifth gets it.",
+      "until": "Its last day",
+      "untilHint": "Leave it empty and it runs until you stop it. An offer “until a day” needs one.",
+      "add": "Add the offer",
+      "save": "Save",
+      "cancel": "Back",
+      "after": "Orders that already took the offer stay as they are."
+    },
+    "family": {
+      "families": "Families",
+      "familiesSub": "customers with sons or relatives measured",
+      "perFamily": "Thobes a family has made a year",
+      "perSingle": "a customer alone: {n}",
+      "boysDue": "Boys who have grown",
+      "boysDueSub": "measured more than 6 months ago",
+      "occasions": "Coming occasions",
+      "occasionsWhat": "A wedding or a graduation needs thobes by a known day. Write it down when the customer mentions it, and Khayt tells you by when to order.",
+      "noOccasions": "None written down. They are added from the customer’s file.",
+      "findCustomer": "Open a customer’s file to add one",
+      "ordered": "Ordered",
+      "orderBy": "Order by {day}",
+      "hurry": "Little time left",
+      "reminded": "Reminded {date}",
+      "remind": "Remind on WhatsApp",
+      "remindOf": "Remind on WhatsApp: {name}",
+      "did": "Reminded",
+      "didOf": "Reminded: {name}",
+      "order": "New order",
+      "orderOf": "New order: {name}",
+      "aside": "Take off the list",
+      "asideOf": "Take off the list: {name}",
+      "noReminder": "Didn’t ask for a reminder.",
+      "boys": "Boys who have grown",
+      "boysWhat": "Measure again before the next thobe.",
+      "noBoys": "Every boy’s measurements are recent.",
+      "age": "{count, plural, =0 {under a year old} one {# year old} other {# years old}}",
+      "measured": "measured {count, plural, one {# month} other {# months}} ago"
+    },
+    "occasion": {
+      "title": "A coming occasion",
+      "kind": "The occasion",
+      "kinds": {
+        "wedding": "Wedding",
+        "graduation": "Graduation",
+        "other": "Another occasion"
+      },
+      "day": "Its day",
+      "pieces": "How many thobes?",
+      "piecesHint": "For the groom, his brothers and his father, for example.",
+      "note": "Note",
+      "noteHint": "Such as: all in one cloth.",
+      "remind": "The customer asked to be reminded",
+      "remindHint": "The message is ready here in time, for you to send from the shop’s WhatsApp.",
+      "unreachable": "This customer has no mobile number, so there is no reminder to send.",
+      "save": "Save the occasion",
+      "cancel": "Back"
+    },
+    "errors": {
+      "gone": "This changed a moment ago. This is how it stands now.",
+      "hasCard": "A shop has one loyalty card, and you already have one.",
+      "over": "Its last day has passed. Change the day first, then switch it on.",
+      "past": "Choose a day that hasn’t passed.",
+      "tomorrow": "Choose a day from tomorrow on.",
+      "far": "Choose a day within two years.",
+      "day": "Choose the day.",
+      "lastDay": "Choose a day before Eid.",
+      "expected": "Write a whole number up to {max, number}, or leave it empty.",
+      "nobody": "Nobody in this group can get a message now.",
+      "name": "Give the campaign a name you will know it by.",
+      "words": "Write the message.",
+      "long": "Too long: {max, number} letters at most.",
+      "braces": "Only {mark} stands in braces, for the customer’s name. Take out anything else.",
+      "kind": "Choose the kind.",
+      "offerName": "Write the offer’s name.",
+      "percent": "Write a number from 1 to 100.",
+      "every": "Choose a number from {min} to {max}.",
+      "pieces": "Write a number from 1 to {max}."
     }
   }
 }
