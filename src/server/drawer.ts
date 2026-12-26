@@ -297,7 +297,7 @@ export async function closeDay(viewer: Viewer, branchId: string, input: CloseDay
 /* ---------- cash that leaves the drawer for something other than an order (decision 441) ---------- */
 
 /** What for: a supplier paid. */
-export type DrawerMoveKind = 'supplier';
+export type DrawerMoveKind = 'supplier' | 'advance' | 'wage' | 'expense';
 
 /** What a drawer should hold now by its payments and its last close; null before its first close, which says what it started with. */
 async function heldIn(tx: TenantDb, branchId: string): Promise<number | null> {
@@ -337,7 +337,7 @@ export async function payFromDrawer(tx: TenantDb, { amount, ...paid }: PaidOut):
   return { ok: true };
 }
 
-/** Cash that a supplier gave back goes into a showroom's drawer: its next close counts it with what came in. */
+/** Cash that a supplier gave back, or that somebody repaid of an advance, goes into a showroom's drawer: its next close counts it with what came in. */
 export async function putInDrawer(tx: TenantDb, given: PaidOut): Promise<{ ok: true } | { ok: false; reason: 'noDrawer' }> {
   if (!(await showrooms(tx)).some((b) => b.id === given.branchId)) return { ok: false, reason: 'noDrawer' };
   await lockDrawer(tx, given.branchId);
@@ -347,7 +347,7 @@ export async function putInDrawer(tx: TenantDb, given: PaidOut): Promise<{ ok: t
 
 /** What was recorded as paid from a drawer, or put into it, never was: an opposite row says so, and the next close counts it. */
 export async function putBackInDrawer(tx: TenantDb, back: { entityId: string; correctedBy: string; staffId: string; at: Date }): Promise<void> {
-  const move = await tx.drawerMove.findFirst({ where: { entityId: back.entityId, correctsId: null }, select: { id: true, branchId: true, kind: true, amount: true, nameAr: true, nameEn: true } });
+  const move = await tx.drawerMove.findFirst({ where: { entityId: back.entityId, correctsId: null, correctedBy: null }, select: { id: true, branchId: true, kind: true, amount: true, nameAr: true, nameEn: true } });
   if (!move) return;
   await lockDrawer(tx, move.branchId);
   const { id, ...of } = move;

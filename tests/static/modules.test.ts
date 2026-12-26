@@ -11,6 +11,8 @@ import { isModule, type ModuleName } from '@/domain/modules';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 const REGISTRY = 'src/server/modules/registry.ts';
+/** The worker's own page has no viewer to ask about: its service reads the link and asks whether the section works (decision 450). */
+const WORKER_PAGE = 'src/app/w/[token]/', WORKER_SERVICE = 'src/server/modules/team/phone';
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -44,6 +46,7 @@ function offences(file: string, source: string): string[] {
     // The registry holds every port; anyone may name a port's type, and asks for the port with portOf().
     if (port && (file === REGISTRY || i.typeOnly)) return [];
     if (own) return [`${file}: the module "${own}" imports "${other}" (${i.path}); ask its port with portOf()`];
+    if (file.startsWith(WORKER_PAGE) && (i.path === WORKER_SERVICE || (i.typeOnly && i.path === 'src/server/modules/team/passkey') || i.path.startsWith('src/components/modules/team/') || i.path.startsWith('src/domain/modules/team/'))) return [];
     if (!file.startsWith('src/app/')) return [`${file}: the base imports the module "${other}" (${i.path})`];
     // Next.js runs a layout's check apart from the page's, so each file asks for itself.
     return new RegExp(`\\b(requireModule|assertModule)\\([^)]*'${other}'`).test(source) ? [] : [`${file}: opens the module "${other}" without requireModule('${other}')`];
@@ -54,6 +57,15 @@ describe('the modules', () => {
   it('keep to themselves in the whole app', () => {
     const found = files(path.join(ROOT, 'src')).flatMap((f) => offences(path.relative(ROOT, f), readFileSync(f, 'utf8')));
     expect(found).toEqual([]);
+  });
+
+  it('are asked about by the worker’s page through its one service, for everything it does', () => {
+    const code = readFileSync(path.join(ROOT, `${WORKER_SERVICE}.ts`), 'utf8');
+    const parts = code.split(/^export async function /m).slice(1).map((p) => ({ name: /^\w+/.exec(p)?.[0], asks: /\b(asWorker|openPhone|moduleRunning|assertModule)\(/.test(p) }));
+    expect(parts.length).toBeGreaterThan(5);
+    expect(parts.filter((p) => !p.asks)).toEqual([]);
+    expect(offences(`${WORKER_PAGE}page.tsx`, "import { x } from '@/server/modules/team/pay';")).toHaveLength(1);
+    expect(offences(`${WORKER_PAGE}page.tsx`, "import { x } from '@/server/modules/stock/rolls';")).toHaveLength(1);
   });
 
   it('are caught when one reaches into another', () => {

@@ -4,7 +4,7 @@
  * each, whatever is on. The modules here are the test's own.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { addDays, riyadhDay } from '@/domain/calendar';
 import { MODULES, TAKES, type ModuleName } from '@/domain/modules';
 import { itemPrice } from '@/domain/order';
@@ -20,7 +20,7 @@ import { correctPayment, handOver, recordPayment } from '@/server/payments';
 import { advancePiece, movePieceBack } from '@/server/production';
 import { withTenant } from '@/server/tenant';
 import { PermissionError, type Viewer } from '@/server/permissions';
-import { asOwner, createShop, dropShops, type TestShop } from './helpers';
+import { asOwner, createShop, dropShops, notBuilt, type TestShop } from './helpers';
 
 const shops: string[] = [];
 afterAll(() => dropShops(shops));
@@ -104,17 +104,17 @@ const switchOn = async (shop: Shop, module: ModuleName, at = new Date()) => expe
 const later = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('Khayt today', () => {
-  it('has e-invoicing, once it is set up, the stock and purchasing: no other can be switched on, and a service of one refuses', async () => {
-    expect(Object.keys(PORTS)).toEqual(['einv', 'stock', 'buy']);
+  it('has e-invoicing, once it is set up, the stock, purchasing and people: no other can be switched on, and a service of one refuses', async () => {
+    expect(Object.keys(PORTS)).toEqual(['einv', 'stock', 'buy', 'team']);
     const shop = await newShop('بلا أقسام');
     await withTenant(shop.tenantId, async (tx) => {
       for (const m of MODULES) {
-        expect((await moduleStates(tx))[m]).toEqual({ built: m === 'stock' || m === 'buy', inPlan: true, on: false, running: false });
+        expect((await moduleStates(tx))[m]).toEqual({ built: m === 'stock' || m === 'buy' || m === 'team', inPlan: true, on: false, running: false });
         await expect(assertModule(tx, m)).rejects.toThrow(ModuleOffError);
         expect(await portOf(tx, m)).toBeNull();
       }
     });
-    expect(await switchModule(shop.owner, 'books', true)).toEqual({ ok: false, reason: 'notBuilt' });
+    expect(await notBuilt('reach', () => switchModule(shop.owner, 'reach', true))).toEqual({ ok: false, reason: 'notBuilt' });
     expect(await catchUpAll()).toEqual({ taken: 0, failed: 0 });
   });
 });
@@ -255,7 +255,10 @@ describe('handing over', () => {
   });
 
   it('undoes the part of a module that fails, leaves the others theirs, and tries again', async () => {
-    const shop = await newShop('عطل');
+    const shop = await newShop('عطل'), kinds = TAKES.team.kinds;
+    // No two modules take the same event today: here another takes the stage too.
+    TAKES.team.kinds = ['piece.stage_done'];
+    onTestFinished(() => { TAKES.team.kinds = kinds; });
     await switchOn(shop, 'stock');
     await switchOn(shop, 'team');
     await later();

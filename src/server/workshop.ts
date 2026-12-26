@@ -18,6 +18,7 @@ import {
 } from '@/domain/production';
 import { WORKSHOP_ROLES, hasDailyCapacity, type Role } from '@/domain/roles';
 import { isLocked } from '@/domain/subscription';
+import type { Prisma } from '@/generated/prisma/client';
 import { audit } from './audit';
 import { newToken, sameHash, tokenHash } from './auth/crypto';
 import { pinHash } from './auth/pin-hash';
@@ -25,8 +26,9 @@ import { db } from './db';
 import { env, secureCookies } from './env';
 import { isUuid } from './ids';
 import { overLimit, type PlanLimit } from './limits';
+import { askModule } from './modules/gate';
 import type { ProductionActor, StaffName } from './production';
-import { withTenant } from './tenant';
+import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
 /**
@@ -269,55 +271,63 @@ export async function tabletWorkers(device: CurrentDevice): Promise<TabletWorker
   });
 }
 
-export type UnlockResult =
-  | { ok: true }
+/** What is wrong with a PIN typed for somebody. */
+export type PinRefusal =
   | { ok: false; reason: 'notFound' | 'noPin' | 'stopped' }
   | { ok: false; reason: 'invalid' }
   | { ok: false; reason: 'wrong'; triesLeft: number; stopped: boolean }
   | { ok: false; reason: 'wait'; until: Date };
 
+export type UnlockResult = { ok: true } | PinRefusal;
+
 /**
- * A worker signs in on the tablet with their PIN. Every fifth wrong one within a day makes them
- * wait 15 minutes; ten stop the PIN until the owner sets a new one. Each wrong one is in the
- * activity log, so the owner sees someone trying another worker's PIN.
+ * Checks a worker's PIN, wherever it is typed (`where`: the tablet, or their own page), with their row held. Every
+ * fifth wrong one within a day makes them wait 15 minutes; ten stop the PIN until the owner sets a new one. Each
+ * wrong one is in the activity log, so the owner sees someone trying another worker's PIN.
  */
+export async function checkPin(tx: TenantDb, staffId: string, typedPin: string, where: Prisma.InputJsonObject, now: Date): Promise<UnlockResult> {
+  await tx.$queryRaw`SELECT id FROM staff WHERE id = ${staffId}::uuid FOR UPDATE`;
+  const s = await tx.staff.findUnique({
+    where: { id: staffId },
+    select: { role: true, active: true, pinHash: true, pinFailures: true, pinFailedSince: true, pinLockedUntil: true },
+  });
+  if (!s || !s.active || !stageOfRole(s.role)) return { ok: false, reason: 'notFound' };
+  if (!s.pinHash) return { ok: false, reason: 'noPin' };
+  const failures = pinFailuresNow(s.pinFailures, s.pinFailedSince, now);
+  const gate = pinGate(failures, s.pinLockedUntil, now);
+  if (gate.state === 'stopped') return { ok: false, reason: 'stopped' };
+  if (gate.state === 'wait') return { ok: false, reason: 'wait', until: gate.until };
+  const pin = parsePin(typedPin);
+  if (!pin) return { ok: false, reason: 'invalid' };
+
+  if (!sameHash(pinHashOf(staffId, pin), s.pinHash)) {
+    const next = afterWrongPin(failures, now);
+    await tx.staff.update({
+      where: { id: staffId },
+      data: { pinFailures: next.failures, pinFailedSince: failures === 0 ? now : s.pinFailedSince, pinLockedUntil: next.lockedUntil },
+    });
+    const after = pinGate(next.failures, next.lockedUntil, now);
+    const action = after.state === 'stopped' ? 'staff.pin_stopped' : after.state === 'wait' ? 'staff.pin_locked' : 'staff.pin_wrong';
+    await audit(tx, { actorId: null, action, entity: 'staff', entityId: staffId, after: { ...where, failures: next.failures } });
+    if (after.state === 'wait') return { ok: false, reason: 'wait', until: after.until };
+    return { ok: false, reason: 'wrong', triesLeft: pinTriesLeft(next.failures), stopped: after.state === 'stopped' };
+  }
+  // A right PIN leaves the day's wrong ones counting; once they no longer count, they go.
+  if (failures === 0 && (s.pinFailures > 0 || s.pinLockedUntil)) {
+    await tx.staff.update({ where: { id: staffId }, data: { pinFailures: 0, pinFailedSince: null, pinLockedUntil: null } });
+  }
+  return { ok: true };
+}
+
+/** A worker signs in on the tablet with their PIN. */
 export async function unlockWorker(device: CurrentDevice, staffId: string, typedPin: string): Promise<UnlockResult> {
   // Nobody works on the tablet of a paused or locked shop (decisions 281 and 294); its page says so.
   if (device.paused || device.locked || !isUuid(staffId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
   return withTenant(device.tenantId, async (tx) => {
-    await tx.$queryRaw`SELECT id FROM staff WHERE id = ${staffId}::uuid FOR UPDATE`;
-    const s = await tx.staff.findUnique({
-      where: { id: staffId },
-      select: { role: true, active: true, pinHash: true, pinFailures: true, pinFailedSince: true, pinLockedUntil: true },
-    });
-    if (!s || !s.active || !stageOfRole(s.role)) return { ok: false, reason: 'notFound' };
-    if (!s.pinHash) return { ok: false, reason: 'noPin' };
-    const failures = pinFailuresNow(s.pinFailures, s.pinFailedSince, now);
-    const gate = pinGate(failures, s.pinLockedUntil, now);
-    if (gate.state === 'stopped') return { ok: false, reason: 'stopped' };
-    if (gate.state === 'wait') return { ok: false, reason: 'wait', until: gate.until };
-    const pin = parsePin(typedPin);
-    if (!pin) return { ok: false, reason: 'invalid' };
-
-    if (!sameHash(pinHashOf(staffId, pin), s.pinHash)) {
-      const next = afterWrongPin(failures, now);
-      await tx.staff.update({
-        where: { id: staffId },
-        data: { pinFailures: next.failures, pinFailedSince: failures === 0 ? now : s.pinFailedSince, pinLockedUntil: next.lockedUntil },
-      });
-      const after = pinGate(next.failures, next.lockedUntil, now);
-      const action = after.state === 'stopped' ? 'staff.pin_stopped' : after.state === 'wait' ? 'staff.pin_locked' : 'staff.pin_wrong';
-      await audit(tx, { actorId: null, action, entity: 'staff', entityId: staffId, after: { device: device.id, failures: next.failures } });
-      if (after.state === 'wait') return { ok: false, reason: 'wait', until: after.until };
-      return { ok: false, reason: 'wrong', triesLeft: pinTriesLeft(next.failures), stopped: after.state === 'stopped' };
-    }
-    // A right PIN leaves the day's wrong ones counting; once they no longer count, they go.
-    if (failures === 0 && (s.pinFailures > 0 || s.pinLockedUntil)) {
-      await tx.staff.update({ where: { id: staffId }, data: { pinFailures: 0, pinFailedSince: null, pinLockedUntil: null } });
-    }
-    await tx.workshopDevice.update({ where: { id: device.id }, data: { workerId: staffId, workerUntil: new Date(now.getTime() + WORKER_IDLE_MINUTES * 60_000) } });
-    return { ok: true };
+    const right = await checkPin(tx, staffId, typedPin, { device: device.id }, now);
+    if (right.ok) await tx.workshopDevice.update({ where: { id: device.id }, data: { workerId: staffId, workerUntil: new Date(now.getTime() + WORKER_IDLE_MINUTES * 60_000) } });
+    return right;
   });
 }
 
@@ -347,4 +357,14 @@ export async function setWorkerPin(viewer: Viewer, staffId: string, typedPin: st
     await audit(tx, { actorId: viewer.staffId, action: pin ? 'staff.pin_set' : 'staff.pin_removed', entity: 'staff', entityId: staffId });
     return { ok: true };
   });
+}
+
+/** Whether the worker signed in on the tablet is at work, where the shop follows attendance (the People section); null where it doesn't. */
+export async function tabletClock(actor: { tenantId: string; staffId: string }, now: Date = new Date()): Promise<{ inNow: boolean; at: Date | null } | null> {
+  return withTenant(actor.tenantId, (tx) => askModule(tx, 'team', (p) => p.clockOf?.(tx, actor.staffId, now), now));
+}
+
+/** They come in, or go home. False when it wasn't recorded: it was already, or the section doesn't work now. */
+export async function clockWorker(actor: { tenantId: string; staffId: string }, kind: 'in' | 'out', now: Date = new Date()): Promise<boolean> {
+  return (await withTenant(actor.tenantId, (tx) => askModule(tx, 'team', (p) => p.clock?.(tx, actor.staffId, kind, now), now))) ?? false;
 }

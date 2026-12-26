@@ -534,8 +534,9 @@ describe('the daily cash close', () => {
     await back(first);
     expect(await cashDrawer(owner, branch)).toMatchObject({ cash: 12_000, totals: { cashIn: 12_000, paidOut: 0 } });
     expect((await cashDrawer(owner, branch)).moves.map((m) => [m.amount, m.corrected, m.correction])).toEqual([[-1_000, true, false], [1_000, false, true], [12_000, false, true]]);
-    // Once is enough.
-    await expect(back(first)).rejects.toThrow();
+    // Once is enough: asked again, nothing more goes in.
+    await back(first);
+    expect((await cashDrawer(owner, branch)).moves).toHaveLength(3);
     // A workshop has no drawer, nor has another shop's showroom.
     const workshop = (await withTenant(shop.tenantId, (tx) => tx.branch.create({ data: { nameAr: 'ورشة', kind: 'workshop' } }))).id;
     expect(await withTenant(shop.tenantId, (tx) => payFromDrawer(tx, { ...by, branchId: workshop, amount: 100, entityId: randomUUID(), at: new Date() }))).toEqual({ ok: false, reason: 'noDrawer' });

@@ -7,6 +7,7 @@ import type { TenantDb } from '../tenant';
 import { port as buy } from './buy/port';
 import { port as einv } from './einv/port';
 import { port as stock } from './stock/port';
+import { port as team } from './team/port';
 
 /** Something the base said happened, as a module gets it: the kind says which row `entityId` names (EVENT_KINDS). */
 export interface TakenEvent {
@@ -177,7 +178,7 @@ export interface GoodsComing {
 
 /** Something of a module's that waits for the owner. */
 export interface ModuleAlert {
-  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed';
+  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed' | 'teamAsks' | 'teamPapers' | 'teamPay' | 'teamPlace';
   count: number;
   href: string;
 }
@@ -240,6 +241,10 @@ export interface ModulePort {
   onTheWay?: (tx: TenantDb) => Promise<Map<string, GoodsComing[]>>;
   /** The purchase order each of these rolls came with, by the roll's number. */
   cameWith?: (tx: TenantDb, rolls: readonly number[]) => Promise<Map<number, { number: number; supplierAr: string; supplierEn: string | null }>>;
+  /** Whether this worker came in today, for the workshop's tablet; null when nobody follows their attendance. */
+  clockOf?: (tx: TenantDb, staffId: string, now: Date) => Promise<{ inNow: boolean; at: Date | null } | null>;
+  /** The worker, whose PIN the tablet just checked, came in or goes out. */
+  clock?: (tx: TenantDb, staffId: string, kind: 'in' | 'out', now: Date) => Promise<boolean>;
   /** The names of its rows that the activity log points at, by their ids, as they are now. Asked whether it is on or off: what was done stays in the log. */
   namesOf?: (tx: TenantDb, ids: readonly string[]) => Promise<Map<string, { nameAr: string; nameEn: string | null }>>;
 }
@@ -250,4 +255,4 @@ export type Ports = Partial<Record<ModuleName, ModulePort>>;
  * The modules built so far. One that isn't here doesn't exist for a shop: nothing shows it, nobody
  * can switch it on and its pages answer "not found".
  */
-export const PORTS: Ports = { einv, stock, buy };
+export const PORTS: Ports = { einv, stock, buy, team };

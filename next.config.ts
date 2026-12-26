@@ -15,6 +15,9 @@ const securityHeaders = [
   { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
 ];
 
+/** The two pages that ask the phone where it is, each at the moment somebody presses: a worker checking in, and the owner setting the shop's zone. */
+const WHERE = { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self), payment=()' };
+
 const nextConfig: NextConfig = {
   // The Docker image builds a standalone server; local runs and CI use `next start`.
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
@@ -41,9 +44,11 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },
-      // Private links (a customer's approval, order and stopping offers; a team invitation; a new password):
+      { source: '/w/:path*', headers: [WHERE] },
+      { source: '/people/places/:path*', headers: [WHERE] },
+      // Private links (a customer's approval, order and stopping offers; a worker's own page; a team invitation; a new password):
       // their address never goes to another site, and search engines leave them out.
-      ...['/l/:path*', '/r/:path*', '/o/:path*', '/join/:path*', '/password/:path*'].map((source) => ({
+      ...['/l/:path*', '/r/:path*', '/o/:path*', '/w/:path*', '/join/:path*', '/password/:path*'].map((source) => ({
         source,
         headers: [
           { key: 'Referrer-Policy', value: 'no-referrer' },

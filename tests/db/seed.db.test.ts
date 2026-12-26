@@ -1,5 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { describe, expect, it } from 'vitest';
+import { normalizeSaudiIban } from '@/domain/iban';
 import { readZatcaQr } from '@/domain/invoice';
 import { normalizeSaudiMobile } from '@/domain/phone';
 import { nameKey } from '@/domain/search';
@@ -12,6 +13,10 @@ import { clothList, clothPage, rollPage } from '@/server/modules/stock/cloths';
 import { cuttingDesk } from '@/server/modules/stock/desk';
 import { orderClothPage, ownCloths } from '@/server/modules/stock/order-cloth';
 import { supplyList } from '@/server/modules/stock/supplies';
+import { advancesBoard } from '@/server/modules/team/advances';
+import { peopleList, personPage } from '@/server/modules/team/files';
+import { leaveBoard } from '@/server/modules/team/leave';
+import { payMonth } from '@/server/modules/team/pay';
 import type { Viewer } from '@/server/permissions';
 import { withTenant } from '@/server/tenant';
 import {
@@ -33,6 +38,7 @@ import {
 } from '../../prisma/seed/demo-shop';
 import { demoPurchases, demoPurchaseTotal, demoSuppliers } from '../../prisma/seed/demo-buy';
 import { demoCloths, demoCuts, demoOwnCloth, demoSupplies } from '../../prisma/seed/demo-stock';
+import { demoAdvance, demoPeople } from '../../prisma/seed/demo-team';
 
 // The number `pnpm db:seed` gives the demo owner, so running the tests keeps the demo shop's sign-in working.
 const ownerMobile = normalizeSaudiMobile(process.env.DEMO_OWNER_MOBILE ?? '') ?? '+966500000001';
@@ -297,5 +303,32 @@ describe('demo purchasing', () => {
     expect((await needList(owner))?.map((g) => [g.supplier?.nameEn, g.rows.map((r) => r.nameEn)])).toEqual([[demoSuppliers[2].nameEn, ['Collar interlining']]]);
     const verdicts = (await recordPage(owner)).suppliers.map((s) => [s.nameEn, s.record.verdict]);
     expect(Object.fromEntries(verdicts)).toEqual({ [demoSuppliers[0].nameEn]: 'good', [demoSuppliers[1].nameEn]: 'unknown', [demoSuppliers[2].nameEn]: 'unknown' });
+  });
+});
+
+describe('demo people', () => {
+  it('has a file for each person, who came in, requests to answer and last month’s pay, which adds up', async () => {
+    const owner = await demoOwner();
+    const { people } = await peopleList(owner);
+    expect(people.map((p) => p.nameEn).sort()).toEqual(demoStaff.filter((s) => s.role !== 'owner').map((s) => s.nameEn).sort());
+    expect(people).toHaveLength(demoPeople.length);
+    for (const p of people) {
+      const page = await personPage(owner, p.id), file = page?.file;
+      expect([p.nameEn, normalizeSaudiIban(file?.iban ?? '')]).toEqual([p.nameEn, file?.iban]);
+      expect([p.nameEn, (page?.month.length ?? 0) > 0]).toEqual([p.nameEn, true]);
+    }
+    const name = new Map(people.map((p) => [p.id, p.nameEn])), advances = await advancesBoard(owner);
+    expect((await leaveBoard(owner)).leaves.filter((l) => l.state === 'asked').map((l) => name.get(l.staffId))).toEqual(['Rafiq Ahmed']);
+    expect(advances.asks.map((a) => name.get(a.staffId))).toEqual(['Salim Noor']);
+    expect(advances.people.filter((p) => p.given).map((p) => [p.nameEn, p.rest])).toEqual([['Ashraf Ali', demoAdvance.amount - demoAdvance.monthly]]);
+
+    // Last month's pay is agreed to and paid; this month's works itself out from what the workshop finished.
+    const month = await payMonth(owner, null);
+    const last = await payMonth(owner, month?.before ?? null);
+    expect(last?.approved?.slips).toHaveLength(demoPeople.length);
+    expect(last?.approved?.slips.every((s) => s.paidOn && s.net === s.gross - s.insurance - s.instalment - s.taken)).toBe(true);
+    expect(last?.sums.net).toBe(last?.approved?.slips.reduce((sum, s) => sum + s.net, 0));
+    expect(month).toMatchObject({ unfiled: 0 });
+    expect(month?.draft?.lines).toHaveLength(demoPeople.length);
   });
 });

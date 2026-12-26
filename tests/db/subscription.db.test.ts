@@ -31,7 +31,7 @@ import { saveStaff } from '@/server/team';
 import { withTenant } from '@/server/tenant';
 import { currentSeat, getViewer, requireModule } from '@/server/viewer';
 import { createDevice, deviceByToken, unlockWorker } from '@/server/workshop';
-import { asAppRole, asOwner, createShop, dropShops, type TestShop } from './helpers';
+import { asAppRole, asOwner, createShop, dropShops, notBuilt, type TestShop } from './helpers';
 import { testPeople, type EmailAccount } from './people';
 
 // The session cookie of the request, given by the tests.
@@ -283,25 +283,24 @@ describe('a payment Khayt’s team confirms', () => {
     const viewer = await viewerOf(owner, shopId);
     await signedInBrowser(owner.userId, shopId);
     const pack = await newPack(admin, {});
-    await db().pack.update({ where: { id: pack }, data: { modules: ['books', 'later'] } });
-    // Its form doesn't show a section that isn't built, so saving it leaves that one as it is.
-    const { id: _id, retired: _retired, ...form } = (await packById(pack))!;
-    expect(await savePack(admin, pack, { ...form, modules: [] })).toMatchObject({ ok: true });
-    expect(await confirmPayment(admin, shopId, 'month', { packId: pack, numbers: {} }, '')).toMatchObject({ ok: true });
-    expect(await withTenant(shopId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: shopId }, select: { packModules: true } }))).toEqual({ packModules: ['books'] });
+    await notBuilt('reach', async () => {
+      await db().pack.update({ where: { id: pack }, data: { modules: ['reach', 'later'] } });
+      // Its form doesn't show a section that isn't built, so saving it leaves that one as it is.
+      const { id: _id, retired: _retired, ...form } = (await packById(pack))!;
+      expect(await savePack(admin, pack, { ...form, modules: [] })).toMatchObject({ ok: true });
+      expect(await confirmPayment(admin, shopId, 'month', { packId: pack, numbers: {} }, '')).toMatchObject({ ok: true });
+      expect(await withTenant(shopId, (tx) => tx.tenant.findUniqueOrThrow({ where: { id: shopId }, select: { packModules: true } }))).toEqual({ packModules: ['reach'] });
 
-    // Not built: not found, whatever the plan says.
-    await expect(requireModule('books')).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
-    PORTS.books = {};
-    try {
-      await expect(requireModule('books')).rejects.toThrow('404');
-      expect(await switchModule(viewer, 'books', true)).toEqual({ ok: true });
-      expect(await requireModule('books')).toMatchObject({ tenantId: shopId });
-      expect(await switchModule(viewer, 'books', false)).toEqual({ ok: true });
-      await expect(requireModule('books')).rejects.toThrow('404');
-    } finally {
-      delete PORTS.books;
-    }
+      // Not built: not found, whatever the plan says.
+      await expect(requireModule('reach')).rejects.toThrow('NEXT_HTTP_ERROR_FALLBACK;404');
+      PORTS.reach = {};
+      await expect(requireModule('reach')).rejects.toThrow('404');
+      expect(await switchModule(viewer, 'reach', true)).toEqual({ ok: true });
+      expect(await requireModule('reach')).toMatchObject({ tenantId: shopId });
+      expect(await switchModule(viewer, 'reach', false)).toEqual({ ok: true });
+      await expect(requireModule('reach')).rejects.toThrow('404');
+      delete PORTS.reach;
+    });
   });
 
   it('gives the stock with the plans that have it; on one without it, it stops and keeps what it holds', async () => {
@@ -311,7 +310,7 @@ describe('a payment Khayt’s team confirms', () => {
     const viewer = await viewerOf(owner, shopId);
     await signedInBrowser(owner.userId, shopId);
     // What the form sends is what the plan has, but for a section that isn't built: no plan can be given it.
-    const withStock = await newPack(admin, { modules: ['stock', 'team'] });
+    const withStock = await notBuilt('reach', () => newPack(admin, { modules: ['stock', 'reach'] }));
     const without = await newPack(admin, {});
     expect((await packById(withStock))?.modules).toEqual(['stock']);
     expect((await db().adminEvent.findFirstOrThrow({ where: { action: 'plan.create' }, orderBy: [{ at: 'desc' }, { id: 'desc' }], skip: 1 })).details).toMatchObject({ id: withStock, modules: ['stock'] });

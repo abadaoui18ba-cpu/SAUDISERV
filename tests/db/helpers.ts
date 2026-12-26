@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
+import type { ModuleName } from '@/domain/modules';
 import { audit } from '@/server/audit';
 import { nextNumber } from '@/server/counters';
+import { PORTS } from '@/server/modules/registry';
 import type { MessageProvider } from '@/server/provider';
 import { dispatchMessage, type DispatchResult } from '@/server/sending';
 import { withTenant } from '@/server/tenant';
@@ -212,6 +214,24 @@ export async function createShop(label: string): Promise<TestShop> {
     await tx.stockItem.create({ data: { itemId: item.id, source: 'none' } });
     const supply = await tx.stockSupply.create({ data: { nameAr: 'أزرار', unit: 'piece', active: false } });
     await tx.stockSupplyMove.create({ data: { supplyId: supply.id, kind: 'in', quantity: 100_000, staffId: staff.id } });
+    // The tailor's file: they left the shop a year ago, so nobody follows or pays them in the tests of the team.
+    await tx.teamFile.create({ data: { staffId: staff.id, pay: 'month', basic: 200_000, housing: 0, other: 0, insurance: 'none', joinedOn: new Date('2025-01-01'), leftOn: new Date('2025-01-31') } });
+    await tx.teamPaper.create({ data: { staffId: staff.id, kind: 'passport', endsOn: new Date('2030-01-01') } });
+    await tx.teamPlace.create({ data: { branchId: branch.id, radius: 80, hours: [{ from: '08:00', to: '12:00' }], offDays: [5], grace: 10 } });
+    await tx.teamPhone.create({ data: { staffId: staff.id, tokenHash: createHash('sha256').update(randomUUID()).digest('hex'), revokedAt: new Date() } });
+    await tx.teamMark.create({ data: { staffId: staff.id, branchId: branch.id, kind: 'in', at: new Date('2025-01-01T05:00:00Z'), day: new Date('2025-01-01'), via: 'hand', byId: staff.id, undoneAt: new Date() } });
+    await tx.teamLeave.create({ data: { staffId: staff.id, kind: 'annual', fromDay: new Date('2025-01-05'), toDay: new Date('2025-01-06'), state: 'cancelled', byWorker: false, decidedAt: new Date() } });
+    await tx.teamAsk.create({ data: { staffId: staff.id, amount: 10_000, state: 'refused', decidedAt: new Date() } });
+    await tx.teamAdjust.create({ data: { staffId: staff.id, month: '2025-01', absentDays: 0 } });
+    const payroll = await tx.teamPayroll.create({ data: { month: '2025-01', approvedAt: new Date('2025-02-01'), undoneAt: new Date('2025-02-01'), gross: 200_000, insurance: 0, instalments: 10_000, taken: 0, net: 190_000, shopInsurance: 0 } });
+    const payslip = await tx.teamPayslip.create({
+      data: {
+        payrollId: payroll.id, staffId: staff.id, pay: 'month', days: 30, basic: 200_000, housing: 0, other: 0, pieces: 0, rate: 0, piecePay: 0, overtimeMinutes: 0, overtime: 0, absentDays: 0, absence: 0, unpaidDays: 0, unpaid: 0,
+        added: 0, gross: 200_000, insurance: 0, insuranceRate: 0, instalment: 10_000, taken: 0, net: 190_000, shopInsurance: 0, countedFrom: new Date('2025-01-01'), countedTo: new Date('2025-02-01'),
+      },
+    });
+    const instalment = await tx.teamAdvance.create({ data: { staffId: staff.id, kind: 'instalment', amount: -10_000, day: new Date('2025-02-01'), payslipId: payslip.id, byId: staff.id } });
+    await tx.teamAdvance.create({ data: { staffId: staff.id, kind: 'instalment', amount: 10_000, day: new Date('2025-02-01'), payslipId: payslip.id, correctsId: instalment.id, byId: staff.id } });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {
@@ -335,4 +355,15 @@ export async function sendQueued(tenantId: string, through?: MessageProvider): P
   const results: DispatchResult[] = [];
   for (const m of queued) results.push(await dispatchMessage(tenantId, m.id, through));
   return results;
+}
+
+/** A section as it was before it was built, while this runs: what the next one will be until it comes. */
+export async function notBuilt<T>(module: ModuleName, work: () => Promise<T>): Promise<T> {
+  const { [module]: port } = PORTS;
+  delete PORTS[module];
+  try {
+    return await work();
+  } finally {
+    if (port) Object.assign(PORTS, { [module]: port });
+  }
 }
