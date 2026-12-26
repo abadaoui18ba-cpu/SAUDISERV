@@ -18,7 +18,7 @@ function context(locale: 'ar' | 'en'): DocumentContext {
 /** An abaya ordered directly, with what the stock says of its cloth. */
 function order(cloth: PieceCloth | null): OrderView {
   const item: OrderItemView = {
-    id: 'i1', position: 1, quantity: 2, unitPrice: 36_000, total: 72_000, needsEmbroidery: false, stage: 'new', stages: ['new', 'cut', 'sew', 'fin', 'qc', 'ready', 'done'], note: null,
+    id: 'i1', position: 1, quantity: 2, unitPrice: 36_000, discount: null, total: 72_000, needsEmbroidery: false, stage: 'new', stages: ['new', 'cut', 'sew', 'fin', 'qc', 'ready', 'done'], note: null,
     garment: { code: 'abaya', kind: 'other', nameAr: 'عباية', nameEn: 'Abaya' }, design: null, basePrice: 36_000, addOns: [], measurements: null, cloth,
   };
   return {

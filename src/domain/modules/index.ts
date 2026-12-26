@@ -65,6 +65,7 @@ export const MODULE_HOME: Partial<Record<ModuleName, { href: string; roles: read
   buy: { href: '/purchasing', roles: ['owner', 'cutter'] },
   books: { href: '/accounts', roles: ['owner'] },
   team: { href: '/people', roles: ['owner'] },
+  reach: { href: '/marketing', roles: ['owner', 'reception'] },
 };
 
 export function opensModule(role: Role, module: ModuleName): boolean {

@@ -17,6 +17,7 @@ import {
   type InvoiceLine,
   type InvoiceType,
 } from '@/domain/invoice';
+import { discountOf } from '@/domain/offer';
 import { parseItemSnapshot } from '@/domain/order-item';
 import { canOpen } from '@/domain/roles';
 import { vatStatus, type VatStatus } from '@/domain/shop';
@@ -88,6 +89,7 @@ const LINES = z.array(
     rush: z.boolean(),
     quantity: z.number().int(),
     unitPrice: z.number().int(),
+    discount: z.object({ amount: z.number().int(), nameAr: z.string(), nameEn: z.string().nullable() }).nullish(),
     total: z.number().int(),
     unitNet: z.number().int(),
     vat: z.number().int(),
@@ -142,7 +144,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
       customer: { select: { name: true, isCompany: true, vatNumber: true, address: true, poNumber: true, crNumber: true, nationalAddress: true } },
       items: {
         orderBy: { position: 'asc' },
-        select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } }, design: { select: { number: true } } },
+        select: { quantity: true, unitPrice: true, discount: true, discountName: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } }, design: { select: { number: true } } },
       },
       invoices: { select: { id: true, type: true, invoiceId: true } },
     },
@@ -161,6 +163,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
   const amounts = invoiceAmounts(
     o.items.map((i) => {
       const names = parseItemSnapshot(i.snapshot)?.garment ?? i.garmentType;
+      const discount = discountOf(i);
       return {
         nameAr: names.nameAr,
         nameEn: names.nameEn,
@@ -168,6 +171,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
         rush: o.rush,
         quantity: i.quantity,
         unitPrice: i.unitPrice,
+        ...(discount ? { discount } : {}),
         total: i.total,
       };
     }),

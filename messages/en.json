@@ -872,6 +872,21 @@
     "contact": {
       "call": "Call",
       "whatsapp": "WhatsApp"
+    },
+    "reach": {
+      "title": "Occasions",
+      "titleCard": "Loyalty card and occasions",
+      "add": "Add an occasion",
+      "occasions": "Occasions ahead",
+      "none": "No occasions written down. If they mention a wedding or a graduation, write it here.",
+      "left": "{count, plural, one {{filled} on the card, one thobe left until the gift.} other {{filled} on the card, # thobes left until the gift.}}",
+      "earned": "{count, plural, one {A gift is waiting, and comes off the next order.} other {# gifts are waiting, and come off the next order.}}",
+      "pieces": "{count, plural, one {# thobe} other {# thobes}}",
+      "kinds": {
+        "wedding": "Wedding",
+        "graduation": "Graduation",
+        "other": "Occasion"
+      }
     }
   },
   "catalog": {
@@ -1504,7 +1519,8 @@
         "fittingAfter": "The fitting must be on or before the promised date.",
         "fittingInvalid": "Give the fitting a day and a time.",
         "branch": "Choose an open showroom.",
-        "tooMany": "No more than the pieces delivered, less any already ordered as rework."
+        "tooMany": "No more than the pieces delivered, less any already ordered as rework.",
+        "eidClosed": "The last day for Eid orders has passed. Choose a day after Eid, or ask the owner."
       },
       "created": "{number} created. Its tag is ready to print.",
       "cloth": {
@@ -1528,6 +1544,17 @@
           "gone": "This cloth is no longer offered. Choose another.",
           "metres": "Type the metres, such as 3.5."
         }
+      },
+      "offer": {
+        "label": "Offer",
+        "row": "Offer: <b>{name}</b>",
+        "none": "No offer",
+        "one": "One offer per order. Khayt picked the one that takes the most off."
+      },
+      "eid": {
+        "ahead": "The last day for Eid orders is {day}.",
+        "closed": "The last day for Eid orders was {day}. Only the owner can promise a day before Eid ({eid}).",
+        "closedOwner": "The last day for Eid orders was {day}, and this date is before Eid ({eid}). Make sure the workshop can do it."
       }
     },
     "page": {
@@ -1591,6 +1618,7 @@
       },
       "payments": {
         "line": "{quantity} × {price}",
+        "total": "Total after the offer",
         "paid": "Paid",
         "balance": "Balance due",
         "table": "Payments",
@@ -2341,6 +2369,7 @@
     "qty": "Qty",
     "unitPrice": "Unit price",
     "unitPriceNet": "Unit price excl. VAT",
+    "discount": "Discount",
     "net": "Taxable amount",
     "vatRate": "VAT rate",
     "vat": "VAT",
@@ -2549,6 +2578,7 @@
       "outdated": "The order changed, so it no longer said what’s true.",
       "optedOut": "The customer stopped offers.",
       "stopped": "Stopped by the shop.",
+      "campaign": "The owner stopped the campaign.",
       "interrupted": "Sending stopped halfway: it may or may not have arrived.",
       "shopPaused": "Khayt’s team paused the shop before it went.",
       "notDelivered": "The provider reports it didn’t arrive.",
@@ -2923,6 +2953,21 @@
           "title": "The VAT return is due soon",
           "body": "Its figures are ready: check them and file it on ZATCA’s site.",
           "action": "The figures"
+        },
+        "reachEid": {
+          "title": "{count, plural, one {Eid is # day away} other {Eid is # days away}}",
+          "body": "Choose the last day for Eid orders, so customers know it from the start and nobody promises what the workshop can’t do.",
+          "action": "Plan for Eid"
+        },
+        "reachSend": {
+          "title": "{count, plural, one {# message of your campaign waits to be sent} other {# messages of your campaign wait to be sent}}",
+          "body": "Open each one in the shop’s WhatsApp and send it, or the front desk does.",
+          "action": "Send them"
+        },
+        "reachOccasion": {
+          "title": "{count, plural, one {# occasion is close and the customer hasn’t ordered yet} other {# occasions are close and the customers haven’t ordered yet}}",
+          "body": "Remind those who asked now, while the thobes can still be made without hurry.",
+          "action": "See the occasions"
         }
       }
     },
@@ -3209,6 +3254,17 @@
         "closed": "{month} closed in Accounts",
         "reopened": "{month} opened again in Accounts",
         "reminded": "Payment reminder for order {order}"
+      },
+      "reach": {
+        "seasonSaved": "Plan for {eid, select, adha {Eid al-Adha} other {Eid al-Fitr}}",
+        "campaignWritten": "Campaign to {group, select, eid {those who ordered for last Eid} kids {those whose boys have grown} away {those who have been away} winter {the wool customers} best {the best customers} other {all customers}}: {count, plural, one {# message} other {# messages}}",
+        "campaignStopped": "Campaign to {group, select, eid {those who ordered for last Eid} kids {those whose boys have grown} away {those who have been away} winter {the wool customers} best {the best customers} other {all customers}} stopped for those it hadn’t reached: {count, plural, one {# message} other {# messages}}",
+        "offerAdded": "New offer: {name}",
+        "offerChanged": "Offer changed: {name}",
+        "offerOn": "Offer switched on: {name}",
+        "offerOff": "Offer switched off: {name}",
+        "occasionAdded": "Occasion for {customer}: {kind, select, wedding {Wedding} graduation {Graduation} other {Occasion}}",
+        "occasionClosed": "Occasion put aside for {customer}: {kind, select, wedding {Wedding} graduation {Graduation} other {Occasion}}"
       }
     },
     "details": {
@@ -3366,6 +3422,13 @@
         "vat": "VAT paid to ZATCA",
         "other": "other"
       }
+    },
+    "reach": {
+      "lastDay": "Last day for orders: {day}",
+      "noLastDay": "No last day",
+      "expected": "{count, plural, one {# thobe expected} other {# thobes expected}}",
+      "percent": "{percent}% off",
+      "on": "{day} · {count, plural, one {# thobe} other {# thobes}}"
     }
   },
   "privacy": {

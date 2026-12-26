@@ -28,7 +28,8 @@ import { audit } from './audit';
 import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
 import { closeLinksSentTo, customerMessagesForExport, shopSendsByHand, stopCustomerMessages, tellNewNumber, type MessageExport } from './messages';
-import { forgetCustomer } from './modules/gate';
+import { askModule, forgetCustomer, occasionsKept } from './modules/gate';
+import type { CustomerReach, OccasionKept } from './modules/registry';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { customerOrdersForExport, hasOrders, type OrderExport } from './orders';
 import { getFile } from './storage';
@@ -181,6 +182,8 @@ export interface CustomerView {
   address: string | null;
   createdAt: Date;
   profiles: ProfileView[];
+  /** Their loyalty card and the days their family needs thobes by, from the marketing; null in a shop without it */
+  reach: CustomerReach | null;
 }
 
 /** A customer with their profiles and measurement history. Opening it is logged. */
@@ -232,6 +235,7 @@ export async function getCustomer(viewer: Viewer, id: string): Promise<CustomerV
       ...customer,
       homeBranchAr: homeBranch.nameAr,
       homeBranchEn: homeBranch.nameEn,
+      reach: await askModule(tx, 'reach', async (port) => (await port.ofCustomer?.(tx, c.id, now)) ?? null, now),
       profiles: profiles.map(({ measurementSets, ...p }) => {
         const child = childNow(p.birthYear, now);
         const sets = measurementSets.map((s) => ({
@@ -661,6 +665,8 @@ export interface CustomerExport {
   orders: OrderExport[];
   /** The messages the shop sent them or will send, with their text */
   messages: MessageExport[];
+  /** The occasions written down for their family (decision 478) */
+  occasions: OccasionKept[];
 }
 
 /** A stored file as a data URL, for the export; null when it is gone. */
@@ -720,7 +726,8 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     const designs = await customerDesignsForExport(tx, c.id);
     const orders = await customerOrdersForExport(tx, c.id);
     const messages = await customerMessagesForExport(tx, c.id);
-    const data: Omit<CustomerExport, 'designs' | 'orders' | 'messages'> = {
+    const occasions = await occasionsKept(tx, c.id);
+    const data: Omit<CustomerExport, 'designs' | 'orders' | 'messages' | 'occasions'> = {
       exportedAt: now.toISOString(),
       shop: c.tenant.nameAr,
       customer: {
@@ -748,7 +755,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
         })),
       })),
     };
-    return { data, designs, orders, messages };
+    return { data, designs, orders, messages, occasions };
   });
   if (!found) return null;
 
@@ -761,7 +768,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     }
     designs.push({ ...d, approvals });
   }
-  return { ...found.data, designs, orders: found.orders, messages: found.messages };
+  return { ...found.data, designs, orders: found.orders, messages: found.messages, occasions: found.occasions };
 }
 
 /** What deleting a customer would keep, or what stops it, for the page that asks to confirm. */

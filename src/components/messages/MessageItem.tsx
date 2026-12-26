@@ -29,6 +29,7 @@ const KNOWN_NOTES = [
   'outdated',
   'optedOut',
   'stopped',
+  'campaign',
   'interrupted',
   'shopPaused',
   'shopLocked',

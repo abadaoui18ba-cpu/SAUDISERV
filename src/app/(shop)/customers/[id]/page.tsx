@@ -7,6 +7,7 @@ import { CustomerList } from '@/components/customers/CustomerList';
 import { itemsLine, relDay, STATE_TONE } from '@/components/orders/text';
 import { DesignCard } from '@/components/studio/DesignCard';
 import { ContactLinks } from '@/components/customers/ContactLinks';
+import { ReachCard } from '@/components/customers/ReachCard';
 import { SearchBox } from '@/components/customers/SearchBox';
 import { Remeasured } from '@/components/orders/Remeasured';
 import { Avatar } from '@/components/ui/Avatar';
@@ -20,6 +21,7 @@ import { SegLinks } from '@/components/ui/SegLinks';
 import { riyadhDay } from '@/domain/calendar';
 import { maskedMobile, mobileTail } from '@/domain/customer';
 import { fromMm, QUICK_CHECK, UNITS, type Unit } from '@/domain/measurements';
+import { opensModule } from '@/domain/modules';
 import { orderNumber, parseOrderNumber } from '@/domain/order';
 import { can, canDesign, canManageShop, canOpen } from '@/domain/roles';
 import { formatDate, formatDateTime, formatMoney, formatMonthYear, riyadhYear } from '@/i18n/format';
@@ -133,6 +135,7 @@ export default async function CustomerPage({ params, searchParams }: Props) {
           </Card>
           {orders ? <Orders customer={customer} profile={profile} orders={orders} takesOrders={can(viewer.role, 'takeOrders')} locale={locale} /> : null}
           {designs ? <Designs customer={customer} profile={profile} designs={designs} /> : null}
+          {customer.reach ? <ReachCard customerId={customer.id} reach={customer.reach} writes={opensModule(viewer.role, 'reach')} /> : null}
           {access ? <Privacy customer={customer} access={access} locale={locale} t={t} /> : null}
         </div>
       </div>

@@ -5,7 +5,7 @@ import { audit } from '../audit';
 import { assertCanManageShop, type Viewer } from '../permissions';
 import { withTenant, type TenantDb } from '../tenant';
 import { queueCatchUp } from './events';
-import { PORTS, type ModuleAlert, type ModulePort, type PieceKept, type Ports } from './registry';
+import { PORTS, type ModuleAlert, type ModulePort, type OccasionKept, type PieceKept, type Ports } from './registry';
 
 /*
  * Which modules work in a shop (decision 386): those that are built, that its plan gives and that
@@ -79,6 +79,13 @@ export async function askModule<T>(tx: TenantDb, module: ModuleName, part: (port
 export async function keptAbout(tx: TenantDb, itemIds: readonly string[], ports: Ports = PORTS): Promise<Map<string, PieceKept>> {
   const all = new Map<string, PieceKept>();
   for (const m of MODULES) for (const [id, kept] of (await ports[m]?.keptAbout?.(tx, itemIds)) ?? []) all.set(id, { ...all.get(id), ...kept });
+  return all;
+}
+
+/** The occasions the modules wrote about a customer (decision 478). */
+export async function occasionsKept(tx: TenantDb, customerId: string, ports: Ports = PORTS): Promise<OccasionKept[]> {
+  const all: OccasionKept[] = [];
+  for (const m of MODULES) all.push(...((await ports[m]?.occasionsOf?.(tx, customerId)) ?? []));
   return all;
 }
 

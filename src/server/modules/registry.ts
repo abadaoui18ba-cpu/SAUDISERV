@@ -4,10 +4,12 @@ import type { Day, Month } from '@/domain/calendar';
 import type { DesignSpec } from '@/domain/catalog';
 import type { LedgerEntry } from '@/domain/ledger';
 import type { EventKind, ModuleName } from '@/domain/modules';
+import type { Offer } from '@/domain/offer';
 import type { TenantDb } from '../tenant';
 import { port as books } from './books/port';
 import { port as buy } from './buy/port';
 import { port as einv } from './einv/port';
+import { port as reach } from './reach/port';
 import { port as stock } from './stock/port';
 import { port as team } from './team/port';
 
@@ -178,9 +180,33 @@ export interface GoodsComing {
   count: number;
 }
 
+/** The coming Eid, as the front desk needs to know it: after its last day, only the owner promises a day before it. */
+export interface EidOrders {
+  eid: Day;
+  lastDay: Day;
+}
+
+/** What the marketing section knows of a customer, for their page. */
+export interface CustomerReach {
+  /** Their loyalty card, while the shop has one */
+  card: { filled: number; every: number; earned: number } | null;
+  /** The days they need thobes by, the soonest first */
+  occasions: { id: string; kind: 'wedding' | 'graduation' | 'other'; day: Day; pieces: number }[];
+}
+
+/** An occasion as the copy of a customer's data says it. */
+export interface OccasionKept {
+  kind: string;
+  day: Day;
+  thobes: number;
+  note: string | null;
+  writtenAt: string;
+  remindedAt: string | null;
+}
+
 /** Something of a module's that waits for the owner. */
 export interface ModuleAlert {
-  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed' | 'teamAsks' | 'teamPapers' | 'teamPay' | 'teamPlace' | 'booksStart' | 'booksAgain' | 'booksOwed' | 'booksVat';
+  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed' | 'teamAsks' | 'teamPapers' | 'teamPay' | 'teamPlace' | 'booksStart' | 'booksAgain' | 'booksOwed' | 'booksVat' | 'reachEid' | 'reachSend' | 'reachOccasion';
   count: number;
   href: string;
 }
@@ -256,6 +282,16 @@ export interface ModulePort {
   usedByMonth?: (tx: TenantDb) => Promise<Map<Month, { cost: number; unpricedCm: number }>>;
   /** What the cloth cut for each of these pieces cost; one that nothing was cut for isn't there. */
   costOf?: (tx: TenantDb, itemIds: readonly string[]) => Promise<Map<string, { cost: number; unpricedCm: number }>>;
+  /** The offers that hold for an order of this customer's person now, for the order form. `hold`: the order is being taken, and nobody else takes the same gift meanwhile. */
+  offersFor?: (tx: TenantDb, order: { customerId: string; profileId: string }, now: Date, hold?: boolean) => Promise<Offer[]>;
+  /** The order took one of them: so many of its pieces, and what that took off. */
+  tookOffer?: (tx: TenantDb, taken: { offerId: string; orderId: string; pieces: number; amount: number }, now: Date) => Promise<void>;
+  /** The coming Eid's last day for orders, once the owner chose it. */
+  eidOrders?: (tx: TenantDb, today: Day) => Promise<EidOrders | null>;
+  /** What it knows of a customer, for their page. */
+  ofCustomer?: (tx: TenantDb, customerId: string, now: Date) => Promise<CustomerReach>;
+  /** The occasions written about a customer, for the copy of their data; asked whether the module is on or off, as `keptAbout` is. They go with the customer. */
+  occasionsOf?: (tx: TenantDb, customerId: string) => Promise<OccasionKept[]>;
   /** What a metre of each cloth cost the last time; those with a price. */
   metrePrices?: (tx: TenantDb) => Promise<{ id: string; nameAr: string; nameEn: string | null; metre: number }[]>;
   /** The wages of this month so far, and of the one before while nobody agreed to them: in all, and the part that grows with the work. */
@@ -278,4 +314,4 @@ export type Ports = Partial<Record<ModuleName, ModulePort>>;
  * The modules built so far. One that isn't here doesn't exist for a shop: nothing shows it, nobody
  * can switch it on and its pages answer "not found".
  */
-export const PORTS: Ports = { einv, stock, buy, books, team };
+export const PORTS: Ports = { einv, stock, buy, books, team, reach };

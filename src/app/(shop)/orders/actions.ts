@@ -122,6 +122,7 @@ export async function createOrderAction(target: NewOrderTarget, _: FormState, fo
     fitting,
     delivery,
     cloth,
+    offer: form.raw('offer') || null,
   }, form.send());
   if (!result.ok) {
     switch (result.reason) {
@@ -177,7 +178,7 @@ function problemText(field: NewOrderField, problem: NewOrderProblem, t: OrdersT,
     case 'deliveryNote':
       return tf('tooLong', { max: DELIVERY_NOTE_MAX });
     case 'promisedOn':
-      return problem === 'past' ? t('take.errors.promisedPast') : problem === 'far' ? t('take.errors.promisedFar') : t('take.errors.day');
+      return t(problem === 'past' ? 'take.errors.promisedPast' : problem === 'far' ? 'take.errors.promisedFar' : problem === 'eidClosed' ? 'take.errors.eidClosed' : 'take.errors.day');
     case 'deposit':
       return problem === 'tooMuch' ? t('take.errors.depositTooMuch') : t('take.errors.deposit');
     case 'method':

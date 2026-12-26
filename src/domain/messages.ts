@@ -319,16 +319,22 @@ export const MARKETING_RESEND_HOURS = 24;
 
 /** Days a message waits for someone at the shop to send it. After them it is old news, and closes as not sent. */
 export const HAND_WAIT_DAYS = 3;
+/** An offer waits longer: the shop sends so many of them a day, from its own number (decision 475). */
+export const HAND_OFFER_WAIT_DAYS = 14;
+/** Offers a shop sends by hand in a day, at most: a number that writes to everybody at once passes for a nuisance. */
+export const HAND_OFFERS_A_DAY = 50;
 
 /**
  * Where a message the shop sends itself stands: its time is still to come, it can go now, or
  * nobody sent it while it was news. "Ready" waits for as long as it is true: the customer has to
- * come for the order.
+ * come for the order. An offer goes in the day only, as one a provider sends.
  */
 export function handWait(kind: MessageKind, sendAt: Date, now: Date): 'later' | 'now' | 'over' {
   const waited = now.getTime() - sendAt.getTime();
   if (waited < 0) return 'later';
-  return kind === 'ready' || waited < HAND_WAIT_DAYS * 86_400_000 ? 'now' : 'over';
+  if (kind === 'ready') return 'now';
+  if (waited >= (kind === 'marketing' ? HAND_OFFER_WAIT_DAYS : HAND_WAIT_DAYS) * 86_400_000) return 'over';
+  return kind === 'marketing' && sendTime('marketing', now) > now ? 'later' : 'now';
 }
 
 /** Minutes a message just sent, or put aside, stays where it was, to be opened again or put back. */

@@ -37,7 +37,7 @@ import { measureChanges } from '@/domain/order-item';
 import { opensModule } from '@/domain/modules';
 import { isWorkStage } from '@/domain/production';
 import { canOpen } from '@/domain/roles';
-import { formatDate, formatDateTime, formatDay, formatMoney, formatTime } from '@/i18n/format';
+import { formatDate, formatDateTime, formatDay, formatMoney, formatTime, signedMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { canPrint } from '@/server/documents/access';
 import { getOrder, type OrderEventDetail, type OrderItemView, type OrderView } from '@/server/orders';
@@ -594,11 +594,18 @@ function handedText(order: OrderView, locale: string, t: T): string {
 async function Payments({ order, viewer, fix, locale, t }: { order: OrderView; viewer: Viewer; fix: string; locale: string; t: T }) {
   const here = `/orders/${order.number}?tab=payments`;
   const wrong = order.payments.find((p) => p.id === fix && p.correction) ?? null;
-  const rows: { term: ReactNode; value: ReactNode; key: string }[] = order.items.map((i) => ({
-    key: i.id,
-    term: t('page.payments.line', { quantity: i.quantity, price: formatMoney(i.unitPrice, locale) }),
-    value: i.total === 0 ? t('free') : formatMoney(i.total, locale),
-  }));
+  const rows: { term: ReactNode; value: ReactNode; key: string }[] = order.items.flatMap((i) => {
+    const line = { key: i.id, term: t('page.payments.line', { quantity: i.quantity, price: formatMoney(i.unitPrice, locale) }) };
+    const total = i.total === 0 ? t('free') : formatMoney(i.total, locale);
+    if (!i.discount) return [{ ...line, value: total }];
+    // What it came to, what an offer took off, and what is left of it (decision 476).
+    const name = localName(locale, i.discount.nameAr, i.discount.nameEn);
+    return [
+      { ...line, value: formatMoney(i.unitPrice * i.quantity, locale) },
+      { key: `offer-${i.id}`, term: t.rich('take.offer.row', { name, b: (chunks) => <bdi>{chunks}</bdi> }), value: signedMoney(-i.discount.amount, locale) },
+      { key: `total-${i.id}`, term: t('page.payments.total'), value: total },
+    ];
+  });
   if (order.vat) rows.push({ key: 'vat', term: t('take.form.vat'), value: formatMoney(vatIncluded(order.total), locale) });
   rows.push(
     { key: 'paid', term: t('page.payments.paid'), value: formatMoney(order.paid, locale) },

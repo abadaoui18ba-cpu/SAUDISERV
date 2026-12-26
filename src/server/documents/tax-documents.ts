@@ -1,5 +1,6 @@
 import 'server-only';
 import { riyadhStamp, sar, type InvoiceLine } from '@/domain/invoice';
+import type { Discount } from '@/domain/offer';
 import { orderNumber, VAT_PERCENT } from '@/domain/order';
 import { formatDay } from '@/i18n/format';
 import { documentTexts } from '../i18n';
@@ -107,7 +108,12 @@ function titleKey(doc: InvoiceDocumentData): Key {
 /** A line's name in both languages, its design and whether it was rush work. */
 function lineName(line: InvoiceLine): Html {
   const detail = [line.design, line.rush ? `${AR('rush')} · ${EN('rush')}` : null].filter(Boolean).join(' · ');
-  return html`<span class="item"><b>${line.nameAr}</b>${line.nameEn ? html`<span class="detail" lang="en"><bdi dir="ltr">${line.nameEn}</bdi></span>` : null}${detail ? html`<span class="detail">${detail}</span>` : null}</span>`;
+  return html`<span class="item"><b>${line.nameAr}</b>${line.nameEn ? html`<span class="detail" lang="en"><bdi dir="ltr">${line.nameEn}</bdi></span>` : null}${detail ? html`<span class="detail">${detail}</span>` : null}${line.discount ? discountLine(line.discount) : null}</span>`;
+}
+
+/** What an offer took off the line, under its name: the unit price beside it is the one before it. */
+function discountLine(d: Discount): Html {
+  return html`<span class="detail">${AR('discount')} · ${EN('discount')}: <bdi>${d.nameAr}</bdi>${d.nameEn && d.nameEn !== d.nameAr ? html` · <bdi dir="ltr" lang="en">${d.nameEn}</bdi>` : null} <bdi dir="ltr">−${sar(d.amount)}</bdi></span>`;
 }
 
 /** Label and value on one row. */
@@ -255,7 +261,7 @@ ${invoice && !invoice.uncleared ? html`<p class="center">${AR('invoiceRef', { nu
 <thead><tr><th>${bi('item')}</th><th class="n">${bi('qty')}</th><th class="n">${bi('unitPrice')}</th><th class="n">${bi('total')}</th></tr></thead>
 <tbody>${order.items.map(
         (i) =>
-          html`<tr><td><span class="item"><b>${i.garment.nameAr}</b>${i.garment.nameEn ? html`<span class="detail" lang="en"><bdi dir="ltr">${i.garment.nameEn}</bdi></span>` : null}</span></td><td class="n">${i.quantity}</td><td class="n">${sar(i.unitPrice)}</td><td class="n">${i.total === 0 ? bi('free') : sar(i.total)}</td></tr>`,
+          html`<tr><td><span class="item"><b>${i.garment.nameAr}</b>${i.garment.nameEn ? html`<span class="detail" lang="en"><bdi dir="ltr">${i.garment.nameEn}</bdi></span>` : null}${i.discount ? discountLine(i.discount) : null}</span></td><td class="n">${i.quantity}</td><td class="n">${sar(i.unitPrice)}</td><td class="n">${i.total === 0 ? bi('free') : sar(i.total)}</td></tr>`,
       )}</tbody>
 </table>`;
   const sums = invoice ? totals(invoice) : html`<div class="grand">${pair(bi('total'), sar(order.total))}</div>`;

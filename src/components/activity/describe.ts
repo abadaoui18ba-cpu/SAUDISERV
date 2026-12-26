@@ -599,6 +599,27 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       return done(t(entry.action === 'books.closed' ? 'entries.books.closed' : 'entries.books.reopened', { month: f.month(str(after.month) ?? '') }), '/accounts?tab=files');
     case 'books.reminded':
       return done(t('entries.books.reminded', { order: isolate(orderNumber(num(after.number) ?? 0)) }), '/accounts?tab=owed', [t('books.balance', { amount: f.money(num(after.amount) ?? 0) })]);
+    /* ---------- the marketing ---------- */
+    case 'reach.season_saved': {
+      const lastDay = str(after.lastDay), expected = num(after.expected);
+      return done(t('entries.reach.seasonSaved', { eid: str(after.eid) ?? 'fitr' }), '/marketing', [lastDay ? t('reach.lastDay', { day: f.day(lastDay) }) : t('reach.noLastDay'), ...(expected !== null ? [t('reach.expected', { count: expected })] : [])]);
+    }
+    case 'reach.campaign_written':
+    case 'reach.campaign_stopped':
+      return done(t(entry.action === 'reach.campaign_written' ? 'entries.reach.campaignWritten' : 'entries.reach.campaignStopped', { group: str(after.group) ?? 'all', count: num(after.people) ?? 0 }), id ? `/marketing/campaigns/${id}` : '/marketing?tab=campaigns');
+    case 'reach.offer_added':
+    case 'reach.offer_changed':
+    case 'reach.offer_on':
+    case 'reach.offer_off': {
+      const keys: Record<string, string> = { 'reach.offer_added': 'offerAdded', 'reach.offer_changed': 'offerChanged', 'reach.offer_on': 'offerOn', 'reach.offer_off': 'offerOff' }, name = shopName(after), percent = num(after.percent);
+      return done(t(`entries.reach.${keys[entry.action]}`, { name: name ? isolate(local(name)) : '—' }), '/marketing?tab=offers', percent === null ? [] : [t('reach.percent', { percent })]);
+    }
+    case 'reach.occasion_added':
+    case 'reach.occasion_closed': {
+      const day = str(after.day), customer = (id ? names.customers[id] : undefined) ?? null;
+      const what = { kind: str(after.kind) ?? 'other', customer: customer ? isolate(customer) : '—' };
+      return done(t(entry.action === 'reach.occasion_added' ? 'entries.reach.occasionAdded' : 'entries.reach.occasionClosed', what), '/marketing?tab=family', day ? [t('reach.on', { day: f.day(day), count: num(after.pieces) ?? 1 })] : []);
+    }
     case 'branch.created':
     case 'branch.updated': {
       const known = (id ? names.branches[id] : undefined) ?? shopName(after);

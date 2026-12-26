@@ -12,6 +12,7 @@
  * credit note.
  */
 import { addDays, riyadhMoment, type Day } from './calendar';
+import type { Discount } from './offer';
 import { vatIncluded } from './order';
 import { toLatinDigits } from './phone';
 import type { VatStatus } from './shop';
@@ -89,7 +90,9 @@ export interface InvoiceLineInput {
   quantity: number;
   /** One piece, VAT included */
   unitPrice: number;
-  /** quantity × unitPrice */
+  /** What an offer took off the line, VAT included, and what it is called (decision 476); a line without one doesn't say it */
+  discount?: Discount | null;
+  /** quantity × unitPrice, less the discount */
   total: number;
 }
 

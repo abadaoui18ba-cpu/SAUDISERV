@@ -1,6 +1,6 @@
 import 'server-only';
 import type { Language, MessageTemplate, Prisma } from '@/generated/prisma/client';
-import { riyadhDay, riyadhTime, type Day } from '@/domain/calendar';
+import { riyadhDay, riyadhMoment, riyadhTime, type Day } from '@/domain/calendar';
 import { orderLinkExpiry, receiptLinkExpiry } from '@/domain/invoice';
 import {
   byHandOrder,
@@ -8,6 +8,7 @@ import {
   checkTemplateName,
   DEFAULT_TEMPLATES,
   fillTemplate,
+  HAND_OFFERS_A_DAY,
   HAND_PRESSING,
   HAND_REST,
   HAND_UNDO_MINUTES,
@@ -690,6 +691,64 @@ export async function sendMarketing(viewer: Viewer, templateId: string): Promise
   });
 }
 
+/** What each of the customers of a campaign is told, in their own language. */
+export interface OfferTo {
+  customerId: string;
+  body: string;
+}
+
+/**
+ * Offers to chosen customers, each with its own words: a campaign of the marketing section (decision
+ * 474), under the rules of every offer. Only customers who agreed to offers get one, with the link
+ * that stops them; it goes in the day; and `batchId` says which campaign it is of. With no provider
+ * connected, each waits for someone at the shop to send it (HAND_OFFERS_A_DAY). How many were made.
+ */
+export async function addOffers(tx: TenantDb, viewer: Viewer, batchId: string, people: readonly OfferTo[], now: Date): Promise<number> {
+  await lockOffers(tx, viewer.tenantId);
+  const byHand = await shopSendsByHand(tx);
+  const customers = await tx.customer.findMany({ where: { AND: [AUDIENCE, { id: { in: people.map((p) => p.customerId) } }] }, select: CUSTOMER });
+  const sendAt = byHand ? now : sendTime('marketing', now);
+  const rows = people.flatMap(({ customerId, body }) => {
+    const c = customers.find((x) => x.id === customerId);
+    const route = c ? messageChannel('marketing', recipientOf(c), { enabled: true }) : null;
+    if (!c || !route?.ok) return [];
+    const message: NewMessage = { kind: 'marketing', customerId, to: c.mobile as string, channel: route.channel, language: c.language, body, sendAt, createdById: viewer.staffId, batchId };
+    return [{ ...messageRow(message, uuidv7()), byHand }];
+  });
+  await tx.outboundMessage.createMany({ data: rows });
+  if (!byHand) await enqueue(tx, viewer.tenantId, rows.map((r) => ({ messageId: r.id as string, sendAt })));
+  return rows.length;
+}
+
+/** Stops a campaign for the customers it hasn't gone to. How many. */
+export async function stopOffers(tx: TenantDb, viewer: Viewer, batchId: string): Promise<number> {
+  await lockOffers(tx, viewer.tenantId);
+  return (await tx.outboundMessage.updateMany({ where: { batchId, kind: 'marketing', status: 'queued' }, data: { status: 'cancelled', note: 'campaign' satisfies StopNote } })).count;
+}
+
+/** The offers the shop sent by hand today, in Riyadh. */
+export const offersByHandToday = (tx: TenantDb, now: Date) =>
+  tx.outboundMessage.count({ where: { byHand: true, kind: 'marketing', status: 'sent', sentAt: { gte: riyadhMoment(riyadhDay(now)) } } });
+
+/**
+ * The offers of a campaign waiting for someone at the shop to send them, as many as may still go
+ * today, with those sent or put aside a moment ago in their places. None outside the day's hours.
+ */
+export async function offersToSend(tx: TenantDb, batchId: string, now: Date): Promise<HandMessage[]> {
+  const left = Math.max(0, HAND_OFFERS_A_DAY - (await offersByHandToday(tx, now)));
+  const rows = await tx.outboundMessage.findMany({
+    where: { batchId, byHand: true, kind: 'marketing', OR: [{ status: 'queued' }, justHandled(now)] },
+    orderBy: { id: 'asc' },
+    select: { ...ROW_SELECT, customer: { select: { ...CUSTOMER, name: true } } },
+  });
+  let waiting = 0;
+  return rows.flatMap((r) => {
+    const view = rowView(r, now);
+    if (!view.task || !view.hand || (view.task === 'waiting' && ++waiting > left)) return [];
+    return [{ ...view, hand: view.hand, task: view.task, customerName: r.customer.name, order: null, design: null }];
+  });
+}
+
 /* ---------- the order page ---------- */
 
 export interface MessageRowView {
@@ -890,6 +949,7 @@ export async function changeByHand(viewer: Viewer, id: string, change: HandChang
       case 'sent': {
         if (m.status === 'sent') return { ok: true };
         if (m.status !== 'queued' || !handText(m, now)) return { ok: false };
+        if (m.kind === 'marketing' && (await offersByHandToday(tx, now)) >= HAND_OFFERS_A_DAY) return { ok: false };
         // By the number and channel the customer has now, which the message opened with.
         const to = { to: m.customer.mobile as string, channel: m.customer.channel as MessageChannel };
         const done = await tx.outboundMessage.updateMany({ where: { id, status: 'queued' }, data: { ...to, status: 'sent', provider: HAND, sentAt: now, attempts: 1, note: null } });

@@ -1,6 +1,7 @@
 import 'server-only';
 import { invoiceNumber, parseInvoiceNumber, receiptLinkState, type ReceiptLinkState } from '@/domain/invoice';
 import { riyadhDay, type Day } from '@/domain/calendar';
+import { discountOf, type Discount } from '@/domain/offer';
 import type { PaymentMethod, Stage } from '@/domain/order';
 import { parseItemSnapshot } from '@/domain/order-item';
 import { paidOf, receivedPayments, type PaymentKind } from '@/domain/payment';
@@ -94,7 +95,8 @@ export interface ReceiptPage {
     /** Taken to the customer by the shop's driver */
     delivery: boolean;
     branch: { nameAr: string; nameEn: string | null; phone: string | null; address: string | null };
-    items: { quantity: number; nameAr: string; nameEn: string | null; unitPrice: number; total: number }[];
+    /** `discount`: what an offer took off the line, and its name */
+    items: { quantity: number; nameAr: string; nameEn: string | null; unitPrice: number; discount: Discount | null; total: number }[];
     total: number;
     paid: number;
     /** Still owed by the customer */
@@ -128,7 +130,7 @@ export async function openReceipt(token: string, byPerson = true): Promise<Recei
         delivery: true,
         tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true, vatNumber: true } },
         branch: { select: { nameAr: true, nameEn: true, phone: true, address: true } },
-        items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
+        items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, discount: true, discountName: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
         payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, method: true, amount: true, correctsId: true } },
       },
     });
@@ -159,7 +161,7 @@ export async function openReceipt(token: string, byPerson = true): Promise<Recei
         branch: o.branch,
         items: o.items.map((i) => {
           const names = parseItemSnapshot(i.snapshot)?.garment ?? i.garmentType;
-          return { quantity: i.quantity, nameAr: names.nameAr, nameEn: names.nameEn, unitPrice: i.unitPrice, total: i.total };
+          return { quantity: i.quantity, nameAr: names.nameAr, nameEn: names.nameEn, unitPrice: i.unitPrice, discount: discountOf(i), total: i.total };
         }),
         total: o.total,
         paid,

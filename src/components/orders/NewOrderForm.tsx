@@ -10,6 +10,7 @@ import { TakeFoot } from '@/components/take/TakeFoot';
 import { Icon } from '@/components/ui/Icon';
 import type { Day } from '@/domain/calendar';
 import { parsePrice, priceInput } from '@/domain/catalog';
+import { bestOffer, offerCut, type Offer } from '@/domain/offer';
 import {
   BULK_PIECES,
   DEFAULT_FITTING_TIME,
@@ -26,9 +27,9 @@ import {
   type Workload,
 } from '@/domain/order';
 import type { OrderSettings } from '@/domain/settings';
-import { formatDay, formatMetres, formatMoney } from '@/i18n/format';
+import { formatDay, formatMetres, formatMoney, signedMoney } from '@/i18n/format';
 import { localName } from '@/i18n/text';
-import type { ClothOffer } from '@/server/modules/registry';
+import type { ClothOffer, EidOrders } from '@/server/modules/registry';
 
 export interface NewOrderPiece {
   /** What the note is for: anything for the workshop, what to change, what to redo */
@@ -53,6 +54,10 @@ export interface NewOrderFormProps {
   piece: NewOrderPiece;
   /** The shop's cloths it may be made from; null where the stock has nothing to ask (decision 408) */
   cloth: ClothOffer | null;
+  /** The shop's offers that hold for this order now (decision 476); none for an alteration or a piece made again */
+  offers: Offer[];
+  /** The coming Eid's last day for orders (decision 473); `owner`: they may promise a day before it even after that */
+  eid: (EidOrders & { owner: boolean }) | null;
   addOns: { id: string; name: string; price: number }[];
   /** Who the order is for, at the head of the summary: the person, then the customer when they differ */
   forWhom: string[];
@@ -64,6 +69,15 @@ export interface NewOrderFormProps {
 
 const INPUT =
   'min-h-10 w-full rounded-lg border border-line bg-surface px-2.5 text-ink placeholder:text-muted aria-invalid:border-bad max-wide:min-h-11 max-wide:text-base';
+
+/** The last day the shop takes an order for Eid: before it, so that the customer hears it; after it, why a day before Eid isn't promised. */
+function EidLine({ eid, today, promised }: { eid: EidOrders & { owner: boolean }; today: Day; promised: Day }) {
+  const t = useTranslations('orders.take.eid');
+  const locale = useLocale();
+  const closed = today > eid.lastDay, day = formatDay(eid.lastDay, locale, true), feast = formatDay(eid.eid, locale);
+  if (!closed) return <p className="m-0 text-[12.5px] text-muted">{t('ahead', { day })}</p>;
+  return promised < eid.eid ? <p className="m-0 text-[12.5px] font-semibold text-late">{t(eid.owner ? 'closedOwner' : 'closed', { day, eid: feast })}</p> : null;
+}
 
 /**
  * The last step of a new order (the prototype wizard's "Price and date"): quantity, add-ons and
@@ -78,7 +92,7 @@ export function NewOrderForm(props: NewOrderFormProps) {
   );
 }
 
-function Fields({ today, settings, workload, vat, piece, cloth, addOns, forWhom, branches, branchId, phone = false }: NewOrderFormProps) {
+function Fields({ today, settings, workload, vat, piece, cloth, offers, eid, addOns, forWhom, branches, branchId, phone = false }: NewOrderFormProps) {
   const t = useTranslations('orders');
   const tf = useTranslations('forms');
   const locale = useLocale();
@@ -100,9 +114,11 @@ function Fields({ today, settings, workload, vat, piece, cloth, addOns, forWhom,
   const [fittingTime, setFittingTime] = useState(sent?.fittingTime ?? DEFAULT_FITTING_TIME);
   const [delivery, setDelivery] = useState(sent ? sent.delivery === 'on' : false);
 
+  const [offerChosen, setOfferChosen] = useState<string | null>(sent?.offer ?? null);
+
   const typedQuantity = Number(quantityText.trim());
   const quantity = Number.isInteger(typedQuantity) && typedQuantity >= 1 && typedQuantity <= piece.maxQuantity ? typedQuantity : 1;
-  const price = itemPrice({
+  const plain = itemPrice({
     base: piece.base,
     addOns: addOns.filter((a) => chosen.includes(a.id)).map((a) => a.price),
     quantity,
@@ -110,6 +126,10 @@ function Fields({ today, settings, workload, vat, piece, cloth, addOns, forWhom,
     rushPercent: settings.rushPercent,
     free: piece.free,
   });
+  // The offer that takes the most off, unless the counter chose: only those that take something off this many pieces.
+  const cutting = offers.map((o) => ({ offer: o, cut: offerCut(o, plain.unit, quantity) })).filter((o) => o.cut > 0);
+  const taken = offerChosen === 'none' ? null : (cutting.find((o) => o.offer.id === offerChosen) ?? cutting.find((o) => o.offer === bestOffer(offers, plain.unit, quantity)) ?? null);
+  const price = { unit: plain.unit, total: plain.total - (taken?.cut ?? 0) };
   const days = suggestedWorkDays({ garmentDays: piece.workDays, pieces: quantity, rush, load: workload, settings });
   const suggested = promisedDay(today, days, settings.workDays);
   const promised = promisedTyped ?? suggested;
@@ -202,9 +222,27 @@ function Fields({ today, settings, workload, vat, piece, cloth, addOns, forWhom,
           value={t('item', { quantity, name: piece.garmentName })}
         />
         <Row term={t('take.form.unitPrice')} value={piece.free ? t('free') : money(price.unit)} />
+        {taken ? <Row term={t.rich('take.offer.row', { name: localName(locale, taken.offer.nameAr, taken.offer.nameEn), b: (chunks) => <bdi>{chunks}</bdi> })} value={signedMoney(-taken.cut, locale)} /> : null}
         {vat ? <Row term={t('take.form.vat')} value={money(vatIncluded(price.total))} /> : null}
         <Row term={t('take.form.total')} value={piece.free ? t('free') : money(price.total)} total />
       </dl>
+
+      {cutting.length ? (
+        <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
+          <legend className="mb-1 p-0 text-xs font-semibold text-muted">{t('take.offer.label')}</legend>
+          <div className="flex flex-wrap gap-2">
+            {cutting.map(({ offer, cut }) => (
+              <Pick key={offer.id} name="offer" value={offer.id} checked={taken?.offer.id === offer.id} onPick={setOfferChosen}>
+                <bdi>{localName(locale, offer.nameAr, offer.nameEn)}</bdi> <i className="font-medium not-italic opacity-75">{signedMoney(-cut, locale)}</i>
+              </Pick>
+            ))}
+            <Pick name="offer" value="none" checked={!taken} onPick={setOfferChosen}>
+              {t('take.offer.none')}
+            </Pick>
+          </div>
+          {cutting.length > 1 ? <p className="m-0 text-[12.5px] text-muted">{t('take.offer.one')}</p> : null}
+        </fieldset>
+      ) : null}
 
       {price.total > 0 ? (
         <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
@@ -287,6 +325,7 @@ function Fields({ today, settings, workload, vat, piece, cloth, addOns, forWhom,
           />
         )}
       </Field>
+      {eid ? <EidLine eid={eid} today={today} promised={promised} /> : null}
 
       <div className="flex flex-wrap gap-2">
         <Toggle name="fitting" checked={fitting} onChange={setFitting}>
@@ -487,6 +526,18 @@ function Toggle({ name, checked, onChange, children }: { name: string; checked: 
     >
       <input type="checkbox" name={name} checked={checked} onChange={(e) => onChange(e.currentTarget.checked)} className={COVER} />
       {checked ? <Icon name="check" size={16} /> : null}
+      {children}
+    </label>
+  );
+}
+
+/** One of a few choices, of which exactly one is taken. */
+function Pick({ name, value, checked, onPick, children }: { name: string; value: string; checked: boolean; onPick: (value: string) => void; children: ReactNode }) {
+  return (
+    <label
+      className={`relative inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-3 font-semibold has-checked:border-ink has-checked:bg-ink has-checked:text-bg max-wide:min-h-11 ${FOCUS}`}
+    >
+      <input type="radio" name={name} value={value} checked={checked} onChange={() => onPick(value)} className={COVER} />
       {children}
     </label>
   );

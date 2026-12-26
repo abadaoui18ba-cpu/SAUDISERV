@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getLocale, getTranslations } from 'next-intl/server';
+import type { ReactNode } from 'react';
 import { LinkFrame } from '@/components/link/LinkFrame';
 import { OrderStatus } from '@/components/link/OrderStatus';
 import { Card, DefinitionList } from '@/components/ui/Card';
@@ -8,7 +9,7 @@ import { Note } from '@/components/ui/Note';
 import { RECEIPT_LINK_DAYS } from '@/domain/invoice';
 import { orderNumber } from '@/domain/order';
 import { isRobot } from '@/domain/tracking';
-import { formatDate, formatMoney } from '@/i18n/format';
+import { formatDate, formatMoney, signedMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { openReceipt } from '@/server/receipts';
 import { userAgent } from '@/server/request';
@@ -46,11 +47,15 @@ export default async function ReceiptLinkPage({ params, searchParams }: { params
   }
 
   const number = orderNumber(order.number);
-  const rows = order.items.map((i, n) => ({
-    key: `item-${n}`,
-    term: to('item', { quantity: i.quantity, name: localName(locale, i.nameAr, i.nameEn) }),
-    value: i.total === 0 ? to('free') : formatMoney(i.total, locale),
-  }));
+  const rows: { key: string; term: ReactNode; value: string }[] = order.items.flatMap((i, n) => {
+    const line = { key: `item-${n}`, term: to('item', { quantity: i.quantity, name: localName(locale, i.nameAr, i.nameEn) }) };
+    if (!i.discount) return [{ ...line, value: i.total === 0 ? to('free') : formatMoney(i.total, locale) }];
+    const name = localName(locale, i.discount.nameAr, i.discount.nameEn);
+    return [
+      { ...line, value: formatMoney(i.unitPrice * i.quantity, locale) },
+      { key: `offer-${n}`, term: to.rich('take.offer.row', { name, b: (chunks) => <bdi>{chunks}</bdi> }), value: signedMoney(-i.discount.amount, locale) },
+    ];
+  });
   rows.push(
     { key: 'total', term: t('total'), value: formatMoney(order.total, locale) },
     { key: 'paid', term: t('paid'), value: formatMoney(order.paid, locale) },

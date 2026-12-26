@@ -44,6 +44,8 @@ export type StopNote =
   | 'optedOut'
   /** Someone at the shop chose not to send it */
   | 'stopped'
+  /** The owner stopped the campaign it is of (decision 474): nobody brings it back */
+  | 'campaign'
   /** The sender stopped while it was going: nobody can tell whether it went */
   | 'interrupted'
   /** Khayt's team paused the shop (decision 281) */
@@ -195,6 +197,8 @@ export const droppedByHand = (m: { status: string; note: string | null }) => m.s
  */
 export function handText(m: SendingRow, now: Date): HandText | null {
   if (!m.byHand || !(m.status === 'queued' || m.status === 'sent' || droppedByHand(m)) || stopReason(m, now)) return null;
+  // An offer nobody sent yet waits for the day's hours, whoever sends it.
+  if (m.kind === 'marketing' && m.status === 'queued' && sendTime('marketing', now) > now) return null;
   const text = finalText(m, now);
   return { text, href: handUrl(m.customer.channel as MessageChannel, m.customer.mobile as string, text) };
 }

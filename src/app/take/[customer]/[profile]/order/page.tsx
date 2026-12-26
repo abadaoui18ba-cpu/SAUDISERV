@@ -99,6 +99,8 @@ export default async function TakeOrderPage({ params, searchParams }: { params: 
             maxQuantity: QUANTITY_MAX,
           }}
           cloth={context.cloths.get(design.id) ?? null}
+          offers={context.offers}
+          eid={context.eid ? { ...context.eid, owner: viewer.role === 'owner' } : null}
           addOns={[]}
           forWhom={person.profileName === person.customerName ? [person.customerName] : [person.profileName, person.customerName]}
           branches={context.branches.map((b) => ({ id: b.id, name: localName(locale, b.nameAr, b.nameEn) }))}

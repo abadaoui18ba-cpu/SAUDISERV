@@ -40,6 +40,7 @@ import {
 import { orderLinkExpiry, type InvoiceGap, type InvoiceKind } from '@/domain/invoice';
 import { isDelay } from '@/domain/messages';
 import { opensModule } from '@/domain/modules';
+import { discountOf, offerCut, offerPieces, type Discount, type DiscountName, type Offer } from '@/domain/offer';
 import { correctionLimit, drawerDay, isCorrectable, mayCorrect, paidOf, type PaymentKind } from '@/domain/payment';
 import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot, type NewerMeasurements } from '@/domain/order-item';
 import { can, canManageShop, canOpen, delivers } from '@/domain/roles';
@@ -55,7 +56,7 @@ import { lockOrder } from './locks';
 import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
 import { emit } from './modules/events';
 import { askModule, keptAbout } from './modules/gate';
-import type { ClothChoice, ClothField, ClothOffer, PieceCloth, PieceKept } from './modules/registry';
+import type { ClothChoice, ClothField, ClothOffer, EidOrders, PieceCloth, PieceKept } from './modules/registry';
 import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
 import { latestSets, newerForOrder } from './remeasured';
@@ -204,6 +205,9 @@ export interface NewOrderContext {
   profiles: { id: string; name: string }[];
   /** The cloths each piece may be ordered in, by its design, garment or delivered piece; none while the stock is off (decision 408) */
   cloths: Map<string, ClothOffer>;
+  /** The offers that hold for this person's order now (decision 476), and the coming Eid's last day; none while the marketing section is off */
+  offers: Offer[];
+  eid: EidOrders | null;
   /** The person's approved designs, the latest first */
   designs: OrderableDesign[];
   /** Other garments and alterations, ordered directly */
@@ -325,6 +329,9 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
     ];
     const offers = await askModule(tx, 'stock', (p) => p.clothOffers?.(tx, toCut), now);
 
+    const cuts = await askModule(tx, 'reach', (p) => p.offersFor?.(tx, { customerId, profileId: profile.id }, now), now);
+    const eid = await askModule(tx, 'reach', (p) => p.eidOrders?.(tx, riyadhDay(now)), now);
+
     const branches = await showrooms(tx);
     const settings = (await loadSettings(tx)).orders;
     const workload = await loadWorkload(tx);
@@ -338,6 +345,8 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
       person: personOf(customer, profile, now),
       profiles: customer.profiles,
       cloths: new Map(toCut.flatMap((c, i) => { const offer = offers?.[i]; return offer ? [[c.key, offer] as const] : []; })),
+      offers: cuts ?? [],
+      eid,
       designs,
       garments,
       addOns,
@@ -370,10 +379,12 @@ export interface NewOrderInput {
   delivery: { note: string | null } | null;
   /** What it is made from, where the form asked for it (decision 408) */
   cloth?: ClothChoice | null;
+  /** The offer it takes, by its id; none otherwise (decision 476) */
+  offer?: string | null;
 }
 
 export type NewOrderField = 'quantity' | 'note' | 'promisedOn' | 'deposit' | 'method' | 'fitting' | 'deliveryNote' | 'branch' | ClothField;
-export type NewOrderProblem = 'invalid' | 'required' | 'tooLong' | 'tooMany' | 'past' | 'far' | 'tooMuch' | 'afterPromised';
+export type NewOrderProblem = 'invalid' | 'required' | 'tooLong' | 'tooMany' | 'past' | 'far' | 'tooMuch' | 'afterPromised' | 'eidClosed';
 
 export type CreateOrderResult =
   | { ok: true; id: string; number: number }
@@ -407,6 +418,9 @@ interface Piece {
   reworkOfId: string | null;
   snapshot: ItemSnapshot;
 }
+
+/** An offer is for what the shop makes to measure: never for an alteration, or a piece made again at no charge. */
+const takesOffers = (piece: Pick<Piece, 'measured' | 'free'>) => piece.measured && !piece.free;
 
 type Resolved = { ok: true; piece: Piece } | Extract<CreateOrderResult, { reason: 'notFound' | 'notApproved' | 'notOffered' | 'notDelivered' }>;
 
@@ -619,11 +633,21 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput, send: Se
     if (!note && needsNote(piece.source, piece.garmentKind)) problems.note = 'required';
 
     const settings = (await loadSettings(tx)).orders;
-    const price = itemPrice({ base: piece.base, addOns: piece.addOns, quantity: input.quantity, rush: input.rush, rushPercent: settings.rushPercent, free: piece.free });
+    const plain = itemPrice({ base: piece.base, addOns: piece.addOns, quantity: input.quantity, rush: input.rush, rushPercent: settings.rushPercent, free: piece.free });
+    // The offer it takes, if it still holds: worked out here again, so the total says when it doesn't.
+    const holding = input.offer && takesOffers(piece) && quantityOk ? await askModule(tx, 'reach', (p) => p.offersFor?.(tx, { customerId: customer.id, profileId: profile.id }, now, true), now) : null;
+    const offer = holding?.find((o) => o.id === input.offer) ?? null;
+    const cut = offer ? offerCut(offer, plain.unit, input.quantity) : 0;
+    const price = { unit: plain.unit, total: plain.total - cut };
     if (!problems.quantity && price.total !== input.shownTotal) return { ok: false, reason: 'priceChanged', total: price.total };
     if (input.deposit && !problems.quantity) {
       const check = checkDeposit(input.deposit.amount, price.total);
       if (check !== 'ok') problems.deposit = check === 'amount' ? 'invalid' : 'tooMuch';
+    }
+    // After the last day for Eid, only the owner promises a day before it (decision 473).
+    if (promisedOk && !problems.promisedOn && viewer.role !== 'owner') {
+      const eid = await askModule(tx, 'reach', (p) => p.eidOrders?.(tx, today), now);
+      if (eid && today > eid.lastDay && input.promisedOn < eid.eid) problems.promisedOn = 'eidClosed';
     }
     // The stock's part: a cloth left out is said beside it, and nothing else of it can keep an order from being taken (decision 410).
     const { snapshot } = piece;
@@ -663,6 +687,8 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput, send: Se
         designVersion: piece.design?.version ?? null,
         quantity: input.quantity,
         unitPrice: price.unit,
+        discount: cut,
+        discountName: offer && cut > 0 ? ({ ar: offer.nameAr, en: offer.nameEn } satisfies DiscountName) : Prisma.DbNull,
         total: price.total,
         needsEmbroidery: piece.needsEmbroidery,
         note,
@@ -681,6 +707,7 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput, send: Se
       },
     });
     if (cloth?.ok) await askModule(tx, 'stock', () => cloth.keep(item.id), now);
+    if (offer && cut > 0) await askModule(tx, 'reach', (p) => p.tookOffer?.(tx, { offerId: offer.id, orderId: order.id, pieces: offerPieces(offer, input.quantity), amount: cut }, now), now);
     await emit(tx, 'order.taken', order.id, now);
     if (input.deposit) {
       const method = input.deposit.method as PaymentMethod;
@@ -1175,6 +1202,8 @@ export interface OrderItemView {
   position: number;
   quantity: number;
   unitPrice: number;
+  /** What an offer took off it, and the offer's name (decision 476) */
+  discount: Discount | null;
   total: number;
   needsEmbroidery: boolean;
   stage: Stage;
@@ -1308,6 +1337,8 @@ const ORDER_SELECT = {
       position: true,
       quantity: true,
       unitPrice: true,
+      discount: true,
+      discountName: true,
       total: true,
       needsEmbroidery: true,
       stage: true,
@@ -1373,6 +1404,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         position: i.position,
         quantity: i.quantity,
         unitPrice: i.unitPrice,
+        discount: discountOf(i),
         total: i.total,
         needsEmbroidery: i.needsEmbroidery,
         stage: i.stage,
@@ -1893,7 +1925,7 @@ export interface OrderExport {
   delivery: boolean;
   deliveryNote: string | null;
   /** `cloth`: what the stock wrote about it, also while it is off */
-  items: { quantity: number; unitPrice: number; total: number; stage: Stage; note: string | null; snapshot: unknown; cloth: PieceKept | null }[];
+  items: { quantity: number; unitPrice: number; discount: number; discountName: unknown; total: number; stage: Stage; note: string | null; snapshot: unknown; cloth: PieceKept | null }[];
   payments: { at: string; kind: string; method: PaymentMethod; amount: number }[];
   fittings: { at: string; status: string }[];
 }
@@ -1915,7 +1947,7 @@ export async function customerOrdersForExport(tx: TenantDb, customerId: string):
       delivery: true,
       deliveryNote: true,
       profile: { select: { name: true } },
-      items: { orderBy: { position: 'asc' }, select: { id: true, quantity: true, unitPrice: true, total: true, stage: true, note: true, snapshot: true } },
+      items: { orderBy: { position: 'asc' }, select: { id: true, quantity: true, unitPrice: true, discount: true, discountName: true, total: true, stage: true, note: true, snapshot: true } },
       payments: { orderBy: { at: 'asc' }, select: { at: true, kind: true, method: true, amount: true } },
       fittings: { orderBy: { at: 'asc' }, select: { at: true, status: true } },
     },
