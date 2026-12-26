@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ClothName } from '@/components/studio/Swatch';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
@@ -9,7 +10,7 @@ import { formatMetres, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { offcuts } from '@/server/modules/stock/history';
 import type { Viewer } from '@/server/permissions';
-import { ClothName, listOf, type TabProps } from './text';
+import { listOf, type TabProps } from './text';
 
 const percent = (part: number, whole: number) => `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 }).format((part / whole) * 100)}%`;
 

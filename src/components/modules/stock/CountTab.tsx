@@ -1,3 +1,4 @@
+import { ClothName } from '@/components/studio/Swatch';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
@@ -7,7 +8,7 @@ import { localName } from '@/i18n/text';
 import { countList } from '@/server/modules/stock/counts';
 import { supplyList } from '@/server/modules/stock/supplies';
 import type { Viewer } from '@/server/permissions';
-import { ClothName, type TabProps } from './text';
+import type { TabProps } from './text';
 
 /** What to count: the cloths that have waited longest first, then the supplies. */
 export async function CountTab({ viewer, locale, t }: TabProps & { viewer: Viewer }) {

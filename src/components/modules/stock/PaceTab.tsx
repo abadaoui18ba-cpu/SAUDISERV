@@ -1,5 +1,6 @@
 import { Tape } from '@/components/orders/Tape';
 import Link from 'next/link';
+import { ClothName } from '@/components/studio/Swatch';
 import { Card } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Kpi, KpiList } from '@/components/ui/Kpi';
@@ -10,7 +11,7 @@ import { formatMetres, formatMoney } from '@/i18n/format';
 import { isolate, localName } from '@/i18n/text';
 import { paceList } from '@/server/modules/stock/history';
 import type { Viewer } from '@/server/permissions';
-import { ClothName, clothNames, type TabProps } from './text';
+import { clothNames, type TabProps } from './text';
 
 const TONE = { new: 'info', fast: 'good', usual: 'idle', slow: 'late', still: 'bad' } as const satisfies Record<Pace, string>;
 const percent = (share: number) => `${Math.round(share * 100)}%`;

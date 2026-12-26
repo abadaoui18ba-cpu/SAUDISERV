@@ -2,6 +2,7 @@ import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { Tape } from '@/components/orders/Tape';
 import { relDay } from '@/components/orders/text';
+import { ClothName } from '@/components/studio/Swatch';
 import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
@@ -16,7 +17,7 @@ import { isolate, localName } from '@/i18n/text';
 import type { ClothList, ClothRow } from '@/server/modules/stock/cloths';
 import { clothList } from '@/server/modules/stock/cloths';
 import type { Viewer } from '@/server/permissions';
-import { ClothChip, ClothName, clothNames, type StockT, type TabProps } from './text';
+import { ClothChip, clothNames, type StockT, type TabProps } from './text';
 
 const SHOWN_SHORT = 3;
 /** Past this the pace of a few weeks says too little. */

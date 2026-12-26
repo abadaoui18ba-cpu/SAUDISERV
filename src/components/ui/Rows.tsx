@@ -20,7 +20,7 @@ export interface Row {
 }
 
 /** The stock's lists: a table on a computer, a card a row on a phone, which a wide table would make scroll. */
-export function Rows({ label, columns, rows }: { label: string; /** The row's name, its cells, then the chip's column when the rows have one */ columns: Column[]; rows: Row[] }) {
+export function Rows({ label, columns, rows, fit = false }: { label: string; /** The row's name, its cells, then the chip's column when the rows have one */ columns: Column[]; rows: Row[]; /** Beside other cards, in less than the page's width */ fit?: boolean }) {
   const chips = rows.some((r) => r.chip);
   const actions = rows.some((r) => r.action);
   const brief = rows.some((r) => r.brief);
@@ -28,7 +28,7 @@ export function Rows({ label, columns, rows }: { label: string; /** The row's na
   return (
     <>
       <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto rounded-card border border-line bg-surface max-wide:hidden">
-        <table className="k-table">
+        <table className={fit ? 'k-table min-w-0!' : 'k-table'}>
           <thead>
             <tr>
               {columns.map((c) => (
@@ -44,7 +44,7 @@ export function Rows({ label, columns, rows }: { label: string; /** The row's na
               <tr key={r.key}>
                 <th scope="row">{r.name}</th>
                 {cells.map((c, i) => (
-                  <td key={c.key} className={c.n ? 'n' : undefined}>
+                  <td key={c.key} className={c.n ? 'n whitespace-nowrap' : undefined}>
                     {r.cells[i]}
                   </td>
                 ))}

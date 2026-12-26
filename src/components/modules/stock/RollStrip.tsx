@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { Tape } from '@/components/orders/Tape';
+import { clothColour } from '@/components/studio/Swatch';
 import type { StudioCloth } from '@/domain/modules/stock/cloth';
 import { formatMetres, formatMoney } from '@/i18n/format';
 import { isolate } from '@/i18n/text';
 import type { RollRow } from '@/server/modules/stock/cloths';
-import { clothColour, type StockT } from './text';
+import type { StockT } from './text';
 
 /** A roll seen from its end, in its cloth's colour (the prototype's `.roll .core`). */
 export function RollEnd({ studio }: { studio: StudioCloth | null }) {
