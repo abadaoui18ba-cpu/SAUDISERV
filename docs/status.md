@@ -34,8 +34,31 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Purchasing: suppliers, purchase orders, their invoices, what the shop owes (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
 | People: attendance, pay, leave, advances, papers (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
 | Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
+| Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done; on the working branch, to be merged into `main` with the owner's word |
 
 The live server runs `main` as it was on 24 December 2026 (ef31faf, or 6dddf67, which differs only in a test): its public pages said so on 25 December. Nothing else of it has been opened from here.
+
+## Marketing
+
+The owner's request (26 December 2026), the last of the six sections. Decisions 471 to 482.
+
+**Works**
+- **Before Eid**: what the workshop can still sew, what is promised and what is still to come, with the last day to take orders, which the order form then says and holds to. Five dates of the year beside it.
+- **Six groups of customers** from the shop's own orders and measurements, and how many of each can get a message.
+- **Campaigns** in the owner's words, by the customer's first name, to those who agreed; sent by the provider, or by hand from the shop's own WhatsApp, fifty a day at most; stopped at any moment; what each brought, as an estimate.
+- **Offers that apply by themselves** when an order is taken (the fifth thobe, the family, until a day, coming back), and are on the order, the receipt and the tax invoice.
+- **A loyalty card** that fills by itself, on the customer's page.
+- **Families and occasions**: boys who have grown, and weddings and graduations with the last day to order for them.
+
+**Left out on purpose**: see the end of decisions 471 to 482.
+
+**Checked**
+- Lint and typecheck clean. The rules have unit tests; the services 16 database tests, two of them with no provider connected, and the demo shop's own; three browser tests go through a new shop's owner and front desk, an order of five with its offer down to the customer's receipt, and every tab of the demo shop, in both languages, on a computer and a phone; one more sends a campaign by hand.
+- The screens by eye, in Arabic and English, on a computer and a phone, light and dark; the tax invoice and the receipt of an order with an offer.
+
+**Not checked yet**
+- With a WhatsApp provider: none is connected.
+- How many of a real shop's customers agreed to offers. A shop that never asked them has nobody to write to at first.
 
 ## Accounts
 

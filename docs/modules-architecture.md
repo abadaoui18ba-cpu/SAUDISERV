@@ -1,6 +1,6 @@
 # The business sections as modules
 
-How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430), purchasing (431 to 446), people (447 to 458) and the accounts (459 to 470) are built in the app.
+How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`), people (`team`) and marketing (`reach`) stay separate. The prototype works this way (`prototype-modules/js/modules.js`). The foundation (decisions 385 to 392), e-invoicing (393 to 404), the stock (405 to 430), purchasing (431 to 446), people (447 to 458), the accounts (459 to 470) and marketing (471 to 482) are built in the app.
 
 ## The rules
 
@@ -20,7 +20,7 @@ How e-invoicing (`einv`), stock (`stock`), purchasing (`buy`), accounts (`books`
 | Purchasing | Stock takes rolls in directly; the owner types a supplier's invoice as an expense, with its VAT. |
 | Accounts | Payroll and purchasing pay from a drawer or the bank as before. Money movements wait, and enter the accounts when they are switched on. |
 | People | Wages are typed as an expense, and the accounts ask for one figure: what making a thobe costs. |
-| Marketing | The customer's page, order messages, replies and ratings stay. |
+| Marketing | The customer's page and the order messages stay, and offers go from Setup, Messages as before. Orders keep the offers they took. |
 
 ## What passes between them
 
@@ -56,10 +56,13 @@ An order taken or cancelled tells the stock nothing: what is held follows from t
 | Stock | `src/domain/modules/stock`, `src/server/modules/stock`, `src/components/modules/stock`, `/stock`; tables `stock_cloths`, `stock_rolls`, `stock_moves`, `stock_items`, `stock_needs`, `stock_supplies`, `stock_supply_moves` |
 | Purchasing | `src/domain/modules/buy`, `src/server/modules/buy`, `src/components/modules/buy`, `/purchasing`; tables `buy_suppliers`, `buy_orders`, `buy_lines`, `buy_receipts`, `buy_moves`, `buy_bills`, `buy_payments` |
 | People | `src/domain/modules/team`, `src/server/modules/team`, `src/components/modules/team`, `/people`, and the worker's own page `/w/<token>`; tables `team_files`, `team_papers`, `team_places`, `team_phones`, `team_marks`, `team_leaves`, `team_asks`, `team_advances`, `team_adjusts`, `team_payrolls`, `team_payslips` |
+| Accounts | `src/domain/modules/books`, `src/server/modules/books`, `src/components/modules/books`, `/accounts`; tables `books_lines`, `books_expenses`, `books_moves`, `books_closes`, `books_reminders`, `books_figures`; the accounts' names and what balances are the base's, `src/domain/ledger.ts` |
+| Marketing | `src/domain/modules/reach`, `src/server/modules/reach`, `src/components/modules/reach`, `/marketing`; tables `reach_seasons`, `reach_campaigns`, `reach_offers`, `reach_uses`, `reach_occasions`; what an offer takes off is the base's, `src/domain/offer.ts` and `order_items.discount` |
+| What the order form and the customer's page ask marketing | its port's `offersFor()` and `tookOffer()`, `eidOrders()`, `ofCustomer()` (the card and the occasions) |
 | What the stock and purchasing ask each other | the stock's `goods()`, `takeIn()`, `takeOut()`, `putBack()`, `rollsNow()`, `priceRolls()`; purchasing's `onTheWay()` and `cameWith()` (decisions 434 and 440) |
 | A customer's copy of their data, and their deletion | a port's `keptAbout()` and `forget()`, asked of every section, on or off (decision 426) |
 | Tables | `tenant_modules`, `shop_events`, `event_takes`; `packs.modules`, `tenants.pack_modules` |
-| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none), `tests/db/einv.db.test.ts`, `tests/db/stock.db.test.ts`, `tests/db/purchasing.db.test.ts`; `e2e/einv.spec.ts`, `e2e/stock.spec.ts`, `e2e/purchasing.spec.ts` |
+| Tests | `tests/static/modules.test.ts` (kept apart), `tests/db/modules.db.test.ts` (each alone, all, none), `tests/db/einv.db.test.ts`, `tests/db/stock.db.test.ts`, `tests/db/purchasing.db.test.ts`, `tests/db/people.db.test.ts`, `tests/db/books.db.test.ts`, `tests/db/reach.db.test.ts`; `e2e/einv.spec.ts`, `e2e/stock.spec.ts`, `e2e/purchasing.spec.ts`, `e2e/people.spec.ts`, `e2e/books.spec.ts`, `e2e/reach.spec.ts` |
 
 The events so far: `order.taken`, `order.cancelled`, `order.handed_over`, `piece.stage_done`, `payment.recorded`, `invoice.issued`, the stock's own `stock.adjusted`, and purchasing's `bill.recorded` and `supplier.paid`. An order was cut is `piece.stage_done` at the stage `cut`; money in and out are both `payment.recorded`, by the sign of the amount; a count and a write-off are both `stock.adjusted`. Goods that arrive are said by nobody: purchasing puts them in the stock itself, through its port, in the same transaction.
 
