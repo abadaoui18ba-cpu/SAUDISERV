@@ -79,7 +79,7 @@ The owner's request (26 December 2026), the fifth of the six sections. Decisions
 **Left out on purpose**: see the end of decisions 459 to 470.
 
 **Checked**
-- Lint and typecheck clean. The rules have unit tests; the services 31 database tests, among them that every entry balances, that the ledger can't be changed, and that the accounts of the demo shop say what Finance, Purchasing and People say; one browser test goes through a new shop's first month and the demo shop's tabs, in both languages, on a computer and a phone.
+- Lint and typecheck clean. The rules have unit tests; the services 29 database tests, among them that every entry balances, that the ledger can't be changed, and that the accounts of the demo shop say what Finance, Purchasing and People say; one browser test goes through a new shop's first month and the demo shop's tabs, in both languages, on a computer and a phone.
 - The screens by eye, in Arabic and English, on a computer and a phone, light and dark.
 - A second reading of the whole section, which found twelve faults, all put right, each with a test. The ones that mattered: a purchase invoice whose date was corrected stayed in the wrong quarter of the VAT return; closing one month put the cloth of all the months before it in that one; a payment of VAT made late counted for the wrong quarter; an invoice that came before its goods counted buttons as cloth; and opening the section for the first time in a big shop would have taken over an hour.
 - A made-up shop with 32,000 payments and 16,000 invoices: about five seconds the first time, then well under a second a page.
@@ -90,21 +90,22 @@ The owner's request (26 December 2026), the fifth of the six sections. Decisions
 
 ## People
 
-The owner's request (26 December 2026), the fourth of the six sections. Decisions 447 to 458.
+The owner's request (26 December 2026), the fourth of the six sections. Decisions 447 to 458, and 483 to 486.
 
 **Works**
 - **A file for each person**, the owner's alone: how they are paid, basic and housing, residence number, bank account, the day they joined, social insurance, and when their papers end.
-- **Attendance from the worker's own phone**: a private link in Arabic, English, Urdu, Bengali or Hindi, no app. The phone's own lock says who, its place at that moment says that they are at the shop; only the distance is kept. Or with their PIN on the workshop's tablet, or by the owner's hand.
-- **Each branch's hours**, with Ramadan's, days off and the zone around the shop, set by standing in it and pressing a button or by pasting the place from Google Maps.
-- **The month's pay works itself out**: the wage, the pieces the workshop's screens counted, overtime, absence, insurance and the advance's instalment. The owner changes what they wish, agrees, downloads the wage file, and records it as paid from the bank or a drawer. Each worker reads their payslip on their phone; it prints too.
-- **Leave and advances**, asked for on the phone and answered by the owner. An advance comes back by itself from the pay.
+- **Attendance from the worker's own phone**: a private link in Arabic, English, Urdu, Bengali or Hindi, no app. The phone's own lock says who, its place at that moment says that they are at the shop; only the distance is kept. Or with their PIN on the workshop's tablet, or by the owner's hand. Nobody is absent before they checked in once themselves.
+- **Each branch's hours**, with Ramadan's, days off and the zone around the shop, set by standing in it and pressing a button or by pasting the place from Google Maps. Changed, they hold from the day the owner says; the days before keep theirs.
+- **The days the shop is closed**, for the Eids, the national days or its own: nobody is absent on them, and what is worked on them is overtime. Khayt proposes the next ones.
+- **The month's pay works itself out**: the wage, the pieces the workshop's screens counted, overtime, absence, insurance and the advance's instalment. The owner changes what they wish, agrees, downloads the wage file, and records it as paid from the bank or a drawer. Each worker reads their payslip on their phone; it prints too. A wage that changes, changes from a month on.
+- **Leave and advances**, asked for on the phone and answered by the owner. A leave can be changed after it began. An advance comes back by itself from the pay.
 - **Papers**: a reminder before a residence permit or an insurance ends, on the dashboard and in a list.
 - **End of service**, as an estimate for a specialist to check; **the production line**: where the thobe waits, and what each worker makes.
 
 **Left out on purpose**: see the end of decisions 447 to 458.
 
 **Checked**
-- Lint and typecheck clean. The rules have unit tests, the services 31 database tests, and one browser test goes through the whole of it on a computer and a phone, with a phone's lock and place played by the browser: refused from a kilometre away and when the lock says no, then accepted.
+- Lint and typecheck clean. The rules have unit tests, the services 42 database tests, and one browser test goes through the whole of it on a computer and a phone, with a phone's lock and place played by the browser: refused from a kilometre away and when the lock says no, then accepted.
 - The screens by eye, in Arabic and English, on a computer, a phone and the workshop tablet; the worker's page in its five languages.
 
 **Not checked yet**
