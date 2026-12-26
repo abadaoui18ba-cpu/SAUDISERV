@@ -21,7 +21,7 @@ import { canDesign, canManageShop, canOpen } from '@/domain/roles';
 import { designsToMeasure, designsWaiting, unanswered, type DesignListItem } from './designs';
 import { owedInvoices, type OwedInvoices } from './invoices';
 import { messagesToSend, shopSendsByHand, type HandMessage } from './messages';
-import { moduleAlerts, moduleRunning } from './modules/gate';
+import { askModule, moduleAlerts, moduleRunning } from './modules/gate';
 import type { ModuleAlert } from './modules/registry';
 import { fittingsOn, openOrders, showrooms, type BranchOption, type FittingCard, type OrderListItem } from './orders';
 import { upcomingRamadan } from './seasons';
@@ -91,6 +91,12 @@ async function salesByDay(tx: TenantDb, from: Day): Promise<{ day: Day; amount: 
   return rows;
 }
 
+/** What stays of a sale at the counter that some came back of is still of the day it was sold, whatever day it was written again (decision 507). */
+async function keptOfEarlier(tx: TenantDb, from: Day, now: Date): Promise<{ day: Day; amount: number }[]> {
+  const kept = await askModule(tx, 'retail', (p) => p.soldBefore?.(tx, riyadhMoment(from)), now);
+  return (kept ?? []).flatMap((k) => [{ day: k.sold, amount: k.amount }, { day: k.written, amount: -k.amount }]);
+}
+
 export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Dashboard> {
   if (!canOpen(viewer.role, 'dashboard') || !canOpen(viewer.role, 'orders')) throw new PermissionError('This role does not open the dashboard');
   const today = riyadhDay(now);
@@ -107,7 +113,7 @@ export async function getDashboard(viewer: Viewer, now = new Date()): Promise<Da
         }
       : null;
     const firstWeek = addDays(weekStart(today), -7 * (SALES_WEEKS - 1));
-    const sales = canOpen(viewer.role, 'finance') ? weeklySales(await salesByDay(tx, firstWeek), today) : null;
+    const sales = canOpen(viewer.role, 'finance') ? weeklySales([...(await salesByDay(tx, firstWeek)), ...(await keptOfEarlier(tx, firstWeek, now))], today) : null;
     const owed = canOpen(viewer.role, 'finance') ? await owedInvoices(tx) : null;
     const failedMessages = canManageShop(viewer.role)
       ? await tx.outboundMessage.count({ where: { status: 'failed', updatedAt: { gte: new Date(now.getTime() - FAILED_MESSAGE_DAYS * 86_400_000) } } })

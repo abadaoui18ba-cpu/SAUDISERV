@@ -302,6 +302,8 @@ export interface ModulePort {
   priceShelf?: (tx: TenantDb, prices: readonly { move: string; each: number | null }[]) => Promise<void>;
   /** How many products a branch has something of, as it is written: with any, it isn't closed (decision 505). */
   stillAt?: (tx: TenantDb, branchId: string) => Promise<number>;
+  /** What a customer kept of a sale that was taken back is written again as another (decision 494): of those since `from`, the day it was sold, the day it is written on now, and what it came to. */
+  soldBefore?: (tx: TenantDb, from: Date) => Promise<{ sold: Day; written: Day; amount: number }[]>;
   /** What the products sold in each month cost, and what was lost of them, by the showroom or the branch. */
   goodsByMonth?: (tx: TenantDb) => Promise<Map<Month, GoodsCost[]>>;
   /** What is on its way, by the id of the cloth, the supply or the size of a product: the soonest first. No amounts. */

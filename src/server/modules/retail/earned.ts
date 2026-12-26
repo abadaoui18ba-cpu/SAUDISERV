@@ -112,3 +112,11 @@ export async function goodsByMonth(tx: TenantDb): Promise<Map<Month, GoodsCost[]
   for (const r of rows) months.set(r.month, [...(months.get(r.month) ?? []), { branchId: r.branch_id, cost: r.cost, lost: r.lost, unpriced: r.unpriced }]);
   return months;
 }
+
+/** For the dashboard's sales by week, which are by the day of each order: what was kept of a sale that was taken back has the day of the first one. */
+export async function soldBefore(tx: TenantDb, from: Date): Promise<{ sold: Day; written: Day; amount: number }[]> {
+  return tx.$queryRaw<{ sold: Day; written: Day; amount: number }[]>`
+    SELECT to_char(m.sold_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS sold, to_char(o.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS written, SUM(l.total)::int AS amount
+    FROM retail_moves m JOIN order_items l ON l.tenant_id = m.tenant_id AND l.id = m.item_id JOIN orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id
+    WHERE m.kind = 'sold' AND m.sold_at IS NOT NULL AND m.at >= ${from} AND o.created_at >= ${from} AND o.cancelled_at IS NULL GROUP BY 1, 2`;
+}

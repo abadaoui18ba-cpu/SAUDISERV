@@ -541,7 +541,7 @@ describe('what comes back', () => {
   it('of an older sale makes no sale of today: what was taken today is less what was given back', async () => {
     const mine = await newShop('R14'), number = await sold(mine, basket([S58(mine), 2]), 24_000), today = async (branchId: string | null = null) => (await salesView(mine.desk, { branchId, typed: '', before: null })).sold;
     await asOwner(async (c) => {
-      const day = new Date(NOW.getTime() - 3 * 86_400_000);
+      const day = new Date(NOW.getTime() - 10 * 86_400_000);
       for (const table of ['payments', 'retail_moves']) await c.query(`ALTER TABLE ${table} DISABLE TRIGGER USER`);
       await c.query('UPDATE orders SET created_at = $2, delivered_at = $2 WHERE tenant_id = $1 AND counter', [mine.tenantId, day]);
       await c.query('UPDATE payments p SET at = $2 FROM orders o WHERE o.id = p.order_id AND o.tenant_id = $1 AND o.counter', [mine.tenantId, day]);
@@ -552,6 +552,9 @@ describe('what comes back', () => {
     const pen = await sold(mine, basket([PEN(mine), 1]), 4_500), [shemagh] = await linesOf(mine, number), [line] = await linesOf(mine, pen);
     expect(await takeBack(mine.desk, number, back({ back: { [shemagh!.id]: { quantity: 1, damaged: 0 } }, shown: { back: 12_000, due: 0 } }, mine))).toMatchObject({ ok: true });
     expect(await today()).toEqual({ count: 1, back: 1, total: 4_500 - 12_000 });
+    // On the dashboard, what stays of it is still of the week it was sold in; this week has the pen and the shop's own order.
+    const weeks = async () => ((await getDashboard(mine.owner)).sales ?? []).filter((w) => w.amount).map((w) => w.amount);
+    expect(await weeks()).toEqual([12_000, 28_000 + 4_500]);
     // The pen comes back too, at the other showroom: what each gave back is its own.
     expect(await takeBack(mine.desk, pen, { ...back({ back: { [line!.id]: { quantity: 1, damaged: 0 } }, shown: { back: 4_500, due: 0 } }, mine), branchId: mine.other })).toMatchObject({ ok: true });
     expect([await today(), await today(mine.branchId), await today(mine.other)]).toEqual([{ count: 1, back: 2, total: -12_000 }, { count: 1, back: 1, total: 4_500 - 12_000 }, { count: 0, back: 1, total: -4_500 }]);
