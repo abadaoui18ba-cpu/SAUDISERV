@@ -40,6 +40,7 @@ import type {
   ProfileRelation,
   StaffRole,
 } from '../../src/generated/prisma/client';
+import { seedBuy } from './demo-buy';
 import { seedStock } from './demo-stock';
 
 export const DEMO_TENANT_ID = 'a1000000-0000-4000-8000-000000000001';
@@ -798,6 +799,7 @@ export async function seedDemoShop(client: PrismaClient, options: { ownerMobile?
       await seedDesigns(tx, staffIds, now);
       await seedOrders(tx, staffIds, branchIds, now);
       await seedStock(tx, DEMO_TENANT_ID, staffIds.get('imr') ?? '', now);
+      await seedBuy(tx, DEMO_TENANT_ID, { owner: staffIds.get('yus') ?? '', keeper: staffIds.get('imr') ?? '', branchId: branchIds.get('workshop') ?? '' }, now);
     },
     { timeout: 60_000 },
   );

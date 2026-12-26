@@ -89,14 +89,14 @@ export const demoOwnCloth: { order: number; what: string; metres: number; back?:
 /** The school brings its uniforms' cloth ready from its own supplier. */
 export const demoNoCloth = [1044, 1048];
 
-/** Quantities in the supply's unit; `per`: what one thobe takes. `left`: what there is now. */
-export const demoSupplies: { nameAr: string; nameEn: string; unit: SupplyUnit; left: number; min: number; per: number }[] = [
+/** Quantities in the supply's unit; `per`: what one thobe takes. `left`: what there is now; `bought`: what of it came since (demo-buy.ts). */
+export const demoSupplies: { nameAr: string; nameEn: string; unit: SupplyUnit; left: number; min: number; per: number; bought?: { daysAgo: number; quantity: number } }[] = [
   { nameAr: 'حشوة ياقة', nameEn: 'Collar interlining', unit: 'metre', left: 38, min: 40, per: 0.15 },
   { nameAr: 'حشوة كبك', nameEn: 'Cuff interlining', unit: 'metre', left: 55, min: 30, per: 0.1 },
-  { nameAr: 'طقاطق معدن', nameEn: 'Metal snaps', unit: 'piece', left: 2400, min: 800, per: 4 },
+  { nameAr: 'طقاطق معدن', nameEn: 'Metal snaps', unit: 'piece', left: 2400, min: 800, per: 4, bought: { daysAgo: 15, quantity: 2000 } },
   { nameAr: 'أزرار لؤلؤي', nameEn: 'Pearl buttons', unit: 'piece', left: 620, min: 600, per: 5 },
   { nameAr: 'سحّابات 20 سم', nameEn: 'Zippers, 20 cm', unit: 'piece', left: 310, min: 100, per: 0 },
-  { nameAr: 'خيط أبيض، بكرة 5000 ياردة', nameEn: 'White thread, 5,000 yd cone', unit: 'spool', left: 46, min: 20, per: 0.04 },
+  { nameAr: 'خيط أبيض، بكرة 5000 ياردة', nameEn: 'White thread, 5,000 yd cone', unit: 'spool', left: 46, min: 20, per: 0.04, bought: { daysAgo: 15, quantity: 24 } },
   { nameAr: 'خيط تطريز', nameEn: 'Embroidery thread', unit: 'spool', left: 18, min: 12, per: 0 },
   { nameAr: 'أكياس ثياب', nameEn: 'Garment bags', unit: 'piece', left: 190, min: 150, per: 1 },
   { nameAr: 'ليبل المحل', nameEn: 'Shop labels', unit: 'piece', left: 880, min: 300, per: 1 },
@@ -130,7 +130,7 @@ export async function seedStock(tx: Prisma.TransactionClient, tenantId: string, 
   const rollIds = new Map<string, string>();
   for (const [i, r] of rolls.entries()) {
     const row = await tx.stockRoll.create({
-      data: { tenantId, clothId: clothIds.get(r.cloth.key) ?? '', number: i + 1, lot: r.lot, lengthCm: CM(r.metres), price: Math.round(r.cloth.cost * r.metres) * 100, countedAt: r.counted ? at(r.counted.daysAgo) : null, createdAt: at(r.daysAgo) },
+      data: { tenantId, clothId: clothIds.get(r.cloth.key) ?? '', number: i + 1, lot: r.lot, lengthCm: CM(r.metres), price: Math.round(r.cloth.cost * r.metres * 100), countedAt: r.counted ? at(r.counted.daysAgo) : null, createdAt: at(r.daysAgo) },
     });
     // The first roll of a lot is the one the demo's cuts come from.
     if (!rollIds.has(`${r.cloth.key} ${r.lot}`)) rollIds.set(`${r.cloth.key} ${r.lot}`, row.id);
@@ -170,8 +170,10 @@ export async function seedStock(tx: Prisma.TransactionClient, tenantId: string, 
   for (const s of demoSupplies) {
     const row = await tx.stockSupply.create({ data: { tenantId, nameAr: s.nameAr, nameEn: s.nameEn, unit: s.unit, perThobe: thousandths(s.per), min: thousandths(s.min), createdAt: at(ON_DAYS) } });
     const taken = s.per ? cuts.map((c) => ({ ...c, quantity: thousandths(s.per) * c.quantity })) : [];
-    const all = taken.reduce((sum, t) => sum + t.quantity, thousandths(s.left));
+    const bought = thousandths(s.bought?.quantity ?? 0);
+    const all = taken.reduce((sum, t) => sum + t.quantity, thousandths(s.left)) - bought;
     await tx.stockSupplyMove.create({ data: { tenantId, supplyId: row.id, kind: 'in', quantity: all, staffId: keeper, at: at(ON_DAYS) } });
+    if (s.bought) await tx.stockSupplyMove.create({ data: { tenantId, supplyId: row.id, kind: 'in', quantity: bought, staffId: keeper, at: at(s.bought.daysAgo) } });
     await tx.stockSupplyMove.createMany({ data: taken.map((t) => ({ tenantId, supplyId: row.id, kind: 'cut', quantity: -t.quantity, itemId: t.itemId, staffId: t.staffId, at: t.at })) });
   }
 }
