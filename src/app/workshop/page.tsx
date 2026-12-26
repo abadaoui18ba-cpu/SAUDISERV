@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
+import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
+import { SubmitButton } from '@/components/forms/fields';
 import { IdleLock } from '@/components/production/IdleLock';
 import { PinPad } from '@/components/production/PinPad';
 import { WorkerScreen } from '@/components/production/WorkerScreen';
@@ -10,12 +12,13 @@ import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { riyadhTime } from '@/domain/calendar';
 import { WORK_STAGES, WORKER_IDLE_MINUTES } from '@/domain/production';
-import { localName } from '@/i18n/text';
+import { localName, ltr } from '@/i18n/text';
 import { measurementUnit } from '@/server/preferences';
 import { workerQueue } from '@/server/production';
-import { currentDevice, tabletViewer, tabletWorkers, type TabletWorker } from '@/server/workshop';
-import { lockAction, unlockAction, workshopPieceAction } from './actions';
+import { currentDevice, tabletClock, tabletViewer, tabletWorkers, type TabletWorker } from '@/server/workshop';
+import { clockAction, lockAction, unlockAction, workshopPieceAction } from './actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('production'))('workshop.title') };
@@ -62,7 +65,7 @@ export default async function WorkshopPage({ searchParams }: { searchParams: Sea
 
   const actor = tabletViewer(device);
   if (actor && device.worker) {
-    const [queue, unit] = await Promise.all([workerQueue(actor, actor.staffId), measurementUnit()]);
+    const [queue, unit, clock] = await Promise.all([workerQueue(actor, actor.staffId), measurementUnit(), tabletClock(actor)]);
     return (
       <>
         <IdleLock until={device.worker.until.toISOString()} left={timeLeft(device.worker.until)} />
@@ -78,6 +81,13 @@ export default async function WorkshopPage({ searchParams }: { searchParams: Sea
             </form>
           }
         />
+        {clock ? (
+          <ActionForm action={clockAction.bind(null, clock.inNow ? 'out' : 'in')} className="flex flex-wrap items-center gap-3 rounded-card border border-line bg-surface p-4">
+            <p className="m-0 min-w-0 flex-1 text-base font-semibold">{clock.at ? tw(clock.inNow ? 'clock.since' : 'clock.left', { time: ltr(riyadhTime(clock.at)) }) : tw('clock.notYet')}</p>
+            <FormMessage />
+            <SubmitButton variant={clock.inNow ? 'secondary' : 'primary'}>{tw(clock.inNow ? 'clock.out' : 'clock.in')}</SubmitButton>
+          </ActionForm>
+        ) : null}
         {queue ? <WorkerScreen queue={queue} self action={workshopPieceAction} unit={unit} orderLinks={false} /> : null}
       </>
     );

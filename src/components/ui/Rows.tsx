@@ -27,7 +27,7 @@ export function Rows({ label, columns, rows, fit = false }: { label: string; /**
   const cells = columns.slice(1, chips ? -1 : undefined);
   return (
     <>
-      <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto rounded-card border border-line bg-surface max-wide:hidden">
+      <div role="region" aria-label={label} tabIndex={0} className="relative overflow-x-auto rounded-card border border-line bg-surface max-wide:hidden">
         <table className={fit ? 'k-table min-w-0!' : 'k-table'}>
           <thead>
             <tr>

@@ -1,5 +1,5 @@
 import { OPTION_GROUPS } from '@/domain/catalog';
-import { formatDay, formatMetres, formatMoney, formatTime, formatWeekday, signedMoney } from '@/i18n/format';
+import { formatDay, formatMetres, formatMonth, formatMoney, formatTime, formatWeekday, signedMoney } from '@/i18n/format';
 import type { ActivityFormat, Translate } from './describe';
 
 /** The catalog's lists whose choices are named in `catalog.<namespace>`, with their code first when it is a colour. */
@@ -52,6 +52,7 @@ export function activityFormat(locale: string, m: ActivityMessages): ActivityFor
     money: (halalas) => formatMoney(halalas, locale),
     signedMoney: (halalas) => signedMoney(halalas, locale),
     metres: (cm) => formatMetres(cm, locale),
+    month: (month) => formatMonth(month, locale),
     day: (day) => (/^\d{4}-\d{2}-\d{2}$/.test(day) ? formatDay(day, locale) : day),
     time: (time) => (/^\d{2}:\d{2}$/.test(time) ? formatTime(time, locale) : time),
     // 4 January 2026 was a Sunday.

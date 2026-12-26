@@ -146,6 +146,7 @@ export default async function PrivacyPage() {
                 {t(`${key}.title`)}
               </h2>
               <p className="m-0 max-w-[68ch] leading-relaxed">{t(`${key}.body`)}</p>
+              {key === 'staff' ? <p className="m-0 max-w-[68ch] leading-relaxed">{t('staff.people')}</p> : null}
               {key === 'staff' ? <p className="m-0 max-w-[68ch] leading-relaxed">{t('staff.owner')}</p> : null}
               {key === 'staff' && emailProviderName() === 'Resend' ? <p className="m-0 max-w-[68ch] leading-relaxed">{t('staff.emailsResend')}</p> : null}
             </section>

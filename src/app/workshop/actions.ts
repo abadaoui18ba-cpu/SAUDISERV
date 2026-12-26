@@ -7,7 +7,7 @@ import type { FormState } from '@/components/forms/state';
 import { riyadhTime } from '@/domain/calendar';
 import { formatTime } from '@/i18n/format';
 import { changePiece } from '@/server/production-forms';
-import { currentDevice, deviceActor, lockDevice, unlockWorker } from '@/server/workshop';
+import { clockWorker, currentDevice, deviceActor, lockDevice, unlockWorker } from '@/server/workshop';
 
 /*
  * The workshop tablet's actions. None takes a person from the page: the tablet is the one its
@@ -45,6 +45,16 @@ export async function lockAction(): Promise<void> {
   const device = await currentDevice();
   if (device) await lockDevice(device);
   redirect('/workshop');
+}
+
+/** The worker signed in on the tablet comes in, or goes home, when the shop follows it (the People section). */
+export async function clockAction(kind: 'in' | 'out', _state: FormState, _data: FormData): Promise<FormState> {
+  const actor = await deviceActor(await currentDevice());
+  if (!actor) redirect('/workshop?ended=1');
+  const done = await clockWorker(actor, kind === 'out' ? 'out' : 'in');
+  revalidatePath('/workshop');
+  const t = await getTranslations('production.workshop.clock');
+  return done ? { status: 'success', message: t(kind === 'out' ? 'savedOut' : 'savedIn') } : { status: 'error', message: t('already') };
 }
 
 /** A change on a piece by the worker signed in on the tablet. */

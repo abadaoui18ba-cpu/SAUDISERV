@@ -68,6 +68,13 @@
   color-scheme: dark;
 }
 
+/* Paper is white, whatever the screen is. */
+@media print {
+  :root:root {
+    color-scheme: light;
+  }
+}
+
 /* Arabic headings in Alexandria, wherever the tokens are set (outside any layer, like them). */
 :root[lang='ar'],
 .k-screen[lang='ar'],

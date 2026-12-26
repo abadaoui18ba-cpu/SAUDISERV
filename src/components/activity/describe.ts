@@ -20,6 +20,8 @@ export interface ActivityFormat {
   metres: (cm: number) => string;
   /** A calendar day, "2026-12-20" */
   day: (day: string) => string;
+  /** A month, "2026-12" */
+  month: (month: string) => string;
   /** A time of day, "17:00" */
   time: (time: string) => string;
   /** A weekday, 0 for Sunday */
@@ -69,6 +71,7 @@ export function actorOf(entry: ActivityEntry, names: ActivityNames, f: ActivityF
   }
   if (entry.action === 'design.approved' || entry.action === 'customer.marketing_stopped') return f.t('by.customerLink');
   if (entry.action === 'staff.pin_wrong' || entry.action === 'staff.pin_locked' || entry.action === 'staff.pin_stopped') return f.t('by.tablet');
+  if (entry.action === 'team.phone_bound') return f.t('by.phone');
   return f.t('by.system');
 }
 
@@ -529,6 +532,52 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       if (entry.action === 'buy.paid') return done(t('entries.buy.paid', paid), page);
       if (entry.action === 'buy.paid_back') return done(t('entries.buy.paidBack', paid), page);
       return done(t('entries.buy.paymentUndone', paid), page);
+    }
+    /* ---------- people and pay ---------- */
+    case 'team.file_made':
+    case 'team.file_changed':
+    case 'team.link_made':
+    case 'team.link_stopped':
+    case 'team.phone_bound':
+    case 'team.advance_refused':
+    case 'team.leave_agreed':
+    case 'team.leave_refused':
+    case 'team.leave_cancelled': {
+      const keys: Record<string, string> = {
+        'team.file_made': 'fileMade', 'team.file_changed': 'fileChanged', 'team.link_made': 'linkMade', 'team.link_stopped': 'linkStopped', 'team.phone_bound': 'phoneBound', 'team.advance_refused': 'advanceRefused',
+        'team.leave_agreed': 'leaveAgreed', 'team.leave_refused': 'leaveRefused', 'team.leave_cancelled': 'leaveCancelled',
+      };
+      return done(t(`entries.team.${keys[entry.action]}`, { name: staff(id) }), id ? `/people/${id}` : null);
+    }
+    case 'team.marked':
+    case 'team.mark_undone': {
+      const kind = str(after.kind) ?? 'in';
+      if (entry.action === 'team.mark_undone') return done(t('entries.team.markUndone', { name: staff(id), kind }), id ? `/people/${id}` : null, [f.day(str(after.day) ?? '')]);
+      return done(t('entries.team.marked', { name: staff(id), kind }), id ? `/people/${id}` : null, [`${f.day(str(after.day) ?? '')} ${f.time(str(after.time) ?? '')}`]);
+    }
+    case 'team.leave_recorded':
+      return done(t('entries.team.leaveRecorded', { name: staff(id) }), id ? `/people/${id}` : null, [change(f.day(str(after.from) ?? ''), f.day(str(after.to) ?? ''))]);
+    case 'team.advance_given':
+    case 'team.advance_back':
+    case 'team.advance_undone': {
+      const key = entry.action === 'team.advance_given' ? 'advanceGiven' : entry.action === 'team.advance_back' ? 'advanceBack' : 'advanceUndone', method = str(after.method);
+      return done(t(`entries.team.${key}`, { name: staff(id), amount: f.money(Math.abs(num(after.amount) ?? 0)), method: method ? t(`methods.${method}`) : '' }), '/people?tab=leave');
+    }
+    case 'team.pay_changed':
+      return done(t('entries.team.payChanged', { name: staff(id), month: f.month(str(after.month) ?? '') }), `/people?tab=pay&month=${str(after.month) ?? ''}`, [
+        ...(num(after.added) ? [t('team.added', { amount: f.money(num(after.added) ?? 0) })] : []), ...(num(after.taken) ? [t('team.taken', { amount: f.money(num(after.taken) ?? 0) })] : []),
+      ]);
+    case 'team.pay_approved':
+    case 'team.pay_undone':
+    case 'team.wages_paid':
+    case 'team.wage_undone': {
+      const month = str(after.month), what = { month: month ? f.month(month) : '', count: num(after.people) ?? 0, amount: f.money(num(after.net) ?? num(after.amount) ?? 0), method: str(after.method) ? t(`methods.${str(after.method)}`) : '' };
+      const keys: Record<string, string> = { 'team.pay_approved': 'payApproved', 'team.pay_undone': 'payUndone', 'team.wages_paid': 'wagesPaid', 'team.wage_undone': 'wageUndone' };
+      return done(t(`entries.team.${keys[entry.action]}`, what), month ? `/people?tab=pay&month=${month}` : '/people?tab=pay');
+    }
+    case 'team.place_saved': {
+      const branch = names.branches[str(after.branchId) ?? ''], zone = num(after.zone);
+      return done(t('entries.team.placeSaved', { branch: branch ? isolate(local(branch)) : '—' }), '/people?tab=hours', [zone === null ? t('team.noZone') : t('team.zone', { metres: isolate(f.metres(zone * 100)) })]);
     }
     case 'branch.created':
     case 'branch.updated': {
