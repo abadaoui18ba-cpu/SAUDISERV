@@ -3551,7 +3551,8 @@
       "thread": "The order’s path",
       "screens": "Screens",
       "approval": "Customer link",
-      "faq": "Questions"
+      "faq": "Questions",
+      "modules": "Sections"
     },
     "hero": {
       "kicker": "Men’s tailoring shops · Saudi Arabia",
@@ -3610,7 +3611,7 @@
     },
     "why": {
       "label": "Why shops move to Khayt",
-      "title": "The notebook gets lost. The thread doesn’t.",
+      "title": "The notebook gets lost. <em>The thread doesn’t.</em>",
       "lede": "If one of these sounds like your shop, Khayt was built for it.",
       "today": "Today",
       "with": "With Khayt",
@@ -3639,7 +3640,7 @@
     },
     "thread": {
       "label": "The order’s path",
-      "title": "Every piece follows the same thread, and you can see where it is.",
+      "title": "Every piece follows the same thread, and you can <em>see where it is</em>.",
       "lede": "Eight stages, and at each one you can see who has the piece. Every change is logged: who, what and when.",
       "auto": "Automatic message",
       "stages": {
@@ -3653,10 +3654,10 @@
         "done": "Handover needs the pickup code. The balance is paid or recorded as owed, and the receipt goes to the customer’s phone."
       }
     },
-    "rail": "Finished thobes on a rail, each with its tag",
+    "rail": "Finished thobes on a rail, each with its order tag",
     "screens": {
       "label": "One system, three places",
-      "title": "The counter, your pocket and the workshop see the same order.",
+      "title": "The counter, your pocket and the workshop see <em>the same order</em>.",
       "tabs": "Screens of the demo shop",
       "chrome": "Al Noor Tailoring · demo shop",
       "captions": {
@@ -3688,7 +3689,7 @@
     },
     "approval": {
       "label": "The customer installs nothing",
-      "title": "A private link. He sees his thobe, signs, and the workshop starts.",
+      "title": "A private link. He sees his thobe, <em>signs</em>, and the workshop starts.",
       "lede": "This is the thobe you designed above. Sign in the box and approve it, then go back and change the collar.",
       "points": {
         "locks": {
@@ -3715,7 +3716,7 @@
     },
     "messages": {
       "label": "Messages that send themselves",
-      "title": "Your customer knows before he asks.",
+      "title": "Your customer knows <em>before he asks</em>.",
       "lede": "Confirmed, fitting reminder, delayed, ready, delivered. By WhatsApp or text message, in your wording, in Arabic or English. Offers go only to customers who agreed to receive them.",
       "chat": "Sample messages from the demo shop",
       "shop": "Al Noor Tailoring",
@@ -3725,7 +3726,7 @@
     },
     "rules": {
       "label": "Shop rules, built in",
-      "title": "What your best employee knows by heart, the system applies every time.",
+      "title": "What your best employee knows by heart, the system applies <em>every time</em>.",
       "vat": {
         "title": "Prices include {percent}% VAT",
         "body": "Type any total. Khayt counts in halalas, so the VAT and the amount before it always add up to the total.",
@@ -3784,13 +3785,21 @@
         "after": {
           "q": "What happens after the 7 free days?",
           "a": "The shop locks and Khayt asks you to subscribe. Your customers, measurements and orders are kept, and the shop opens again once your bank transfer is confirmed."
+        },
+        "sections": {
+          "q": "Do I pay for sections I don’t use?",
+          "a": "Stock, purchasing, people, accounts and marketing are sections on their own: a plan includes some or all of them, and you switch each one on when you want it. In your {days} free days you can try all of them."
+        },
+        "fatoora": {
+          "q": "Does Khayt connect to ZATCA’s Fatoora platform?",
+          "a": "Yes. Each showroom connects with its code from the Fatoora portal, and its invoices are stamped and sent by themselves. When ZATCA is down the shop goes on selling, and the invoices follow in order."
         }
       }
     },
     "statement": "Khayt is sold to shops. It is not a marketplace. <muted>Your customers stay yours, and two shops’ data never mix.</muted>",
     "start": {
       "label": "Sign up",
-      "title": "Run your shop on Khayt, free for 7 days.",
+      "title": "Run your shop on Khayt, <em>free for 7 days</em>.",
       "lede": "{google, select, yes {Sign up with Google, or with your email address and a password.} other {Sign up with your email address and a password.}} The trial starts the moment you sign up, with nothing to pay and no card. When the 7 days end, the shop locks until you subscribe. If you already have a shop on Khayt, sign in.",
       "steps": {
         "label": "What happens next",
@@ -3811,6 +3820,222 @@
       "done": "Handover needs the pickup code. The balance is paid or recorded as owed, and the receipt is ready to send to the customer’s phone.",
       "label": "Messages written for you",
       "lede": "Confirmed, fitting reminder, delayed, ready, delivered. Khayt writes each one in your wording, in Arabic or English, and you send it from your shop’s WhatsApp with one press."
+    },
+    "facts": {
+      "label": "Khayt in figures",
+      "trial": "free days to try all of it",
+      "stages": "stages each piece is followed through",
+      "sections": "{count, plural, one {section} other {sections}} to switch on when you need them",
+      "devices": "devices, one app: counter, phone, workshop",
+      "vat": "VAT worked out inside every price",
+      "apps": "apps for your customers to install"
+    },
+    "ticket": {
+      "days": "free days<br></br>for a new shop",
+      "points": {
+        "card": "Nothing to pay and no card to start",
+        "languages": "Arabic and English, on computer, phone and tablet",
+        "yours": "Your customers, measurements and orders stay yours"
+      },
+      "after": "<b>After the {days} days</b> you subscribe by bank transfer, by the month or the year. Nothing is deleted while you decide."
+    },
+    "sections": {
+      "label": "Everything in Khayt",
+      "title": "From the first measure to <em>the last line in the accounts</em>.",
+      "lede": "Seven parts every shop gets, and {count, plural, one {one section} other {# sections}} you switch on when you need them.",
+      "coreLabel": "In every shop",
+      "core": {
+        "customers": {
+          "title": "Customers and measurements",
+          "body": "Found by mobile number. Measurements typed on the figure, kept by date, with checks before cutting."
+        },
+        "studio": {
+          "title": "Design studio and approval",
+          "body": "Collar, placket, cuffs, pocket and colour on a real thobe, priced as you choose, signed by the customer on a private link."
+        },
+        "orders": {
+          "title": "Orders and fittings",
+          "body": "Deposit, rush, a promised date from the workshop’s load, fittings, delivery, the order tag and the workshop sheet."
+        },
+        "workshop": {
+          "title": "The workshop",
+          "body": "A board of every piece by stage, and a tablet where each worker takes and finishes his piece with a PIN."
+        },
+        "pickup": {
+          "title": "Pickup, payments and tax invoices",
+          "body": "A pickup code, payments by method, the daily cash close, and simplified tax invoices with a QR code."
+        },
+        "messages": {
+          "title": "Messages",
+          "body": "Your wording at each step: design to approve, fitting, ready, receipt."
+        },
+        "dashboard": {
+          "title": "Dashboard",
+          "body": "What is late, what is ready, what was collected today and what needs you, on your phone."
+        }
+      },
+      "subTitle": "{count, plural, one {One section. <em>You switch it on yourself.</em>} other {# sections. <em>Each one switches on by itself.</em>}}",
+      "subLede": "The owner switches a section on in Setup when the plan includes it. Each takes what the shop already did, so nothing is typed twice.",
+      "tabs": "Khayt’s sections",
+      "drawing": "A drawing, not a shop’s figures",
+      "real": "The demo shop’s own screens. Every name and number in them is sample data.",
+      "views": "Screens of this section",
+      "pause": "Pause the screens",
+      "play": "Play the screens",
+      "items": {
+        "stock": {
+          "name": "Stock",
+          "line": "Cloth by the roll",
+          "lede": "Every roll, what is held for orders, and how many thobes are left in it.",
+          "points": {
+            "1": "<b>Cloth by the roll and dye lot</b>, in metres or yards, with a label to print.",
+            "2": "<b>An order holds its cloth</b> the moment it is taken, and says when there isn’t enough.",
+            "3": "<b>The cutter sees which roll to cut from</b>, and “Done” records the cut.",
+            "4": "<b>Counts</b> under the name of who counted, with a log of every metre.",
+            "5": "<b>Buttons and supplies</b> come off with each thobe; the customer’s own cloth is followed too."
+          },
+          "views": {
+            "1": "Cloth by the roll",
+            "2": "Held and cutting",
+            "3": "Fast and slow cloth"
+          },
+          "art": {
+            "title": "Rolls on the shelf",
+            "held": "Held for orders",
+            "free": "Free"
+          }
+        },
+        "buy": {
+          "name": "Purchasing",
+          "line": "Suppliers and what you owe",
+          "lede": "From what to order to what is paid, with each supplier’s account.",
+          "points": {
+            "1": "<b>What to order</b> is worked out from the stock’s minimums and what orders lack.",
+            "2": "<b>Purchase orders</b> with the message to the supplier, sent from your own WhatsApp.",
+            "3": "<b>Goods received</b> in one go or in parts, roll by roll; a flawed roll goes back.",
+            "4": "<b>The supplier’s invoice</b> compared with the order, and payments for what falls due first.",
+            "5": "<b>VAT to claim back</b> by quarter, with the list for the accountant."
+          },
+          "views": {
+            "1": "Purchase orders",
+            "2": "What to order",
+            "3": "Suppliers"
+          },
+          "art": {
+            "ordered": "Ordered",
+            "orderedNote": "Message sent to the supplier",
+            "received": "Received in part",
+            "receivedNote": "Roll by roll, with the dye lot",
+            "invoice": "Invoice compared",
+            "invoiceNote": "Against the order",
+            "paid": "Payment",
+            "paidNote": "From the bank or a drawer"
+          }
+        },
+        "team": {
+          "name": "People and pay",
+          "line": "Attendance, pay and leave",
+          "lede": "Workers check in from their own phone, and the month’s pay works itself out.",
+          "points": {
+            "1": "<b>Attendance from the worker’s phone</b>: a private link, no app, at the shop only.",
+            "2": "<b>In five languages</b>: Arabic, English, Urdu, Bengali and Hindi.",
+            "3": "<b>Pay for the month</b>: wage, pieces made, overtime, absence, insurance and advances.",
+            "4": "<b>Leave and advances</b> asked for on the phone, answered by the owner.",
+            "5": "<b>Papers</b>: a reminder before a residence permit or an insurance ends."
+          },
+          "views": {
+            "1": "Attendance",
+            "2": "Pay",
+            "3": "Production line"
+          },
+          "art": {
+            "done": "Checked in",
+            "note": "At the shop. Only the distance is kept."
+          }
+        },
+        "books": {
+          "name": "Accounts",
+          "line": "Profit, expenses and VAT",
+          "lede": "The month from its sales to its profit, from what the shop already recorded.",
+          "points": {
+            "1": "<b>Profit for the month</b>, six months side by side, each showroom by itself.",
+            "2": "<b>Expenses</b> typed once; monthly ones proposed again.",
+            "3": "<b>What each order kept of its price</b>, the weakest first.",
+            "4": "<b>What customers owe</b>, by age, with a WhatsApp reminder.",
+            "5": "<b>The VAT return’s figures</b>, cash and bank, and the accountant’s file. Khayt files nothing for you."
+          },
+          "views": {
+            "1": "This month",
+            "2": "Cash and bank",
+            "3": "VAT return"
+          },
+          "art": {
+            "title": "Where the month went",
+            "sales": "Sales",
+            "cloth": "Cloth",
+            "wages": "Wages",
+            "expenses": "Expenses",
+            "profit": "Profit"
+          }
+        },
+        "reach": {
+          "name": "Marketing",
+          "line": "Seasons, offers and loyalty",
+          "lede": "Fill the workshop before Eid, and bring customers back without a discount war.",
+          "points": {
+            "1": "<b>Before Eid</b>: what the workshop can still sew, and the last day to take orders.",
+            "2": "<b>Six groups of customers</b> from your own orders and measurements.",
+            "3": "<b>Campaigns in your words</b>, by first name, only to those who agreed.",
+            "4": "<b>Offers that apply by themselves</b>: the fifth thobe, the family, coming back.",
+            "5": "<b>A loyalty card</b> that fills by itself, and occasions: weddings, graduations, boys who have grown."
+          },
+          "views": {
+            "1": "Seasons",
+            "2": "Offers and loyalty",
+            "3": "Customers"
+          },
+          "art": {
+            "eid": "Last day to order before Eid",
+            "card": "Loyalty card",
+            "fifth": "The fifth thobe is the offer"
+          }
+        },
+        "einv": {
+          "name": "E-invoicing",
+          "line": "ZATCA’s integration phase",
+          "lede": "Invoices stamped and sent to Fatoora by themselves, while the counter goes on selling.",
+          "points": {
+            "1": "<b>Each showroom connects</b> with its code from the Fatoora portal.",
+            "2": "<b>A person’s invoice</b> is stamped with ZATCA’s QR code and reported.",
+            "3": "<b>A company’s invoice</b> is cleared before it is handed over.",
+            "4": "<b>When ZATCA is down</b>, the shop goes on selling and invoices follow in order.",
+            "5": "<b>The record</b>: each invoice’s documents and answers, with its XML."
+          },
+          "views": {
+            "1": "State",
+            "2": "Switching sections on"
+          },
+          "art": {
+            "title": "Simplified tax invoice",
+            "stamped": "Stamped",
+            "reported": "Reported"
+          }
+        }
+      },
+      "also": {
+        "plans": {
+          "title": "Plans that fit the shop",
+          "body": "Pay by the month or the year, for the showrooms and workshops you have open. Add a point of sale when you open one."
+        },
+        "roles": {
+          "title": "Who sees what",
+          "body": "Each role sees its own work. The cutter receives cloth and sees no amount; a person’s file is the owner’s alone."
+        },
+        "knowledge": {
+          "title": "A knowledge center",
+          "body": "Guides for the trade: opening a shop, pricing, measurements, cloth, the Eid season, VAT."
+        }
+      }
     }
   },
   "contact": {

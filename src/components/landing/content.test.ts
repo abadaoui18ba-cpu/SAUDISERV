@@ -1,4 +1,10 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { MODULES } from '@/domain/modules';
+import ar from '../../../messages/ar.json';
+import en from '../../../messages/en.json';
+import { CORE_PARTS, LANDING_SECTIONS, RAIL, SECTION_PAGES, SECTION_POINTS, sectionShotPath } from './content';
 import { frontParts } from '@/components/thobe/spec';
 import { COLOURS, BUTTONS, OPTIONS } from '@/domain/catalog';
 import { STAGES } from '@/domain/order';
@@ -78,5 +84,41 @@ describe('the search demo', () => {
       { text: 'ي', hit: false },
     ]);
     expect(namePieces('آدم الحربي', null)).toEqual([{ text: 'آدم الحربي', hit: false }]);
+  });
+});
+
+describe('Khayt’s sections on the landing page', () => {
+  it('shows every section of Khayt, once', () => {
+    expect([...LANDING_SECTIONS].sort()).toEqual([...MODULES].sort());
+  });
+
+  it('has a capture of each screen, in both languages', () => {
+    for (const section of LANDING_SECTIONS) {
+      SECTION_PAGES[section].forEach((_, i) => {
+        for (const locale of ['ar', 'en'] as const) {
+          const file = path.join(process.cwd(), 'public', sectionShotPath(section, i + 1, locale));
+          expect(existsSync(file), file).toBe(true);
+        }
+      });
+    }
+  });
+
+  it('says of each section its name, five things and its screens’ names, in both languages', () => {
+    for (const messages of [ar, en]) {
+      const said = messages.landing.sections;
+      for (const section of LANDING_SECTIONS) {
+        const item = said.items[section];
+        expect(item.name && item.line && item.lede).toBeTruthy();
+        expect(Object.keys(item.points)).toEqual(SECTION_POINTS.map(String));
+        expect(Object.keys(item.views)).toEqual(SECTION_PAGES[section].map((_, i) => String(i + 1)));
+      }
+      expect(Object.keys(said.core)).toEqual([...CORE_PARTS]);
+    }
+  });
+
+  it('hangs designs of the show on the rail, each with its own order number', () => {
+    expect(RAIL.length).toBeGreaterThan(3);
+    for (const { design } of RAIL) expect(SHOW).toContain(design);
+    expect(new Set(RAIL.map((r) => r.order)).size).toBe(RAIL.length);
   });
 });

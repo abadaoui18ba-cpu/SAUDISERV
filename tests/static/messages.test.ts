@@ -68,7 +68,7 @@ describe('messages', () => {
     for (const key of ['hero.promises.trial', 'faq.items.start.a', 'faq.items.after.q', 'start.title', 'start.lede', 'start.steps.shop', 'cta', 'knowledge.cta.button']) {
       const full = key.startsWith('knowledge.') ? key : `landing.${key}`;
       expect(en[full], key).toMatch(new RegExp(`\\b${TRIAL_DAYS}[- ](free )?days?\\b`));
-      expect(ar[full], key).toMatch(new RegExp(`(^| )${TRIAL_DAYS} أيام( |$)|(الأيام|أيامك) ${inWords} `));
+      expect(ar[full], key).toMatch(new RegExp(`(^|[ >])${TRIAL_DAYS} أيام( |$)|(الأيام|أيامك) ${inWords} `));
     }
   });
 

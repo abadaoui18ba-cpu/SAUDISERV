@@ -5,6 +5,7 @@
  */
 import { lookOf, type ThobeLook } from '@/components/thobe/spec';
 import { DEFAULT_OPTIONS, type ButtonCode, type ColourCode, type DesignOptions } from '@/domain/catalog';
+import type { ModuleName } from '@/domain/modules';
 import type { Stage } from '@/domain/order';
 import { STAGE_ROLE } from '@/domain/production';
 import type { Role } from '@/domain/roles';
@@ -68,6 +69,33 @@ export type Screen = (typeof SCREENS)[number];
 export const SHOT = { width: 1700, height: 950 } as const;
 export const PHONE_SHOT = { width: 520, height: 1040 } as const;
 export const shotPath = (screen: Screen | 'phone', locale: Locale) => `/landing/shots/${screen}-${locale}.webp`;
+
+/** The parts every shop has, in the order a piece goes through them. */
+export const CORE_PARTS = ['customers', 'studio', 'orders', 'workshop', 'pickup', 'messages', 'dashboard'] as const;
+
+/** Khayt's sections on the landing page, in the order an owner meets them; e-invoicing only where this Khayt is set up for it. */
+export const LANDING_SECTIONS = ['stock', 'buy', 'team', 'books', 'reach', 'einv'] as const satisfies readonly ModuleName[];
+
+/**
+ * Each section's captures of the demo shop (scripts/landing-shots.ts), as the pages they show.
+ * E-invoicing's are taken with the section switched on and no showroom connected.
+ */
+export const SECTION_PAGES = {
+  stock: ['/stock', '/stock?tab=cut', '/stock?tab=pace'],
+  buy: ['/purchasing', '/purchasing?tab=need', '/purchasing?tab=suppliers'],
+  team: ['/people', '/people?tab=pay', '/people?tab=line'],
+  books: ['/accounts', '/accounts?tab=boxes', '/accounts?tab=vat'],
+  reach: ['/marketing', '/marketing?tab=offers', '/marketing?tab=groups'],
+  einv: ['/e-invoicing', '/settings/sections'],
+} as const satisfies Record<ModuleName, readonly string[]>;
+
+/** How many things the page says of each section. */
+export const SECTION_POINTS = [1, 2, 3, 4, 5] as const;
+
+export const sectionShotPath = (section: ModuleName, view: number, locale: Locale) => `/landing/sections/${section}-${view}-${locale}.webp`;
+
+/** The thobes on the rail: designs of the show, each with a sample order number near the tag's. */
+export const RAIL: readonly { design: TagDesign; order: string }[] = [6, 2, 4, 0, 5, 1].map((i, n) => ({ design: SHOW[i] as TagDesign, order: `A-${1041 + n * 3}` }));
 
 /** Sample names for the search: invented, as different counters would type them. Arabic in both languages. */
 export const SEARCH_NAMES = ['أحمد العتيبي', 'إبراهيم الأحمدي', 'آدم الحربي', 'أسامة الغامدي', 'يحيى الشهري', 'حمزة القحطاني', 'عبدالله الدوسري'] as const;

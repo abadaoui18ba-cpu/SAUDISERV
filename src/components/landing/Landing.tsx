@@ -16,6 +16,7 @@ import { VALID_DAYS } from '@/domain/measurements';
 import { DEFAULT_TEMPLATES, messageText, templateParts, type Placeholder, type ServiceKey } from '@/domain/messages';
 import { AT_RISK, promisedDay, STAGES, VAT_PERCENT } from '@/domain/order';
 import { PIN_LENGTH } from '@/domain/production';
+import { TRIAL_DAYS } from '@/domain/subscription';
 import { DEFAULT_SETTINGS } from '@/domain/settings';
 import { isLocale } from '@/i18n/config';
 import { LOCALE_HEADER, localPath } from '@/i18n/urls';
@@ -24,11 +25,13 @@ import { JsonLd } from '@/components/seo/JsonLd';
 import { env } from '@/server/env';
 import { googleHere } from '@/server/auth/google';
 import { emailsOn } from '@/server/email';
+import { builtPort } from '@/server/modules/gate';
 import { sendsByHand } from '@/server/provider';
 import { contactOf, subscriptionSettings } from '@/server/subscription';
 import { ApprovalDemo } from './ApprovalDemo';
-import { SAMPLE_ORDER, STAGE_OWNER, TAG_COLOURS, TAG_GROUPS, TAG_OPTIONS } from './content';
+import { CORE_PARTS, LANDING_SECTIONS, SAMPLE_ORDER, STAGE_OWNER, TAG_COLOURS, TAG_GROUPS, TAG_OPTIONS } from './content';
 import { DesignProvider } from './DesignContext';
+import { Facts, type Fact } from './Facts';
 import { GlowSection } from './GlowSection';
 import { GoldDust } from './GoldDust';
 import { HeroStage } from './HeroStage';
@@ -36,6 +39,9 @@ import s from './landing.module.css';
 import { Marquee } from './Marquee';
 import { SearchDemo, VatDemo } from './RuleDemos';
 import { ScreensShow } from './ScreensShow';
+import { ScrollMeasure } from './ScrollMeasure';
+import { SectionsShow } from './SectionsShow';
+import { ThobeRail } from './ThobeRail';
 import { ThreadLine } from './ThreadLine';
 import { WorkshopTag } from './WorkshopTag';
 
@@ -49,7 +55,12 @@ const WHY = ['notebook', 'calls', 'collar', 'eid', 'deposits'] as const;
 const PROMISES = ['trial', 'arabic', 'noApp', 'devices', 'invoices'] as const;
 const POINTS = ['locks', 'change', 'private'] as const;
 const DEVICES = ['counter', 'phone', 'tablet'] as const;
-const QUESTIONS = ['app', 'start', 'after', 'devices', 'workers', 'prices', 'privacy'] as const;
+const QUESTIONS = ['app', 'start', 'after', 'sections', 'fatoora', 'devices', 'workers', 'prices', 'privacy'] as const;
+const ALSO = ['plans', 'roles', 'knowledge'] as const;
+const TICKET = ['card', 'languages', 'yours'] as const;
+
+/** The marked words of a heading. */
+const mark = (chunks: ReactNode) => <em>{chunks}</em>;
 /** The sample conversation: four of the shop's service messages, the ready one marked as in the design. */
 const SAMPLES: readonly { key: ServiceKey; marked?: boolean }[] = [{ key: 'confirmed' }, { key: 'fitting_reminder' }, { key: 'ready', marked: true }, { key: 'delivered' }];
 
@@ -79,6 +90,18 @@ export async function Landing() {
   const day = today();
   const week = DEFAULT_SETTINGS.orders.workDays;
   const rush = DEFAULT_SETTINGS.orders.rushPercent;
+
+  // The sections this Khayt offers: e-invoicing only where the server is set up for it (decision 393).
+  const sections = LANDING_SECTIONS.filter((name) => builtPort(name) !== null);
+  const questions = QUESTIONS.filter((key) => key !== 'fatoora' || sections.includes('einv'));
+  const facts: Fact[] = [
+    { key: 'trial', value: TRIAL_DAYS, text: t('facts.trial'), gold: true },
+    { key: 'stages', value: STAGES.length, text: t('facts.stages') },
+    { key: 'sections', value: sections.length, text: t('facts.sections', { count: sections.length }), gold: true },
+    { key: 'devices', value: DEVICES.length, text: t('facts.devices') },
+    { key: 'vat', value: VAT_PERCENT, suffix: '%', text: t('facts.vat') },
+    { key: 'apps', value: 0, text: t('facts.apps') },
+  ];
 
   const option = (group: string, code: string) => tr(`landing.tag.options.${group}.${code}` as Parameters<typeof tr>[0]);
   const words = [...TAG_COLOURS.map((code) => tr(`catalog.colours.${code}`)), ...TAG_GROUPS.flatMap((g) => TAG_OPTIONS[g].map((code) => option(g, code)))];
@@ -140,6 +163,7 @@ export async function Landing() {
           <a href="#main" className={s.skip}>
             {tr('shell.skipToContent')}
           </a>
+          <ScrollMeasure />
           <header className={`${s.navbar} k-dark`}>
             <div className={s.wrap}>
               <nav className={s.nav} aria-label={t('nav.sections')}>
@@ -150,6 +174,7 @@ export async function Landing() {
                   <a href="#why">{t('nav.why')}</a>
                   <a href="#thread">{t('nav.thread')}</a>
                   <a href="#screens">{t('nav.screens')}</a>
+                  <a href="#modules">{t('nav.modules')}</a>
                   <a href="#approval">{t('nav.approval')}</a>
                   <a href="#faq">{t('nav.faq')}</a>
                 </div>
@@ -197,12 +222,13 @@ export async function Landing() {
               <Marquee words={marquee} />
             </GlowSection>
             <div className={s.tape} aria-hidden="true" />
+            <Facts label={t('facts.label')} facts={facts} />
 
             <section id="why" className={s.section} aria-labelledby="why-title">
               <div className={s.wrap}>
                 <div className={s.secHead}>
                   <span className={s.label}>{t('why.label')}</span>
-                  <h2 id="why-title">{t('why.title')}</h2>
+                  <h2 id="why-title">{t.rich('why.title', { em: mark })}</h2>
                   <p className={s.lede}>{t('why.lede')}</p>
                 </div>
                 <div className={s.swapHead} aria-hidden="true">
@@ -231,7 +257,7 @@ export async function Landing() {
               <div className={s.wrap}>
                 <div className={s.secHead}>
                   <span className={s.label}>{t('thread.label')}</span>
-                  <h2 id="thread-title">{t('thread.title')}</h2>
+                  <h2 id="thread-title">{t.rich('thread.title', { em: mark })}</h2>
                   <p className={s.lede}>{t('thread.lede')}</p>
                 </div>
                 <ThreadLine label={t('thread.label')}>
@@ -256,16 +282,13 @@ export async function Landing() {
               </div>
             </section>
 
-            <div className={s.rail}>
-              {/* eslint-disable-next-line @next/next/no-img-element -- a photo already sized for the page */}
-              <img src="/landing/rail.jpg" alt={t('rail')} width={1376} height={768} loading="lazy" decoding="async" />
-            </div>
+            <ThobeRail label={t('rail')} />
 
             <section id="screens" className={s.section} aria-labelledby="screens-title">
               <div className={s.wrap}>
                 <div className={s.secHead}>
                   <span className={s.label}>{t('screens.label')}</span>
-                  <h2 id="screens-title">{t('screens.title')}</h2>
+                  <h2 id="screens-title">{t.rich('screens.title', { em: mark })}</h2>
                 </div>
                 <ScreensShow />
                 <div className={s.devices}>
@@ -280,10 +303,44 @@ export async function Landing() {
               </div>
             </section>
 
-            <div className={s.band}>
+            <section id="modules" className={s.section} aria-labelledby="modules-title">
+              <div className={s.wrap}>
+                <div className={s.secHead}>
+                  <span className={s.label}>{t('sections.label')}</span>
+                  <h2 id="modules-title">{t.rich('sections.title', { em: mark })}</h2>
+                  <p className={s.lede}>{t('sections.lede', { count: sections.length })}</p>
+                </div>
+                <ol className={s.core} aria-label={t('sections.coreLabel')}>
+                  {CORE_PARTS.map((key, i) => (
+                    <li key={key}>
+                      <span className={`${s.coreNo} ${s.figure}`} aria-hidden="true">
+                        {String(i + 1).padStart(2, '0')}
+                      </span>
+                      <h3>{t(`sections.core.${key}.title`)}</h3>
+                      <p>{t(`sections.core.${key}.body`)}</p>
+                    </li>
+                  ))}
+                </ol>
+                <div className={s.modsSub}>
+                  <h3>{t.rich('sections.subTitle', { count: sections.length, em: mark })}</h3>
+                  <p>{t('sections.subLede')}</p>
+                </div>
+                <SectionsShow sections={sections} />
+                <div className={s.also}>
+                  {ALSO.map((key) => (
+                    <div key={key}>
+                      <h3>{t(`sections.also.${key}.title`)}</h3>
+                      <p>{t(`sections.also.${key}.body`)}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <div className={`${s.band} k-dark`}>
               <div className={s.wrap}>
                 <p>{t('band.text')}</p>
-                <a href="#start" className={s.btn}>
+                <a href="#start" className={`${s.btn} ${s.btnGold}`}>
                   {t('cta')}
                 </a>
               </div>
@@ -294,7 +351,7 @@ export async function Landing() {
                 <div>
                   <div className={`${s.secHead} ${s.flush}`}>
                     <span className={s.label}>{t('approval.label')}</span>
-                    <h2 id="approval-title">{t('approval.title')}</h2>
+                    <h2 id="approval-title">{t.rich('approval.title', { em: mark })}</h2>
                     <p className={s.lede}>{t('approval.lede')}</p>
                   </div>
                   <ul className={s.apPoints}>
@@ -314,7 +371,7 @@ export async function Landing() {
               <div className={`${s.wrap} ${s.msgsGrid}`}>
                 <div className={`${s.secHead} ${s.flush}`}>
                   <span className={s.label}>{t(byHand ? 'byHand.label' : 'messages.label')}</span>
-                  <h2 id="messages-title">{t('messages.title')}</h2>
+                  <h2 id="messages-title">{t.rich('messages.title', { em: mark })}</h2>
                   <p className={s.lede}>{t(byHand ? 'byHand.lede' : 'messages.lede')}</p>
                 </div>
                 <figure className={s.chat} aria-labelledby="messages-chat">
@@ -340,7 +397,7 @@ export async function Landing() {
               <div className={s.wrap}>
                 <div className={s.secHead}>
                   <span className={s.label}>{t('rules.label')}</span>
-                  <h2 id="rules-title">{t('rules.title')}</h2>
+                  <h2 id="rules-title">{t.rich('rules.title', { em: mark })}</h2>
                 </div>
                 <div className={s.rules}>
                   <div className={`${s.rule} ${s.ruleWide}`}>
@@ -385,10 +442,10 @@ export async function Landing() {
                   <h2 id="faq-title">{t('faq.title')}</h2>
                 </div>
                 <div className={s.faq}>
-                  {QUESTIONS.map((key, i) => (
+                  {questions.map((key, i) => (
                     <details key={key} open={i === 0}>
                       <summary>{t(`faq.items.${key}.q`)}</summary>
-                      <p>{t(`faq.items.${key}.a`, { digits: PIN_LENGTH, google: google ? 'yes' : 'no' })}</p>
+                      <p>{t(`faq.items.${key}.a`, { digits: PIN_LENGTH, days: TRIAL_DAYS, google: google ? 'yes' : 'no' })}</p>
                     </details>
                   ))}
                 </div>
@@ -399,10 +456,10 @@ export async function Landing() {
               <div className={s.wrap}>
                 <p>{t.rich('statement', { muted: (chunks) => <span className={s.quiet}>{chunks}</span> })}</p>
               </div>
-              <div className={s.needlePic}>
-                {/* eslint-disable-next-line @next/next/no-img-element -- a photo already sized for the page */}
-                <img src="/landing/needle.jpg" alt="" width={1376} height={768} loading="lazy" decoding="async" />
-              </div>
+              <svg className={s.seam} viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M0 60 C 150 10, 250 110, 400 60 S 650 10, 800 60 S 1050 110, 1200 60" pathLength={1} />
+                <path className={s.seamGold} d="M0 60 C 150 10, 250 110, 400 60 S 650 10, 800 60 S 1050 110, 1200 60" pathLength={1} />
+              </svg>
             </section>
 
             <section id="start" className={`${s.section} ${s.dark} k-dark`} aria-labelledby="start-title">
@@ -410,7 +467,7 @@ export async function Landing() {
                 <div className={s.bookMain}>
                   <div className={`${s.secHead} ${s.flush}`}>
                     <span className={s.label}>{t('start.label')}</span>
-                    <h2 id="start-title">{t('start.title')}</h2>
+                    <h2 id="start-title">{t.rich('start.title', { em: mark })}</h2>
                     <p className={s.lede}>{t('start.lede', { google: google ? 'yes' : 'no' })}</p>
                   </div>
                   <div className={`${s.formCard} ${s.paper}`}>
@@ -434,10 +491,21 @@ export async function Landing() {
                   </div>
                   <ContactLine about="start" className={s.ask} />
                 </div>
-                <figure className={s.bookPic}>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- a photo already sized for the page */}
-                  <img src="/landing/table.jpg" alt="" width={1376} height={768} loading="lazy" decoding="async" />
-                </figure>
+                <aside className={`${s.ticket} ${s.paper}`} aria-label={t('cta')}>
+                  <svg className={s.ticketString} viewBox="0 0 120 90" aria-hidden="true">
+                    <path d="M60 74 C 20 60, 10 20, 48 6 C 86 -6, 112 30, 60 74" />
+                  </svg>
+                  <div className={s.ticketTop}>
+                    <b className={s.figure}>{TRIAL_DAYS}</b>
+                    <span>{t.rich('ticket.days', { br: () => <br /> })}</span>
+                  </div>
+                  <ul className={s.ticketPoints}>
+                    {TICKET.map((key) => (
+                      <li key={key}>{t(`ticket.points.${key}`)}</li>
+                    ))}
+                  </ul>
+                  <p className={s.ticketAfter}>{t.rich('ticket.after', { days: TRIAL_DAYS, b: (chunks) => <b>{chunks}</b> })}</p>
+                </aside>
               </div>
             </section>
           </main>
