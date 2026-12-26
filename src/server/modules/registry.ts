@@ -10,6 +10,7 @@ import { port as books } from './books/port';
 import { port as buy } from './buy/port';
 import { port as einv } from './einv/port';
 import { port as reach } from './reach/port';
+import { port as retail } from './retail/port';
 import { port as stock } from './stock/port';
 import { port as team } from './team/port';
 
@@ -122,18 +123,18 @@ export interface CutterSays {
 
 export type CutterRefusal = { ok: false; field: 'roll' | 'metres'; reason: 'required' | 'invalid' | 'short'; leftCm?: number };
 
-/** A cloth or a supply of the shop's lists. Quantities: centimetres of a cloth, thousandths of a supply's unit. */
+/** A cloth or a supply of the shop's lists, or a size of a product. Quantities: centimetres of a cloth, thousandths of the others' unit. */
 export interface StockGood {
-  kind: 'cloth' | 'supply';
+  kind: 'cloth' | 'supply' | 'goods';
   id: string;
   nameAr: string;
   nameEn: string | null;
-  /** The studio's cloth it is, for its colour; null for one that isn't, and for a supply */
+  /** The studio's cloth it is, for its colour; null for one that isn't, and for anything else */
   studio: Pick<DesignSpec, 'cloth' | 'colour' | 'pattern'> | null;
-  /** What a supply is counted in; null for cloth */
+  /** What it is counted in; null for cloth */
   unit: SupplyUnit | null;
   active: boolean;
-  /** What no order waits for; what orders wait for and nothing in the shop is left for; what the shop wants to have at least */
+  /** What no order waits for; what orders wait for and nothing in the shop is left for; what the shop wants to have at least. A product's are those of the branches that know what they have */
   free: number;
   short: number;
   min: number | null;
@@ -161,6 +162,25 @@ export interface GoodsOut {
   supplies: readonly { supplyId: string; quantity: number }[];
 }
 
+/** Products that a supplier brings to a branch, or that go back to it: how much of each size, in thousandths of its unit. */
+export interface ShelfGoods<More = unknown> {
+  branchId: string;
+  /** The purchase order, as the history of the shelf says it: "PO-12" */
+  ref: string;
+  sizes: readonly ({ sizeId: string; quantity: number } & More)[];
+}
+
+/** What the products of a showroom or a branch cost in a month, for the accounts. */
+export interface GoodsCost {
+  branchId: string;
+  /** Those that were sold, less what came back */
+  cost: number;
+  /** Those that a count didn't find, less what it did, and those written off */
+  lost: number;
+  /** Items sold whose cost nobody knows yet: it isn't in it */
+  unpriced: number;
+}
+
 /** A roll, as it is now. */
 export interface RollNow {
   clothId: string;
@@ -169,14 +189,14 @@ export interface RollNow {
   whole: boolean;
 }
 
-/** What is on its way of a cloth or a supply, with one purchase order. */
+/** What is on its way of a cloth, a supply or a size of a product, with one purchase order. */
 export interface GoodsComing {
   /** The purchase order's number */
   number: number;
   expectedOn: Day;
-  /** Centimetres of a cloth, thousandths of a supply's unit; null when the order doesn't say what a roll or a pack holds */
+  /** Centimetres of a cloth, thousandths of the others' unit; null when the order doesn't say what a roll or a pack holds */
   quantity: number | null;
-  /** The rolls, or what the supply is bought by */
+  /** The rolls, or what it is bought by */
   count: number;
 }
 
@@ -206,7 +226,7 @@ export interface OccasionKept {
 
 /** Something of a module's that waits for the owner. */
 export interface ModuleAlert {
-  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed' | 'teamAsks' | 'teamPapers' | 'teamPay' | 'teamPlace' | 'booksStart' | 'booksAgain' | 'booksOwed' | 'booksVat' | 'reachEid' | 'reachSend' | 'reachOccasion';
+  key: 'einvConnect' | 'einvRenew' | 'einvExpired' | 'einvNeeds' | 'stockStart' | 'stockShort' | 'stockLow' | 'stockSay' | 'buyLate' | 'buyDue' | 'buyBill' | 'buyNeed' | 'teamAsks' | 'teamPapers' | 'teamPay' | 'teamPlace' | 'booksStart' | 'booksAgain' | 'booksOwed' | 'booksVat' | 'reachEid' | 'reachSend' | 'reachOccasion' | 'retailStart' | 'retailLow' | 'retailUnder';
   count: number;
   href: string;
 }
@@ -255,7 +275,7 @@ export interface ModulePort {
   forget?: (tx: TenantDb, itemIds: readonly string[]) => Promise<void>;
   /** The cutter finished a piece: records the rolls. The caller holds the order. Only a roll the cutter named can be refused. */
   cutterDone?: (tx: TenantDb, itemId: string, says: CutterSays, staffId: string, now: Date) => Promise<{ ok: true } | CutterRefusal>;
-  /** The cloths and supplies of the shop's lists, by name, and how much there is of each. */
+  /** The cloths and supplies of the shop's lists, or its products by their sizes, and how much there is of each. */
   goods?: (tx: TenantDb) => Promise<StockGood[]>;
   /** Takes in what a supplier brought: the numbers of the rolls, in the order they were given. Null when one of the goods isn't there, or a supply would be more than can be. */
   takeIn?: (tx: TenantDb, goods: GoodsIn, by: GoodsBy) => Promise<number[] | null>;
@@ -270,7 +290,19 @@ export interface ModulePort {
   rollsNow?: (tx: TenantDb, numbers: readonly number[]) => Promise<Map<number, RollNow>>;
   /** What these rolls cost was put right: those that still have the price from before get the new one. */
   priceRolls?: (tx: TenantDb, numbers: readonly number[], from: number | null, to: number | null) => Promise<void>;
-  /** What is on its way of the stock's goods, by the id of the cloth or the supply: the soonest first. No amounts. */
+  /** Puts on a shelf what a supplier brought: the ids of its movements, in the order they were given. `each`: what one piece or metre cost, null while nobody knows it. Null when one of them isn't there, or would be more than can be. */
+  shelfIn?: (tx: TenantDb, goods: ShelfGoods<{ each: number | null }>, by: GoodsBy) => Promise<string[] | null>;
+  /** Products that go back to who sold them leave the shelf; false when there are fewer of one. */
+  shelfOut?: (tx: TenantDb, goods: ShelfGoods, by: GoodsBy) => Promise<boolean>;
+  /** They didn't go back after all: they are there again, unless a count since `wentAt` found them. */
+  shelfBack?: (tx: TenantDb, goods: ShelfGoods & { wentAt: Date }, by: GoodsBy) => Promise<void>;
+  /** What these movements brought was typed by mistake: it leaves the shelf, and what it cost counts no more. False when some of it is sold. */
+  shelfUndo?: (tx: TenantDb, moves: readonly string[], by: GoodsBy) => Promise<boolean>;
+  /** What one of these cost was said after they came, or put right: by their movement. */
+  priceShelf?: (tx: TenantDb, prices: readonly { move: string; each: number | null }[]) => Promise<void>;
+  /** What the products sold in each month cost, and what was lost of them, by the showroom or the branch. */
+  goodsByMonth?: (tx: TenantDb) => Promise<Map<Month, GoodsCost[]>>;
+  /** What is on its way, by the id of the cloth, the supply or the size of a product: the soonest first. No amounts. */
   onTheWay?: (tx: TenantDb) => Promise<Map<string, GoodsComing[]>>;
   /** The purchase order each of these rolls came with, by the roll's number. */
   cameWith?: (tx: TenantDb, rolls: readonly number[]) => Promise<Map<number, { number: number; supplierAr: string; supplierEn: string | null }>>;
@@ -321,4 +353,4 @@ export type Ports = Partial<Record<ModuleName, ModulePort>>;
  * The modules built so far. One that isn't here doesn't exist for a shop: nothing shows it, nobody
  * can switch it on and its pages answer "not found".
  */
-export const PORTS: Ports = { einv, stock, buy, books, team, reach };
+export const PORTS: Ports = { einv, retail, stock, buy, books, team, reach };

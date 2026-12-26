@@ -14,10 +14,11 @@ import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
 import { emit } from '../events';
-import { assertModule, portOf } from '../gate';
+import { assertModule } from '../gate';
 import type { RollNow, StockGood } from '../registry';
 import { assertBuys, assertReceives } from './access';
-import { dateOf, loadAccount, loadAccounts, loadOrders, lockPurchase, STILL_OPEN, type Line, type Move, type Purchase } from './load';
+import { listsOf } from './lists';
+import { dateOf, lineRow, loadAccount, loadAccounts, loadOrders, lockPurchase, STILL_OPEN, type Line, type Move, type Purchase } from './load';
 import { reprice } from './prices';
 import { openBills } from './suppliers';
 
@@ -176,6 +177,8 @@ export interface OrderPage {
   /** The owner's alone: its invoices and credit notes in force, with what is left to pay of each */
   bills: { id: string; kind: string; number: string | null; total: number; open: number }[];
   stock: boolean;
+  /** What of it is sold beside the thobes goes on this branch's shelf */
+  shelf: boolean;
 }
 
 export async function orderPage(viewer: Viewer, number: number, now: Date = new Date()): Promise<OrderPage | null> {
@@ -186,8 +189,7 @@ export async function orderPage(viewer: Viewer, number: number, now: Date = new 
     const [o] = await loadOrders(tx, { number });
     if (!o || (!amounts && !seenByCutter(o))) return null;
     const supplier = await tx.buySupplier.findUniqueOrThrow({ where: { id: o.supplierId }, select: { id: true, nameAr: true, nameEn: true, person: true, mobile: true, language: true, vatNumber: true } });
-    const stock = await portOf(tx, 'stock', now);
-    const goods = new Map(((await stock?.goods?.(tx)) ?? []).map((g) => [g.id, g]));
+    const { stock, retail, of: goods } = await listsOf(tx, now);
     const good = (l: Line) => (l.stockId ? goods.get(l.stockId) : undefined);
     const rolls = (await stock?.rollsNow?.(tx, o.moves.flatMap((m) => m.roll ?? []))) ?? new Map<number, RollNow>();
     const account = amounts ? await loadAccount(tx, o.supplierId) : null;
@@ -209,8 +211,10 @@ export async function orderPage(viewer: Viewer, number: number, now: Date = new 
         const rows = (moves: readonly Move[]) => moves.filter((m) => m.receiptId === r.id).flatMap((m): GoodsRow[] => {
           const l = o.lines.find((x) => x.id === m.lineId);
           if (!l) return [];
+          // One bought by its own unit holds one of it: nothing to say.
+          const content = l.kind !== 'cloth' && l.unit === good(l)?.unit ? null : m.content;
           return [{
-            id: m.id, kind: m.kind, nameAr: l.nameAr, nameEn: l.nameEn, unit: l.unit, counted: good(l)?.unit ?? null, isCloth: l.kind === 'cloth', count: m.count, content: m.content, roll: m.roll, lot: m.lot,
+            id: m.id, kind: m.kind, nameAr: l.nameAr, nameEn: l.nameEn, unit: l.unit, counted: good(l)?.unit ?? null, isCloth: l.kind === 'cloth', count: m.count, content, roll: m.roll, lot: m.lot,
             reason: m.reason, amount: amounts ? m.amount : null, at: m.at,
           }];
         });
@@ -226,7 +230,7 @@ export async function orderPage(viewer: Viewer, number: number, now: Date = new 
         };
       }).reverse(),
       bills: bills.map((b) => ({ id: b.id, kind: b.kind, number: b.number, total: b.total, open: account?.open.get(b.id) ?? 0 })),
-      stock: stock !== null,
+      stock: stock !== null, shelf: retail !== null && o.lines.some((l) => l.kind === 'goods'),
     };
   });
 }
@@ -238,7 +242,7 @@ const seenByCutter = (o: Pick<Purchase, 'state'>): boolean => o.state !== 'draft
 
 /** One thing of an order, as the form sends it. */
 export interface LineInput {
-  /** "cloth:" or "supply:" with its id, or "other" with a name */
+  /** "cloth:", "supply:" or "goods:" with its id, or "other" with a name */
   good: string;
   name: string;
   unit: string;
@@ -338,8 +342,8 @@ export async function saveOrder(viewer: Viewer, number: number | null, input: Or
     const note = input.note.replace(/\r\n?/g, '\n').trim() || null;
     if (note && note.length > PURCHASE_NOTE_MAX) fields.note = 'tooLong';
 
-    // What the stock no longer says anything of, because it was switched off, stays what the order says it is.
-    const goods = (await (await portOf(tx, 'stock', now))?.goods?.(tx)) ?? [];
+    // What a section no longer says anything of, because it was switched off, stays what the order says it is.
+    const { all: goods } = await listsOf(tx, now);
     const known = new Map<string, Pick<StockGood, 'kind' | 'id' | 'nameAr' | 'nameEn' | 'unit'>>();
     for (const l of before?.lines ?? []) if (l.stockId && l.kind !== 'other') known.set(`${l.kind}:${l.stockId}`, { kind: l.kind, id: l.stockId, nameAr: l.nameAr, nameEn: l.nameEn, unit: null });
     for (const g of goods) known.set(`${g.kind}:${g.id}`, g);
@@ -358,7 +362,7 @@ export async function saveOrder(viewer: Viewer, number: number | null, input: Or
       await tx.buyLine.deleteMany({ where: { orderId: before.id } });
       order = await tx.buyOrder.update({ where: { id: before.id }, data: { ...data, sentAt: null, askedOn: null }, select: { id: true, number: true } });
     } else order = await tx.buyOrder.create({ data: { ...data, number: await nextNumber(tx, 'purchase'), staffId: viewer.staffId, createdAt: now }, select: { id: true, number: true } });
-    await tx.buyLine.createMany({ data: lines.map((l, position) => ({ ...l, orderId: order.id, position })) });
+    await tx.buyLine.createMany({ data: lines.map((l, position) => ({ ...lineRow(l), orderId: order.id, position })) });
     await audit(tx, { actorId: viewer.staffId, action: before ? 'buy.order_changed' : 'buy.order_made', entity: 'buy_order', entityId: order.id, after: { number: order.number, supplierId: supplier.id, total } });
     return { ok: true, number: order.number };
   });

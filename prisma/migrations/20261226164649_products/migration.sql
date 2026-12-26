@@ -5,6 +5,9 @@
 ALTER TABLE "buy_lines" ADD COLUMN     "goods_id" UUID;
 
 -- AlterTable
+ALTER TABLE "buy_moves" ADD COLUMN     "shelf_move_id" UUID;
+
+-- AlterTable
 ALTER TABLE "customers" ADD COLUMN     "walk_in" BOOLEAN NOT NULL DEFAULT false;
 
 -- AlterTable
@@ -200,7 +203,7 @@ CREATE UNIQUE INDEX "retail_sizes_label_key" ON "retail_sizes"("tenant_id", "ite
 CREATE UNIQUE INDEX "retail_sizes_code_key" ON "retail_sizes"("tenant_id", "code") WHERE "active";
 
 ALTER TABLE "retail_moves" ADD CONSTRAINT "retail_moves_kind_check" CHECK (
-  ("kind" IN ('in', 'back') AND "quantity" > 0) OR ("kind" = 'sold' AND "quantity" < 0) OR ("kind" IN ('count', 'off', 'moved') AND "quantity" <> 0)
+  ("kind" IN ('in', 'back', 'start') AND "quantity" > 0) OR ("kind" = 'sold' AND "quantity" < 0) OR ("kind" IN ('count', 'off', 'moved') AND "quantity" <> 0)
 );
 ALTER TABLE "retail_moves" ADD CONSTRAINT "retail_moves_item_check" CHECK (("kind" IN ('sold', 'back')) = ("item_id" IS NOT NULL));
 ALTER TABLE "retail_moves" ADD CONSTRAINT "retail_moves_reason_check" CHECK (("kind" = 'off') = ("reason" IS NOT NULL) AND "reason" IN ('damaged', 'gift', 'own', 'returned', 'mistake'));
@@ -209,12 +212,13 @@ ALTER TABLE "retail_moves" ADD CONSTRAINT "retail_moves_sold_check" CHECK ("sold
 
 -- What a branch has of a size is the sum of its movements, whatever the app does (decision 489): a movement changes it,
 -- and nothing else may (app_stock_left_by_moves() is the stock's). It may go below nothing: a sale isn't stopped by a count.
--- What comes says from when the number means something; a first count says so too, in the app.
+-- What comes says from when the number means something, unless some was sold before without a count: nobody knows then what was there.
+-- A first count says so too, in the app.
 CREATE FUNCTION app_retail_moved() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
   INSERT INTO "retail_shelf" ("tenant_id", "size_id", "branch_id") VALUES (NEW."tenant_id", NEW."size_id", NEW."branch_id") ON CONFLICT ("tenant_id", "size_id", "branch_id") DO NOTHING;
   UPDATE "retail_shelf"
-     SET "left" = "left" + NEW."quantity", "known_since" = CASE WHEN NEW."kind" IN ('in', 'moved') AND NEW."quantity" > 0 THEN COALESCE("known_since", NEW."at") ELSE "known_since" END
+     SET "left" = "left" + NEW."quantity", "known_since" = CASE WHEN NEW."kind" IN ('in', 'moved') AND NEW."quantity" > 0 AND "left" >= 0 THEN COALESCE("known_since", NEW."at") ELSE "known_since" END
    WHERE "tenant_id" = NEW."tenant_id" AND "size_id" = NEW."size_id" AND "branch_id" = NEW."branch_id";
   RETURN NULL;
 END $$;

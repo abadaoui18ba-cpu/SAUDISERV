@@ -1,5 +1,5 @@
 import 'server-only';
-import { costOf, type LineUnit } from '@/domain/modules/buy/order';
+import { costOf, ONE, type LineUnit } from '@/domain/modules/buy/order';
 import { vatStatus } from '@/domain/shop';
 import type { TenantDb } from '../../tenant';
 import { portOf } from '../gate';
@@ -19,8 +19,21 @@ function costs(o: Priced, off: boolean): Map<number, number | null> {
   return new Map(o.moves.flatMap((m) => (m.kind === 'in' && m.roll !== null ? [[m.roll, costOf(o.lines.find((l) => l.id === m.lineId)?.price ?? null, o.vatPercent, off, less.get(m.roll))] as const] : [])));
 }
 
-/** A purchase order's prices, its VAT, or what was agreed for a roll changed after its goods came: what the rolls cost follows in the stock. */
+/** What one piece or metre of a product cost, of those that came with one delivery: the line's price for them, less what was agreed off them. Null while nobody knows it. */
+export function eachOf(o: Priced, came: Pick<Purchase['moves'][number], 'lineId' | 'receiptId' | 'count' | 'content'>, off: boolean): number | null {
+  const line = o.lines.find((l) => l.id === came.lineId), held = (came.content ?? 0) * came.count;
+  if (!line || line.price === null || held <= 0) return null;
+  const less = o.moves.reduce((sum, m) => (m.kind === 'less' && m.lineId === came.lineId && m.receiptId === came.receiptId ? sum + (m.amount ?? 0) : sum), 0);
+  return Math.round(((costOf(line.price * came.count, o.vatPercent, off, less) ?? 0) * ONE) / held);
+}
+
+/** A purchase order's prices, its VAT, or what was agreed for some of it changed after its goods came: what they cost follows in the stock and on the shelf. */
 export async function reprice(tx: TenantDb, before: Priced, after: Priced): Promise<void> {
+  const products = after.moves.flatMap((m) => (m.kind === 'in' && m.shelfMove ? [{ ...m, shelfMove: m.shelfMove }] : []));
+  if (products.length) {
+    const off = await takesVatOff(tx);
+    await (await portOf(tx, 'retail'))?.priceShelf?.(tx, products.map((m) => ({ move: m.shelfMove, each: eachOf(after, m, off) })));
+  }
   if (!before.moves.some((m) => m.roll !== null)) return;
   const stock = await portOf(tx, 'stock');
   if (!stock?.priceRolls) return;
@@ -37,22 +50,23 @@ export async function reprice(tx: TenantDb, before: Priced, after: Priced): Prom
   for (const { rolls, from, to } of groups.values()) await stock.priceRolls(tx, rolls, from, to);
 }
 
-/** What a supplier last asked for a thing of the stock, and how it sold it. */
+/** What a supplier last asked for something the shop keeps count of, and how it sold it. */
 export interface LastBought {
   supplierId: string;
+  /** The cloth, the supply or the product's size */
   stockId: string;
   unit: LineUnit;
   content: number | null;
   price: number | null;
 }
 
-/** The last time each cloth and each supply was bought from each supplier, the latest first; one with a price before one without. */
+/** The last time each of them was bought from each supplier, the latest first; one with a price before one without. */
 export async function lastBought(tx: TenantDb): Promise<LastBought[]> {
   return tx.$queryRaw<LastBought[]>`
     SELECT "supplierId", "stockId", unit, content, price FROM (
-      SELECT DISTINCT ON (o.supplier_id, l.stock_id) o.supplier_id AS "supplierId", l.stock_id AS "stockId", l.unit, l.content, l.price, o.number
+      SELECT DISTINCT ON (o.supplier_id, COALESCE(l.stock_id, l.goods_id)) o.supplier_id AS "supplierId", COALESCE(l.stock_id, l.goods_id) AS "stockId", l.unit, l.content, l.price, o.number
         FROM buy_lines l JOIN buy_orders o ON o.tenant_id = l.tenant_id AND o.id = l.order_id
-       WHERE l.stock_id IS NOT NULL AND o.cancelled_at IS NULL
-       ORDER BY o.supplier_id, l.stock_id, (l.price IS NULL), o.number DESC
+       WHERE COALESCE(l.stock_id, l.goods_id) IS NOT NULL AND o.cancelled_at IS NULL
+       ORDER BY o.supplier_id, COALESCE(l.stock_id, l.goods_id), (l.price IS NULL), o.number DESC
     ) last ORDER BY number DESC`;
 }

@@ -39,7 +39,7 @@ export const SECTION_ICON: Record<Section, IconName> = {
   settings: 'setup',
 };
 
-export const MODULE_ICON: Record<ModuleName, IconName> = { einv: 'einv', stock: 'stock', buy: 'buy', books: 'books', team: 'team', reach: 'reach' };
+export const MODULE_ICON: Record<ModuleName, IconName> = { einv: 'einv', retail: 'store', stock: 'stock', buy: 'buy', books: 'books', team: 'team', reach: 'reach' };
 
 /** Menu groups (NAVG in prototype/ai.js), without what release 1 leaves out. */
 export const NAV_GROUPS = [

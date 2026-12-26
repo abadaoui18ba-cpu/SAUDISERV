@@ -363,7 +363,7 @@ describe('demo accounts', () => {
     expect(before.chart.map((m) => m.month)).toEqual([-6, -5, -4, -3, -2, -1].map((n) => monthAfter(monthOf(today), n)));
     for (const m of before.chart) expect([m.month, m.sales > 0, m.profit > 0]).toEqual([m.month, true, true]);
     expect(before.costs.map((c) => c.key)).toEqual(expect.arrayContaining(['wages', 'rent', 'power']));
-    expect(view.ways).toEqual({ vat: true, team: true, buy: true, stock: true });
+    expect(view.ways).toMatchObject({ vat: true, team: true, buy: true, stock: true });
     expect(view.unpricedCm).toBe(0);
 
     // Its drawers, its suppliers and its wages: the ledger has them as their own pages do.

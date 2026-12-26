@@ -29,6 +29,7 @@ import { lockDesign } from './locks';
 import { approvalByHand, approvalMessage, type MessageRowView } from './messages';
 import { once, saveOnce, type SavedBefore, type Send } from './once';
 import { inkPixels, readDrawn, writePng } from './png';
+import { Refusal, refusable } from './refusal';
 import { deleteFile, newShopFileKey, putFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
@@ -55,22 +56,6 @@ export const RESEND_AFTER_SECONDS = 60;
 const MEASURE_SELECT = Object.fromEntries(MEASURES.map((m) => [m, true])) as Record<Measure, true>;
 const measuresOf = (row: Measurements): Measurements => Object.fromEntries(MEASURES.map((m) => [m, row[m]])) as Measurements;
 const childNow = (birthYear: number | null, now: Date) => isChild(birthYear, now, riyadhYear);
-
-/** Thrown inside a transaction to undo its writes and answer with a refusal. */
-class Refusal<R> extends Error {
-  constructor(readonly result: R) {
-    super('refused');
-  }
-}
-
-async function refusable<R>(run: () => Promise<R>): Promise<R> {
-  try {
-    return await run();
-  } catch (err) {
-    if (err instanceof Refusal) return err.result as R;
-    throw err;
-  }
-}
 
 /* ---------- lists ---------- */
 

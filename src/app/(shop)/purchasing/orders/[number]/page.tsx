@@ -8,7 +8,7 @@ import type { FormAction } from '@/components/forms/state';
 import { Deliveries } from '@/components/modules/buy/Deliveries';
 import { OrderLines } from '@/components/modules/buy/OrderLines';
 import { OrderMessage } from '@/components/modules/buy/OrderMessage';
-import { countText, LINK, nameOf, OrderChip, type BuyT } from '@/components/modules/buy/text';
+import { countText, keptIn, LINK, nameOf, OrderChip, type BuyT } from '@/components/modules/buy/text';
 import { relDay } from '@/components/orders/text';
 import { BackLink } from '@/components/ui/BackLink';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
@@ -78,7 +78,7 @@ export default async function PurchaseOrderPage({ params, searchParams }: { para
       {search.done === 'received' && typeof search.receipt === 'string' ? <ReceivedNote order={o} receiptId={search.receipt} owner={owner} locale={locale} t={t} /> : null}
       {done || search.done === 'made' ? (
         <Note tone="good" icon="check">
-          <span role="status">{t(`order.done.${done ?? 'made'}`)}</span>
+          <span role="status">{done === 'back' || done === 'swap' ? t(`order.done.${done}`, { place: keptIn(o) ?? 'stock' }) : t(`order.done.${done ?? 'made'}`)}</span>
         </Note>
       ) : null}
       <div className="grid items-start gap-4 wide:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
@@ -158,11 +158,12 @@ function ReceivedNote({ order: o, receiptId, owner, locale, t }: { order: OrderP
   if (!d) return null;
   const rolls = d.came.flatMap((g) => g.roll ?? []);
   const cm = d.came.reduce((sum, g) => sum + (g.roll === null ? 0 : (g.content ?? 0)), 0);
+  const place = keptIn(o);
   const left = o.lines.filter((l) => l.toCome > 0).map((l) => t('what', { goods: countText(t, l.toCome, l.unit), name: nameOf(l, locale) }));
   return (
     <Note tone="good" icon="check">
       <span role="status">
-        {o.stock && cm ? t('order.done.receivedMetres', { metres: isolate(formatMetres(cm, locale)) }) : t(o.stock ? 'order.done.receivedStock' : 'order.done.received')}{' '}
+        {o.stock && cm ? t('order.done.receivedMetres', { metres: isolate(formatMetres(cm, locale)) }) : place ? t('order.done.receivedStock', { place }) : t('order.done.received')}{' '}
         {left.length ? t('order.done.stillToCome', { goods: left.join(locale === 'en' ? ', ' : '، ') }) : t('order.done.whole')}
       </span>
       <span className="mt-2 flex flex-wrap gap-2">

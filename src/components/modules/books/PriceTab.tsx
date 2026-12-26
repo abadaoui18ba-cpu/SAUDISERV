@@ -20,6 +20,8 @@ export interface PriceFrom {
   month: string | null;
   pieces: number;
   fixed: number | null;
+  /** The month's products left something, which came off its fixed costs first */
+  goods: boolean;
 }
 
 const riyals = (halalas: number | null) => (halalas === null ? '' : String(halalas / 100));
@@ -67,7 +69,7 @@ export function PriceTab({ from }: { from: PriceFrom }) {
             {field('metres', t('price.metres'))}
             {field('supplies', t('price.supplies'))}
             {field('work', t('price.work'), from.work !== null && from.month ? t('price.workHint', { month }) : undefined)}
-            {field('fixed', t('price.fixed'), from.month ? t('price.fixedHint', { month, pieces: t('pieces', { count: from.pieces }) }) : t('price.fixedNone'))}
+            {field('fixed', t('price.fixed'), from.month ? t('price.fixedHint', { month, pieces: t('pieces', { count: from.pieces }), goods: from.goods ? 'yes' : 'no' }) : t('price.fixedNone'))}
             {field('quantity', t('price.quantity'))}
             {field('price', t(from.registered ? 'price.price' : 'price.pricePlain'), t('price.priceHint'), 'wide:col-span-2')}
           </div>

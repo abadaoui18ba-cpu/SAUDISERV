@@ -6,20 +6,21 @@ import { ONE, toCome, vatOn, type LineUnit } from '@/domain/modules/buy/order';
 import { VAT_PERCENT } from '@/domain/order';
 import type { Viewer } from '../../permissions';
 import { withTenant, type TenantDb } from '../../tenant';
-import { assertModule, portOf } from '../gate';
+import { assertModule } from '../gate';
 import type { GoodsComing, StockGood } from '../registry';
 import { assertReceives } from './access';
+import { listsOf } from './lists';
 import { loadOrders, STILL_OPEN } from './load';
 import { lastBought, type LastBought } from './prices';
 
 /*
- * What to order (decision 435): what the stock says is going under what the shop wants to have, or that
- * orders wait for, once what is on its way has come; by the supplier it was last bought from.
+ * What to order (decisions 435 and 498): what the stock and the products say is going under what the shop wants
+ * to have, or that orders wait for, once what is on its way has come; by the supplier it was last bought from.
  */
 
 type Name = { nameAr: string; nameEn: string | null };
 
-/** What is on its way of each cloth and supply, by its id: the soonest first. Shown to whoever sees the stock: no amounts, no supplier. */
+/** What is on its way of each cloth, supply and product, by its id: the soonest first. Shown to whoever sees the stock: no amounts, no supplier. */
 export async function coming(tx: TenantDb): Promise<Map<string, GoodsComing[]>> {
   const orders = await loadOrders(tx, { ...STILL_OPEN, OR: [{ sentAt: { not: null } }, { receipts: { some: {} } }] });
   const map = new Map<string, GoodsComing[]>();
@@ -27,7 +28,9 @@ export async function coming(tx: TenantDb): Promise<Map<string, GoodsComing[]>> 
     for (const l of o.lines) {
       const count = toCome(l, o.moves);
       if (!l.stockId || !count) continue;
-      map.set(l.stockId, [...(map.get(l.stockId) ?? []), { number: o.number, expectedOn: o.expectedOn, quantity: l.content === null ? null : l.content * count, count }]);
+      // Bought by its own unit, each is one of it; what a roll or a pack holds may still be unknown.
+      const each = l.content ?? (l.unit === 'roll' || l.unit === 'pack' ? null : ONE);
+      map.set(l.stockId, [...(map.get(l.stockId) ?? []), { number: o.number, expectedOn: o.expectedOn, quantity: each === null ? null : each * count, count }]);
     }
   }
   return map;
@@ -42,15 +45,14 @@ export interface Wanting {
   pack: number | null;
 }
 
-/** Everything that needs ordering, with where it was last bought. Null while the stock doesn't work: nobody can tell. */
+/** Everything that needs ordering, with where it was last bought. Null while neither the stock nor the products work: nobody can tell. */
 export async function wanting(tx: TenantDb, now: Date): Promise<Wanting[] | null> {
-  const stock = await portOf(tx, 'stock', now);
-  if (!stock?.goods) return null;
-  const goods = await stock.goods(tx);
+  const { stock, retail, all } = await listsOf(tx, now);
+  if (!stock && !retail) return null;
   const onTheWay = await coming(tx);
   const last = new Map<string, LastBought>();
   for (const l of await lastBought(tx)) if (!last.has(l.stockId)) last.set(l.stockId, l);
-  return goods.flatMap((good): Wanting[] => {
+  return all.flatMap((good): Wanting[] => {
     if (!good.active) return [];
     const from = last.get(good.id) ?? null;
     const pack = from?.content ?? good.roll;

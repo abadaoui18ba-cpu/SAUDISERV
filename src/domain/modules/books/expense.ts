@@ -1,7 +1,7 @@
 /**
  * What the shop spends (decision 462): rent, electricity, a residence permit. Some of it pays what is already
  * owed, and costs nothing more: the VAT to the authority, and the social insurance that the wages' entry said.
- * What another section brings by itself isn't typed here: wages while People works, cloth while Purchasing does.
+ * What another section brings by itself isn't typed here: wages while People works, cloth and products while Purchasing does.
  */
 import type { Day } from '../../calendar';
 import type { Account, LedgerLine } from '../../ledger';
@@ -10,7 +10,7 @@ import { vatIncluded, type PaymentMethod } from '../../order';
 import { readAmount, readSource } from '../../payout';
 import { payableQuarters } from './vat';
 
-export const EXPENSE_KINDS = ['rent', 'power', 'gov', 'fix', 'ads', 'fees', 'cloth', 'supplies', 'pay', 'insurance', 'vat', 'other'] as const;
+export const EXPENSE_KINDS = ['rent', 'power', 'gov', 'fix', 'ads', 'fees', 'cloth', 'supplies', 'goods', 'pay', 'insurance', 'vat', 'other'] as const;
 export type ExpenseKind = (typeof EXPENSE_KINDS)[number];
 
 export function isExpenseKind(value: unknown): value is ExpenseKind {
@@ -26,10 +26,12 @@ export interface ShopWays {
   buy: boolean;
   /** Cloth waits in the stock until it is cut, and costs then */
   stock: boolean;
+  /** So do the products it sells, until they are sold */
+  retail: boolean;
 }
 
 export function kindsFor(shop: ShopWays): ExpenseKind[] {
-  return EXPENSE_KINDS.filter((k) => (k !== 'pay' || !shop.team) && (!['cloth', 'supplies'].includes(k) || !shop.buy) && (k !== 'vat' || shop.vat));
+  return EXPENSE_KINDS.filter((k) => (k !== 'pay' || !shop.team) && (!['cloth', 'supplies', 'goods'].includes(k) || !shop.buy) && (k !== 'goods' || shop.retail) && (k !== 'vat' || shop.vat));
 }
 
 /** Wages, government fees, the insurance and the tax itself carry no VAT. */
@@ -42,6 +44,7 @@ export function expenseAccount(kind: ExpenseKind, shop: Pick<ShopWays, 'team' | 
   if (kind === 'vat') return 'vatPaid';
   if (kind === 'supplies') return 'cloth';
   if (kind === 'cloth') return shop.stock ? 'stock' : 'cloth';
+  if (kind === 'goods') return 'stock';
   if (kind === 'insurance') return shop.team ? 'insuranceDue' : 'insurance';
   return kind === 'pay' ? 'wages' : kind;
 }

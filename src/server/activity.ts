@@ -57,13 +57,13 @@ async function names(tx: TenantDb, entries: ActivityEntry[]): Promise<ActivityNa
   const staffIds = idsOf([...entries.map((e) => e.actorId), ...of('staff')]);
   const customerIds = idsOf([...of('customer'), ...fromAfter('customerId')]);
   const profileIds = idsOf([...of('customer_profile'), ...fromAfter('profileId')]);
-  const branchIds = idsOf([...of('branch'), ...entries.filter((e) => e.entity === 'team_place' || e.entity === 'team_closure').map((e) => record(e.after).branchId as string)]);
+  const branchIds = idsOf([...of('branch'), ...entries.filter((e) => ['team_place', 'team_closure', 'retail_shelf', 'retail_item'].includes(e.entity)).flatMap((e) => [record(e.after).branchId, record(e.after).toBranchId] as string[])]);
   const orderIds = idsOf(of('order'));
   const designIds = idsOf(of('design'));
   const garmentIds = idsOf(of('garment_type'));
   const addOnIds = idsOf(of('add_on'));
   const offerIds = idsOf(of('message_template'));
-  const supplierIds = idsOf([...of('buy_supplier'), ...fromAfter('supplierId')]);
+  const moduleIds = idsOf([...of('buy_supplier'), ...fromAfter('supplierId'), ...of('retail_item')]);
 
   const nameSelect = { id: true, nameAr: true, nameEn: true } as const;
   const byId = <T extends { id: string }, V>(rows: T[], value: (row: T) => V) => Object.fromEntries(rows.map((r) => [r.id, value(r)]));
@@ -92,6 +92,6 @@ async function names(tx: TenantDb, entries: ActivityEntry[]): Promise<ActivityNa
     garments: byId(garments, shopName),
     addOns: byId(addOns, shopName),
     offers: byId(offers, shopName),
-    modules: Object.fromEntries(await namesOf(tx, supplierIds)),
+    modules: Object.fromEntries(await namesOf(tx, moduleIds)),
   };
 }

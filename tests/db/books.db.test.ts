@@ -163,7 +163,7 @@ describe('the ledger', () => {
     const view = await monthView(shop.owner, null);
     // What createShop() sold is what stays: 280 with VAT.
     expect(view.figures).toMatchObject({ sales: 24_348 });
-    expect(view).toMatchObject({ pieces: 1, uninvoiced: 0, ways: { vat: true, team: false, buy: false, stock: false } });
+    expect(view).toMatchObject({ pieces: 1, uninvoiced: 0, ways: { vat: true, team: false, buy: false, stock: false, retail: false } });
     expect(await stands(shop, 'customers')).toBe(14_000);
     expect(await stands(shop, 'vatOut')).toBe(-3_652);
     // Read again, nothing is written twice.
@@ -620,11 +620,11 @@ describe('months that nobody closed', () => {
   it('each keep their own cloth when a later one is closed, and are opened again one by one', async () => {
     expect(await cloths()).toEqual([[6_000, false], [4_000, false]]);
     // It is written when they are closed: until then the file is without it, and its page says so.
-    expect(await filesView(shop.owner, LAST)).toMatchObject({ clothWaits: 4_000, closable: true });
+    expect(await filesView(shop.owner, LAST)).toMatchObject({ usedWaits: { amount: 4_000, what: 'cloth' }, closable: true });
     expect(await entriesFile(shop.owner, LAST, WORDS)).not.toContain('used');
     expect(await closeMonth(shop.owner, LAST)).toEqual({ ok: true, month: LAST });
     expect(await cloths()).toEqual([[6_000, true], [4_000, true]]);
-    expect(await filesView(shop.owner, LAST)).toMatchObject({ clothWaits: 0, closed: true, closedTo: LAST });
+    expect(await filesView(shop.owner, LAST)).toMatchObject({ usedWaits: null, closed: true, closedTo: LAST });
     expect(await entriesFile(shop.owner, LAST, WORDS)).toContain(`used ${LAST}`);
     expect(await reopenMonth(shop.owner)).toEqual({ ok: true, month: LAST });
     expect(await cloths()).toEqual([[6_000, true], [4_000, false]]);
@@ -706,7 +706,7 @@ describe('two showrooms', () => {
       { id: other, nameAr: 'معرض ثانٍ', nameEn: null, sales: 120_000, pieces: 3, own: 40_000, shared: 7_500, profit: 72_500 },
     ]);
     expect(view.branches.reduce((s, b) => s + b.profit, 0)).toBe(view.figures.profit);
-    expect(view.even).toEqual({ fixed: 50_000, leaves: 36_087, pieces: 2 });
+    expect(view.even).toEqual({ fixed: 50_000, goods: 0, leaves: 36_087, pieces: 2 });
     expect(await priceStart(shop.owner)).toMatchObject({ registered: true, cloths: [], work: null, month: MONTH, pieces: 4, fixed: 12_500 });
   });
 });

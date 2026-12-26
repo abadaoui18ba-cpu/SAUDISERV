@@ -7,11 +7,12 @@ import type { FormAction } from '@/components/forms/state';
 import { formatDateTime, formatMetres, formatMoney } from '@/i18n/format';
 import { isolate } from '@/i18n/text';
 import type { Delivery, GoodsRow, OrderPage } from '@/server/modules/buy/orders';
-import { contentText, countText, LINK, nameOf, type BuyT } from './text';
+import { contentText, countText, keptIn, LINK, nameOf, type BuyT } from './text';
 
 /** What came of the order, delivery by delivery, the latest first; under each what went back of it, and what was typed by mistake. */
 export function Deliveries({ order, owner, locale, t, undo, undoReturn }: { order: OrderPage; owner: boolean; locale: string; t: BuyT; undo: (receiptId: string) => FormAction; undoReturn: (moveId: string) => FormAction }) {
   if (!order.deliveries.length) return null;
+  const place = keptIn(order);
   return (
     <Card title={t('order.deliveries')}>
       <ol className="m-0 flex list-none flex-col p-0">
@@ -50,7 +51,7 @@ export function Deliveries({ order, owner, locale, t, undo, undoReturn }: { orde
               <details>
                 <summary className="inline-flex min-h-9 cursor-pointer items-center text-muted max-wide:min-h-11">{t('order.mistake')}</summary>
                 <ActionForm action={undo(d.id)} className="mt-2 flex flex-col gap-3">
-                  <p className="m-0 text-muted">{t(order.stock ? 'order.undoBody' : 'order.undoBodyPlain')}</p>
+                  <p className="m-0 text-muted">{place ? t('order.undoBody', { place }) : t('order.undoBodyPlain')}</p>
                   <FormMessage />
                   <SubmitButton variant="danger" size="sm" className="self-start">
                     {t('order.undo')}

@@ -255,7 +255,7 @@ describe('goods that come', () => {
   it('go into the stock roll by roll with their lots, the packs by what each holds, and the order is over once all came', async () => {
     const number = await order(shop, supplier, [line(`cloth:${cloth}`, '3'), line(`supply:${buttons}`, '2', { unit: 'pack', content: '144', price: '36' })]);
     const [rolls, packs] = (await pageOf(shop, number)).lines;
-    expect(await receivePage(shop.cutter, number)).toMatchObject({ stock: true, exchange: false, ahead: null, lines: [{ asks: 'rolls', toCome: 3, content: 2_500 }, { asks: 'content', counted: 'piece', toCome: 2, content: 144_000 }] });
+    expect(await receivePage(shop.cutter, number)).toMatchObject({ exchange: false, ahead: null, lines: [{ asks: 'rolls', kept: true, toCome: 3, content: 2_500 }, { asks: 'content', kept: true, counted: 'piece', toCome: 2, content: 144_000 }] });
     // The cutter opens the parcel, and types what is on the labels.
     await receive(shop, number, goods(rolls?.id ?? '', '25 jp-2611', '24.6 jp-2611'), { theirNumber: 'nw-55' }, shop.cutter);
     expect(await pageOf(shop, number)).toMatchObject({ state: 'part', lines: [{ kept: 2, toCome: 1 }, { kept: 0, toCome: 2 }], deliveries: [{ theirNumber: 'NW-55', bill: null, undoable: true, came: [{ lot: 'JP-2611', content: 2_500 }, { content: 2_460 }] }] });
@@ -326,7 +326,7 @@ describe('goods that come', () => {
     expect(await saveOrder(bare.owner, null, orderOf(bare, from, [line(`cloth:${cloth}`, '1')]))).toMatchObject({ problems: { lines: [{ good: 'invalid' }] } });
     const number = await order(bare, from, [line('other', '5', { name: 'علب هدايا', unit: 'piece', content: '', price: '12' })]);
     const page = await receivePage(bare.owner, number);
-    expect(page).toMatchObject({ stock: false, lines: [{ asks: null }] });
+    expect(page).toMatchObject({ lines: [{ asks: null, kept: false }] });
     await receive(bare, number, { [page?.lines[0]?.id ?? '']: { count: '5', content: '', rolls: [] } }, { theirNumber: 'G-1', billTotal: '69' });
     expect(await pageOf(bare, number)).toMatchObject({ state: 'done', bills: [{ total: 6_900 }] });
     expect(await needList(bare.owner)).toBeNull();

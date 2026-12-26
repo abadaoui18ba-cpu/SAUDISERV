@@ -2364,6 +2364,8 @@ model BuyMove {
   /// The number the stock gave the roll, and its dye lot
   roll       Int?
   lot        String?
+  /// For a product that came in: its movement on the shelf (retail_moves), which has what it cost
+  shelfMove  String?  @map("shelf_move_id") @db.Uuid
   /// Why it went back, or is kept for less: "colour", "flaw", "short", "other"
   reason     String?
   /// For "less": the reduction agreed, with VAT
@@ -3236,7 +3238,7 @@ model RetailMove {
   tenantId String    @default(dbgenerated("app_current_tenant()")) @map("tenant_id") @db.Uuid
   sizeId   String    @map("size_id") @db.Uuid
   branchId String    @map("branch_id") @db.Uuid
-  /// "in", "sold", "back" (of a sale), "count", "off", "moved" (to or from another branch)
+  /// "in", "sold", "back" (of a sale), "start" (what a first count found, which was there before), "count", "off", "moved" (to or from another branch)
   kind     String
   /// Pieces or centimetres: more than nothing when they came
   quantity Int

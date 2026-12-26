@@ -2357,6 +2357,7 @@
     "time": "Time",
     "supplied": "Supply date",
     "order": "Order",
+    "sale": "Sale",
     "vatNumber": "VAT No.",
     "crNumber": "CR No.",
     "address": "Address",
@@ -2443,6 +2444,13 @@
       },
       "pickupCode": "Pickup code",
       "balance": "Balance due"
+    },
+    "sale": {
+      "title": "Thank you for your purchase",
+      "number": "Your purchase {number}",
+      "on": "Bought on {date}",
+      "backTitle": "Purchase taken back",
+      "back": "This purchase was taken back on {date}."
     }
   },
   "customerMessages": {
@@ -2968,6 +2976,21 @@
           "title": "{count, plural, one {# occasion is close and the customer hasn’t ordered yet} other {# occasions are close and the customers haven’t ordered yet}}",
           "body": "Remind those who asked now, while the thobes can still be made without hurry.",
           "action": "See the occasions"
+        },
+        "retailStart": {
+          "title": "Add what you sell beside the thobes",
+          "body": "Shemaghs, igals, underwear, perfume: tick them in the ready list, type your prices, and sell them with the thobe.",
+          "action": "Choose the products"
+        },
+        "retailUnder": {
+          "title": "{count, plural, one {# product needs a count} other {# products need a count}}",
+          "body": "More was sold than the shelf was known to have. Count them, and the numbers are right again.",
+          "action": "See them"
+        },
+        "retailLow": {
+          "title": "{count, plural, one {# product is running low} other {# products are running low}}",
+          "body": "Under the minimum you set.",
+          "action": "See them"
         }
       }
     },
@@ -3063,6 +3086,7 @@
     },
     "modules": {
       "einv": "E-invoicing",
+      "retail": "Products",
       "stock": "Stock",
       "buy": "Purchasing",
       "books": "Accounts",
@@ -3270,6 +3294,15 @@
         "offerOff": "Offer switched off: {name}",
         "occasionAdded": "Occasion written down for {customer}",
         "occasionClosed": "Occasion put aside for {customer}"
+      },
+      "retail": {
+        "itemsAdded": "{count, plural, one {A new product} other {# new products}}",
+        "itemChanged": "{item} changed",
+        "costTyped": "What {item} costs the shop: {amount}",
+        "takenIn": "Products taken in at {branch}",
+        "counted": "Products counted at {branch}",
+        "moved": "Products moved from {from} to {to}",
+        "writtenOff": "Taken off the shelf of {branch}, not sold"
       }
     },
     "details": {
@@ -3364,6 +3397,13 @@
         "language": "language of messages",
         "notes": "notes",
         "active": "whether it is in use"
+      },
+      "retail": {
+        "name": "name",
+        "group": "group",
+        "minimum": "minimum",
+        "active": "whether it is sold",
+        "sizes": "sizes"
       }
     },
     "sections": {
@@ -3422,6 +3462,7 @@
         "fees": "bank and card fees",
         "cloth": "cloth",
         "supplies": "supplies: buttons, thread, interlining",
+        "goods": "products to sell",
         "pay": "wages",
         "insurance": "social insurance",
         "vat": "VAT paid to ZATCA",
@@ -3433,6 +3474,12 @@
       "noLastDay": "No last day",
       "expected": "{count, plural, one {# thobe expected} other {# thobes expected}}",
       "percent": "{percent}% off"
+    },
+    "retail": {
+      "pieces": "{count, plural, one {# piece} other {# pieces}}",
+      "sizes": "{count, plural, one {# size counted} other {# sizes counted}}",
+      "differed": "{count, plural, =0 {No difference} one {# of them differed} other {# of them differed}}",
+      "reasons": "{reason, select, damaged {damaged} gift {given away} own {used by the shop} returned {returned to the supplier} other {taken in by mistake}}"
     }
   },
   "privacy": {
@@ -5061,6 +5108,7 @@
     "open": "Open",
     "about": {
       "einv": "Connects the shop’s invoices to ZATCA (the integration phase). In every plan.",
+      "retail": "What you sell beside the thobes: shemaghs, igals, underwear, perfume and the rest, with their prices, their sale at the counter, what each branch has left and what they earn.",
       "stock": "Fabrics and materials, and what is used of them.",
       "buy": "Purchase orders and suppliers: from ordering cloth to receiving it, then the supplier’s invoice and what you owe.",
       "books": "Profit month by month from the shop’s own figures: expenses, what customers owe you, the VAT return’s figures, cash and bank, and the entries for your accountant.",
@@ -5699,6 +5747,7 @@
     },
     "form": {
       "lead": "Cloth is ordered by the roll. What you receive goes into the stock.",
+      "leadShelf": "Write what you order, from whom, and when it comes. The products you receive go on the shelf.",
       "leadPlain": "Write what you order, from whom, and when it comes.",
       "noSuppliers": "Add the supplier first: a name is enough.",
       "sentAlready": "This order was sent to the supplier. Changing it makes it a draft again, so send them the new one."
@@ -5729,7 +5778,7 @@
       "exchangeCame": "came in exchange",
       "undoReturn": "Undo",
       "mistake": "Recorded by mistake?",
-      "undoBody": "These goods leave the stock, and the order waits for them again.",
+      "undoBody": "These goods leave the {place, select, shelf {shelf} other {stock}}, and the order waits for them again.",
       "undoBodyPlain": "The order waits for these goods again.",
       "undo": "Take this delivery back",
       "undoneChip": "Taken back",
@@ -5743,7 +5792,7 @@
       "openBill": "Open the invoice",
       "leftToPay": "{amount} left to pay",
       "changePrices": "Did a price change after you ordered?",
-      "pricesBody": "For one, before VAT. The cost of the rolls this order brought into stock changes with it.",
+      "pricesBody": "For one, before VAT. What this order’s goods cost changes with it: the rolls in the stock, and the products on the shelf.",
       "savePrices": "Save the prices",
       "labels": "{count, plural, one {Print the roll’s label} other {Print # labels}}",
       "cancel": "Cancel the purchase order",
@@ -5765,12 +5814,12 @@
         "expected": "The new day is saved.",
         "priced": "The prices are saved.",
         "undone": "The delivery is taken back, and the order waits for its goods again.",
-        "back": "It left the stock. Ask the supplier for a credit note for its value, and record it here when it comes.",
-        "swap": "It left the stock, and the order waits for another in its place.",
+        "back": "It left the {place, select, shelf {shelf} other {stock}}. Ask the supplier for a credit note for its value, and record it here when it comes.",
+        "swap": "It left the {place, select, shelf {shelf} other {stock}}, and the order waits for another in its place.",
         "less": "The lower price is recorded. Ask the supplier for a credit note for the difference.",
         "kept": "That is undone, and all is as it was.",
         "received": "The delivery is recorded.",
-        "receivedStock": "The goods are in the stock.",
+        "receivedStock": "The goods are {place, select, shelf {on the shelf} other {in the stock}}.",
         "receivedMetres": "{metres} went into the stock.",
         "stillToCome": "Still to come: {goods}.",
         "whole": "The order is complete."
@@ -5941,6 +5990,7 @@
       "supplier": "Supplier",
       "chooseSupplier": "Choose the supplier",
       "branch": "Delivered to",
+      "branchShelf": "What you sell of it goes on this branch’s shelf.",
       "expectedOn": "Expected arrival",
       "lengths": "Lengths are in",
       "metres": "Metres",
@@ -5949,6 +5999,7 @@
       "chooseGood": "Choose the item",
       "cloths": "The shop’s cloths",
       "supplies": "Supplies",
+      "forSale": "Products for sale",
       "other": "Something else",
       "name": "What it is",
       "rolls": "Rolls",
@@ -5996,6 +6047,7 @@
       "billExpected": "By the order’s prices: {amount}",
       "billDay": "Date of the invoice",
       "receive": "Put them in stock",
+      "receiveShelf": "Put them on the shelf",
       "receivePlain": "Record the delivery",
       "receiveNothing": "Type what came",
       "whichRolls": "Which rolls?",
@@ -6092,9 +6144,9 @@
         "less": "We keep them for less"
       },
       "wayHint": {
-        "back": "They leave the stock, and the supplier sends a credit note for their value.",
-        "swap": "They leave the stock, and the order waits for others, with no new invoice.",
-        "less": "They stay in the stock, and the supplier sends a credit note for the difference."
+        "back": "They leave the {place, select, shelf {shelf} other {stock}}, and the supplier sends a credit note for their value.",
+        "swap": "They leave the {place, select, shelf {shelf} other {stock}}, and the order waits for others, with no new invoice.",
+        "less": "They stay {place, select, shelf {on the shelf} other {in the stock}}, and the supplier sends a credit note for the difference."
       },
       "creditTotalVat": "Its total (VAT included)",
       "creditTotal": "Its total"
@@ -6781,7 +6833,7 @@
       "bank": "Bank",
       "customers": "Customers",
       "advances": "Staff advances",
-      "stock": "Cloth stock",
+      "stock": "Stock",
       "vatIn": "Input VAT",
       "suppliers": "Suppliers",
       "vatOut": "Output VAT",
@@ -6791,6 +6843,7 @@
       "owner": "The owner’s account",
       "sales": "Sales",
       "cloth": "Cloth and supplies",
+      "goods": "Products sold, at cost",
       "wages": "Wages",
       "insurance": "Social insurance",
       "rent": "Rent",
@@ -6800,7 +6853,7 @@
       "ads": "Advertising",
       "fees": "Bank and card fees",
       "other": "Other expenses",
-      "loss": "Cloth missing or spoiled",
+      "loss": "Stock missing or spoiled",
       "till": "Cash differences"
     },
     "kinds": {
@@ -6812,6 +6865,7 @@
       "fees": "Bank and card fees",
       "cloth": "Cloth",
       "supplies": "Supplies: buttons, thread, interlining",
+      "goods": "Products to sell",
       "pay": "Wages",
       "insurance": "Social insurance",
       "vat": "VAT paid to ZATCA",
@@ -6822,7 +6876,7 @@
       "salesInvoices": "before VAT, from the invoices issued",
       "salesOrders": "from the orders taken",
       "costs": "Costs",
-      "costsWhat": "cloth, wages and expenses",
+      "costsWhat": "{goods, select, yes {cloth, products, wages and expenses} other {cloth, wages and expenses}}",
       "profit": "Profit",
       "profitNow": "Profit so far",
       "lossNow": "Loss so far",
@@ -6835,21 +6889,27 @@
       "toProfit": "{month}: from sales to profit",
       "rowSales": "Sales before VAT",
       "rowSalesPlain": "Sales",
+      "rowGoodsSales": "of which products",
       "rowCloth": "Cloth and supplies",
+      "rowGoods": "What the products sold cost",
       "rowWages": "Wages and insurance",
       "rowRunning": "Rent and other expenses",
-      "rowLosses": "Cloth missing, cash differences",
+      "rowLosses": "Stock missing, cash differences",
       "whyStock": "Cloth counts when it is cut, not when it is bought, and wages count in their month whenever they are paid. That is why profit differs from the cash that moved.",
+      "whyGoods": "A product counts when it is sold, not when it is bought, and wages count in their month whenever they are paid. That is why profit differs from the cash that moved.",
+      "whyBoth": "Cloth counts when it is cut and a product when it is sold, not when they are bought, and wages count in their month whenever they are paid. That is why profit differs from the cash that moved.",
       "why": "Wages count in their month whenever they are paid, and sales when their invoice is issued. That is why profit differs from the cash that moved.",
       "wagesWait": "This month’s wages aren’t approved yet: Khayt counts them here by the days gone.",
       "unpriced": "{metres} were cut from rolls whose price isn’t known, so their cost isn’t counted.",
       "addPrices": "Type their prices",
+      "unpricedGoods": "{count, plural, one {# product was sold whose cost isn’t known, so it isn’t counted.} other {# products were sold whose cost isn’t known, so it isn’t counted.}}",
+      "addCosts": "Type what they cost",
       "uninvoiced": "{count, plural, one {# order waits for its tax invoice, so it isn’t in the sales yet.} other {# orders wait for their tax invoices, so they aren’t in the sales yet.}}",
       "issueThem": "Issue them",
       "noWages": "Wages aren’t here unless you record them as an expense, or switch People on.",
       "where": "Where the money went",
       "whereNone": "No costs in this month yet.",
-      "losses": "Cloth missing, cash differences",
+      "losses": "Stock missing, cash differences",
       "six": "Profit month by month",
       "sixChart": "Profit in each month",
       "bar": "{month}: {amount}",
@@ -6862,6 +6922,7 @@
       "evenDone": "The month’s fixed costs are covered: every piece after {needed} is profit.",
       "evenLeaves": "What a piece leaves after its cloth and piece pay",
       "evenFixed": "Fixed costs: rent, salaries and expenses",
+      "evenGoods": "What the products left covers of them",
       "evenCarries": "Each piece’s share of them so far",
       "evenNone": "It shows once the month has pieces sold that leave something after their cloth and pay.",
       "evenWhat": "A piece that leaves less than its share loses you money. See Profit by order.",
@@ -6956,6 +7017,8 @@
       "sum": "What stays in all",
       "sumWhat": "of {count, plural, one {# order} other {# orders}} whose cost is known",
       "notKnown": "An order without its cost: its cloth isn’t said in the stock, or its roll has no price.",
+      "goods": "What the products earned is in their own section.",
+      "goodsOpen": "See it",
       "figures": "What a thobe costs you",
       "figuresWhat": "Type what one thobe costs you on average, and Khayt works out what stays of each order.",
       "figuresCloth": "Cloth and supplies a thobe",
@@ -7153,7 +7216,7 @@
       "supplies": "Supplies: buttons, thread, interlining, bag",
       "work": "Making it",
       "fixed": "Its share of rent and fixed salaries",
-      "fixedHint": "From {month}: the month’s fixed costs over {pieces}.",
+      "fixedHint": "{goods, select, yes {From {month}: the month’s fixed costs, after what the products left, over {pieces}.} other {From {month}: the month’s fixed costs over {pieces}.}}",
       "fixedNone": "No pieces sold yet: type what you think.",
       "workHint": "The average piece pay in {month}.",
       "price": "The price you are testing, VAT included",
@@ -7220,7 +7283,7 @@
         "note": "Note",
         "branch": "Branch"
       },
-      "clothWaits": "The cloth cut in this month, {amount}, isn’t in the file yet: it is written when you close the month."
+      "usedWaits": "{what, select, cloth {The cloth cut in this month, {amount}, isn’t in the file yet: it is written when you close the month.} goods {What the products sold in this month cost, {amount}, isn’t in the file yet: it is written when you close the month.} other {The cloth cut and the products sold in this month, {amount} at cost, aren’t in the file yet: they are written when you close the month.}}"
     },
     "sources": {
       "order": "Order {ref}",
@@ -7237,7 +7300,7 @@
       "stock_loss": "Cloth difference: {name}, roll {ref}",
       "expense": "Expense: {name}",
       "move": "Money moved, or the owner’s",
-      "used": "Cloth cut up to the end of {ref}"
+      "used": "Stock used up to the end of {ref}"
     },
     "done": {
       "spent": "The expense is saved: {amount}.",
@@ -7628,6 +7691,26 @@
   },
   "sale": {
     "cashCustomer": "Cash customer",
-    "deletedCustomer": "Deleted customer"
+    "deletedCustomer": "Deleted customer",
+    "chip": "Sale",
+    "backChip": "Taken back",
+    "all": "All sales",
+    "soldOn": "Sold on {date}",
+    "sold": "Sold",
+    "withOrder": "Sold with order",
+    "insteadOf": "In place of sale",
+    "again": "Replaced by sale",
+    "soldWith": "Products sold with it",
+    "sellWith": "Sell products",
+    "takenBack": "Taken back on {date}. Reason: {reason}",
+    "back": {
+      "title": "Return or exchange",
+      "what": "Take back all of it or a part, or change it for something else: it goes on the shelf again, and the money is given back or counted in the new sale.",
+      "open": "Take back or exchange"
+    },
+    "timeline": {
+      "sold": "Sold at the counter",
+      "takenBack": "Taken back. Reason: {reason}"
+    }
   }
 }

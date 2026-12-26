@@ -73,6 +73,7 @@ export function OrderFields({ form, creditText }: { form: OrderForm; /** How eac
   const supplierError = state.errors?.supplier;
   const dayError = state.errors?.expectedOn;
   const anyLength = rows.some((r) => goodOf(r.good)?.kind === 'cloth');
+  const shelf = form.retail && rows.some((r) => goodOf(r.good)?.kind === 'goods');
   return (
     <>
       <div className="flex flex-wrap items-start gap-4">
@@ -98,13 +99,18 @@ export function OrderFields({ form, creditText }: { form: OrderForm; /** How eac
             <label htmlFor={`${id}-branch`} className="text-xs font-semibold text-muted">
               {t('branch')}
             </label>
-            <select id={`${id}-branch`} name="branch" defaultValue={sent?.branch ?? form.branchId} className={`${INPUT} cursor-pointer`}>
+            <select id={`${id}-branch`} name="branch" defaultValue={sent?.branch ?? form.branchId} aria-describedby={shelf ? `${id}-branch-hint` : undefined} className={`${INPUT} cursor-pointer`}>
               {form.branches.map((b) => (
                 <option key={b.id} value={b.id}>
                   {localName(locale, b.nameAr, b.nameEn)}
                 </option>
               ))}
             </select>
+            {shelf ? (
+              <p id={`${id}-branch-hint`} className="m-0 text-[12.5px] text-muted">
+                {t('branchShelf')}
+              </p>
+            ) : null}
           </div>
         ) : (
           <input type="hidden" name="branch" value={form.branchId} />
@@ -135,9 +141,9 @@ export function OrderFields({ form, creditText }: { form: OrderForm; /** How eac
                 {form.goods.length ? (
                   <ChoiceCell name={`good:${i}`} label={t('good')} value={row.good} onChange={(v) => choose(row.key, v, supplier)} className="flex-[2_1_220px]">
                     <option value="">{t('chooseGood')}</option>
-                    {(['cloth', 'supply'] as const).map((k) =>
+                    {(['cloth', 'supply', 'goods'] as const).map((k) =>
                       form.goods.some((x) => x.kind === k) ? (
-                        <optgroup key={k} label={t(k === 'cloth' ? 'cloths' : 'supplies')}>
+                        <optgroup key={k} label={t(k === 'cloth' ? 'cloths' : k === 'supply' ? 'supplies' : 'forSale')}>
                           {form.goods.filter((x) => x.kind === k).map((x) => (
                             <option key={x.key} value={x.key}>
                               {localName(locale, x.nameAr, x.nameEn)}

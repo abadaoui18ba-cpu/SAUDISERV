@@ -41,7 +41,7 @@ export function FilesTab({ view, locale, t }: TabProps & { view: FilesView }) {
           <Card title={t('files.close', { month })} titleId="close">
             <ActionForm action={closeMonthAction.bind(null, view.month)} className="flex flex-col gap-3">
               <p className="m-0 text-muted">{t('files.closeWhat')}</p>
-              {view.clothWaits ? <Note tone="info">{t('files.clothWaits', { amount: isolate(formatMoney(view.clothWaits, locale)) })}</Note> : null}
+              {view.usedWaits ? <Note tone="info">{t('files.usedWaits', { what: view.usedWaits.what, amount: isolate(formatMoney(view.usedWaits.amount, locale)) })}</Note> : null}
               {view.first.wages ? <Note>{t('files.closeWages')}</Note> : null}
               {view.first.invoices ? <Note>{t('files.closeInvoices')}</Note> : null}
               <FormMessage />

@@ -7,8 +7,8 @@ import type { SupplyUnit } from '../../amounts';
 import type { Day } from '../../calendar';
 import { toLatinDigits } from '../../phone';
 
-/** A cloth or a supply of the stock's lists, or anything else a shop buys. */
-export const LINE_KINDS = ['cloth', 'supply', 'other'] as const;
+/** A cloth or a supply of the stock's lists, a size of something the shop sells beside its thobes, or anything else it buys. */
+export const LINE_KINDS = ['cloth', 'supply', 'goods', 'other'] as const;
 export type LineKind = (typeof LINE_KINDS)[number];
 
 /** What things are sold by. A pack is a bag, a box or a carton. */
@@ -19,19 +19,19 @@ export function isLineUnit(value: unknown): value is LineUnit {
   return typeof value === 'string' && (LINE_UNITS as readonly string[]).includes(value);
 }
 
-/** What a thing may be sold by: cloth by the roll; a supply by its own unit, or by what holds several of them. */
+/** What a thing may be sold by: cloth by the roll; a supply or a product by its own unit, or by what holds several of them. */
 export function unitsFor(kind: LineKind, counted: SupplyUnit | null): readonly LineUnit[] {
   if (kind === 'cloth') return ['roll'];
   if (kind === 'other' || !counted) return LINE_UNITS;
   return counted === 'metre' ? ['metre', 'roll', 'pack'] : [counted, 'pack'];
 }
 
-/** Whether one of them holds several of what the stock counts, so that how many has to be said. */
+/** Whether one of them holds several of what the shop counts, so that how many has to be said. */
 export function holdsSeveral(kind: LineKind, unit: LineUnit, counted: SupplyUnit | null): boolean {
-  return kind === 'cloth' || (kind === 'supply' && unit !== counted);
+  return kind === 'cloth' || (kind !== 'other' && unit !== counted);
 }
 
-/** One of a supply's own unit, in thousandths. */
+/** One of a supply's or a product's own unit, in thousandths. */
 export const ONE = 1000;
 
 export const LINES_MAX = 40;

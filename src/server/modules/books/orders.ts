@@ -13,7 +13,7 @@ import { assertRunsBooks } from './access';
 import { withBooks } from './open';
 import { waysOf } from './shop';
 
-/** What each order that was handed over earned, before rent and what else comes whatever is made (decision 466). */
+/** What each order that was handed over earned, before rent and what else comes whatever is made (decision 466). What the products earned is in their own section. */
 
 export interface OrderMargin {
   id: string;
@@ -60,7 +60,7 @@ export async function ordersView(viewer: Viewer, asked: string | null, now: Date
     const current = monthOf(today), oldest = monthAfter(current, -24), month = asked && isMonth(asked) && asked <= current && asked >= oldest ? asked : current;
     const ways = await waysOf(tx, now), figures = await figuresNow(tx), shop = await tx.tenant.findFirstOrThrow({ select: { vatNumber: true, noVat: true, invoicesFrom: true } }), vat = vatStatus(shop);
     const rows = await tx.order.findMany({
-      where: { deliveredAt: { gte: riyadhMoment(firstOf(month)), lt: riyadhMoment(addDays(lastOf(month), 1)) }, cancelledAt: null, total: { gt: 0 } }, orderBy: { deliveredAt: 'desc' },
+      where: { deliveredAt: { gte: riyadhMoment(firstOf(month)), lt: riyadhMoment(addDays(lastOf(month), 1)) }, cancelledAt: null, counter: false, total: { gt: 0 } }, orderBy: { deliveredAt: 'desc' },
       select: { id: true, number: true, total: true, createdAt: true, deliveredAt: true, customer: { select: { name: true } }, items: { select: { id: true, quantity: true, garmentType: { select: { kind: true } } } }, invoices: { select: { type: true, net: true } } },
     });
     const ids = rows.flatMap((o) => o.items.map((i) => i.id)), stock = await portOf(tx, 'stock', now), team = await portOf(tx, 'team', now);

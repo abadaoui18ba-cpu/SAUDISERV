@@ -15,7 +15,7 @@ export const GROUP_SUBJECTS: Record<Exclude<ActivityGroup, 'all'>, readonly stri
   customers: ['customer', 'profile', 'measurement'],
   prices: ['price'],
   team: ['staff', 'device', 'team'],
-  shop: ['shop', 'branch', 'settings', 'message_template', 'marketing', 'reach', 'module', 'stock'],
+  shop: ['shop', 'branch', 'settings', 'message_template', 'marketing', 'reach', 'module', 'stock', 'retail'],
 };
 
 /** Entries on one page of the log; older ones are a link away. */
@@ -72,7 +72,7 @@ export interface ActivityNames {
   garments: Record<string, ShopName>;
   addOns: Record<string, ShopName>;
   offers: Record<string, ShopName>;
-  /** What the modules keep a name of: suppliers */
+  /** What the modules keep a name of: suppliers and products */
   modules: Record<string, ShopName>;
 }
 

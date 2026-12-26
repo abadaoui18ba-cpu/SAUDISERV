@@ -22,6 +22,8 @@ export const ACCOUNTS = {
   owner: '3010',
   sales: '4010',
   cloth: '5010',
+  /** What was sold beside the thobes: what it cost */
+  goods: '5015',
   wages: '5020',
   insurance: '5030',
   rent: '5110',

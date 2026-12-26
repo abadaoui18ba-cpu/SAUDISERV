@@ -18,6 +18,7 @@ export function ReturnFields({ page, latest }: { page: ReturnPage; /** The last 
   const { state } = useActionForm();
   const [way, setWay] = useState(state.values?.way ?? '');
   const metres = (cm: number) => isolate(formatMetres(cm, locale));
+  const place = page.line.kind === 'goods' ? 'shelf' : 'stock';
   const error = state.errors?.rolls;
   // A swap is still to come, so an order that was cut short can't wait for one.
   const ways = RETURN_WAYS.filter((w) => w !== 'swap' || !page.cutShort);
@@ -50,7 +51,7 @@ export function ReturnFields({ page, latest }: { page: ReturnPage; /** The last 
       )}
       <RadioCards name="reason" legend={t('whatsWrong')} options={RETURN_REASONS.map((r) => ({ value: r, label: tr(`reasons.${r}`) }))} />
       <div onChange={(e) => { const input = e.target as HTMLInputElement; if (input.name === 'way') setWay(input.value); }}>
-        <RadioCards name="way" legend={t('whatAgreed')} options={ways.map((w) => ({ value: w, label: t(`way.${w}`), hint: t(`wayHint.${w}`) }))} />
+        <RadioCards name="way" legend={t('whatAgreed')} options={ways.map((w) => ({ value: w, label: t(`way.${w}`), hint: t(`wayHint.${w}`, { place }) }))} />
       </div>
       {way === 'less' ? <TextField name="amount" label={t('amountOff')} dir="ltr" inputMode="decimal" autoComplete="off" maxLength={14} className="max-w-[260px]" hint={t('amountOffHint')} /> : null}
       {way === 'swap' ? <TextField name="expectedOn" label={t('otherOn')} type="date" defaultValue={page.expectedOn} min={page.today} max={latest} className="max-w-[260px]" /> : null}

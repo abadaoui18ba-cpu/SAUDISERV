@@ -8,8 +8,8 @@
 import type { Role } from '../roles';
 import { shopAccess, type ShopPlan } from '../subscription';
 
-/** E-invoicing with ZATCA, stock, purchasing, accounts, people and pay, customers and marketing. */
-export const MODULES = ['einv', 'stock', 'buy', 'books', 'team', 'reach'] as const;
+/** E-invoicing with ZATCA, what is sold beside the thobes, stock, purchasing, accounts, people and pay, customers and marketing. */
+export const MODULES = ['einv', 'retail', 'stock', 'buy', 'books', 'team', 'reach'] as const;
 export type ModuleName = (typeof MODULES)[number];
 
 export function isModule(value: unknown): value is ModuleName {
@@ -61,6 +61,7 @@ export function moduleState(built: boolean, inPlan: boolean, on: boolean): Modul
  */
 export const MODULE_HOME: Partial<Record<ModuleName, { href: string; roles: readonly Role[] }>> = {
   einv: { href: '/e-invoicing', roles: ['owner'] },
+  retail: { href: '/products', roles: ['owner', 'reception'] },
   stock: { href: '/stock', roles: ['owner', 'reception', 'cutter'] },
   buy: { href: '/purchasing', roles: ['owner', 'cutter'] },
   books: { href: '/accounts', roles: ['owner'] },
@@ -106,6 +107,7 @@ export function isEventKind(value: unknown): value is EventKind {
  */
 export const TAKES: Record<ModuleName, { kinds: readonly EventKind[]; waits: boolean }> = {
   einv: { kinds: ['invoice.issued'], waits: true },
+  retail: { kinds: [], waits: false },
   stock: { kinds: ['piece.stage_done'], waits: false },
   buy: { kinds: [], waits: false },
   books: { kinds: ['payment.recorded', 'stock.adjusted', 'bill.recorded', 'supplier.paid', 'wages.recorded', 'wages.paid', 'advance.recorded'], waits: true },

@@ -22,11 +22,13 @@ export async function generateMetadata(): Promise<Metadata> {
 
 type Search = Partial<Record<'tab' | 'before' | 'done', string | string[]>>;
 
-/** Purchasing: a tab for each part of it that the viewer's role opens. What to order comes from the stock, so it needs it. */
+/** Purchasing: a tab for each part of it that the viewer's role opens. What to order comes from the stock and the products, so it needs one of them. */
 export default async function PurchasingPage({ searchParams }: { searchParams: Promise<Search> }) {
   const viewer = await requireModule('buy');
-  const [search, locale, t, stock] = await Promise.all([searchParams, getLocale(), getTranslations('buy'), withTenant(viewer.tenantId, (tx) => moduleRunning(tx, 'stock'))]);
-  const tabs = buyTabs(viewer.role).filter((x) => x !== 'need' || stock);
+  const [search, locale, t, { stock, retail }] = await Promise.all([
+    searchParams, getLocale(), getTranslations('buy'), withTenant(viewer.tenantId, async (tx) => ({ stock: await moduleRunning(tx, 'stock'), retail: await moduleRunning(tx, 'retail') })),
+  ]);
+  const tabs = buyTabs(viewer.role).filter((x) => x !== 'need' || stock || retail);
   // A tab of another role's is a page that isn't there.
   const tab = search.tab === undefined ? tabs[0] : tabs.find((x) => x === search.tab);
   if (!tab) notFound();

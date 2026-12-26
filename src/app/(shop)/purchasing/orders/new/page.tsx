@@ -17,17 +17,18 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('buy'))('orders.new') };
 }
 
-type Search = Partial<Record<'supplier' | 'need' | 'cloth' | 'supply', string | string[]>>;
+const GOODS = ['cloth', 'supply', 'goods'] as const;
+type Search = Partial<Record<'supplier' | 'need' | (typeof GOODS)[number], string | string[]>>;
 const one = (value: string | string[] | undefined) => (typeof value === 'string' ? value : undefined);
 
-/** A purchase order: written from nothing, from what runs short, or for one cloth. */
+/** A purchase order: written from nothing, from what runs short, or for one cloth, supply or product. */
 export default async function NewOrderPage({ searchParams }: { searchParams: Promise<Search> }) {
   const viewer = await requireModule('buy');
   if (!buys(viewer.role)) notFound();
   const search = await searchParams;
-  const [cloth, supply] = [one(search.cloth), one(search.supply)];
+  const [good] = GOODS.flatMap((kind) => { const id = one(search[kind]); return id ? [`${kind}:${id}`] : []; });
   const [form, t] = await Promise.all([
-    orderForm(viewer, { supplierId: one(search.supplier), need: search.need === '1', good: cloth ? `cloth:${cloth}` : supply ? `supply:${supply}` : undefined }),
+    orderForm(viewer, { supplierId: one(search.supplier), need: search.need === '1', good }),
     getTranslations('buy'),
     getLocale(),
   ]);
@@ -35,7 +36,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <BackLink href="/purchasing" label={t('tabs.orders')} />
-      <PageHeader title={t('orders.new')} subtitle={t(form.stock ? 'form.lead' : 'form.leadPlain')} />
+      <PageHeader title={t('orders.new')} subtitle={t(form.stock ? 'form.lead' : form.retail ? 'form.leadShelf' : 'form.leadPlain')} />
       <Card>
         {form.suppliers.length ? (
           <ActionForm action={saveOrderAction.bind(null, null)} className="flex flex-col gap-4">

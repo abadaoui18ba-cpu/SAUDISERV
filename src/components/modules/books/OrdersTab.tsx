@@ -20,7 +20,7 @@ const FIRST = 40;
 const INK = { bad: 'text-bad', late: 'text-late', good: 'text-good' } as const;
 
 /** What each order handed over in the month kept of its price, the weakest first (decision 466). */
-export function OrdersTab({ view, registered, all, locale, t }: TabProps & { view: OrdersView; registered: boolean; /** Every order of the month, not only the first */ all: boolean }) {
+export function OrdersTab({ view, registered, goods, all, locale, t }: TabProps & { view: OrdersView; registered: boolean; /** The shop sells products too: they are in their own section */ goods: boolean; /** Every order of the month, not only the first */ all: boolean }) {
   const money = (n: number) => (n < 0 ? signedMoney(n, locale) : formatMoney(n, locale)), known = view.orders.filter((o) => o.margin !== null), worst = known[0], best = known.at(-1), shown = all ? view.orders : view.orders.slice(0, FIRST);
   const percent = (o: OrderMargin | undefined) => (!o || o.share === null ? '—' : shareText(o.share, t)), of = (o: OrderMargin | undefined) => (o ? `${ltr(orderNumber(o.number))} · ${isolate(o.customer)}` : undefined);
   return (
@@ -75,6 +75,7 @@ export function OrdersTab({ view, registered, all, locale, t }: TabProps & { vie
       )}
       {shown.length < view.orders.length ? <ButtonLink href={`/accounts?tab=orders&month=${view.month}&all=1`} variant="secondary" className="self-start" prefetch={false}>{t('orders.all', { count: view.orders.length })}</ButtonLink> : null}
       {view.orders.length > known.length && !view.asks.cloth ? <p className="m-0 text-[12.5px] text-muted">{t('orders.notKnown')}</p> : null}
+      {goods ? <p className="m-0 text-[12.5px] text-muted">{t('orders.goods')} <Link href={`/products?tab=earned&month=${view.month}`} className={LINK}>{t('orders.goodsOpen')}</Link></p> : null}
       {view.asks.cloth || view.asks.work ? (
         <Card title={t('orders.figures')} titleId="figures" className="max-w-[720px]">
           <ActionForm action={figuresAction} className="flex flex-col gap-3">

@@ -21,12 +21,12 @@ const NAMES = { select: { nameAr: true, nameEn: true } } as const;
 const ORDER_SELECT = {
   id: true, number: true, supplierId: true, branchId: true, vatPercent: true, expectedOn: true, askedOn: true, note: true, sentAt: true, doneAt: true, cutShort: true, cancelledAt: true, createdAt: true,
   supplier: NAMES, branch: NAMES, staff: NAMES,
-  lines: { orderBy: { position: 'asc' }, select: { id: true, kind: true, stockId: true, nameAr: true, nameEn: true, unit: true, count: true, content: true, price: true } },
+  lines: { orderBy: { position: 'asc' }, select: { id: true, kind: true, stockId: true, goodsId: true, nameAr: true, nameEn: true, unit: true, count: true, content: true, price: true } },
   receipts: {
     orderBy: [{ at: 'asc' }, { id: 'asc' }],
     select: {
       id: true, at: true, theirNumber: true, billId: true, noBill: true, staff: NAMES,
-      moves: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, lineId: true, receiptId: true, kind: true, count: true, content: true, roll: true, lot: true, reason: true, amount: true, correctsId: true, at: true, staff: NAMES } },
+      moves: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, lineId: true, receiptId: true, kind: true, count: true, content: true, roll: true, lot: true, shelfMove: true, reason: true, amount: true, correctsId: true, at: true, staff: NAMES } },
     },
   },
 } as const satisfies Prisma.BuyOrderSelect;
@@ -35,6 +35,7 @@ type Name = { nameAr: string; nameEn: string | null };
 
 export interface Line extends GoodsLine {
   kind: LineKind;
+  /** The cloth, the supply or the product's size it is; null for anything else */
   stockId: string | null;
   nameAr: string;
   nameEn: string | null;
@@ -44,6 +45,8 @@ export interface Line extends GoodsLine {
 export interface Move extends GoodsMove {
   id: string;
   lot: string | null;
+  /** For a product that came: its movement on the shelf; null when nobody counted it there */
+  shelfMove: string | null;
   correctsId: string | null;
   at: Date;
   staff: Name | null;
@@ -83,6 +86,13 @@ export interface Purchase {
   mistakes: Move[];
 }
 
+/** A product is "other" with its size beside it, so that Khayt's version before it reads the order as it always did. */
+export const kindOf = (l: { kind: string; goodsId: string | null }): LineKind => (l.goodsId ? 'goods' : (l.kind as LineKind));
+/** The same, to write it. */
+export const lineRow = ({ kind, stockId, ...l }: Pick<Line, 'kind' | 'stockId' | 'nameAr' | 'nameEn' | 'unit' | 'count' | 'content' | 'price'>) => ({
+  ...l, kind: kind === 'goods' ? 'other' : kind, stockId: kind === 'goods' ? null : stockId, goodsId: kind === 'goods' ? stockId : null,
+});
+
 function purchaseOf(o: Prisma.BuyOrderGetPayload<{ select: typeof ORDER_SELECT }>): Purchase {
   const all = o.receipts.flatMap((r) => r.moves).map((m): Move => ({ ...m, kind: m.kind as GoodsKind, reason: m.reason as ReturnReason | null }));
   const moves = standing(all);
@@ -93,7 +103,7 @@ function purchaseOf(o: Prisma.BuyOrderGetPayload<{ select: typeof ORDER_SELECT }
     expectedOn: dayOf(expectedOn),
     askedOn: askedOn && dayOf(askedOn),
     state: stateOf({ sent: o.sentAt !== null, done: o.doneAt !== null, cancelled: o.cancelledAt !== null }, moves.some((m) => m.kind === 'in')),
-    lines: lines.map((l) => ({ ...l, kind: l.kind as LineKind, unit: l.unit as LineUnit })),
+    lines: lines.map(({ goodsId, ...l }) => ({ ...l, kind: kindOf({ ...l, goodsId }), stockId: l.stockId ?? goodsId, unit: l.unit as LineUnit })),
     receipts: receipts.map(({ moves: _, ...r }) => r),
     moves,
     mistakes: all.filter((m) => takenBack.has(m.id)),

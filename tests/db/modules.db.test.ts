@@ -104,12 +104,12 @@ const switchOn = async (shop: Shop, module: ModuleName, at = new Date()) => expe
 const later = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('Khayt today', () => {
-  it('has e-invoicing, once it is set up, the stock, purchasing, the accounts and people: no other can be switched on, and a service of one refuses', async () => {
-    expect(Object.keys(PORTS)).toEqual(['einv', 'stock', 'buy', 'books', 'team', 'reach']);
+  it('has e-invoicing, once it is set up, and the other sections: one that isn’t built can’t be switched on, and a service of one that is off refuses', async () => {
+    expect(Object.keys(PORTS)).toEqual(['einv', 'retail', 'stock', 'buy', 'books', 'team', 'reach']);
     const shop = await newShop('بلا أقسام');
     await withTenant(shop.tenantId, async (tx) => {
       for (const m of MODULES) {
-        expect((await moduleStates(tx))[m]).toEqual({ built: ['stock', 'buy', 'books', 'team', 'reach'].includes(m), inPlan: true, on: false, running: false });
+        expect((await moduleStates(tx))[m]).toEqual({ built: m !== 'einv', inPlan: true, on: false, running: false });
         await expect(assertModule(tx, m)).rejects.toThrow(ModuleOffError);
         expect(await portOf(tx, m)).toBeNull();
       }

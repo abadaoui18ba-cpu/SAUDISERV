@@ -8,34 +8,32 @@ import {
   costOf, EXPECTED_DAYS, EXPECTED_MAX_DAYS, holdsSeveral, isComplete, isOnTheWay, isReturnReason, isReturnWay, keptOf, ONE, parseCount, ROLLS_AT_ONCE, shares, toCome, TOTAL_MAX, vatOn,
   type LineKind, type LineUnit, type PurchaseState, type ReturnReason, type ReturnWay,
 } from '@/domain/modules/buy/order';
+import { purchaseNumber } from '@/domain/order';
 import { audit } from '../../audit';
 import { isUuid } from '../../ids';
 import { saveOnce, type SavedBefore, type Send } from '../../once';
 import type { Viewer } from '../../permissions';
+import { Refusal, refusable } from '../../refusal';
 import { withTenant, type TenantDb } from '../../tenant';
 import { emit } from '../events';
 import { assertModule, portOf } from '../gate';
-import type { StockGood } from '../registry';
+import type { ShelfGoods, StockGood } from '../registry';
 import { assertBuys, assertReceives } from './access';
 import { numberTaken, writeBill } from './bills';
+import { isKept, listsOf, type Lists } from './lists';
 import { dateOf, loadOrder, lockPurchase, lockSupplier, type Line, type Move, type Purchase } from './load';
-import { reprice, takesVatOff } from './prices';
+import { eachOf, reprice, takesVatOff } from './prices';
 
 /*
  * What comes of a purchase order, and what goes back (decision 434): goods are received roll by roll, each
  * with its length and its dye lot, and go into the stock at once; a delivery typed by mistake is taken back;
- * what is flawed goes back for its value or for another one, or is kept for less. The order is held first,
- * then its supplier, then the stock.
+ * what is flawed goes back for its value or for another one, or is kept for less. Products go on the shelf of
+ * the branch the order is for (decision 498). The order is held first, then its supplier, then the stock, then
+ * the shelf.
  */
 
 type Name = { nameAr: string; nameEn: string | null };
 type LineProblem = 'required' | 'invalid' | 'tooLong' | 'tooMany';
-
-/** The stock's list by the id of the good, or null while the stock doesn't work in the shop. */
-async function stockGoods(tx: TenantDb, now: Date): Promise<Map<string, StockGood> | null> {
-  const stock = await portOf(tx, 'stock', now);
-  return stock?.goods ? new Map((await stock.goods(tx)).map((g) => [g.id, g])) : null;
-}
 
 const isOpen = (o: Purchase): boolean => isOnTheWay(o.state) || o.state === 'draft';
 /** The cutter receives what was sent; what the owner bought in person, only the owner knows of. */
@@ -54,6 +52,8 @@ export interface ReceiveLine extends Name {
   content: number | null;
   /** Each roll is measured on its own; or how many a pack holds is asked */
   asks: 'rolls' | 'content' | null;
+  /** It is counted once it came: in the stock, or on a shelf */
+  kept: boolean;
   /** For one, before VAT: the owner's alone */
   price: number | null;
 }
@@ -64,7 +64,6 @@ export interface ReceivePage {
   supplier: Name & { vat: boolean };
   branch: Name;
   lines: ReceiveLine[];
-  stock: boolean;
   /** Another one is to come in place of what went back: it may come without an invoice */
   exchange: boolean;
   /** The invoice that was recorded before its goods, which goes with this delivery: the owner's alone */
@@ -73,11 +72,11 @@ export interface ReceivePage {
   today: Day;
 }
 
-/** What a line's receipt has to say for the stock. */
-function asks(line: Line, goods: ReadonlyMap<string, StockGood> | null): ReceiveLine['asks'] {
-  if (!goods || line.kind === 'other') return null;
+/** What a line's receipt has to say for the stock, or for the shelf. */
+function asks(line: Line, lists: Lists): ReceiveLine['asks'] {
+  if (!isKept(lists, line.kind)) return null;
   if (line.kind === 'cloth') return 'rolls';
-  return holdsSeveral(line.kind, line.unit, goods.get(line.stockId ?? '')?.unit ?? null) ? 'content' : null;
+  return holdsSeveral(line.kind, line.unit, lists.of.get(line.stockId ?? '')?.unit ?? null) ? 'content' : null;
 }
 
 /** An invoice of this order that came before its goods. */
@@ -94,14 +93,14 @@ export async function receivePage(viewer: Viewer, number: number, now: Date = ne
     await assertModule(tx, 'buy', now);
     const o = await loadOrder(tx, number);
     if (!o || !mayReceive(viewer, o)) return null;
-    const goods = await stockGoods(tx, now);
+    const lists = await listsOf(tx, now), goods = lists.of;
     const supplier = await tx.buySupplier.findUniqueOrThrow({ where: { id: o.supplierId }, select: { vatNumber: true } });
     const ahead = buys(viewer.role) ? await aheadOf(tx, o.id) : null;
     return {
-      number, state: o.state, supplier: { ...o.supplier, vat: supplier.vatNumber !== null }, branch: o.branch, stock: goods !== null, exchange: waitsForExchange(o), ahead: ahead && { number: ahead.number }, vatPercent: o.vatPercent, today: riyadhDay(now),
+      number, state: o.state, supplier: { ...o.supplier, vat: supplier.vatNumber !== null }, branch: o.branch, exchange: waitsForExchange(o), ahead: ahead && { number: ahead.number }, vatPercent: o.vatPercent, today: riyadhDay(now),
       lines: o.lines.map((l): ReceiveLine => ({
-        id: l.id, kind: l.kind, nameAr: l.nameAr, nameEn: l.nameEn, studio: goods?.get(l.stockId ?? '')?.studio ?? null, unit: l.unit, counted: goods?.get(l.stockId ?? '')?.unit ?? null,
-        count: l.count, toCome: toCome(l, o.moves), content: l.content, asks: asks(l, goods), price: buys(viewer.role) ? l.price : null,
+        id: l.id, kind: l.kind, nameAr: l.nameAr, nameEn: l.nameEn, studio: goods.get(l.stockId ?? '')?.studio ?? null, unit: l.unit, counted: goods.get(l.stockId ?? '')?.unit ?? null,
+        count: l.count, toCome: toCome(l, o.moves), content: l.content, asks: asks(l, lists), kept: isKept(lists, l.kind), price: buys(viewer.role) ? l.price : null,
       })),
     };
   });
@@ -143,13 +142,12 @@ export async function receiveGoods(viewer: Viewer, number: number, input: Receiv
   assertReceives(viewer);
   const now = new Date();
   const owner = buys(viewer.role);
-  return saveOnce(viewer.tenantId, send, `buy.goods:${number}`, async (tx): Promise<Received | Extract<ReceiveResult, { ok: false; reason: 'notFound' | 'over' | 'invalid' }>> => {
+  return refusable<ReceiveResult>(() => saveOnce(viewer.tenantId, send, `buy.goods:${number}`, async (tx): Promise<Received | Extract<ReceiveResult, { ok: false; reason: 'notFound' | 'over' | 'invalid' }>> => {
     await assertModule(tx, 'buy', now);
     const o = await lockPurchase(tx, number);
     if (!o || !mayReceive(viewer, o)) return { ok: false, reason: 'notFound' };
     if (!isOpen(o)) return { ok: false, reason: 'over' };
-    const stock = await portOf(tx, 'stock', now);
-    const goods = await stockGoods(tx, now);
+    const lists = await listsOf(tx, now), { stock, retail } = lists;
     const lengths = isLengthUnit(input.lengths) ? input.lengths : 'm';
     const problems: ReceiveProblems = { lines: {}, rolls: {}, bill: {}, delivery: null };
     const came: Came[] = [];
@@ -163,10 +161,10 @@ export async function receiveGoods(viewer: Viewer, number: number, input: Receiv
         continue;
       }
       if (!count) continue;
-      const how = asks(line, goods);
+      const how = asks(line, lists);
       if (how !== 'rolls') {
-        const unit = goods?.get(line.stockId ?? '')?.unit ?? null;
-        let content: number | null = goods && line.kind === 'supply' ? ONE : null;
+        const unit = lists.of.get(line.stockId ?? '')?.unit ?? null;
+        let content: number | null = line.kind !== 'cloth' && isKept(lists, line.kind) ? ONE : null;
         if (how === 'content') {
           content = parseQuantity(typed.content, unit ?? 'metre');
           if (!typed.content.trim()) problems.lines[line.id] = { content: 'required' };
@@ -214,25 +212,37 @@ export async function receiveGoods(viewer: Viewer, number: number, input: Receiv
     if (wrong()) return { ok: false, reason: 'invalid', problems };
 
     let numbers: number[] = [];
-    if (goods) {
-      const off = await takesVatOff(tx);
+    const off = await takesVatOff(tx), by = { staffId: viewer.staffId, at: now };
+    if (stock) {
       const cloth = came.filter((c) => c.line.kind === 'cloth');
-      const taken = await stock?.takeIn?.(
+      const taken = await stock.takeIn?.(
         tx,
         {
           rolls: cloth.map((c) => ({ clothId: c.line.stockId ?? '', cm: c.content ?? 0, lot: c.lot, price: costOf(c.line.price, o.vatPercent, off) })),
           supplies: came.flatMap((c) => (c.line.kind === 'supply' && c.line.stockId && c.content !== null ? [{ supplyId: c.line.stockId, quantity: c.content * c.count }] : [])),
         },
-        { staffId: viewer.staffId, at: now },
+        by,
       );
       if (!taken) return { ok: false, reason: 'invalid', problems: { ...problems, delivery: 'tooMuch' } };
       numbers = taken;
     }
+    // The stock took its part already: what refuses now undoes that too.
+    const products = retail ? came.filter((c) => c.line.kind === 'goods') : [];
+    const onShelf = await retail?.shelfIn?.(
+      tx,
+      {
+        branchId: o.branchId, ref: purchaseNumber(number),
+        sizes: products.map((c) => ({ sizeId: c.line.stockId ?? '', quantity: (c.content ?? 0) * c.count, each: eachOf({ ...o, moves: [] }, { lineId: c.line.id, receiptId: '', count: c.count, content: c.content }, off) })),
+      },
+      by,
+    );
+    if (onShelf === null) throw new Refusal<ReceiveResult>({ ok: false, reason: 'invalid', problems: { ...problems, delivery: 'tooMuch' } });
+    const shelfMoves = new Map(products.map((c, i) => [c, onShelf?.[i] ?? null]));
     const ahead = bill || exchange ? null : await aheadOf(tx, o.id);
     const receipt = await tx.buyReceipt.create({ data: { orderId: o.id, at: now, staffId: viewer.staffId, theirNumber, noBill: exchange, billId: ahead?.id ?? null }, select: { id: true } });
     let next = 0;
     const rows = came.map((c) => ({
-      lineId: c.line.id, receiptId: receipt.id, kind: 'in' as const, count: c.count, content: c.content, roll: goods && c.line.kind === 'cloth' ? (numbers[next++] ?? null) : null, lot: c.lot, staffId: viewer.staffId, at: now,
+      lineId: c.line.id, receiptId: receipt.id, kind: 'in' as const, count: c.count, content: c.content, roll: stock && c.line.kind === 'cloth' ? (numbers[next++] ?? null) : null, lot: c.lot, shelfMove: shelfMoves.get(c) ?? null, ...by,
     }));
     await tx.buyMove.createMany({ data: rows });
     const after = [...o.moves, ...rows.map((r) => ({ ...r, reason: null, amount: null }))];
@@ -245,7 +255,7 @@ export async function receiveGoods(viewer: Viewer, number: number, input: Receiv
       after: { number, supplierId: o.supplierId, rolls: numbers.length, cm: came.reduce((sum, c) => sum + (c.line.kind === 'cloth' ? (c.content ?? 0) : 0), 0) },
     });
     return { ok: true, receiptId: receipt.id };
-  });
+  }));
 }
 
 export type UndoGoodsResult = { ok: true } | { ok: false; reason: 'notFound' | 'billed' | 'touched' };
@@ -258,7 +268,7 @@ export type UndoGoodsResult = { ok: true } | { ok: false; reason: 'notFound' | '
 export async function undoGoods(viewer: Viewer, number: number, receiptId: string, now: Date = new Date()): Promise<UndoGoodsResult> {
   assertReceives(viewer);
   if (!isUuid(receiptId)) return { ok: false, reason: 'notFound' };
-  return withTenant(viewer.tenantId, async (tx): Promise<UndoGoodsResult> => {
+  return refusable(() => withTenant(viewer.tenantId, async (tx): Promise<UndoGoodsResult> => {
     await assertModule(tx, 'buy', now);
     const o = await lockPurchase(tx, number);
     const receipt = o?.receipts.find((r) => r.id === receiptId);
@@ -268,11 +278,12 @@ export async function undoGoods(viewer: Viewer, number: number, receiptId: strin
     const of = o.moves.filter((m) => m.receiptId === receiptId);
     if (!of.length) return { ok: true };
     if (of.some((m) => m.kind !== 'in')) return { ok: false, reason: 'touched' };
-    const stock = await portOf(tx, 'stock', now);
+    const stock = await portOf(tx, 'stock', now), by = { staffId: viewer.staffId, at: now };
     if (stock?.takeOut) {
-      const out = await stock.takeOut(tx, { rolls: of.flatMap((m) => m.roll ?? []), supplies: suppliesOf(o, of) }, 'mistake', { staffId: viewer.staffId, at: now });
+      const out = await stock.takeOut(tx, { rolls: of.flatMap((m) => m.roll ?? []), supplies: suppliesOf(o, of) }, 'mistake', by);
       if (!out.ok) return { ok: false, reason: 'touched' };
     }
+    if ((await (await portOf(tx, 'retail', now))?.shelfUndo?.(tx, of.flatMap((m) => m.shelfMove ?? []), by)) === false) throw new Refusal<UndoGoodsResult>({ ok: false, reason: 'touched' });
     await tx.buyMove.createMany({ data: of.map((m) => ({ lineId: m.lineId, receiptId, kind: 'in', count: -m.count, content: m.content, roll: m.roll, lot: m.lot, correctsId: m.id, staffId: viewer.staffId, at: now })) });
     if (receipt.billId) {
       await tx.buyReceipt.update({ where: { id: receiptId }, data: { billId: null } });
@@ -282,7 +293,18 @@ export async function undoGoods(viewer: Viewer, number: number, receiptId: strin
     await tx.buyOrder.update({ where: { id: o.id }, data: { doneAt: null, cutShort: false } });
     await audit(tx, { actorId: viewer.staffId, action: 'buy.goods_undone', entity: 'buy_order', entityId: o.id, after: { number, supplierId: o.supplierId, rolls: of.filter((m) => m.roll !== null).length } });
     return { ok: true };
-  });
+  }));
+}
+
+/** The same of the products, as their shelf is told: in the branch the order is for. */
+function productsOf(o: Purchase, moves: readonly Pick<Move, 'lineId' | 'count' | 'content'>[]): ShelfGoods {
+  return {
+    branchId: o.branchId, ref: purchaseNumber(o.number),
+    sizes: moves.flatMap((m) => {
+      const line = o.lines.find((l) => l.id === m.lineId);
+      return line?.kind === 'goods' && line.stockId && m.content !== null ? [{ sizeId: line.stockId, quantity: Math.abs(m.count) * m.content }] : [];
+    }),
+  };
 }
 
 /** What these rows are of the stock's supplies: those that were received while it worked say what each held. */
@@ -323,13 +345,13 @@ export async function returnPage(viewer: Viewer, number: number, lineId: string,
     const o = await loadOrder(tx, number);
     const line = o?.lines.find((l) => l.id === lineId);
     if (!o || !line || !keptOf(line, o.moves)) return null;
-    const goods = await stockGoods(tx, now);
+    const { stock, of: goods } = await listsOf(tx, now);
     const rolls = rollsOf(o, lineId);
-    const left = goods ? ((await (await portOf(tx, 'stock', now))?.rollsNow?.(tx, rolls.flatMap((m) => m.roll ?? []))) ?? null) : null;
+    const left = (await stock?.rollsNow?.(tx, rolls.flatMap((m) => m.roll ?? []))) ?? null;
     const today = riyadhDay(now);
     return {
       number, state: o.state, cutShort: o.cutShort, supplier: o.supplier,
-      line: { id: line.id, kind: line.kind, nameAr: line.nameAr, nameEn: line.nameEn, studio: goods?.get(line.stockId ?? '')?.studio ?? null, unit: line.unit, counted: goods?.get(line.stockId ?? '')?.unit ?? null, content: line.content },
+      line: { id: line.id, kind: line.kind, nameAr: line.nameAr, nameEn: line.nameEn, studio: goods.get(line.stockId ?? '')?.studio ?? null, unit: line.unit, counted: goods.get(line.stockId ?? '')?.unit ?? null, content: line.content },
       rolls: left ? rolls.flatMap((m) => (m.roll === null ? [] : [{ roll: m.roll, lot: m.lot, cm: m.content ?? 0, leftCm: left.get(m.roll)?.leftCm ?? 0 }])) : [],
       kept: keptOf(line, o.moves), expectedOn: isOnTheWay(o.state) && o.expectedOn > today ? o.expectedOn : addDays(today, EXPECTED_DAYS), today,
     };
@@ -423,13 +445,16 @@ export async function returnGoods(viewer: Viewer, number: number, input: ReturnI
     }
     if (!way || !reason || Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
 
-    if (way !== 'less' && stock?.takeOut) {
-      const out = await stock.takeOut(tx, { rolls: rows.flatMap((r) => r.roll ?? []), supplies: suppliesOf(o, rows.map((r) => ({ ...r, lineId: line.id }))) }, 'returned', { staffId: viewer.staffId, at: now });
+    const gone = rows.map((r) => ({ ...r, lineId: line.id })), by = { staffId: viewer.staffId, at: now };
+    if (way !== 'less' && line.kind === 'goods') {
+      if ((await (await portOf(tx, 'retail', now))?.shelfOut?.(tx, productsOf(o, gone), by)) === false) return { ok: false, reason: 'invalid', problems: { count: 'gone' } };
+    } else if (way !== 'less' && stock?.takeOut) {
+      const out = await stock.takeOut(tx, { rolls: rows.flatMap((r) => r.roll ?? []), supplies: suppliesOf(o, gone) }, 'returned', by);
       if (!out.ok) return { ok: false, reason: 'invalid', problems: out.roll === null ? { count: 'gone' } : { rolls: 'gone' } };
     }
-    await tx.buyMove.createMany({ data: rows.map((r) => ({ ...r, lineId: line.id, kind: way, reason, staffId: viewer.staffId, at: now })) });
+    await tx.buyMove.createMany({ data: rows.map((r) => ({ ...r, lineId: line.id, kind: way, reason, ...by })) });
     if (way === 'swap') await tx.buyOrder.update({ where: { id: o.id }, data: { doneAt: null, expectedOn: dateOf(input.expectedOn) } });
-    if (way === 'less') await reprice(tx, o, { ...o, moves: [...o.moves, ...rows.map((r, i) => ({ ...r, id: `new ${i}`, lineId: line.id, kind: 'less' as const, reason, correctsId: null, at: now, staff: null }))] });
+    if (way === 'less') await reprice(tx, o, { ...o, moves: [...o.moves, ...rows.map((r, i) => ({ ...r, id: `new ${i}`, lineId: line.id, kind: 'less' as const, reason, shelfMove: null, correctsId: null, at: now, staff: null }))] });
     const count = rows.reduce((sum, r) => sum - r.count, 0);
     await audit(tx, {
       actorId: viewer.staffId, action: 'buy.goods_back', entity: 'buy_order', entityId: o.id,
@@ -449,7 +474,9 @@ export async function undoReturn(viewer: Viewer, number: number, moveId: string,
     if (!o || !move) return { ok: false, reason: 'notFound' };
     const stock = await portOf(tx, 'stock', now);
     const by = { staffId: viewer.staffId, at: now };
-    if (move.kind !== 'less') await stock?.putBack?.(tx, { rolls: move.roll !== null && move.content ? [{ number: move.roll, cm: move.content }] : [], supplies: move.roll === null ? suppliesOf(o, [move]) : [] }, by);
+    const products = productsOf(o, [move]);
+    if (move.kind !== 'less' && products.sizes.length) await (await portOf(tx, 'retail', now))?.shelfBack?.(tx, { ...products, wentAt: move.at }, by);
+    else if (move.kind !== 'less') await stock?.putBack?.(tx, { rolls: move.roll !== null && move.content ? [{ number: move.roll, cm: move.content }] : [], supplies: move.roll === null ? suppliesOf(o, [move]) : [] }, by);
     await tx.buyMove.create({
       data: { lineId: move.lineId, receiptId: move.receiptId, kind: move.kind, count: -move.count, content: move.content, roll: move.roll, lot: move.lot, reason: move.reason, amount: move.amount === null ? null : -move.amount, correctsId: move.id, ...by },
     });

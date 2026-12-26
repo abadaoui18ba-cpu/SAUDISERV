@@ -70,6 +70,8 @@ export function ReceiveFields({ page, owner }: { page: ReceivePage; owner: boole
   const expected = net + vatOn(net, page.vatPercent);
   const invoice = !exchange && !page.ahead;
   const nothing = counts.every(({ n }) => n === 0);
+  const kept = page.lines.filter((l) => l.kept);
+  const submit = nothing ? 'receiveNothing' : !kept.length ? 'receivePlain' : kept.every((l) => l.kind === 'goods') ? 'receiveShelf' : 'receive';
   return (
     <>
       {cloths.length ? (
@@ -161,7 +163,7 @@ export function ReceiveFields({ page, owner }: { page: ReceivePage; owner: boole
         ) : null}
       </fieldset>
       <FormMessage />
-      <SubmitButton className="self-start">{t(nothing ? 'receiveNothing' : page.stock ? 'receive' : 'receivePlain')}</SubmitButton>
+      <SubmitButton className="self-start">{t(submit)}</SubmitButton>
     </>
   );
 }

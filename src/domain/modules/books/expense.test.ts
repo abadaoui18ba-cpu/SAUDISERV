@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { expenseLines, kindsFor, readExpense, settles, type ExpenseInput, type ShopWays } from './expense';
 
 const TODAY = '2026-12-26';
-const alone: ShopWays = { vat: true, team: false, buy: false, stock: false }, all: ShopWays = { vat: true, team: true, buy: true, stock: true };
+const alone: ShopWays = { vat: true, team: false, buy: false, stock: false, retail: false }, all: ShopWays = { vat: true, team: true, buy: true, stock: true, retail: true };
 const typed: ExpenseInput = { what: '  إيجار   المعرض ', kind: 'rent', amount: '11,500', invoice: true, from: 'bank_transfer', day: '2026-12-01', branch: 'b1', monthly: true };
 const read = (over: Partial<ExpenseInput> = {}, shop: ShopWays = alone) => readExpense({ ...typed, ...over }, { ...shop, branches: ['b1', 'b2'] }, TODAY);
 
@@ -11,6 +11,8 @@ describe('the kinds of expense', () => {
     expect(kindsFor(alone)).toEqual(['rent', 'power', 'gov', 'fix', 'ads', 'fees', 'cloth', 'supplies', 'pay', 'insurance', 'vat', 'other']);
     expect(kindsFor(all)).toEqual(['rent', 'power', 'gov', 'fix', 'ads', 'fees', 'insurance', 'vat', 'other']);
     expect(kindsFor({ ...all, vat: false })).not.toContain('vat');
+    // Products to sell are bought by those that sell some, unless their supplier's invoice comes from Purchasing.
+    expect([kindsFor({ ...alone, retail: true }).includes('goods'), kindsFor({ ...alone, retail: true, buy: true }).includes('goods')]).toEqual([true, false]);
   });
 
   it('that pay what is owed already are no cost', () => {
@@ -75,7 +77,12 @@ describe('what an expense means in the accounts', () => {
     expect(lines({ kind: 'supplies' }, { ...alone, stock: true })[0]?.account).toBe('cloth');
   });
 
+  it('waits in the stock when it bought products to sell: they cost the day they are sold', () => {
+    expect(lines({ kind: 'goods' }, { ...alone, retail: true })).toEqual([{ account: 'stock', amount: 1_000_000, branchId: 'b1' }, { account: 'vatIn', amount: 150_000, base: 1_000_000 }, { account: 'bank', amount: -1_150_000, branchId: null }]);
+  });
+
   it('always adds up to nothing', () => {
-    for (const amount of ['0.01', '1', '333.33', '99,999.99']) for (const kind of kindsFor(alone)) expect(lines({ amount, kind }).reduce((s, l) => s + l.amount, 0)).toBe(0);
+    const shop = { ...alone, retail: true };
+    for (const amount of ['0.01', '1', '333.33', '99,999.99']) for (const kind of kindsFor(shop)) expect(lines({ amount, kind }, shop).reduce((s, l) => s + l.amount, 0)).toBe(0);
   });
 });

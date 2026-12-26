@@ -56,7 +56,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Pro
       body = <ExpensesTab {...at} view={await expensesView(viewer, month)} ways={ways} />;
       break;
     case 'orders':
-      body = <OrdersTab {...at} view={await ordersView(viewer, month)} registered={ways.vat} all={one('all') === '1'} />;
+      body = <OrdersTab {...at} view={await ordersView(viewer, month)} registered={ways.vat} goods={ways.retail} all={one('all') === '1'} />;
       break;
     case 'owed':
       body = <OwedTab {...at} view={await owedView(viewer)} />;

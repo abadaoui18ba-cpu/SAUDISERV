@@ -540,6 +540,34 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       if (entry.action === 'buy.paid_back') return done(t('entries.buy.paidBack', paid), page);
       return done(t('entries.buy.paymentUndone', paid), page);
     }
+    /* ---------- the products ---------- */
+    case 'retail.items_added': {
+      const items = (Array.isArray(after.items) ? after.items : []).map(obj);
+      return done(t('entries.retail.itemsAdded', { count: items.length }), '/products', items.flatMap((i) => { const name = shopName(i); return name ? [`${isolate(local(name))}: ${f.money(num(i.price) ?? 0)}`] : []; }));
+    }
+    case 'retail.item_changed':
+    case 'retail.cost_typed': {
+      const known = names.modules[id ?? ''] ?? shopName(after), item = known ? isolate(local(known)) : '—', href = id ? `/products/${id}` : null;
+      if (entry.action === 'retail.cost_typed') return done(t('entries.retail.costTyped', { item, amount: f.money(num(after.each) ?? 0) }), href);
+      const label: Record<string, string> = { nameAr: 'name', nameEn: 'name', group: 'group', min: 'minimum', active: 'active', sizes: 'sizes' };
+      const lines = num(after.price) === null ? [] : [t('details.price', { change: change(f.money(num(before.price) ?? 0), f.money(num(after.price) ?? 0)) })];
+      return done(t('entries.retail.itemChanged', { item }), href, [...lines, ...changed([...new Set(strs(after.changed).flatMap((k) => label[k] ?? []))].map((k) => t(`fields.retail.${k}`)))]);
+    }
+    case 'retail.taken_in':
+    case 'retail.counted':
+    case 'retail.moved':
+    case 'retail.written_off': {
+      const at = (branchId: unknown) => { const b = names.branches[str(branchId) ?? '']; return b ? isolate(local(b)) : '—'; };
+      const goods = (Array.isArray(after.goods) ? after.goods : []).map(obj).flatMap((g) => {
+        const name = shopName(g), n = num(g.quantity) ?? 0;
+        return name ? [`${isolate(local(name))}: ${g.unit === 'metre' ? isolate(f.metres(n)) : t('retail.pieces', { count: n })}`] : [];
+      });
+      const branch = at(after.branchId), href = id ? `/products/${id}` : '/products';
+      if (entry.action === 'retail.taken_in') return done(t('entries.retail.takenIn', { branch }), href, goods);
+      if (entry.action === 'retail.counted') return done(t('entries.retail.counted', { branch }), href, [t('retail.sizes', { count: num(after.sizes) ?? 0 }), t('retail.differed', { count: num(after.differed) ?? 0 })]);
+      if (entry.action === 'retail.moved') return done(t('entries.retail.moved', { from: branch, to: at(after.toBranchId) }), href, goods);
+      return done(t('entries.retail.writtenOff', { branch }), href, [...goods, t('details.reason', { reason: t('retail.reasons', { reason: str(after.reason) ?? 'mistake' }) })]);
+    }
     /* ---------- people and pay ---------- */
     case 'team.file_made':
     case 'team.file_changed':

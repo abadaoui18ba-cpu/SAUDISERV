@@ -123,14 +123,14 @@ export async function sellTx(tx: TenantDb, viewer: Viewer, sale: Sale, now: Date
  * Takes a whole sale back (decision 495): what was paid leaves again as `refunds` say, in all what the sale has,
  * its invoice is cancelled with a credit note, and it stays, marked as taken back. The caller holds its row.
  */
-export async function takeBackTx(tx: TenantDb, viewer: Viewer, orderId: string, back: { reason: string; refunds: readonly { method: PaymentMethod; amount: number }[] }, now: Date): Promise<{ creditNote: number | null }> {
+export async function takeBackTx(tx: TenantDb, viewer: Viewer, orderId: string, back: { reason: string; refunds: readonly { method: PaymentMethod; amount: number }[]; /** The showroom it came back to: its drawer gives the money */ branchId: string }, now: Date): Promise<{ creditNote: number | null }> {
   await lockOrder(tx, orderId);
-  const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { id: true, number: true, branchId: true, counter: true, cancelledAt: true, total: true, payments: { select: { amount: true } } } });
+  const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { id: true, number: true, counter: true, cancelledAt: true, total: true, payments: { select: { amount: true } } } });
   if (!o.counter || o.cancelledAt) throw new Error('Only a sale that stands is taken back');
   const paid = o.payments.reduce((sum, p) => sum + p.amount, 0);
   if (back.refunds.reduce((sum, r) => sum + r.amount, 0) !== paid || back.refunds.some((r) => r.amount <= 0)) throw new Error('A sale is given back whole');
   for (const { method, amount } of back.refunds) {
-    const refund = await tx.payment.create({ data: { orderId: o.id, branchId: o.branchId, at: now, kind: 'refund', method, amount: -amount, staffId: viewer.staffId }, select: { id: true } });
+    const refund = await tx.payment.create({ data: { orderId: o.id, branchId: back.branchId, at: now, kind: 'refund', method, amount: -amount, staffId: viewer.staffId }, select: { id: true } });
     await emit(tx, 'payment.recorded', refund.id, now);
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'refunded', staffId: viewer.staffId, data: { amount, method } } });
   }

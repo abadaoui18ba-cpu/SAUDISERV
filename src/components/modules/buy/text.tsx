@@ -29,6 +29,12 @@ export function contentText(t: BuyT, content: number | null, kind: LineKind | 'r
   return counted ? isolate(t(`counted.${counted}`, { count: new Intl.NumberFormat('en-US', { maximumFractionDigits: 3 }).format(content / 1000) })) : null;
 }
 
+/** Where what comes of an order is counted, for its words: the stock, the shelf of a branch, or nowhere. */
+export function keptIn(o: { stock: boolean; shelf: boolean; lines: readonly { kind: LineKind }[] }): 'stock' | 'shelf' | null {
+  if (o.shelf && !(o.stock && o.lines.some((l) => l.kind === 'cloth' || l.kind === 'supply'))) return 'shelf';
+  return o.stock ? 'stock' : null;
+}
+
 const NAMED = 2;
 /** The first goods of an order in a line: "4 rolls of Toray white, 2 packs of buttons, and 1 more". */
 export function whatText(t: BuyT, lines: readonly (Named & { unit: LineUnit; count: number })[], locale: string): string {

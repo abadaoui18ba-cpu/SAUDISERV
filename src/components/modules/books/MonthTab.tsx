@@ -21,7 +21,7 @@ export function MonthTab({ view, locale, t }: TabProps & { view: MonthView }) {
       <MonthOf tab={null} month={view.month} before={view.before} after={view.after} locale={locale} t={t} />
       <KpiList label={t('month.toProfit', { month })} wide>
         <Kpi label={t('month.sales')} value={signed(f.sales)} sub={t(view.unsaid ? 'month.salesWait' : view.ways.vat ? 'month.salesInvoices' : 'month.salesOrders')} />
-        <Kpi label={t('month.costs')} value={signed(f.costs)} sub={t('month.costsWhat')} />
+        <Kpi label={t('month.costs')} value={signed(f.costs)} sub={t('month.costsWhat', { goods: view.ways.retail || f.goods ? 'yes' : 'no' })} />
         <Kpi label={t(f.profit < 0 ? (now ? 'month.lossNow' : 'month.loss') : now ? 'month.profitNow' : 'month.profit')} value={signed(f.profit)} tone={nothing ? undefined : f.profit < 0 ? 'bad' : 'good'} sub={of === null ? undefined : t('month.ofSales', { n: of })} />
       </KpiList>
       <KpiList label={t('month.stands')} wide>
@@ -40,14 +40,16 @@ export function MonthTab({ view, locale, t }: TabProps & { view: MonthView }) {
             <DefinitionList
               items={[
                 { key: 'sales', term: t(view.ways.vat ? 'month.rowSales' : 'month.rowSalesPlain'), value: signed(f.sales) },
+                ...(view.goodsSales ? [{ key: 'goodsSales', term: <span className="ps-4">{t('month.rowGoodsSales')}</span>, value: signed(view.goodsSales) }] : []),
                 { key: 'cloth', term: t('month.rowCloth'), value: less(f.cloth) },
+                ...(f.goods ? [{ key: 'goods', term: t('month.rowGoods'), value: less(f.goods) }] : []),
                 { key: 'wages', term: t('month.rowWages'), value: less(f.wages) },
                 { key: 'running', term: t('month.rowRunning'), value: less(f.running) },
                 ...(f.losses ? [{ key: 'losses', term: t('month.rowLosses'), value: less(f.losses) }] : []),
                 { key: 'profit', term: <b className="text-ink">{t(f.profit < 0 ? 'month.loss' : 'month.profit')}</b>, value: <b className={f.profit < 0 ? 'text-bad' : 'text-good'}>{signed(f.profit)}</b> },
               ]}
             />
-            <p className="m-0 text-[12.5px] text-muted">{t(view.ways.stock ? 'month.whyStock' : 'month.why')}</p>
+            <p className="m-0 text-[12.5px] text-muted">{t(view.ways.stock ? (view.ways.retail ? 'month.whyBoth' : 'month.whyStock') : view.ways.retail ? 'month.whyGoods' : 'month.why')}</p>
           </Card>
         )}
         {view.costs.length ? (
@@ -92,6 +94,7 @@ function Notes({ view, locale, t }: TabProps & { view: MonthView }) {
       {view.unsaid ? <Note>{t('month.unsaid', { count: view.uninvoiced })} <Link href="/settings/shop" className={link}>{t('month.sayIt')}</Link></Note> : null}
       {view.uninvoiced && !view.unsaid ? <Note>{t('month.uninvoiced', { count: view.uninvoiced })} <Link href="/finance" className={link}>{t('month.issueThem')}</Link></Note> : null}
       {view.unpricedCm > 0 ? <Note>{t('month.unpriced', { metres: isolate(formatMetres(view.unpricedCm, locale)) })} <Link href="/stock" className={link}>{t('month.addPrices')}</Link></Note> : null}
+      {view.unpricedGoods ? <Note>{t('month.unpricedGoods', { count: view.unpricedGoods })} <Link href={`/products?tab=earned&month=${view.month}`} className={link}>{t('month.addCosts')}</Link></Note> : null}
       {view.wagesWait ? <Note tone="info">{t(view.after ? 'month.wagesOver' : 'month.wagesWait')} {view.after ? <Link href={`/people?tab=pay&month=${view.month}`} className={link}>{t('month.approveThem')}</Link> : null}</Note> : null}
       {!view.ways.team && !view.figures.wages && view.figures.sales ? <Note tone="info">{t('month.noWages')}</Note> : null}
     </>
@@ -127,7 +130,9 @@ function Even({ view, locale, t }: TabProps & { view: MonthView }) {
           <p className="m-0">{evenText(view, t)}</p>
           <DefinitionList
             items={[
-              { key: 'leaves', term: t('month.evenLeaves'), value: money(even.leaves) }, { key: 'carries', term: t('month.evenCarries'), value: money(Math.max(0, Math.round(even.fixed / pieces))) }, { key: 'fixed', term: t('month.evenFixed'), value: <span className="whitespace-nowrap">{money(Math.max(0, even.fixed))}</span> },
+              { key: 'leaves', term: t('month.evenLeaves'), value: money(even.leaves) }, { key: 'carries', term: t('month.evenCarries'), value: money(Math.max(0, Math.round((even.fixed - even.goods) / pieces))) },
+              { key: 'fixed', term: t('month.evenFixed'), value: <span className="whitespace-nowrap">{money(Math.max(0, even.fixed))}</span> },
+              ...(even.goods ? [{ key: 'goods', term: t('month.evenGoods'), value: <span className="whitespace-nowrap">{even.goods < 0 ? signedMoney(even.goods, locale) : money(even.goods)}</span> }] : []),
             ]}
           />
           <p className="m-0 text-[12.5px] text-muted">{t('month.evenWhat')}</p>
