@@ -49,7 +49,7 @@ The owner's request (27 December 2026): one video in Arabic that shows the whole
 
 **The film** (18 minutes 43 seconds, in Arabic, 17 chapters after the opening)
 - The app itself, at the counter's computer, on phones and on the workshop's tablet, in a made-up shop with a year and a half of orders; the film says in its opening that the names and numbers are made up. The voice is a Saudi one from ElevenLabs' library (Mansour). No plan's price is in it, and e-invoicing is only mentioned, as it isn't on the live server yet.
-- The owner has it with its subtitles in Arabic and English, its picture, and the title, description, chapters and tags to paste in YouTube. It isn't in the repository. A film made again needs its own chapter times in `src/domain/guide.ts` (513).
+- The owner has it with its subtitles in Arabic and English, its picture, and the title, description, chapters and tags to paste in YouTube. The owner also has `khayt-film-sources.zip`, with its scripts, its words, the voice's recordings and how to make it again: ask for it when the film has to change. None of it is in the repository. A film made again needs its own chapter times in `src/domain/guide.ts` (513).
 - Checked: each sentence beside what is on screen while it is said; the finished film's sound written down by a machine and laid against the script, no word missing; each subtitle within a tenth of a second of its words. How the words are pronounced wants a Saudi ear: the owner's, before it is published.
 
 **Works**
