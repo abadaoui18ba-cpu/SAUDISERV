@@ -4,8 +4,10 @@ import { env } from './env';
 
 /**
  * Text messages and WhatsApp through a provider adapter (brief section 8). Until the owner
- * chooses a provider, the development adapter keeps each message in the dev_outbox table, shown
- * on /dev/outbox, where its delivery can be reported by hand.
+ * chooses a provider, real shops send their messages themselves, from their own WhatsApp
+ * (SMS_DRIVER=hand, decision 342). In development and in the demo shop, the development adapter
+ * keeps each message in the dev_outbox table, shown on /dev/outbox, where its delivery can be
+ * reported by hand.
  */
 export type ProviderChannel = 'sms' | 'whatsapp';
 
@@ -36,15 +38,23 @@ const devProvider: MessageProvider = {
   },
 };
 
-/** The provider this deployment is set up for (SMS_DRIVER). */
-export function messageProvider(): MessageProvider {
+/** The provider this deployment is set up for (SMS_DRIVER); none while shops send their messages themselves. */
+export function messageProvider(): MessageProvider | null {
   switch (env().SMS_DRIVER) {
     case 'dev':
       return devProvider;
+    case 'hand':
+      return null;
   }
 }
 
-/** A shop's provider. The demo shop's customers are invented: its messages never leave the development outbox. */
-export function providerFor(shop: { isDemo: boolean }): MessageProvider {
+/** A shop's provider, or none. The demo shop's customers are invented: its messages never leave the development outbox. */
+export function providerFor(shop: { isDemo: boolean }): MessageProvider | null {
   return shop.isDemo ? devProvider : messageProvider();
 }
+
+/** Whether the shop sends its messages itself, there being no provider to send them (decision 342). */
+export const sendsByHand = (shop: { isDemo: boolean }) => providerFor(shop) === null;
+
+/** Whether a text can reach a phone on its own: without a provider, nobody signs in with a texted code. */
+export const textsOn = () => messageProvider() !== null;

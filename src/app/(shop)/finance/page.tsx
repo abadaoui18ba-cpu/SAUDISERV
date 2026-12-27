@@ -2,9 +2,11 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { CashCloseForm } from '@/components/finance/CashCloseForm';
+import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
+import { SubmitButton } from '@/components/forms/fields';
 import { relDay, STATE_TONE } from '@/components/orders/text';
 import { AutoSelect } from '@/components/ui/AutoSelect';
-import { buttonClass } from '@/components/ui/Button';
+import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card, CardTable, DefinitionList } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
@@ -16,12 +18,14 @@ import { riyadhTime } from '@/domain/calendar';
 import { maskedMobile } from '@/domain/customer';
 import { orderNumber } from '@/domain/order';
 import { formatDate, formatDateTime, formatDay, formatMoney, formatMonth, formatTime, signedMoney } from '@/i18n/format';
-import { localName } from '@/i18n/text';
-import { invoiceMonth, type InvoiceListRow } from '@/server/invoices';
+import { isolate, localName } from '@/i18n/text';
+import { cashDrawer, type CashCloseRow, type CashDrawer } from '@/server/drawer';
+import { hasInvoices, invoiceMonth, ordersWithoutInvoice, type InvoiceListRow, type OwedInvoicesList } from '@/server/invoices';
+import { moduleRunning } from '@/server/modules/gate';
 import { openBalances, ORDER_LIST_LIMIT, type BranchOption, type OrderListItem } from '@/server/orders';
-import { cashDrawer, type CashCloseRow, type CashDrawer } from '@/server/payments';
+import { withTenant } from '@/server/tenant';
 import { requireSection, type Viewer } from '@/server/viewer';
-import { closeDayAction } from './actions';
+import { closeDayAction, issueOwedInvoicesAction, leaveWithoutInvoicesAction } from './actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('nav.sections'))('finance') };
@@ -34,11 +38,12 @@ type OrdersT = Awaited<ReturnType<typeof getTranslations<'orders'>>>;
 
 const TABS = ['invoices', 'balances', 'cash'] as const;
 type Tab = (typeof TABS)[number];
+type Search = { tab?: Param; branch?: Param; done?: Param; month?: Param };
 
-/** A tab of this page, for a branch; the defaults stay out of the address. */
-function tabHref(tab: Tab, branch: string): string {
+/** A tab of this page, for a branch; the page's first tab stays out of the address. */
+function tabHref(tab: Tab, first: Tab, branch: string): string {
   const params = new URLSearchParams();
-  if (tab !== 'invoices') params.set('tab', tab);
+  if (tab !== first) params.set('tab', tab);
   if (branch && tab !== 'invoices') params.set('branch', branch);
   const search = params.toString();
   return `/finance${search ? `?${search}` : ''}`;
@@ -47,23 +52,33 @@ function tabHref(tab: Tab, branch: string): string {
 /**
  * The prototype's finance view, for what release 1 keeps (brief section 11 leaves out expenses,
  * the ageing of what is owed, payroll and outside workshops): the month's tax invoices, the
- * balances still to collect, and each showroom's daily cash close. Only the owner opens it.
+ * balances still to collect, and each showroom's daily cash close. Only the owner opens it. A shop
+ * that isn't registered for VAT issues no tax invoice, so it starts with the balances (decision 350).
  */
-export default async function FinancePage({ searchParams }: { searchParams: Promise<{ tab?: Param; branch?: Param; done?: Param; month?: Param }> }) {
+export default async function FinancePage({ searchParams }: { searchParams: Promise<Search> }) {
   const viewer = await requireSection('finance');
   const search = await searchParams;
+  const invoices = await hasInvoices(viewer);
+  const tabs = TABS.filter((x) => invoices || x !== 'invoices');
+  const first = tabs[0] ?? 'balances';
   const asked = one(search.tab);
-  const tab: Tab = TABS.find((x) => x === asked) ?? 'invoices';
+  const tab: Tab = tabs.find((x) => x === asked) ?? first;
   const branch = one(search.branch);
+  const einv = await withTenant(viewer.tenantId, (tx) => moduleRunning(tx, 'einv'));
   const [locale, t, to, ts] = await Promise.all([getLocale(), getTranslations('finance'), getTranslations('orders'), getTranslations('nav.sections')]);
 
   return (
     <>
-      <PageHeader title={ts('finance')} subtitle={t('lead')} />
+      <PageHeader title={ts('finance')} subtitle={t(invoices ? 'lead' : 'leadPlain')} actions={einv ? <ButtonLink href="/e-invoicing">{t('einv')}</ButtonLink> : null} />
       <div className="flex flex-wrap items-center gap-2.5">
-        <SegLinks label={t('tabs.label')} items={TABS.map((x) => ({ key: x, href: tabHref(x, branch), current: x === tab, label: t(`tabs.${x}`) }))} />
+        <SegLinks label={t('tabs.label')} items={tabs.map((x) => ({ key: x, href: tabHref(x, first, branch), current: x === tab, label: t(`tabs.${x}`) }))} />
       </div>
-      {tab === 'invoices' ? <Invoices viewer={viewer} month={one(search.month)} locale={locale} t={t} /> : null}
+      {tab === 'invoices' ? <Invoices viewer={viewer} month={one(search.month)} done={one(search.done)} locale={locale} t={t} /> : null}
+      {search.done === 'before' ? (
+        <Note tone="late">
+          <span role="status">{(await getTranslations('forms'))('savedBefore')}</span>
+        </Note>
+      ) : null}
       {tab === 'balances' ? <Balances viewer={viewer} branch={branch} locale={locale} t={t} to={to} /> : null}
       {tab === 'cash' ? <CashClose viewer={viewer} branch={branch} done={one(search.done) === 'closed'} locale={locale} t={t} to={to} /> : null}
     </>
@@ -119,16 +134,108 @@ function DocumentLink({ row }: { row: InvoiceListRow }) {
 const signed = (row: InvoiceListRow, amount: number) => (row.type === 'credit_note' ? -amount : amount);
 
 /**
+ * The orders that owe a tax invoice and have none (decision 351): what they wait for and where it is
+ * added; one button that issues them all once nothing is missing; and a way to say that they need
+ * none, which can be taken back.
+ */
+function WithoutInvoice({ data, locale, t }: { data: OwedInvoicesList; locale: string; t: T }) {
+  const { owed, missing, leftOut } = data;
+  const waiting = [
+    ...missing.branches.map((b) => ({ key: b.id, name: localName(locale, b.nameAr, b.nameEn), orders: b.orders, href: `/settings/branches/${b.id}` })),
+    ...missing.customers.map((c) => ({ key: c.id, name: c.name, orders: c.orders, href: `/customers/${c.id}/edit` })),
+  ];
+  return (
+    <>
+      {owed ? (
+        <Card title={t('owedInvoices.title')} titleId="owed-invoices">
+          <p className="m-0 font-semibold">{t('owedInvoices.sum', { count: owed.count, total: formatMoney(owed.total, locale) })}</p>
+          {owed.vat === 'unsaid' ? (
+            <>
+              <p className="m-0 max-w-[70ch]">{t('owedInvoices.unsaid')}</p>
+              <ButtonLink href="/settings/shop" variant="primary" className="self-start">
+                {t('owedInvoices.answer')}
+              </ButtonLink>
+            </>
+          ) : null}
+          {waiting.length ? (
+            <div className="flex flex-col gap-1">
+              <p className="m-0">{t('owedInvoices.missing')}</p>
+              <ul className="m-0 flex list-disc flex-col gap-1 ps-5">
+                {waiting.map((w) => (
+                  <li key={w.key}>
+                    {t('owedInvoices.address', { name: isolate(w.name), count: w.orders })} ·{' '}
+                    <Link href={w.href} className="text-info underline underline-offset-[3px]" aria-label={`${t('owedInvoices.add')}: ${w.name}`}>
+                      {t('owedInvoices.add')}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {owed.ready ? (
+            <ActionForm action={issueOwedInvoicesAction} className="flex flex-col items-start gap-2">
+              <p className="m-0">{t('owedInvoices.ready', { count: owed.ready })}</p>
+              <SubmitButton>{t('owedInvoices.issue')}</SubmitButton>
+              <FormMessage />
+            </ActionForm>
+          ) : null}
+          <ul className="m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-[13px]" aria-labelledby="owed-invoices">
+            {owed.orders.map((o) => (
+              <li key={o.number} className="[font-variant-numeric:tabular-nums]">
+                <Link href={`/orders/${o.number}?tab=payments`} prefetch={false} className="text-info underline underline-offset-[3px]">
+                  <bdi dir="ltr">{orderNumber(o.number)}</bdi>
+                </Link>{' '}
+                <span className="text-muted">
+                  {o.customerName ? <bdi>{o.customerName}</bdi> : t('invoices.deleted')} · {formatDate(o.takenAt, locale)} · {formatMoney(o.total, locale)}
+                </span>
+              </li>
+            ))}
+            {owed.count > owed.orders.length ? <li className="text-muted">{t('owedInvoices.more', { count: owed.count - owed.orders.length })}</li> : null}
+          </ul>
+          {owed.vat === 'registered' ? (
+            <details className="text-[13px]">
+              <summary className="cursor-pointer py-1 font-semibold text-muted max-wide:py-3">{t('owedInvoices.leaveTitle')}</summary>
+              <ActionForm action={leaveWithoutInvoicesAction.bind(null, true)} className="flex flex-col items-start gap-2 pt-1">
+                <p className="m-0 max-w-[70ch]">{t('owedInvoices.leaveBody')}</p>
+                <SubmitButton variant="secondary" size="sm">
+                  {t('owedInvoices.leave')}
+                </SubmitButton>
+                <FormMessage />
+              </ActionForm>
+            </details>
+          ) : null}
+        </Card>
+      ) : null}
+      {leftOut ? (
+        <ActionForm action={leaveWithoutInvoicesAction.bind(null, false)} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+          <span>{t('owedInvoices.left', { count: leftOut.count, date: formatDate(leftOut.before, locale) })}</span>
+          <SubmitButton variant="quiet" size="sm">
+            {t('owedInvoices.askAgain')}
+          </SubmitButton>
+          <FormMessage />
+        </ActionForm>
+      ) : null}
+    </>
+  );
+}
+
+/**
  * The month's tax invoices and credit notes (the prototype's invoices tab), with what they come
  * to and the VAT after credit notes, and the month's documents to download for the archive that
  * ZATCA's generation phase asks for.
  */
-async function Invoices({ viewer, month, locale, t }: { viewer: Viewer; month: string; locale: string; t: T }) {
-  const data = await invoiceMonth(viewer, month || null);
+async function Invoices({ viewer, month, done, locale, t }: { viewer: Viewer; month: string; done: string; locale: string; t: T }) {
+  const [data, without] = await Promise.all([invoiceMonth(viewer, month || null), ordersWithoutInvoice(viewer)]);
   const customer = (row: InvoiceListRow) => (row.customerName ? <bdi>{row.customerName}</bdi> : <span className="text-muted">{t('invoices.deleted')}</span>);
   const exportHref = (format: 'csv' | 'zip') => `/finance/export?month=${data.month}&format=${format}`;
   return (
     <>
+      {done === 'issued' || done === 'none' ? (
+        <Note tone={done === 'issued' ? 'good' : 'info'} icon={done === 'issued' ? 'check' : 'alert'}>
+          <span role="status">{t(done === 'issued' ? 'owedInvoices.issuedNow' : 'owedInvoices.noneIssued')}</span>
+        </Note>
+      ) : null}
+      <WithoutInvoice data={without} locale={locale} t={t} />
       <form action="/finance" method="get" className="flex flex-wrap items-center gap-2.5">
         <AutoSelect name="month" label={t('invoices.month')} value={data.month} options={data.months.map((m) => ({ value: m, label: formatMonth(m, locale) }))} />
         <noscript>
@@ -137,7 +244,7 @@ async function Invoices({ viewer, month, locale, t }: { viewer: Viewer; month: s
           </button>
         </noscript>
       </form>
-      {data.hasVatNumber ? null : (
+      {data.vat !== 'unsaid' || without.owed ? null : (
         <Note tone="late" icon="alert">
           <span>
             {t('invoices.noVat')}{' '}
@@ -425,6 +532,7 @@ async function CashClose({ viewer, branch, done, locale, t, to }: { viewer: View
         </Card>
       </div>
       <Payments drawer={drawer} locale={locale} t={t} to={to} />
+      {drawer.moves.length ? <PaidOut drawer={drawer} locale={locale} t={t} to={to} /> : null}
       <History closes={drawer.history} locale={locale} t={t} />
     </>
   );
@@ -441,6 +549,7 @@ function ByMethod({ drawer, locale, t }: { drawer: CashDrawer; locale: string; t
     ...(first ? [] : [{ key: 'opening', term: t('cash.opening'), value: formatMoney(drawer.openingFloat, locale) }]),
     { key: 'cashIn', term: t('cash.cashIn'), value: formatMoney(totals.cashIn, locale) },
     ...(totals.cashOut ? [{ key: 'cashOut', term: t('cash.cashOut'), value: formatMoney(-totals.cashOut, locale) }] : []),
+    ...(totals.paidOut ? [{ key: 'paidOut', term: t('cash.paidOut'), value: formatMoney(-totals.paidOut, locale) }] : []),
     { key: 'mada', term: t('cash.mada'), value: formatMoney(totals.mada, locale) },
     { key: 'bank', term: t('cash.bank'), value: formatMoney(totals.bank, locale) },
     {
@@ -483,12 +592,21 @@ function Payments({ drawer, locale, t, to }: { drawer: CashDrawer; locale: strin
                   <td>
                     <bdi>{p.customerName}</bdi>
                   </td>
-                  <td>{to(`page.payments.kinds.${p.kind}`)}</td>
+                  <td>
+                    {to(`page.payments.kinds.${p.kind}`)} {p.corrected ? <Chip tone="late">{to('page.payments.corrected')}</Chip> : null}
+                    {p.note ? (
+                      <small className="block text-[12.5px] text-muted">
+                        <bdi>{p.note}</bdi>
+                      </small>
+                    ) : null}
+                  </td>
                   <td className="whitespace-nowrap">{to(`methods.${p.method}`)}</td>
                   <td>
                     <bdi>{localName(locale, p.staffNameAr, p.staffNameEn)}</bdi>
                   </td>
-                  <td className={`n whitespace-nowrap ${p.amount < 0 ? 'text-bad' : ''}`}>{formatMoney(p.amount, locale)}</td>
+                  <td className={`n whitespace-nowrap ${p.amount < 0 ? 'text-bad' : ''}`}>
+                    {p.corrected ? <s className="text-muted">{formatMoney(p.amount, locale)}</s> : formatMoney(p.amount, locale)}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -497,6 +615,36 @@ function Payments({ drawer, locale, t, to }: { drawer: CashDrawer; locale: strin
       ) : (
         <p className="m-0 text-muted">{t('cash.paymentsNone')}</p>
       )}
+    </Card>
+  );
+}
+
+/** What a move of the drawer was. The owner takes money from it, or puts some in: its sign says which, and a row that takes one back has the other sign. */
+function movedText(m: CashDrawer['moves'][number], locale: string, t: T): string {
+  const kind = m.kind === 'owner' && m.amount > 0 !== m.correction ? 'ownerIn' : m.kind;
+  return t(m.correction ? `cash.moves.back.${kind}` : `cash.moves.${kind}`, { name: isolate(localName(locale, m.nameAr, m.nameEn)) });
+}
+
+/** What else left the drawer since the last close, or went into it: a supplier paid in cash (decision 441), cash taken to the bank (465). */
+function PaidOut({ drawer, locale, t, to }: { drawer: CashDrawer; locale: string; t: T; to: OrdersT }) {
+  return (
+    <Card title={t('cash.moves.title')} titleId="drawer-moves">
+      <ul className="m-0 flex list-none flex-col p-0">
+        {drawer.moves.map((m) => (
+          <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 border-b border-line py-2.5 first:pt-0 last:border-b-0 last:pb-0">
+            <span className="min-w-0">
+              {movedText(m, locale, t)}{' '}
+              {m.corrected ? <Chip tone="late">{to('page.payments.corrected')}</Chip> : null}
+              <small className="block text-[12.5px] text-muted">
+                {formatDateTime(m.at, locale)} · <bdi>{localName(locale, m.staffNameAr, m.staffNameEn)}</bdi>
+              </small>
+            </span>
+            <span className={`whitespace-nowrap [font-variant-numeric:tabular-nums] ${m.amount < 0 ? 'text-bad' : ''}`}>
+              {m.corrected ? <s className="text-muted">{formatMoney(m.amount, locale)}</s> : formatMoney(m.amount, locale)}
+            </span>
+          </li>
+        ))}
+      </ul>
     </Card>
   );
 }

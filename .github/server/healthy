@@ -1,0 +1,5 @@
+#!/bin/bash
+# Whether every part of the server works, but for the room left on this small disk: healthy [domain]
+answer=$(curl -ksS "https://${1:-localhost}/api/health/all")
+echo "$answer"
+jq -e '.down - ["disk"] == []' <<< "$answer" > /dev/null

@@ -18,10 +18,13 @@ import type { ReactNode } from 'react';
 import { PageTracker } from '@/components/tracking/PageTracker';
 import { mayRecord, NO_VISITS_COOKIE, saidNo } from '@/domain/tracking';
 import { directionOf, isLocale, isTheme, THEME_COOKIE } from '@/i18n/config';
+import { env } from '@/server/env';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('meta');
   return {
+    // Addresses in the pages' metadata (a shared link's picture) are the live site's.
+    metadataBase: new URL(env().APP_URL),
     title: { default: t('title'), template: `%s · ${t('title')}` },
     description: t('description'),
     applicationName: 'Khayt',

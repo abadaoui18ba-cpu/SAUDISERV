@@ -507,8 +507,8 @@ export interface FigureLabel {
 }
 
 export interface DrawOptions {
-  /** The person's measurements shape the figure; without them it has the reference size. */
-  measurements: Measurements | null;
+  /** The person's measurements shape the figure, or those known so far; without them it has the reference size. */
+  measurements: Partial<Measurements> | null;
   /** Dimension lines with these labels; none for a plain figure. */
   labels?: FigureLabel[];
   /** A close-up: [x0, y0, x1, y1] of the image, as fractions. */

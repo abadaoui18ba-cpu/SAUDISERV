@@ -2,12 +2,14 @@ import 'server-only';
 import { z } from 'zod';
 import { Prisma } from '@/generated/prisma/client';
 import { riyadhDay, riyadhMoment, type Day } from '@/domain/calendar';
+import { nationalAddressOf, type NationalAddress } from '@/domain/address';
 import { designNumber } from '@/domain/design';
 import {
   invoiceAmounts,
   invoiceGaps,
   invoiceKind,
   invoiceNumber,
+  owesInvoice,
   parseInvoiceNumber,
   zatcaQr,
   type InvoiceGap,
@@ -15,10 +17,16 @@ import {
   type InvoiceLine,
   type InvoiceType,
 } from '@/domain/invoice';
+import { discountOf } from '@/domain/offer';
 import { parseItemSnapshot } from '@/domain/order-item';
 import { canOpen } from '@/domain/roles';
+import { vatStatus, type VatStatus } from '@/domain/shop';
 import { audit } from './audit';
 import { nextNumber } from './counters';
+import { lockOrder } from './locks';
+import { emit } from './modules/events';
+import { builtPort } from './modules/gate';
+import type { InvoicePaper } from './modules/registry';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
 
@@ -26,8 +34,9 @@ import { PermissionError, type Viewer } from './permissions';
  * Tax invoices and credit notes (rule 10; ZATCA's generation phase, src/domain/invoice.ts).
  *
  * An order gets its invoice when it is taken, if the shop has its VAT number and the showroom
- * its address (and a company its address); otherwise the order page says what is missing and the
- * invoice can be issued once it is there. Cancelling an invoiced order issues a credit note for
+ * its address (and a company its address); otherwise the order page, the dashboard and Finance say
+ * what is missing, and the invoice can be issued once it is there. A shop that isn't registered
+ * for VAT issues none (decision 350). Cancelling an invoiced order issues a credit note for
  * the whole invoice. Invoices are never changed (the app role may not update or delete them).
  */
 
@@ -50,6 +59,9 @@ export interface InvoiceBuyer {
   vatNumber: string | null;
   address: string;
   poNumber: string | null;
+  /** What e-invoicing asks for as well, when the customer's file has it: since decision 396 */
+  crNumber?: string | null;
+  national?: NationalAddress | null;
 }
 
 const SELLER = z.object({
@@ -61,7 +73,14 @@ const SELLER = z.object({
   branchAr: z.string(),
   branchEn: z.string().nullable(),
 });
-const BUYER = z.object({ name: z.string(), vatNumber: z.string().nullable(), address: z.string(), poNumber: z.string().nullable() });
+const BUYER = z.object({
+  name: z.string(),
+  vatNumber: z.string().nullable(),
+  address: z.string(),
+  poNumber: z.string().nullable(),
+  crNumber: z.string().nullish(),
+  national: z.unknown().transform(nationalAddressOf),
+});
 const LINES = z.array(
   z.object({
     nameAr: z.string(),
@@ -70,6 +89,7 @@ const LINES = z.array(
     rush: z.boolean(),
     quantity: z.number().int(),
     unitPrice: z.number().int(),
+    discount: z.object({ amount: z.number().int(), nameAr: z.string(), nameEn: z.string().nullable() }).nullish(),
     total: z.number().int(),
     unitNet: z.number().int(),
     vat: z.number().int(),
@@ -103,7 +123,7 @@ function openInvoiceOf<T extends InvoiceRef>(rows: readonly T[]): T | null {
 export type IssueResult =
   | { ok: true; id: string; number: number }
   | { ok: false; reason: 'gaps'; gaps: InvoiceGap[] }
-  | { ok: false; reason: 'notFound' | 'cancelled' | 'free' | 'invoiced' };
+  | { ok: false; reason: 'notFound' | 'cancelled' | 'free' | 'invoiced' | 'notOwed' };
 
 /**
  * Issues the order's invoice, in a transaction that holds the order's lock (taking the order, or
@@ -117,13 +137,14 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
       total: true,
       rush: true,
       cancelledAt: true,
+      createdAt: true,
       branchId: true,
-      tenant: { select: { nameAr: true, nameEn: true, vatNumber: true, crNumber: true } },
+      tenant: { select: { nameAr: true, nameEn: true, vatNumber: true, noVat: true, invoicesFrom: true, crNumber: true } },
       branch: { select: { nameAr: true, nameEn: true, address: true } },
-      customer: { select: { name: true, isCompany: true, vatNumber: true, address: true, poNumber: true } },
+      customer: { select: { name: true, isCompany: true, vatNumber: true, address: true, poNumber: true, crNumber: true, nationalAddress: true } },
       items: {
         orderBy: { position: 'asc' },
-        select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } }, design: { select: { number: true } } },
+        select: { quantity: true, unitPrice: true, discount: true, discountName: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } }, design: { select: { number: true } } },
       },
       invoices: { select: { id: true, type: true, invoiceId: true } },
     },
@@ -132,6 +153,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
   if (o.cancelledAt) return { ok: false, reason: 'cancelled' };
   if (o.total <= 0) return { ok: false, reason: 'free' };
   if (openInvoiceOf(o.invoices)) return { ok: false, reason: 'invoiced' };
+  if (!owesInvoice({ total: o.total, cancelled: false, takenAt: o.createdAt }, { vat: vatStatus(o.tenant), invoicesFrom: o.tenant.invoicesFrom })) return { ok: false, reason: 'notOwed' };
   const gaps = invoiceGaps({ vatNumber: o.tenant.vatNumber, address: o.branch.address, company: o.customer.isCompany, buyerAddress: o.customer.address });
   const { vatNumber } = o.tenant;
   const address = o.branch.address?.trim();
@@ -141,6 +163,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
   const amounts = invoiceAmounts(
     o.items.map((i) => {
       const names = parseItemSnapshot(i.snapshot)?.garment ?? i.garmentType;
+      const discount = discountOf(i);
       return {
         nameAr: names.nameAr,
         nameEn: names.nameEn,
@@ -148,6 +171,7 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
         rush: o.rush,
         quantity: i.quantity,
         unitPrice: i.unitPrice,
+        ...(discount ? { discount } : {}),
         total: i.total,
       };
     }),
@@ -163,7 +187,16 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
     branchEn: o.branch.nameEn,
   };
   const buyer: InvoiceBuyer | null =
-    kind === 'standard' ? { name: o.customer.name, vatNumber: o.customer.vatNumber, address: o.customer.address?.trim() ?? '', poNumber: o.customer.poNumber } : null;
+    kind === 'standard'
+      ? {
+          name: o.customer.name,
+          vatNumber: o.customer.vatNumber,
+          address: o.customer.address?.trim() ?? '',
+          poNumber: o.customer.poNumber,
+          crNumber: o.customer.crNumber,
+          national: nationalAddressOf(o.customer.nationalAddress),
+        }
+      : null;
 
   const number = await nextNumber(tx, 'invoice');
   const row = await tx.invoice.create({
@@ -178,13 +211,14 @@ export async function issueInvoiceTx(tx: TenantDb, orderId: string, staffId: str
       vat: amounts.vat,
       total: amounts.total,
       seller: { ...seller },
-      buyer: buyer ? { ...buyer } : Prisma.DbNull,
+      buyer: buyer ? { ...buyer, national: buyer.national ? { ...buyer.national } : null } : Prisma.DbNull,
       lines: amounts.lines.map((l) => ({ ...l })),
       qr: zatcaQr({ sellerName: seller.nameAr, vatNumber, issuedAt: now, total: amounts.total, vat: amounts.vat }),
       staffId,
     },
     select: { id: true },
   });
+  await emit(tx, 'invoice.issued', row.id, now);
   await tx.orderEvent.create({ data: { orderId, at: now, kind: 'invoiced', staffId, data: { number, kind } } });
   await audit(tx, { actorId: staffId, action: 'invoice.issued', entity: 'order', entityId: orderId, after: { number: invoiceNumber('invoice', number), kind, total: amounts.total } });
   return { ok: true, id: row.id, number };
@@ -204,7 +238,7 @@ export async function creditInvoiceTx(tx: TenantDb, orderId: string, reason: str
   if (!open) return null;
   const seller = SELLER.parse(open.seller);
   const number = await nextNumber(tx, 'credit_note');
-  await tx.invoice.create({
+  const note = await tx.invoice.create({
     data: {
       type: 'credit_note',
       kind: open.kind,
@@ -223,7 +257,9 @@ export async function creditInvoiceTx(tx: TenantDb, orderId: string, reason: str
       qr: zatcaQr({ sellerName: seller.nameAr, vatNumber: seller.vatNumber, issuedAt: now, total: open.total, vat: open.vat }),
       staffId,
     },
+    select: { id: true },
   });
+  await emit(tx, 'invoice.issued', note.id, now);
   await tx.orderEvent.create({ data: { orderId, at: now, kind: 'credited', staffId, data: { number, invoice: open.number } } });
   await audit(tx, {
     actorId: staffId,
@@ -235,16 +271,167 @@ export async function creditInvoiceTx(tx: TenantDb, orderId: string, reason: str
   return { number, invoice: open.number };
 }
 
-/** What stops the order's invoice now, for the order page: nothing once it has one, or none is due. */
-export async function invoiceGapsOf(tx: TenantDb, tenantId: string, order: { branchId: string; customerId: string }): Promise<InvoiceGap[]> {
+/** What stops an order without an invoice from having one, for the order page; null when it owes none. */
+export async function invoiceGapsOf(
+  tx: TenantDb,
+  order: { branchId: string; customerId: string; total: number; cancelled: boolean; takenAt: Date },
+): Promise<InvoiceGap[] | null> {
   // One after the other: a transaction's queries share its connection.
-  const shop = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { vatNumber: true } });
+  const shop = await tx.tenant.findFirstOrThrow({ select: SHOP_VAT });
+  if (!owesInvoice(order, { vat: vatStatus(shop), invoicesFrom: shop.invoicesFrom })) return null;
   const branch = await tx.branch.findUniqueOrThrow({ where: { id: order.branchId }, select: { address: true } });
   const customer = await tx.customer.findUniqueOrThrow({ where: { id: order.customerId }, select: { isCompany: true, address: true } });
   return invoiceGaps({ vatNumber: shop.vatNumber, address: branch.address, company: customer.isCompany, buyerAddress: customer.address });
 }
 
+/* ---------- orders without one ---------- */
+
+const SHOP_VAT = { vatNumber: true, noVat: true, invoicesFrom: true } as const;
+
+/** The orders that owe a tax invoice and have none: owesInvoice(), asked of the database. */
+const uninvoiced = (from: Date | null): Prisma.OrderWhereInput => ({
+  cancelledAt: null,
+  total: { gt: 0 },
+  ...(from ? { createdAt: { gte: from } } : {}),
+  invoices: { none: { type: 'invoice', creditNotes: { none: {} } } },
+});
+
+/** An address nobody typed: null, or once ''. */
+const NO_ADDRESS = { OR: [{ address: null }, { address: '' }] };
+/** Of those orders, the ones with nothing missing: invoiceGaps(), once the shop has its number. */
+const NOTHING_MISSING: Prisma.OrderWhereInput = {
+  branch: { address: { gt: '' } },
+  OR: [{ customer: { isCompany: false } }, { customer: { address: { gt: '' } } }],
+};
+
+/** The orders that owe a tax invoice and have none (decision 351). */
+export interface OwedInvoices {
+  /** Registered for VAT, or hasn't said yet: a shop that isn't owes none */
+  vat: Exclude<VatStatus, 'notRegistered'>;
+  count: number;
+  /** What they come to, in halalas */
+  total: number;
+  /** How many of them can have it now: nothing is missing */
+  ready: number;
+}
+
+/** For the dashboard and Finance; null when the shop isn't registered for VAT, or no order owes one. */
+export async function owedInvoices(tx: TenantDb): Promise<OwedInvoices | null> {
+  const shop = await tx.tenant.findFirstOrThrow({ select: SHOP_VAT });
+  const vat = vatStatus(shop);
+  if (vat === 'notRegistered') return null;
+  const where = uninvoiced(shop.invoicesFrom);
+  const all = await tx.order.aggregate({ where, _count: { _all: true }, _sum: { total: true } });
+  if (!all._count._all) return null;
+  const ready = vat === 'registered' ? await tx.order.count({ where: { AND: [where, NOTHING_MISSING] } }) : 0;
+  return { vat, count: all._count._all, total: all._sum.total ?? 0, ready };
+}
+
+/** Orders shown at most in Finance's list of those without an invoice; it says how many more there are. */
+export const OWED_INVOICES_SHOWN = 20;
+/** Invoices issued at most by one press, so that the page answers in seconds. */
+export const ISSUED_AT_ONCE = 200;
+
+export interface OwedInvoicesList {
+  owed: (OwedInvoices & { orders: { number: number; takenAt: Date; customerName: string | null; total: number }[] }) | null;
+  /** What stops some of them, each once: where it is added, and how many orders wait for it */
+  missing: {
+    branches: { id: string; nameAr: string; nameEn: string | null; orders: number }[];
+    customers: { id: string; name: string; orders: number }[];
+  };
+  /** Orders left without one: the owner said so, or they are from before the shop was registered for VAT */
+  leftOut: { count: number; before: Date } | null;
+}
+
+/** Finance: the orders that have no tax invoice, what they wait for, and those left without one (decision 351). */
+export async function ordersWithoutInvoice(viewer: Viewer): Promise<OwedInvoicesList> {
+  assertFinance(viewer);
+  return withTenant(viewer.tenantId, async (tx) => {
+    const none: OwedInvoicesList = { owed: null, missing: { branches: [], customers: [] }, leftOut: null };
+    const shop = await tx.tenant.findFirstOrThrow({ select: SHOP_VAT });
+    if (vatStatus(shop) === 'notRegistered') return none;
+    const before = shop.invoicesFrom;
+    const leftCount = before ? await tx.order.count({ where: { ...uninvoiced(null), createdAt: { lt: before } } }) : 0;
+    const leftOut = before && leftCount ? { count: leftCount, before } : null;
+    const owed = await owedInvoices(tx);
+    if (!owed) return { ...none, leftOut };
+
+    const where = uninvoiced(before);
+    const orders = await tx.order.findMany({
+      where,
+      orderBy: [{ createdAt: 'asc' }, { number: 'asc' }],
+      take: OWED_INVOICES_SHOWN,
+      select: { number: true, createdAt: true, total: true, customer: { select: { name: true, deletedAt: true } } },
+    });
+    const missing: OwedInvoicesList['missing'] = { branches: [], customers: [] };
+    if (owed.vat === 'registered' && owed.ready < owed.count) {
+      const byBranch = await tx.order.groupBy({ by: ['branchId'], where: { AND: [where, { branch: NO_ADDRESS }] }, _count: { _all: true } });
+      const branches = await tx.branch.findMany({ where: { id: { in: byBranch.map((b) => b.branchId) } }, orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }], select: { id: true, nameAr: true, nameEn: true } });
+      missing.branches = branches.map((b) => ({ ...b, orders: byBranch.find((x) => x.branchId === b.id)?._count._all ?? 0 }));
+      const byCustomer = await tx.order.groupBy({
+        by: ['customerId'],
+        where: { AND: [where, { customer: { isCompany: true, deletedAt: null, ...NO_ADDRESS } }] },
+        _count: { _all: true },
+      });
+      const customers = await tx.customer.findMany({ where: { id: { in: byCustomer.map((c) => c.customerId) } }, orderBy: { name: 'asc' }, select: { id: true, name: true } });
+      missing.customers = customers.map((c) => ({ ...c, orders: byCustomer.find((x) => x.customerId === c.id)?._count._all ?? 0 }));
+    }
+    return {
+      owed: { ...owed, orders: orders.map((o) => ({ number: o.number, takenAt: o.createdAt, customerName: o.customer.deletedAt ? null : o.customer.name, total: o.total })) },
+      missing,
+      leftOut,
+    };
+  });
+}
+
+/**
+ * Issues the invoices of the orders that have none and miss nothing, the oldest first, each dated
+ * now and in its own transaction: one that fails leaves the others issued, and itself in the list.
+ */
+export async function issueOwedInvoices(viewer: Viewer): Promise<{ issued: number }> {
+  assertFinance(viewer);
+  const ids = await withTenant(viewer.tenantId, async (tx) => {
+    const shop = await tx.tenant.findFirstOrThrow({ select: SHOP_VAT });
+    if (vatStatus(shop) !== 'registered') return [];
+    return tx.order.findMany({ where: { AND: [uninvoiced(shop.invoicesFrom), NOTHING_MISSING] }, orderBy: [{ createdAt: 'asc' }, { number: 'asc' }], take: ISSUED_AT_ONCE, select: { id: true } });
+  });
+  let issued = 0;
+  for (const { id } of ids) {
+    try {
+      const result = await withTenant(viewer.tenantId, async (tx) => {
+        await lockOrder(tx, id);
+        return issueInvoiceTx(tx, id, viewer.staffId, new Date());
+      });
+      if (result.ok) issued++;
+    } catch (err) {
+      console.error(`[invoices] order ${id} got no invoice`, err);
+    }
+  }
+  return { issued };
+}
+
+/**
+ * The owner says that the orders without an invoice so far need none (from before the shop was
+ * registered for VAT, or invoiced elsewhere), or asks for them again. Orders taken from now on
+ * owe theirs as before.
+ */
+export async function leaveWithoutInvoices(viewer: Viewer, leave: boolean, now = new Date()): Promise<void> {
+  assertFinance(viewer);
+  await withTenant(viewer.tenantId, async (tx) => {
+    const shop = await tx.tenant.findFirstOrThrow({ select: SHOP_VAT });
+    if (!leave && !shop.invoicesFrom) return;
+    const orders = await tx.order.count({ where: leave ? uninvoiced(shop.invoicesFrom) : { ...uninvoiced(null), createdAt: { lt: shop.invoicesFrom ?? now } } });
+    await tx.tenant.update({ where: { id: viewer.tenantId }, data: { invoicesFrom: leave ? now : null } });
+    await audit(tx, { actorId: viewer.staffId, action: leave ? 'invoice.left' : 'invoice.asked', entity: 'tenant', entityId: viewer.tenantId, after: { orders } });
+  });
+}
+
 /* ---------- reading ---------- */
+
+/** What e-invoicing says about their printed copies: nothing in a shop, or a Khayt, without it. */
+async function papersOf(tx: TenantDb, ids: string[]): Promise<Map<string, InvoicePaper>> {
+  return (ids.length && (await builtPort('einv')?.papers?.(tx, ids, new Date()))) || new Map<string, InvoicePaper>();
+}
 
 /** An invoice or credit note as the order page lists it. */
 export interface InvoiceSummary {
@@ -261,6 +448,8 @@ export interface InvoiceSummary {
   /** A credit note: the invoice it cancels; an invoice: the credit note that cancelled it */
   credits: string | null;
   creditedBy: string | null;
+  /** Where it stands with ZATCA; null without e-invoicing */
+  einv: InvoicePaper['state'] | null;
 }
 
 export async function orderInvoices(tx: TenantDb, orderId: string): Promise<InvoiceSummary[]> {
@@ -280,11 +469,13 @@ export async function orderInvoices(tx: TenantDb, orderId: string): Promise<Invo
       creditNotes: { select: { number: true } },
     },
   });
+  const papers = await papersOf(tx, rows.map((r) => r.id));
   return rows.map(({ invoice, creditNotes, ...r }) => ({
     ...r,
     number: invoiceNumber(r.type, r.number),
     credits: invoice ? invoiceNumber('invoice', invoice.number) : null,
     creditedBy: creditNotes[0] ? invoiceNumber('credit_note', creditNotes[0].number) : null,
+    einv: papers.get(r.id)?.state ?? null,
   }));
 }
 
@@ -295,6 +486,8 @@ export interface InvoiceDocumentData {
   kind: InvoiceKind;
   number: string;
   issuedAt: Date;
+  /** The day of the supply, where the invoice was issued on another */
+  suppliedAt: Date | null;
   seller: InvoiceSeller;
   buyer: InvoiceBuyer | null;
   lines: InvoiceLine[];
@@ -306,6 +499,8 @@ export interface InvoiceDocumentData {
   /** The invoice a credit note cancels */
   credits: { number: string; issuedAt: Date } | null;
   order: { id: string; number: number };
+  /** A company's invoice that ZATCA hasn't cleared: it isn't a tax invoice yet, and the customer doesn't get it */
+  uncleared: boolean;
   /** Issued by the demo shop, whose numbers are invented: the document says so */
   demo: boolean;
 }
@@ -324,29 +519,40 @@ const DOCUMENT_SELECT = {
   total: true,
   qr: true,
   reason: true,
-  invoice: { select: { number: true, issuedAt: true } },
+  invoice: { select: { id: true, number: true, issuedAt: true } },
   order: { select: { id: true, number: true } },
   tenant: { select: { isDemo: true } },
 } as const satisfies Prisma.InvoiceSelect;
 
 type DocumentRow = Prisma.InvoiceGetPayload<{ select: typeof DOCUMENT_SELECT }>;
 
-function documentOf(r: DocumentRow): InvoiceDocumentData {
+/** The documents as they are printed: with what ZATCA has, when the shop's invoices go there. */
+async function documentsOf(tx: TenantDb, rows: readonly DocumentRow[]): Promise<InvoiceDocumentData[]> {
+  const papers = await papersOf(tx, rows.flatMap((r) => (r.invoice ? [r.invoice.id, r.id] : [r.id])));
+  return rows.map((r) => documentOf(r, papers.get(r.id) ?? null, (r.invoice && papers.get(r.invoice.id)) ?? null));
+}
+
+/** `credited`: what e-invoicing says about the invoice that a credit note cancels. */
+function documentOf(r: DocumentRow, paper: InvoicePaper | null, credited: InvoicePaper | null): InvoiceDocumentData {
+  const seller = SELLER.parse(r.seller);
+  const buyer = r.buyer === null ? null : BUYER.parse(r.buyer);
   return {
     id: r.id,
     type: r.type,
     kind: r.kind,
     number: invoiceNumber(r.type, r.number),
-    issuedAt: r.issuedAt,
-    seller: SELLER.parse(r.seller),
-    buyer: r.buyer === null ? null : BUYER.parse(r.buyer),
+    issuedAt: paper?.issuedAt ?? r.issuedAt,
+    suppliedAt: paper?.issuedAt && r.type === 'invoice' ? r.issuedAt : null,
+    seller: paper?.sellerAddress ? { ...seller, address: paper.sellerAddress } : seller,
+    buyer: buyer && paper?.buyer ? { ...buyer, ...paper.buyer } : buyer,
     lines: LINES.parse(r.lines),
     net: r.net,
     vat: r.vat,
     total: r.total,
-    qr: r.qr,
+    qr: paper?.qr ?? r.qr,
+    uncleared: paper ? !paper.handOver : false,
     reason: r.reason,
-    credits: r.invoice ? { number: invoiceNumber('invoice', r.invoice.number), issuedAt: r.invoice.issuedAt } : null,
+    credits: r.invoice ? { number: invoiceNumber('invoice', r.invoice.number), issuedAt: credited?.issuedAt ?? r.invoice.issuedAt } : null,
     order: r.order,
     demo: r.tenant.isDemo,
   };
@@ -359,14 +565,14 @@ export async function invoiceDocument(viewer: Viewer, typed: string): Promise<In
   if (!parsed) return null;
   return withTenant(viewer.tenantId, async (tx) => {
     const row = await tx.invoice.findUnique({ where: { tenantId_type_number: { tenantId: viewer.tenantId, type: parsed.type, number: parsed.number } }, select: DOCUMENT_SELECT });
-    return row ? documentOf(row) : null;
+    return row ? ((await documentsOf(tx, [row]))[0] ?? null) : null;
   });
 }
 
 /** The documents of an order, in the order they were issued: for its receipt link. */
 export async function orderDocuments(tx: TenantDb, orderId: string): Promise<InvoiceDocumentData[]> {
   const rows = await tx.invoice.findMany({ where: { orderId }, orderBy: [{ issuedAt: 'asc' }, { id: 'asc' }], select: DOCUMENT_SELECT });
-  return rows.map(documentOf);
+  return documentsOf(tx, rows);
 }
 
 /* ---------- Finance: the month's invoices ---------- */
@@ -424,8 +630,8 @@ export interface InvoiceMonth {
   rows: InvoiceListRow[];
   invoiced: AmountsSum & { count: number };
   credited: AmountsSum & { count: number };
-  /** Whether the shop can issue invoices at all (its VAT number) */
-  hasVatNumber: boolean;
+  /** What the shop said about VAT (decision 350) */
+  vat: VatStatus;
 }
 
 const sumOf = (rows: readonly AmountsSum[]): AmountsSum => ({
@@ -433,6 +639,15 @@ const sumOf = (rows: readonly AmountsSum[]): AmountsSum => ({
   vat: rows.reduce((s, r) => s + r.vat, 0),
   total: rows.reduce((s, r) => s + r.total, 0),
 });
+
+/** Whether Finance shows invoices: a shop that isn't registered for VAT, and never issued one, has none to show (decision 350). */
+export async function hasInvoices(viewer: Viewer): Promise<boolean> {
+  assertFinance(viewer);
+  return withTenant(viewer.tenantId, async (tx) => {
+    if (vatStatus(await tx.tenant.findFirstOrThrow({ select: SHOP_VAT })) !== 'notRegistered') return true;
+    return (await tx.invoice.findFirst({ select: { id: true } })) !== null;
+  });
+}
 
 /** The month's invoices and credit notes, newest first, with their sums (Finance, owner only). */
 export async function invoiceMonth(viewer: Viewer, asked: string | null, now = new Date()): Promise<InvoiceMonth> {
@@ -460,7 +675,7 @@ export async function invoiceMonth(viewer: Viewer, asked: string | null, now = n
       },
     });
     const first = await tx.invoice.findFirst({ orderBy: { issuedAt: 'asc' }, select: { issuedAt: true } });
-    const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: { vatNumber: true } });
+    const shop = await tx.tenant.findUniqueOrThrow({ where: { id: viewer.tenantId }, select: SHOP_VAT });
     const orderIds = [...new Set(rows.filter((r) => r.type === 'invoice').map((r) => r.order.id))];
     const paid = orderIds.length
       ? await tx.payment.groupBy({ by: ['orderId'], where: { orderId: { in: orderIds } }, _sum: { amount: true } })
@@ -500,7 +715,7 @@ export async function invoiceMonth(viewer: Viewer, asked: string | null, now = n
       rows: list,
       invoiced: { ...sumOf(invoices), count: invoices.length },
       credited: { ...sumOf(notes), count: notes.length },
-      hasVatNumber: !!shop.vatNumber,
+      vat: vatStatus(shop),
     };
   });
 }
@@ -511,6 +726,6 @@ export async function monthDocuments(viewer: Viewer, month: Month): Promise<Invo
   const { from, to } = monthSpan(month);
   return withTenant(viewer.tenantId, async (tx) => {
     const rows = await tx.invoice.findMany({ where: { issuedAt: { gte: from, lt: to } }, orderBy: [{ issuedAt: 'asc' }, { id: 'asc' }], select: DOCUMENT_SELECT });
-    return rows.map(documentOf);
+    return documentsOf(tx, rows);
   });
 }

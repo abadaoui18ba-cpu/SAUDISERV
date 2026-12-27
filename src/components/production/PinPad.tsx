@@ -1,8 +1,9 @@
 'use client';
 
-import { useActionState, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { IDLE, type FormAction } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import { buttonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { toLatinDigits } from '@/domain/phone';
@@ -33,7 +34,7 @@ export function PinPad({
   hint: string;
   texts: { keypad: string; clear: string; delete: string; open: string };
 }) {
-  const [state, dispatch, pending] = useActionState(action, IDLE);
+  const [state, dispatch, pending] = useServerAction(action, IDLE);
   const [pin, setPin] = useState('');
   const [answered, setAnswered] = useState(state);
   const form = useRef<HTMLFormElement>(null);

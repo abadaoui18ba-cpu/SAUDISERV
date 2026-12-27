@@ -15,6 +15,11 @@ export function smsTexts(locale: Locale) {
   return createTranslator({ locale, messages: MESSAGES[locale], namespace: 'sms' });
 }
 
+/** What Khayt's own emails say (src/server/email-templates.ts), in a given language. */
+export function emailTexts(locale: Locale) {
+  return createTranslator({ locale, messages: MESSAGES[locale], namespace: 'emails' });
+}
+
 /**
  * The customer screen's texts in both languages: the customer can switch it to the other
  * language without changing the staff member's.

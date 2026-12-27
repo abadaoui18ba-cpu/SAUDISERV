@@ -5,6 +5,7 @@ import {
   arabicDigits,
   createCustomer,
   expectNoSidewaysScroll,
+  figureHeight,
   MEASURES,
   measureSheet as sheet,
   saveFirstMeasures,
@@ -29,10 +30,19 @@ test('the counter starts from the number: a new customer is measured, and the wa
   await expect(page.getByRole('img', { name: `مجسم الثوب بمقاسات ${name}` })).toBeVisible();
   await expectNoSidewaysScroll(page);
 
-  // A mistyped sleeve: the check before cutting shows as it is typed, and the save goes through.
-  await typeMeasures(page, { ...MEASURES, 'طول الكم': '92' });
+  // The figure follows each measure as it is typed, not only once all nine are: the length
+  // alone makes it taller. A mistyped sleeve: the check before cutting shows as soon as it is
+  // typed, and the save goes through.
+  const figure = page.getByRole('img', { name: `مجسم الثوب بمقاسات ${name}` });
+  await expect.poll(() => figureHeight(figure)).toBeGreaterThan(0);
+  const before = await figureHeight(figure);
+  await typeMeasures(page, { الطول: '160' });
+  await expect.poll(() => figureHeight(figure)).toBeGreaterThan(before);
+  await typeMeasures(page, { 'طول الكم': '92' });
   const warnings = page.getByText('راجع قبل القص');
   await expect(warnings).toBeVisible();
+  await expect(page.getByText('طول الكم غير معتاد مع هذا الطول. هل أُدخل الرقم خطأ؟')).toBeVisible();
+  await typeMeasures(page, { ...MEASURES, 'طول الكم': '92' });
   await expect(page.getByText('طول الكم غير معتاد مع هذا الطول. هل أُدخل الرقم خطأ؟')).toBeVisible();
   await page.getByRole('button', { name: 'حفظ المقاسات' }).click();
   await expect(page.getByText('حُفظت المقاسات.')).toBeVisible();

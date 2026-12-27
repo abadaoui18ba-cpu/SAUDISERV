@@ -16,5 +16,6 @@ blob-report
 backups
 marketing
 prototype
+prototype-modules
 Dockerfile
 docker-compose.yml

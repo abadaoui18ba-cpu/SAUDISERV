@@ -1,9 +1,9 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import type { NextRequest } from 'next/server';
 import { deviceLabel, languageLabel, pageLabel } from '@/components/leads/text';
+import { accountName } from '@/domain/accounts';
 import { riyadhDay, riyadhTime } from '@/domain/calendar';
 import { csvText } from '@/domain/csv';
-import { formatSaudiMobile } from '@/domain/phone';
 import { leadPeriodOf } from '@/domain/tracking';
 import { localName } from '@/i18n/text';
 import { currentAdmin } from '@/server/admins';
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest): Promise<Response> {
         r.utmMedium ?? '',
         r.utmCampaign ?? '',
         r.device ? deviceLabel(r.device, t) : '',
-        r.mobile ? formatSaudiMobile(r.mobile) : '',
+        accountName(r),
         shop ? localName(locale, shop.nameAr, shop.nameEn) : '',
       ];
     }),

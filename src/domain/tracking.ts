@@ -22,8 +22,8 @@ export const VISITOR_COOKIE_SECONDS = 396 * 24 * 60 * 60;
 /** Where the browser sends what it records. */
 export const TRACK_ENDPOINT = '/api/track';
 
-/** Addresses never recorded: customers' private links, the admin screens, development pages, the API and the framework's files. */
-const UNTRACKED = /^\/(?:l|o|r|admin|dev|api|_next)(?:\/|$)/;
+/** Addresses never recorded: customers' and workers' private links, the admin screens, development pages, the API and the framework's files. */
+const UNTRACKED = /^\/(?:l|o|r|w|admin|dev|api|_next)(?:\/|$)/;
 
 /** A part of an address kept as it is: a word of lowercase letters, with hyphens (orders, sign-in, new). Anything else is an id. */
 const WORD = /^[a-z]+(?:-[a-z]+)*$/;
@@ -74,7 +74,28 @@ export function cleanTag(value: unknown): string | null {
   return clean || null;
 }
 
-/** The campaign's tags in an address's query (`?utm_source=…`): only those, never the rest of the query. */
+/**
+ * The mark an advertising site adds to the address when its ad or its link is pressed. It says where
+ * the visit came from when the link has no tags of its own; the mark itself is never kept.
+ * Facebook and Instagram add theirs to every link, paid for or not.
+ */
+const CLICK_MARKS: readonly { mark: string; source: string; medium?: string }[] = [
+  { mark: 'ttclid', source: 'tiktok', medium: 'paid' },
+  { mark: 'sccid', source: 'snapchat', medium: 'paid' },
+  { mark: 'gclid', source: 'google', medium: 'paid' },
+  { mark: 'gbraid', source: 'google', medium: 'paid' },
+  { mark: 'wbraid', source: 'google', medium: 'paid' },
+  { mark: 'twclid', source: 'x', medium: 'paid' },
+  { mark: 'msclkid', source: 'bing', medium: 'paid' },
+  { mark: 'igshid', source: 'instagram' },
+  { mark: 'igsh', source: 'instagram' },
+  { mark: 'fbclid', source: 'facebook or instagram' },
+];
+
+/**
+ * The campaign's tags in an address's query (`?utm_source=…`): only those, never the rest of the
+ * query. Without a source of its own, the one an advertising site's click mark names.
+ */
 export function campaignFrom(search: string): Campaign {
   const params = new URLSearchParams(search);
   const out: Campaign = {};
@@ -82,7 +103,11 @@ export function campaignFrom(search: string): Campaign {
     const value = cleanTag(params.get(`utm_${tag}`));
     if (value) out[tag] = value;
   }
-  return out;
+  if (out.source) return out;
+  const names = new Set([...params.keys()].map((name) => name.toLowerCase()));
+  const click = CLICK_MARKS.find((c) => names.has(c.mark));
+  if (!click) return out;
+  return { ...out, source: click.source, ...(click.medium && !out.medium ? { medium: click.medium } : {}) };
 }
 
 /** The tags sent by a browser, checked again: the known ones, cleaned. */
@@ -96,14 +121,22 @@ export function campaignOf(sent: unknown): Campaign {
   return out;
 }
 
-/**
- * Robots, and automated browsers that say what they are (the browser tests' own say "Playwright"):
- * their pages aren't a person's. A browser that gives no description counts as one.
- */
-const AUTOMATED = /bot\b|crawl|spider|slurp|headless|playwright|puppeteer|selenium|webdriver|phantomjs|lighthouse|facebookexternalhit|^curl|^wget|^python|^go-http|okhttp|^java|node-fetch|axios/i;
+/** Programs that say what they are: search engines, scripts, and the ones that draw a link's preview in a chat. (Cubot makes phones.) */
+const ROBOT = /(?<!cu)bot\b|crawl|spider|slurp|preview|pagerenderer|facebookexternalhit|^whatsapp\/|^curl|^wget|^python|^go-http|okhttp|^java|node-fetch|axios/i;
+/** Browsers a program drives, the browser tests' own among them ("Playwright"). */
+const DRIVEN = /headless|playwright|puppeteer|selenium|webdriver|phantomjs|lighthouse/i;
 
+/**
+ * Not a person looking: WhatsApp opens a link by itself to show its preview, on the sender's own
+ * phone, before the customer has the message. A program that gives no description counts as one.
+ */
+export function isRobot(userAgent: string | null | undefined): boolean {
+  return !userAgent || ROBOT.test(userAgent);
+}
+
+/** Robots, and automated browsers that say what they are: their pages aren't a person's visit. */
 export function isAutomated(userAgent: string | null | undefined): boolean {
-  return !userAgent || AUTOMATED.test(userAgent);
+  return isRobot(userAgent) || DRIVEN.test(userAgent ?? '');
 }
 
 export const DEVICES = ['phone', 'tablet', 'computer'] as const;
@@ -231,12 +264,24 @@ export function leadFilterOf(value: unknown): LeadFilter {
 /** The pages the leads screens name, by the page they record; any other shows as recorded. */
 export const PAGE_NAMES = {
   '/': 'landing',
+  '/en': 'landingEnglish',
+  '/knowledge': 'knowledge',
+  '/en/knowledge': 'knowledgeEnglish',
   '/privacy': 'privacy',
   '/sign-in': 'signIn',
   '/sign-in/code': 'signInCode',
   '/sign-in/shop': 'chooseShop',
   '/sign-up': 'signUp',
+  '/confirm': 'confirm',
+  '/confirm/link/[id]': 'confirmLink',
+  '/welcome': 'welcome',
+  '/subscribe': 'subscribe',
+  '/join/[id]': 'join',
+  '/sign-in/mobile': 'signInMobile',
+  '/sign-in/forgot': 'forgot',
+  '/password/[id]': 'newPassword',
   '/dashboard': 'dashboard',
+  '/dashboard/messages': 'messagesToSend',
   '/orders': 'orders',
   '/orders/new': 'newOrder',
   '/orders/[id]': 'order',

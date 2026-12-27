@@ -1,5 +1,6 @@
 'use server';
 
+import { redirect } from 'next/navigation';
 import { currentSession, savePreferences } from '@/server/auth/session';
 import { isLocale, isTheme } from '@/i18n/config';
 import { setLocaleCookie, setThemeCookie } from '@/server/preferences';
@@ -11,6 +12,9 @@ export async function setLocaleAction(formData: FormData): Promise<void> {
   await setLocaleCookie(locale);
   const session = await currentSession();
   if (session) await savePreferences(session.userId, { locale });
+  // A page with an address per language: only to another address of this site.
+  const to = formData.get('to');
+  if (typeof to === 'string' && /^\/(?![\/\\])[a-z\-\/]*$/.test(to)) redirect(to);
 }
 
 /** The theme switch sets its cookie in the browser; this keeps the choice on the account. */

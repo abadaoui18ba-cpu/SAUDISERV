@@ -23,8 +23,13 @@ describe('phone tabs', () => {
 describe('side menu', () => {
   it('drops groups a role cannot open', () => {
     expect(menuFor('reception').map((g) => g.key)).toEqual(['daily']);
-    expect(menuFor('qc')).toEqual([{ key: 'workshop', sections: ['board', 'station'] }]);
+    expect(menuFor('qc')).toEqual([{ key: 'workshop', sections: ['board', 'station'], modules: [] }]);
     expect(menuFor('owner').map((g) => g.key)).toEqual(['daily', 'workshop', 'business', 'system']);
+  });
+
+  it('has the modules that work in the shop with the business, also for who opens nothing else there', () => {
+    expect(menuFor('owner', ['einv', 'stock']).find((g) => g.key === 'business')).toEqual({ key: 'business', sections: ['finance'], modules: ['einv', 'stock'] });
+    expect(menuFor('cutter', ['stock']).map((g) => [g.key, g.modules])).toEqual([['workshop', []], ['business', ['stock']]]);
   });
 });
 

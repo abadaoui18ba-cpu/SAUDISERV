@@ -97,6 +97,17 @@ describe('sanity warnings (rule 2, measWarn in ai.js)', () => {
     expect(measurementWarnings(cm({ waist: 143 }))).toContain('waist');
     expect(measurementWarnings(cm({ waist: 142 }))).not.toContain('waist');
   });
+
+  it('warns while a first sheet is being filled, once both measures of a check are typed', () => {
+    expect(measurementWarnings({})).toEqual([]);
+    expect(measurementWarnings({ length: 1600, shoulder: 800 })).toEqual([]);
+    expect(measurementWarnings({ length: 1600, shoulder: 800, sleeve: 1800 })).toEqual(['sleeve']);
+    expect(measurementWarnings({ length: 1600, shoulder: 800, sleeve: 1800, chest: 350 })).toEqual(['sleeve', 'chestShoulder']);
+    // The adult cuff range waits for the length, which says whether the thobe is a child's.
+    expect(measurementWarnings({ cuff: 170 })).toEqual([]);
+    expect(measurementWarnings({ cuff: 170, length: 1600 })).toEqual(['cuff']);
+    expect(measurementWarnings({ cuff: 170, length: 1200 })).toEqual([]);
+  });
 });
 
 describe('out-of-date measurements (rule 3)', () => {

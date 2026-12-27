@@ -138,8 +138,8 @@ jobs:
       AUTH_SECRET: ci-only-auth-secret-0123456789-abcdefghij
     steps:
       - uses: actions/checkout@v5
-      - name: Check the server set-up script
-        run: shellcheck deploy/setup-server.sh
+      - name: Check the server scripts
+        run: shellcheck deploy/*.sh .github/server/{running,healthy,new-version,rows,visitors}
       - name: Build the tools image
         run: docker build --target tools --tag khayt-tools:ci .
       - name: Build the app image
@@ -180,18 +180,242 @@ jobs:
               console.log('PDF of', pdf.length, 'bytes');
             })().catch((error) => { console.error(error); process.exit(1); });
           "
-      # As deploy/setup-server.sh runs it on a server: compose with the profiles app and public, behind
-      # Caddy with the server's Caddyfile. localhost gets a certificate from Caddy's own authority.
-      - name: Run the server's stack and reach the app through Caddy over HTTPS
+
+  # The server as its owner runs it: deploy/setup-server.sh on a new machine, behind Caddy with the
+  # server's Caddyfile (localhost gets a certificate from Caddy's own authority), then its updates.
+  server:
+    name: Server script
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      SETUP: sudo KHAYT_REPO=/srv/source KHAYT_BRANCH=ci bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: A copy of the code to update from
         run: |
-          docker rm -f khayt-app
-          printf '%s\n' COMPOSE_PROFILES=app,public DOMAIN=localhost APP_URL=https://localhost DB_PORT=5433 \
-            POSTGRES_PASSWORD=ci-owner-password APP_DB_PASSWORD=ci-app-password \
-            S3_ACCESS_KEY_ID=khayt-storage S3_SECRET_ACCESS_KEY=ci-storage-secret > .env
-          docker compose --profile tools --profile app build
-          docker compose up -d --wait db storage
-          docker compose run --rm -T tools pnpm -s db:migrate
-          docker compose up -d --wait --wait-timeout 300 || { docker compose logs; exit 1; }
-          curl -kfsS --retry 10 --retry-delay 2 --retry-all-errors https://localhost/api/health
+          sudo cp -r "$GITHUB_WORKSPACE" /srv/source
+          sudo chown -R root:root /srv/source
+          sudo git -C /srv/source checkout -q -B ci
+          sudo install -m 755 .github/server/{running,healthy,new-version,visitors} /usr/local/bin/
+          sudo bash .github/server/ports
+      - name: Set up a new server
+        run: |
+          $SETUP /srv/source/deploy/setup-server.sh localhost
+          test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
+          curl -kfsS https://localhost/api/health
+          healthy
           test "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' http://localhost/privacy)" = '308 https://localhost/privacy'
           test "$(curl -ks --resolve www.localhost:443:127.0.0.1 -o /dev/null -w '%{http_code} %{redirect_url}' https://www.localhost/privacy)" = '301 https://localhost/privacy'
+          test "$(sudo running)" = "$(sudo git -C /srv/source log -1 --format=%h)"
+          sudo running > "$RUNNER_TEMP/first"
+          docker system df
+      - name: Say how shops reach Khayt's team
+        run: |
+          contact() { (cd /srv/khayt && sudo docker compose run --rm -T tools pnpm -s contact "$@" < /dev/null); }
+          landing() { curl -kfsS https://localhost/ > "$RUNNER_TEMP/landing"; }
+          landing
+          if grep -q 'https://wa.me/' "$RUNNER_TEMP/landing"; then exit 1; fi
+          if contact 12345 contact@khayt.example; then exit 1; fi
+          contact 966509000001 contact@khayt.example
+          landing
+          grep -q 'https://wa.me/966509000001' "$RUNNER_TEMP/landing"
+          grep -q 'mailto:contact@khayt.example' "$RUNNER_TEMP/landing"
+      - name: Emails are turned on once Resend takes one, and off again
+        run: |
+          node .github/server/resend.mjs 9180 re_a_key_for_this_test khayt.example & resend=$!
+          timeout 60 sh -c 'until curl -s -o /dev/null http://127.0.0.1:9180; do sleep 0.2; done'
+          set_email() { printf '%s\n' "$@" | sudo KHAYT_RESEND=http://127.0.0.1:9180 bash /srv/khayt/deploy/set-email.sh; }
+          # refused <key> <sender> <why>: the script stops, and says so.
+          refused() {
+            if set_email "$1" "$2" > "$RUNNER_TEMP/said" 2>&1; then exit 1; fi
+            cat "$RUNNER_TEMP/said"
+            grep -q "$3" "$RUNNER_TEMP/said"
+          }
+          asks_for_an_address() { curl -kfsS https://localhost/sign-in/forgot | grep -q 'type="email"'; }
+          sudo cp /srv/khayt/.env "$RUNNER_TEMP/settings"
+          refused re_a_key_nobody_made 'Khayt <no-reply@khayt.example>' 'Resend refuses this key'
+          refused re_a_key_for_this_test 'Khayt <no-reply@other.example>' "other.example isn't verified"
+          sudo diff "$RUNNER_TEMP/settings" /srv/khayt/.env
+          if asks_for_an_address; then exit 1; fi
+          set_email re_a_key_for_this_test 'Khayt <no-reply@khayt.example>'
+          asks_for_an_address
+          test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
+          healthy
+          set_email ''
+          if asks_for_an_address; then exit 1; fi
+          kill "$resend"
+      - name: E-invoicing is turned on for the rehearsal, off, and on for real, with the same secret
+        run: |
+          set_zatca() { printf '%s\n' "$1" | sudo bash /srv/khayt/deploy/set-zatca.sh; }
+          setting() { sudo sed -n "s/^$1=//p" /srv/khayt/.env; }
+          # given <environment> <secret>: the app and the worker both run with them, and work.
+          given() {
+            for one in app worker; do
+              test "$(cd /srv/khayt && sudo docker compose exec -T "$one" sh -c 'echo "$ZATCA_ENV $EINV_KEY_SECRET"' < /dev/null)" = "$1 $2"
+            done
+            healthy
+          }
+          if set_zatca sandbox; then exit 1; fi
+          test -z "$(setting ZATCA_ENV)$(setting EINV_KEY_SECRET)"
+          set_zatca simulation
+          secret=$(setting EINV_KEY_SECRET)
+          test "${#secret}" = 64
+          given simulation "$secret"
+          test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
+          set_zatca off
+          given '' ''
+          set_zatca production
+          given production "$secret"
+          for back in simulation off; do if set_zatca "$back"; then exit 1; fi; done
+          given production "$secret"
+      - name: Update it while people use the site
+        run: |
+          forms() { docker run --rm --entrypoint cat khayt-app:latest .next/server/server-reference-manifest.json | jq -S '.node | keys'; }
+          forms > "$RUNNER_TEMP/forms-before"
+          echo '// A new version' | sudo tee -a /srv/source/src/proxy.ts
+          sudo new-version 'A new version'
+          visitors https://localhost/ "$RUNNER_TEMP/answers" &
+          $SETUP /srv/khayt/deploy/setup-server.sh
+          touch "$RUNNER_TEMP/answers.stop"
+          wait
+          visitors --count "$RUNNER_TEMP/answers"
+          test "$(cut -d' ' -f1 "$RUNNER_TEMP/answers" | sort -u)" = 200
+          test "$(sudo running)" = "$(sudo git -C /srv/source log -1 --format=%h)"
+          test "$(sudo running)" != "$(cat "$RUNNER_TEMP/first")"
+          # A form opened before the update can be sent after it, and a backup was made before it.
+          forms | diff "$RUNNER_TEMP/forms-before" -
+          test "$(sudo ls /srv/khayt/backups | wc -l)" = 1
+          docker system df
+      - name: Go back to the version before
+        run: |
+          sudo bash /srv/khayt/deploy/previous.sh
+          test "$(sudo running)" = "$(cat "$RUNNER_TEMP/first")"
+          curl -kfsS https://localhost/api/health
+      - name: An update that can't start leaves the version before running
+        run: |
+          sudo sed -i 's/^CMD \["node", "server.js"\]$/CMD ["node", "-e", "process.exit(1)"]/' /srv/source/Dockerfile
+          sudo new-version 'A version that stops at once'
+          if $SETUP /srv/khayt/deploy/setup-server.sh; then exit 1; fi
+          test "$(sudo running)" = "$(cat "$RUNNER_TEMP/first")"
+          curl -kfsS https://localhost/api/health
+      - name: The nightly backup, as cron runs it
+        run: |
+          sudo sh -c "$(sed -n 's/^30 1 \* \* \* root //p' /etc/cron.d/khayt-backup)"
+          sudo cat /var/log/khayt-backup.log
+          grep -q 'Backup made in /app/backups/' /var/log/khayt-backup.log
+          sudo ls -l /srv/khayt/backups
+          healthy
+      - name: The last backup can be restored, beside what runs
+        run: |
+          sudo bash /srv/khayt/deploy/check-backup.sh
+          healthy
+      - name: The whole system comes back from a backup, as the guide says
+        run: |
+          cd /srv/khayt
+          sudo docker compose stop app worker
+          sudo docker compose run --rm tools sh -c 'psql "$DATABASE_OWNER_URL" -c "CREATE DATABASE khayt_restored"'
+          sudo docker compose run --rm -v ./backups:/app/backups tools sh -c '
+            export DATABASE_OWNER_URL="${DATABASE_OWNER_URL%/*}/khayt_restored" DATABASE_URL="${DATABASE_URL%/*}/khayt_restored"
+            pnpm restore "backups/$(ls backups | tail -n 1)"'
+          sudo sed -i 's/^POSTGRES_DB=.*/POSTGRES_DB=khayt_restored/' .env
+          sudo docker compose up -d --wait --wait-timeout 300
+          curl -kfsS --retry 10 --retry-delay 2 --retry-all-errors https://localhost/api/health
+          healthy
+      - name: What the server says when something failed
+        if: failure()
+        run: cd /srv/khayt && sudo docker compose ps --all && sudo docker compose logs --tail 60
+
+  # The next update of the live server, tried before its owner runs it.
+  server-live:
+    name: Server script, from the live version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # The version usekhayt.com runs. Move it on once the server is updated (docs/operations.md, "Updating").
+      LIVE: a20b7f9737ee32d8c3bb3a5c7b3e3acbc78e1225
+      # A name Caddy makes a certificate for by itself, and which leads to this machine.
+      DOMAIN: khayt.localhost
+      SETUP: sudo KHAYT_REPO=/srv/source KHAYT_BRANCH=ci bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: A copy of the code to update from
+        run: |
+          sudo cp -r "$GITHUB_WORKSPACE" /srv/source
+          sudo chown -R root:root /srv/source
+          sudo git -C /srv/source checkout -q -B ci "$LIVE"
+          sudo install -m 755 .github/server/{running,healthy,new-version,rows,visitors} /usr/local/bin/
+          sudo bash .github/server/ports
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - name: A browser for the shop's owner
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --only-shell chromium
+      - name: A server as the live one is now, with shops on it
+        run: |
+          $SETUP /srv/source/deploy/setup-server.sh "$DOMAIN"
+          (cd /srv/khayt && sudo docker compose run --rm -T tools pnpm -s db:seed < /dev/null)
+          node .github/server/owner.mjs before "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+          sudo rows | tee "$RUNNER_TEMP/rows"
+          sudo running | tee "$RUNNER_TEMP/live"
+          test -s "$RUNNER_TEMP/live"
+          # Someone else has the sign-up page open, filled in, through everything below.
+          node .github/server/owner.mjs waiting "https://$DOMAIN" "$RUNNER_TEMP/send" > "$RUNNER_TEMP/waiting" 2>&1 &
+          echo $! > "$RUNNER_TEMP/waiting.pid"
+          for _ in $(seq 60); do grep -q 'page is open' "$RUNNER_TEMP/waiting" && break; sleep 1; done
+          grep 'page is open' "$RUNNER_TEMP/waiting"
+      - name: Its next update, as its owner runs it, while people use the site
+        run: |
+          sudo git -C /srv/source checkout -q -B ci "$GITHUB_SHA"
+          visitors "https://$DOMAIN/" "$RUNNER_TEMP/answers" &
+          sudo cat /srv/source/deploy/setup-server.sh | $SETUP
+          touch "$RUNNER_TEMP/answers.stop"
+          wait
+          visitors --count "$RUNNER_TEMP/answers"
+          test "$(sudo git -C /srv/khayt rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(sudo running)" = "$(sudo git -C /srv/khayt log -1 --format=%h)"
+          test "$(cut -d' ' -f1 "$RUNNER_TEMP/answers" | sort -u)" = 200
+      - name: Everything works after it, and nothing is lost
+        run: |
+          healthy "$DOMAIN"
+          sudo rows | diff "$RUNNER_TEMP/rows" -
+          node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+          test "$(sudo stat -c '%U %a' /srv/khayt/.env)" = 'root 600'
+      - name: The backup it made first can be restored
+        run: |
+          test "$(sudo ls /srv/khayt/backups | wc -l)" = 1
+          sudo bash /srv/khayt/deploy/check-backup.sh
+      - name: Going back to the live version
+        run: |
+          sudo bash /srv/khayt/deploy/previous.sh
+          test "$(sudo running)" = "$(cat "$RUNNER_TEMP/live")"
+          node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+      - name: An update that can't start leaves the live version running
+        run: |
+          sudo sed -i 's/^CMD \["node", "server.js"\]$/CMD ["node", "-e", "process.exit(1)"]/' /srv/source/Dockerfile
+          sudo new-version 'A version that stops at once'
+          if $SETUP /srv/khayt/deploy/setup-server.sh; then exit 1; fi
+          test "$(sudo running)" = "$(cat "$RUNNER_TEMP/live")"
+          node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+      - name: And the update, once it can
+        run: |
+          sudo git -C /srv/source checkout -q -B ci "$GITHUB_SHA"
+          $SETUP /srv/khayt/deploy/setup-server.sh
+          test "$(sudo running)" = "$(sudo git -C /srv/khayt log -1 --format=%h)"
+          healthy "$DOMAIN"
+          node .github/server/owner.mjs after "https://$DOMAIN" "$RUNNER_TEMP/session.json"
+          sudo rows | diff "$RUNNER_TEMP/rows" -
+      - name: The sign-up page opened before it still makes a shop
+        run: |
+          touch "$RUNNER_TEMP/send"
+          timeout 90 tail --pid="$(cat "$RUNNER_TEMP/waiting.pid")" -f /dev/null || true
+          cat "$RUNNER_TEMP/waiting"
+          grep -q 'made its shop' "$RUNNER_TEMP/waiting"
+      - name: What the server says when something failed
+        if: failure()
+        run: cd /srv/khayt && sudo docker compose ps --all && sudo docker compose logs --tail 60

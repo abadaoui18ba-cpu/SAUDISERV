@@ -1,11 +1,13 @@
 /**
  * The browser tests' own access to the database, as its owner: the texts the development
- * SMS driver keeps (to read the codes), a session for the demo shop's owner, and clearing
- * what earlier runs left behind. The browser tests write to the database they are given:
- * never point them at a database with real shops in it.
+ * SMS driver keeps (to read the codes), a session for the demo shop's owner, made-up numbers and
+ * email addresses, and clearing what earlier runs left behind. The browser tests write to the
+ * database they are given: never point them at a database with real shops in it.
  */
 import 'dotenv/config';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { createHash, createHmac, randomBytes, scryptSync } from 'node:crypto';
+import { promisify } from 'node:util';
 import pg from 'pg';
 import { normalizeSaudiMobile } from '../../src/domain/phone';
 
@@ -15,11 +17,17 @@ export const DEMO_TENANT_ID = 'a1000000-0000-4000-8000-000000000001';
 /** Every number the browser tests make up starts with this (050 9…), so a later run can remove it. */
 export const TEST_MOBILE_PREFIX = '+966509';
 
+/** Every email address the browser tests make up matches this (e2e-…@example.com), so a later run can remove its account. */
+export const TEST_EMAIL_PATTERN = 'e2e-%@example.com';
+
 /** Marks the sessions the tests start directly, so a later run can remove them. */
 export const TEST_USER_AGENT = 'khayt-e2e';
 
 /** The campaign source of the pages the visit tests open (utm_source), so a later run can remove the browsers they recorded. */
 export const TEST_VISIT_SOURCE = 'khayt-e2e';
+
+/** The English names of the plans the tests make start with this; global-setup.ts removes them. */
+export const TEST_PLAN_PATTERN = 'e2e %';
 
 export async function asOwner<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
   const url = process.env.DATABASE_OWNER_URL;
@@ -55,6 +63,29 @@ export function testMobile(workerIndex: number): TestMobile {
   return { local: `0509${digits}`, e164: `${TEST_MOBILE_PREFIX}${digits}` };
 }
 
+/** A made-up email address for one test, unique across runs. */
+export function testEmail(workerIndex: number): string {
+  return `e2e-${workerIndex}-${randomBytes(5).toString('hex')}@example.com`;
+}
+
+/** A keyed hash, as src/server/auth/crypto.ts makes it for the limits (HMAC-SHA-256 with AUTH_SECRET). */
+export function keyedHash(purpose: string, value: string): string {
+  const secret = process.env.AUTH_SECRET;
+  if (!secret) throw new Error('AUTH_SECRET is not set: the browser tests find what the app counted (see .env.example).');
+  return createHmac('sha256', secret).update(`${purpose}\u0000${value}`).digest('base64url');
+}
+
+/** A link to choose a new password, made by the script Khayt's team runs (`pnpm account reset-link`). Returns its address. */
+export async function resetLink(email: string): Promise<string> {
+  const { stdout } = await promisify(execFile)('pnpm', ['-s', 'account', 'reset-link', email], { timeout: 60_000 });
+  const url = /https?:\/\/\S+\/password\/[\w-]+/.exec(stdout)?.[0];
+  if (!url) throw new Error(`No link in: ${stdout}`);
+  return url;
+}
+
+/** The network addresses the browsers' requests come from, on this machine. */
+export const TEST_ADDRESSES = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+
 /**
  * The last message kept for a number by the development provider. Customer messages go through
  * the worker, so it waits for one (up to 10 seconds); with `containing`, for one that says it.
@@ -68,6 +99,41 @@ export async function lastText(e164: string, containing?: string): Promise<strin
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`No text message to ${e164}${containing ? ` containing ${containing}` : ''}`);
+}
+
+/** The last email the development outbox kept for an address (waiting up to 10 seconds for one): its subject and text. */
+export async function lastEmail(to: string, containing?: string): Promise<{ subject: string; body: string }> {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const { rows } = await asOwner((c) =>
+      c.query<{ subject: string; body: string }>(
+        `SELECT subject, body FROM dev_outbox WHERE to_number = $1 AND channel = 'email' ORDER BY created_at DESC LIMIT 1`,
+        [to],
+      ),
+    );
+    if (rows[0] && (!containing || rows[0].body.includes(containing))) return rows[0];
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`No email to ${to}${containing ? ` containing ${containing}` : ''}`);
+}
+
+/** How many emails the development outbox kept for an address. */
+export async function emailsTo(to: string): Promise<number> {
+  const { rows } = await asOwner((c) => c.query<{ n: number }>(`SELECT count(*)::int AS n FROM dev_outbox WHERE to_number = $1 AND channel = 'email'`, [to]));
+  return rows[0]?.n ?? 0;
+}
+
+/** The link to choose a new password in an email. */
+export function passwordLinkIn(text: string): string {
+  const url = /https?:\/\/\S+\/password\/[\w-]+/.exec(text)?.[0];
+  if (!url) throw new Error(`No link in: ${text}`);
+  return new URL(url).pathname;
+}
+
+/** The address of a confirmation email's button. */
+export function confirmLinkIn(text: string): string {
+  const url = /https?:\/\/\S+\/confirm\/link\/[0-9a-f]{32}[\w-]{43}/.exec(text)?.[0];
+  if (!url) throw new Error(`No confirmation link in: ${text}`);
+  return new URL(url).pathname;
 }
 
 /** How many texts the development provider kept for a number. */
@@ -134,19 +200,50 @@ export async function newAccountSession(e164: string): Promise<string> {
   return sessionFor(e164);
 }
 
+/** A password's stored form, as src/server/auth/passwords.ts makes it (scrypt, N = 2^15, r = 8, p = 3). */
+function passwordHash(password: string): string {
+  const salt = randomBytes(16);
+  const key = scryptSync(password.normalize('NFKC'), salt, 32, { N: 2 ** 15, r: 8, p: 3, maxmem: 160 * 1024 * 1024 });
+  return ['scrypt', 15, 8, 3, salt.toString('base64url'), key.toString('base64url')].join('$');
+}
+
 /**
- * A session for the account with this number, written straight into the database, as on a
- * second device of theirs (a text message would wait a minute after the last one). It opens
- * `tenantId`, or the first shop they work at. Returns the cookie's value.
+ * A new account with this email address and password, signed in, written straight into the
+ * database as if the person had just signed up and confirmed the address: for tests that need an
+ * account with a password but aren't about the sign-up form (new accounts per network address are
+ * limited). Returns the cookie's value.
  */
-export async function sessionFor(e164: string, tenantId?: string, missing = `No account for ${e164}`): Promise<string> {
+export async function newEmailAccountSession(account: { name: string; email: string; password: string }): Promise<string> {
+  await asOwner((c) =>
+    c.query(
+      'INSERT INTO users (id, email, name, password_hash, email_verified_at, created_at, updated_at, last_sign_in_at) VALUES (gen_random_uuid(), $1, $2, $3, now(), now(), now(), now())',
+      [account.email, account.name, passwordHash(account.password)],
+    ),
+  );
+  return sessionFor(account.email);
+}
+
+/** Forgets that the account confirmed its address and every code it was sent, as for an account made before Khayt sent emails. */
+export async function unconfirm(email: string): Promise<void> {
+  await asOwner(async (c) => {
+    await c.query('UPDATE users SET email_verified_at = NULL WHERE email = $1', [email]);
+    await c.query('DELETE FROM email_codes WHERE user_id = (SELECT id FROM users WHERE email = $1)', [email]);
+  });
+}
+
+/**
+ * A session for the account with this number (or email address), written straight into the
+ * database, as on a second device of theirs (a text message would wait a minute after the last
+ * one). It opens `tenantId`, or the first shop they work at. Returns the cookie's value.
+ */
+export async function sessionFor(who: string, tenantId?: string, missing = `No account for ${who}`): Promise<string> {
   const token = randomBytes(32).toString('base64url');
   const tokenHash = createHash('sha256').update(token).digest('base64url');
   await asOwner(async (c) => {
     const { rows } = await c.query<{ id: string; tenant_id: string | null }>(
       `SELECT u.id, (SELECT s.tenant_id FROM staff s WHERE s.user_id = u.id AND s.active ORDER BY s.created_at LIMIT 1) AS tenant_id
-         FROM users u WHERE u.mobile = $1`,
-      [e164],
+         FROM users u WHERE u.mobile = $1 OR u.email = $1`,
+      [who],
     );
     const user = rows[0];
     if (!user) throw new Error(missing);

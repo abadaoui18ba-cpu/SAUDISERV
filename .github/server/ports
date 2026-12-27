@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Makes one of GitHub's machines ready for deploy/setup-server.sh. Some of them run a proxy of GitHub's
+# own on 127.0.0.2:443 (actions/runner-images, issue 15496), and nothing can take port 443 on every
+# address beside it. So Docker publishes on 127.0.0.1 only here, and `ss`, which the script asks whether
+# the ports are free, leaves that proxy out. The proxy itself is GitHub's, and stays as it is.
+set -euo pipefail
+settings=/etc/docker/daemon.json
+[ -s "$settings" ] || echo '{}' > "$settings"
+new=$(jq '."default-network-opts".bridge."com.docker.network.bridge.host_binding_ipv4" = "127.0.0.1"' "$settings")
+printf '%s\n' "$new" > "$settings"
+systemctl restart docker
+cat > /usr/local/bin/ss << 'SS'
+#!/bin/sh
+/usr/bin/ss "$@" | sed '/ 127\.0\.0\.2:443 /d'
+SS
+chmod 755 /usr/local/bin/ss

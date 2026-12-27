@@ -17,14 +17,18 @@ import {
   type WorkStage,
 } from '@/domain/production';
 import { WORKSHOP_ROLES, hasDailyCapacity, type Role } from '@/domain/roles';
+import { isLocked } from '@/domain/subscription';
+import type { Prisma } from '@/generated/prisma/client';
 import { audit } from './audit';
 import { newToken, sameHash, tokenHash } from './auth/crypto';
 import { pinHash } from './auth/pin-hash';
 import { db } from './db';
 import { env, secureCookies } from './env';
 import { isUuid } from './ids';
+import { overLimit, type PlanLimit } from './limits';
+import { askModule } from './modules/gate';
 import type { ProductionActor, StaffName } from './production';
-import { withTenant } from './tenant';
+import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, type Viewer } from './permissions';
 
 /**
@@ -48,7 +52,7 @@ const pinHashOf = (staffId: string, pin: string) => pinHash(env().AUTH_SECRET, s
 
 /* ---------- setting a tablet up ---------- */
 
-export type CreateDeviceResult = { ok: true; token: string } | { ok: false; reason: 'name' };
+export type CreateDeviceResult = { ok: true; token: string } | { ok: false; reason: 'name' } | ({ ok: false } & PlanLimit);
 
 /** Registers a workshop tablet for the shop; the token is what its cookie holds. The owner only. */
 export async function createDevice(viewer: Viewer, typedName: string): Promise<CreateDeviceResult> {
@@ -56,21 +60,25 @@ export async function createDevice(viewer: Viewer, typedName: string): Promise<C
   const name = typedName.trim().replace(/\s+/g, ' ');
   if (!name || name.length > DEVICE_NAME_MAX) return { ok: false, reason: 'name' };
   const token = newToken();
-  await withTenant(viewer.tenantId, async (tx) => {
+  // The shop's plan may cover no more tablets (decision 317).
+  const over = await withTenant(viewer.tenantId, async (tx) => {
+    const refused = await overLimit(tx, viewer.tenantId, 'tablets');
+    if (refused) return refused;
     const device = await tx.workshopDevice.create({
       data: { name, tokenHash: tokenHash(token), setUpById: viewer.staffId, expiresAt: new Date(Date.now() + DEVICE_IDLE_DAYS * DAY_MS) },
       select: { id: true },
     });
     await audit(tx, { actorId: viewer.staffId, action: 'device.set_up', entity: 'workshop_device', entityId: device.id, after: { name } });
+    return null;
   });
-  return { ok: true, token };
+  return over ? { ok: false, ...over } : { ok: true, token };
 }
 
 /**
  * Makes this browser the shop's workshop tablet. Only the owner does it; the caller then ends the
  * owner's own session on this device, so the shared tablet keeps none of the owner's powers.
  */
-export async function setUpDevice(viewer: Viewer, typedName: string): Promise<{ ok: true } | { ok: false; reason: 'name' }> {
+export async function setUpDevice(viewer: Viewer, typedName: string): Promise<{ ok: true } | Exclude<CreateDeviceResult, { ok: true }>> {
   const created = await createDevice(viewer, typedName);
   if (!created.ok) return created;
   (await cookies()).set(DEVICE_COOKIE, created.token, {
@@ -145,7 +153,11 @@ export interface CurrentDevice {
   shopNameAr: string;
   shopNameEn: string | null;
   isDemo: boolean;
-  /** The worker signed in with their PIN, while their time lasts */
+  /** Khayt's team paused the shop (decision 281): the tablet says so, and nobody works on it */
+  paused: boolean;
+  /** The shop's free days or paid time ended (decision 294): the same */
+  locked: boolean;
+  /** The worker signed in with their PIN, while their time lasts; never while the shop is paused or locked */
   worker: DeviceWorker | null;
 }
 
@@ -174,7 +186,7 @@ export async function deviceByToken(token: string | undefined): Promise<CurrentD
         expiresAt: true,
         workerUntil: true,
         worker: { select: { id: true, nameAr: true, nameEn: true, role: true, active: true } },
-        tenant: { select: { nameAr: true, nameEn: true, isDemo: true } },
+        tenant: { select: { nameAr: true, nameEn: true, isDemo: true, suspendedAt: true, trialStartsAt: true, trialEndsAt: true, paidUntil: true } },
       },
     });
     if (!d || d.expiresAt <= now) return null;
@@ -185,7 +197,9 @@ export async function deviceByToken(token: string | undefined): Promise<CurrentD
         data: { lastSeenAt: now, expiresAt: new Date(Math.min(now.getTime() + DEVICE_IDLE_DAYS * DAY_MS, latest)) },
       });
     }
-    const w = d.worker;
+    const paused = d.tenant.suspendedAt !== null;
+    const locked = isLocked(d.tenant, now);
+    const w = paused || locked ? null : d.worker;
     const stage = w ? stageOfRole(w.role) : null;
     const signedIn = w && stage && w.active && d.workerUntil && d.workerUntil > now;
     return {
@@ -195,6 +209,8 @@ export async function deviceByToken(token: string | undefined): Promise<CurrentD
       shopNameAr: d.tenant.nameAr,
       shopNameEn: d.tenant.nameEn,
       isDemo: d.tenant.isDemo,
+      paused,
+      locked,
       worker: signedIn && d.workerUntil ? { id: w.id, nameAr: w.nameAr, nameEn: w.nameEn, role: w.role, stage, until: d.workerUntil } : null,
     };
   });
@@ -255,54 +271,63 @@ export async function tabletWorkers(device: CurrentDevice): Promise<TabletWorker
   });
 }
 
-export type UnlockResult =
-  | { ok: true }
+/** What is wrong with a PIN typed for somebody. */
+export type PinRefusal =
   | { ok: false; reason: 'notFound' | 'noPin' | 'stopped' }
   | { ok: false; reason: 'invalid' }
   | { ok: false; reason: 'wrong'; triesLeft: number; stopped: boolean }
   | { ok: false; reason: 'wait'; until: Date };
 
+export type UnlockResult = { ok: true } | PinRefusal;
+
 /**
- * A worker signs in on the tablet with their PIN. Every fifth wrong one within a day makes them
- * wait 15 minutes; ten stop the PIN until the owner sets a new one. Each wrong one is in the
- * activity log, so the owner sees someone trying another worker's PIN.
+ * Checks a worker's PIN, wherever it is typed (`where`: the tablet, or their own page), with their row held. Every
+ * fifth wrong one within a day makes them wait 15 minutes; ten stop the PIN until the owner sets a new one. Each
+ * wrong one is in the activity log, so the owner sees someone trying another worker's PIN.
  */
+export async function checkPin(tx: TenantDb, staffId: string, typedPin: string, where: Prisma.InputJsonObject, now: Date): Promise<UnlockResult> {
+  await tx.$queryRaw`SELECT id FROM staff WHERE id = ${staffId}::uuid FOR UPDATE`;
+  const s = await tx.staff.findUnique({
+    where: { id: staffId },
+    select: { role: true, active: true, pinHash: true, pinFailures: true, pinFailedSince: true, pinLockedUntil: true },
+  });
+  if (!s || !s.active || !stageOfRole(s.role)) return { ok: false, reason: 'notFound' };
+  if (!s.pinHash) return { ok: false, reason: 'noPin' };
+  const failures = pinFailuresNow(s.pinFailures, s.pinFailedSince, now);
+  const gate = pinGate(failures, s.pinLockedUntil, now);
+  if (gate.state === 'stopped') return { ok: false, reason: 'stopped' };
+  if (gate.state === 'wait') return { ok: false, reason: 'wait', until: gate.until };
+  const pin = parsePin(typedPin);
+  if (!pin) return { ok: false, reason: 'invalid' };
+
+  if (!sameHash(pinHashOf(staffId, pin), s.pinHash)) {
+    const next = afterWrongPin(failures, now);
+    await tx.staff.update({
+      where: { id: staffId },
+      data: { pinFailures: next.failures, pinFailedSince: failures === 0 ? now : s.pinFailedSince, pinLockedUntil: next.lockedUntil },
+    });
+    const after = pinGate(next.failures, next.lockedUntil, now);
+    const action = after.state === 'stopped' ? 'staff.pin_stopped' : after.state === 'wait' ? 'staff.pin_locked' : 'staff.pin_wrong';
+    await audit(tx, { actorId: null, action, entity: 'staff', entityId: staffId, after: { ...where, failures: next.failures } });
+    if (after.state === 'wait') return { ok: false, reason: 'wait', until: after.until };
+    return { ok: false, reason: 'wrong', triesLeft: pinTriesLeft(next.failures), stopped: after.state === 'stopped' };
+  }
+  // A right PIN leaves the day's wrong ones counting; once they no longer count, they go.
+  if (failures === 0 && (s.pinFailures > 0 || s.pinLockedUntil)) {
+    await tx.staff.update({ where: { id: staffId }, data: { pinFailures: 0, pinFailedSince: null, pinLockedUntil: null } });
+  }
+  return { ok: true };
+}
+
+/** A worker signs in on the tablet with their PIN. */
 export async function unlockWorker(device: CurrentDevice, staffId: string, typedPin: string): Promise<UnlockResult> {
-  if (!isUuid(staffId)) return { ok: false, reason: 'notFound' };
+  // Nobody works on the tablet of a paused or locked shop (decisions 281 and 294); its page says so.
+  if (device.paused || device.locked || !isUuid(staffId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
   return withTenant(device.tenantId, async (tx) => {
-    await tx.$queryRaw`SELECT id FROM staff WHERE id = ${staffId}::uuid FOR UPDATE`;
-    const s = await tx.staff.findUnique({
-      where: { id: staffId },
-      select: { role: true, active: true, pinHash: true, pinFailures: true, pinFailedSince: true, pinLockedUntil: true },
-    });
-    if (!s || !s.active || !stageOfRole(s.role)) return { ok: false, reason: 'notFound' };
-    if (!s.pinHash) return { ok: false, reason: 'noPin' };
-    const failures = pinFailuresNow(s.pinFailures, s.pinFailedSince, now);
-    const gate = pinGate(failures, s.pinLockedUntil, now);
-    if (gate.state === 'stopped') return { ok: false, reason: 'stopped' };
-    if (gate.state === 'wait') return { ok: false, reason: 'wait', until: gate.until };
-    const pin = parsePin(typedPin);
-    if (!pin) return { ok: false, reason: 'invalid' };
-
-    if (!sameHash(pinHashOf(staffId, pin), s.pinHash)) {
-      const next = afterWrongPin(failures, now);
-      await tx.staff.update({
-        where: { id: staffId },
-        data: { pinFailures: next.failures, pinFailedSince: failures === 0 ? now : s.pinFailedSince, pinLockedUntil: next.lockedUntil },
-      });
-      const after = pinGate(next.failures, next.lockedUntil, now);
-      const action = after.state === 'stopped' ? 'staff.pin_stopped' : after.state === 'wait' ? 'staff.pin_locked' : 'staff.pin_wrong';
-      await audit(tx, { actorId: null, action, entity: 'staff', entityId: staffId, after: { device: device.id, failures: next.failures } });
-      if (after.state === 'wait') return { ok: false, reason: 'wait', until: after.until };
-      return { ok: false, reason: 'wrong', triesLeft: pinTriesLeft(next.failures), stopped: after.state === 'stopped' };
-    }
-    // A right PIN leaves the day's wrong ones counting; once they no longer count, they go.
-    if (failures === 0 && (s.pinFailures > 0 || s.pinLockedUntil)) {
-      await tx.staff.update({ where: { id: staffId }, data: { pinFailures: 0, pinFailedSince: null, pinLockedUntil: null } });
-    }
-    await tx.workshopDevice.update({ where: { id: device.id }, data: { workerId: staffId, workerUntil: new Date(now.getTime() + WORKER_IDLE_MINUTES * 60_000) } });
-    return { ok: true };
+    const right = await checkPin(tx, staffId, typedPin, { device: device.id }, now);
+    if (right.ok) await tx.workshopDevice.update({ where: { id: device.id }, data: { workerId: staffId, workerUntil: new Date(now.getTime() + WORKER_IDLE_MINUTES * 60_000) } });
+    return right;
   });
 }
 
@@ -332,4 +357,14 @@ export async function setWorkerPin(viewer: Viewer, staffId: string, typedPin: st
     await audit(tx, { actorId: viewer.staffId, action: pin ? 'staff.pin_set' : 'staff.pin_removed', entity: 'staff', entityId: staffId });
     return { ok: true };
   });
+}
+
+/** Whether the worker signed in on the tablet is at work, where the shop follows attendance (the People section); null where it doesn't. */
+export async function tabletClock(actor: { tenantId: string; staffId: string }, now: Date = new Date()): Promise<{ inNow: boolean; at: Date | null } | null> {
+  return withTenant(actor.tenantId, (tx) => askModule(tx, 'team', (p) => p.clockOf?.(tx, actor.staffId, now), now));
+}
+
+/** They come in, or go home. False when it wasn't recorded: it was already, or the section doesn't work now. */
+export async function clockWorker(actor: { tenantId: string; staffId: string }, kind: 'in' | 'out', now: Date = new Date()): Promise<boolean> {
+  return (await withTenant(actor.tenantId, (tx) => askModule(tx, 'team', (p) => p.clock?.(tx, actor.staffId, kind, now), now))) ?? false;
 }

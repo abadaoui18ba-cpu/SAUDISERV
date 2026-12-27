@@ -1,18 +1,25 @@
 import 'server-only';
 import type { Language, MessageTemplate, Prisma } from '@/generated/prisma/client';
-import { riyadhDay, riyadhTime, type Day } from '@/domain/calendar';
+import { addDays, riyadhDay, riyadhMoment, riyadhTime, type Day } from '@/domain/calendar';
 import { orderLinkExpiry, receiptLinkExpiry } from '@/domain/invoice';
 import {
+  byHandOrder,
   checkTemplate,
   checkTemplateName,
   DEFAULT_TEMPLATES,
   fillTemplate,
+  HAND_OFFERS_A_DAY,
+  HAND_PRESSING,
+  HAND_REST,
+  HAND_UNDO_MINUTES,
+  HAND_WAIT_DAYS,
   isReminderTime,
   isServiceKey,
   MARKETING_RESEND_HOURS,
   messageChannel,
   needsLink,
   reminderAt,
+  replacedBy,
   SERVICE_KEYS,
   sendTime,
   type MessageChannel,
@@ -32,14 +39,16 @@ import { db } from './db';
 import { smsTexts } from './i18n';
 import { isUuid, uuidv7 } from './ids';
 import { LINK_TOKEN, linkHash, linkHashFor } from './link-tokens';
-import { lockOrder } from './locks';
-import { CUSTOMER, enqueue, recipientOf, type StopNote } from './sending';
+import { lockDesign, lockOrder } from './locks';
+import { saveOnce, type SavedBefore, type Send } from './once';
+import { sendsByHand } from './provider';
+import { closeByHand, CUSTOMER, droppedByHand, enqueue, handState, handText, recipientOf, SENDING_SELECT, type HandText, type StopNote } from './sending';
 import { loadSettings } from './settings';
 import { getFile, type StoredFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { assertCanManageShop, PermissionError, type Viewer } from './permissions';
 
-export type { StopNote } from './sending';
+export type { HandText, StopNote } from './sending';
 
 /**
  * Customer messages (brief M7, rules 9, 11 and 12): the shop's templates, the messages its work
@@ -74,6 +83,8 @@ export interface MarketingTemplateView {
   bodyEn: string;
   /** The last time it went out, and to how many */
   lastSent: { at: Date; count: number } | null;
+  /** Customers it is still on its way to: deleting it stops those */
+  waiting: number;
 }
 
 const TEMPLATE_SELECT = { id: true, key: true, purpose: true, nameAr: true, nameEn: true, bodyAr: true, bodyEn: true, enabled: true } as const satisfies Prisma.MessageTemplateSelect;
@@ -91,6 +102,8 @@ async function serviceTemplate(tx: TenantDb, key: ServiceKey): Promise<ServiceTe
 }
 
 export interface MessageSetup {
+  /** No provider is connected: the shop sends its messages itself, and there are no offers (decision 342) */
+  byHand: boolean;
   service: ServiceTemplateView[];
   marketing: MarketingTemplateView[];
   reminderTime: string;
@@ -101,6 +114,9 @@ export interface MessageSetup {
   /** A showroom's name, to show how long a message with {branch} comes out */
   exampleBranch: { nameAr: string; nameEn: string | null } | null;
 }
+
+/** An offer stopped before it went reached nobody: it isn't "last sent", and doesn't use up the day's one offer. */
+const WENT: Prisma.OutboundMessageWhereInput = { status: { not: 'cancelled' } };
 
 /** Marketing goes to customers who agreed to it and can get messages (rule 12). */
 const AUDIENCE: Prisma.CustomerWhereInput = { marketingConsent: true, deletedAt: null, mobile: { not: null }, channel: { not: 'receipt' } };
@@ -115,11 +131,13 @@ export async function getMessageSetup(viewer: Viewer): Promise<MessageSetup> {
     const exampleBranch = await tx.branch.findFirst({ where: { kind: 'showroom', active: true }, orderBy: { createdAt: 'asc' }, select: { nameAr: true, nameEn: true } });
     const marketing: MarketingTemplateView[] = [];
     for (const r of rows.filter((row) => row.purpose === 'marketing')) {
-      const last = await tx.outboundMessage.findFirst({ where: { templateId: r.id }, orderBy: { createdAt: 'desc' }, select: { batchId: true, createdAt: true } });
-      const count = last?.batchId ? await tx.outboundMessage.count({ where: { batchId: last.batchId } }) : 0;
-      marketing.push({ id: r.id, nameAr: r.nameAr, nameEn: r.nameEn, bodyAr: r.bodyAr, bodyEn: r.bodyEn, lastSent: last ? { at: last.createdAt, count } : null });
+      const last = await tx.outboundMessage.findFirst({ where: { templateId: r.id, ...WENT }, orderBy: { createdAt: 'desc' }, select: { batchId: true, createdAt: true } });
+      const count = last?.batchId ? await tx.outboundMessage.count({ where: { batchId: last.batchId, ...WENT } }) : 0;
+      const waiting = await tx.outboundMessage.count({ where: { templateId: r.id, status: 'queued' } });
+      marketing.push({ id: r.id, nameAr: r.nameAr, nameEn: r.nameEn, bodyAr: r.bodyAr, bodyEn: r.bodyEn, lastSent: last ? { at: last.createdAt, count } : null, waiting });
     }
     return {
+      byHand: await shopSendsByHand(tx),
       service: SERVICE_KEYS.map((key) => serviceView(key, rows.find((r) => r.key === key && r.purpose === 'service'))),
       marketing,
       reminderTime: settings.messages.reminderTime,
@@ -168,16 +186,21 @@ async function upsertService(tx: TenantDb, key: ServiceKey, data: { bodyAr?: str
  * Switches a service message on or off (rule 12: service messages follow the shop's settings).
  * Off also stops the ones of that kind still waiting to go, such as tomorrow's fitting reminders.
  */
-export async function setTemplateEnabled(viewer: Viewer, key: string, enabled: boolean): Promise<{ ok: true; changed: boolean; stopped: number } | { ok: false; reason: 'notFound' }> {
+export async function setTemplateEnabled(
+  viewer: Viewer,
+  key: string,
+  enabled: boolean,
+): Promise<{ ok: true; changed: boolean; stopped: number; byHand: boolean } | { ok: false; reason: 'notFound' }> {
   assertCanManageShop(viewer);
   if (!isServiceKey(key) || typeof enabled !== 'boolean') return { ok: false, reason: 'notFound' };
   return withTenant(viewer.tenantId, async (tx) => {
     const before = await serviceTemplate(tx, key);
-    if (before.enabled === enabled) return { ok: true, changed: false, stopped: 0 };
+    const byHand = await shopSendsByHand(tx);
+    if (before.enabled === enabled) return { ok: true, changed: false, stopped: 0, byHand };
     await upsertService(tx, key, { enabled });
     const stopped = enabled ? 0 : (await tx.outboundMessage.updateMany({ where: { kind: key, status: 'queued' }, data: { status: 'cancelled', note: 'off' satisfies StopNote } })).count;
     await audit(tx, { actorId: viewer.staffId, action: enabled ? 'message_template.on' : 'message_template.off', entity: 'message_template', entityId: null, after: { key, stopped } });
-    return { ok: true, changed: true, stopped };
+    return { ok: true, changed: true, stopped, byHand };
   });
 }
 
@@ -186,8 +209,15 @@ export interface MarketingInput extends TemplateInput {
   nameEn: string;
 }
 
+type SavedOffer = { ok: true; id: string; changed: boolean };
+
 /** Adds a marketing message, or changes one (id). It says what it says: no values, and the link that stops offers is added when it goes. */
-export async function saveMarketingTemplate(viewer: Viewer, id: string | null, input: MarketingInput): Promise<SaveTemplateResult | { ok: true; id: string; changed: boolean }> {
+export async function saveMarketingTemplate(
+  viewer: Viewer,
+  id: string | null,
+  input: MarketingInput,
+  send: Send | null = null,
+): Promise<SavedOffer | Extract<SaveTemplateResult, { ok: false }> | SavedBefore<SavedOffer>> {
   assertCanManageShop(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
   const problems: Partial<Record<TemplateField, TemplateFieldProblem>> = {};
@@ -202,7 +232,7 @@ export async function saveMarketingTemplate(viewer: Viewer, id: string | null, i
   if (!en.ok) problems.bodyEn = en.problem;
   if (!nameAr.ok || (nameEn && !nameEn.ok) || !ar.ok || !en.ok) return { ok: false, reason: 'invalid', problems };
   const data = { nameAr: nameAr.name, nameEn: nameEn?.ok ? nameEn.name : null, bodyAr: ar.body, bodyEn: en.body };
-  return withTenant(viewer.tenantId, async (tx) => {
+  return saveOnce(viewer.tenantId, send, `offer:${id ?? 'new'}`, async (tx): Promise<SavedOffer | { ok: false; reason: 'notFound' }> => {
     if (id === null) {
       const row = await tx.messageTemplate.create({ data: { key: `offer-${uuidv7()}`, purpose: 'marketing', enabled: true, ...data }, select: { id: true } });
       await audit(tx, { actorId: viewer.staffId, action: 'message_template.created', entity: 'message_template', entityId: row.id, after: data });
@@ -224,32 +254,41 @@ export async function saveMarketingTemplate(viewer: Viewer, id: string | null, i
   });
 }
 
-/** Deletes a marketing message. Those already sent stay in the outbox, with their text. */
-export async function deleteMarketingTemplate(viewer: Viewer, id: string): Promise<{ ok: boolean }> {
+/** One offer sent, or deleted, at a time per shop: two sent at once can't both pass the day's limit, nor both reach a customer, and none goes out once it is deleted. */
+export const lockOffers = (tx: TenantDb, tenantId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`marketing:${tenantId}`}))`;
+
+/**
+ * Deletes a marketing message, and stops it for the customers it hasn't gone to yet (sent in the
+ * evening, it waits for the morning; decision 356). Those already sent stay in the outbox, with their text.
+ */
+export async function deleteMarketingTemplate(viewer: Viewer, id: string): Promise<{ ok: true; stopped: number } | { ok: false }> {
   assertCanManageShop(viewer);
   if (!isUuid(id)) return { ok: false };
-  return withTenant(viewer.tenantId, async (tx) => {
+  return withTenant(viewer.tenantId, async (tx): Promise<{ ok: true; stopped: number } | { ok: false }> => {
+    await lockOffers(tx, viewer.tenantId);
     const row = await tx.messageTemplate.findFirst({ where: { id, purpose: 'marketing' }, select: { id: true, nameAr: true } });
     if (!row) return { ok: false };
+    const stopped = await tx.outboundMessage.updateMany({ where: { templateId: id, status: 'queued' }, data: { status: 'cancelled', note: 'stopped' satisfies StopNote } });
     await tx.messageTemplate.delete({ where: { id } });
     await audit(tx, { actorId: viewer.staffId, action: 'message_template.deleted', entity: 'message_template', entityId: id, before: { nameAr: row.nameAr } });
-    return { ok: true };
+    return { ok: true, stopped: stopped.count };
   });
 }
 
 /** When the fitting reminder goes, the day before. Reminders already waiting keep their time. */
-export async function saveReminderTime(viewer: Viewer, time: string): Promise<{ ok: boolean; changed: boolean }> {
+export async function saveReminderTime(viewer: Viewer, time: string): Promise<{ ok: true; changed: boolean; byHand: boolean } | { ok: false }> {
   assertCanManageShop(viewer);
-  if (!isReminderTime(time)) return { ok: false, changed: false };
+  if (!isReminderTime(time)) return { ok: false };
   return withTenant(viewer.tenantId, async (tx) => {
+    const byHand = await shopSendsByHand(tx);
     const shop = await tx.tenant.findFirstOrThrow({ select: { id: true, settings: true } });
     const stored = shop.settings && typeof shop.settings === 'object' && !Array.isArray(shop.settings) ? (shop.settings as Record<string, unknown>) : {};
     const before = (await loadSettings(tx)).messages;
-    if (before.reminderTime === time) return { ok: true, changed: false };
+    if (before.reminderTime === time) return { ok: true, changed: false, byHand };
     const settings = { ...stored, messages: { ...before, reminderTime: time } } as unknown as Prisma.InputJsonValue;
     await tx.tenant.update({ where: { id: shop.id }, data: { settings } });
     await audit(tx, { actorId: viewer.staffId, action: 'settings.messages_changed', entity: 'tenant', entityId: shop.id, before: { reminderTime: before.reminderTime }, after: { reminderTime: time } });
-    return { ok: true, changed: true };
+    return { ok: true, changed: true, byHand };
   });
 }
 
@@ -296,14 +335,33 @@ function messageRow(m: NewMessage, id: string): Prisma.OutboundMessageCreateMany
   };
 }
 
-async function addMessage(tx: TenantDb, tenantId: string, m: NewMessage): Promise<string> {
+/** Whether the shop of this transaction sends its messages itself (decision 342). */
+export const shopSendsByHand = async (tx: TenantDb) => sendsByHand(await tx.tenant.findFirstOrThrow({ select: { isDemo: true } }));
+
+/** Adds the message, with its job in the queue; or, for a shop that sends its messages itself, waiting for someone there to send it. */
+async function addMessage(tx: TenantDb, tenantId: string, m: NewMessage, now: Date): Promise<MessageOutcome> {
   const id = uuidv7();
+  const byHand = await shopSendsByHand(tx);
+  if (byHand) {
+    // An earlier one of the same order or design that nobody sent yet would now say something old.
+    const about = m.orderId ? { orderId: m.orderId } : m.designId ? { designId: m.designId } : null;
+    if (about) {
+      await tx.outboundMessage.updateMany({
+        where: { ...about, byHand: true, status: 'queued', kind: { in: [...replacedBy(m.kind)] } },
+        data: { status: 'cancelled', note: 'outdated' satisfies StopNote },
+      });
+    }
+    // Whoever sends it chooses the moment: only the fitting's reminder has a day of its own.
+    await tx.outboundMessage.create({ data: { ...messageRow(m, id), byHand, sendAt: m.kind === 'fitting_reminder' ? m.sendAt : now } });
+    return { ok: true, id, byHand };
+  }
   await tx.outboundMessage.create({ data: messageRow(m, id) });
   await enqueue(tx, tenantId, [{ messageId: id, sendAt: m.sendAt }]);
-  return id;
+  return { ok: true, id, byHand };
 }
 
-export type MessageOutcome = { ok: true; id: string } | { ok: false; reason: NotSent };
+/** byHand: it waits for the shop to send it */
+export type MessageOutcome = { ok: true; id: string; byHand: boolean } | { ok: false; reason: NotSent };
 
 /** The open link of the order that a message can carry (one whose token can be made again), stretched to last until `until`; or a new one. */
 async function orderLinkFor(tx: TenantDb, orderId: string, staffId: string, now: Date, until: Date, fresh: boolean): Promise<string> {
@@ -330,41 +388,51 @@ export interface OrderMessageOptions {
   freshLink?: boolean;
 }
 
-/**
- * Adds one of the order's service messages, in the customer's language, if the customer gets it
- * (rule 12). In the transaction of the change that causes it, which holds the order's lock.
- */
-export async function orderMessage(tx: TenantDb, tenantId: string, key: Exclude<ServiceKey, 'fitting_reminder'>, orderId: string, options: OrderMessageOptions): Promise<MessageOutcome> {
-  const o = await tx.order.findUniqueOrThrow({
-    where: { id: orderId },
-    select: {
-      number: true,
-      total: true,
-      promisedOn: true,
-      pickupCode: true,
-      cancelledAt: true,
-      customer: { select: CUSTOMER },
-      branch: { select: { nameAr: true, nameEn: true } },
-    },
-  });
-  const template = await serviceTemplate(tx, key);
-  const route = messageChannel(key, recipientOf(o.customer), { enabled: template.enabled, manual: options.manual });
-  if (!route.ok) return route;
+/** The service messages about an order as a whole; its fitting's reminder is made by fittingReminder. */
+type OrderKey = Exclude<ServiceKey, 'fitting_reminder'>;
+
+/** What an order's messages say, and to whom. */
+const TOLD_ORDER = {
+  id: true,
+  number: true,
+  total: true,
+  promisedOn: true,
+  pickupCode: true,
+  cancelledAt: true,
+  customer: { select: CUSTOMER },
+  branch: { select: { nameAr: true, nameEn: true } },
+} as const satisfies Prisma.OrderSelect;
+
+/** The message about the order as it stands now, in the customer's language, its {link} kept for when it goes. */
+async function orderBody(tx: TenantDb, key: OrderKey, o: Prisma.OrderGetPayload<{ select: typeof TOLD_ORDER }>, template: ServiceTemplateView): Promise<string> {
   const lang = o.customer.language;
   const values: Partial<Record<Placeholder, string>> = { no: orderNumber(o.number), branch: localName(lang, o.branch.nameAr, o.branch.nameEn) };
   if (key === 'confirmed' || key === 'delayed') values.date = formatDay(dayOf(o.promisedOn), lang);
   if (key === 'ready') {
-    const paid = (await tx.payment.aggregate({ where: { orderId }, _sum: { amount: true } }))._sum.amount ?? 0;
+    const paid = (await tx.payment.aggregate({ where: { orderId: o.id }, _sum: { amount: true } }))._sum.amount ?? 0;
     values.code = o.pickupCode;
     values.balance = formatMoney(Math.max(0, (o.cancelledAt ? 0 : o.total) - paid), lang);
   }
-  const body = fillTemplate(lang === 'en' ? template.bodyEn : template.bodyAr, values);
+  return fillTemplate(lang === 'en' ? template.bodyEn : template.bodyAr, values);
+}
+
+/**
+ * Adds one of the order's service messages, in the customer's language, if the customer gets it
+ * (rule 12). In the transaction of the change that causes it, which holds the order's lock.
+ */
+export async function orderMessage(tx: TenantDb, tenantId: string, key: OrderKey, orderId: string, options: OrderMessageOptions): Promise<MessageOutcome> {
+  const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: TOLD_ORDER });
+  const template = await serviceTemplate(tx, key);
+  const route = messageChannel(key, recipientOf(o.customer), { enabled: template.enabled, manual: options.manual });
+  if (!route.ok) return route;
+  const lang = o.customer.language;
+  const body = await orderBody(tx, key, o, template);
   let orderLinkId: string | undefined;
   if (needsLink(body)) {
     const until = key === 'delivered' ? receiptLinkExpiry(options.now) : orderLinkExpiry(options.now, dayOf(o.promisedOn));
     orderLinkId = await orderLinkFor(tx, orderId, options.actorId ?? (await anyOwner(tx)), options.now, until, !!options.freshLink);
   }
-  const id = await addMessage(tx, tenantId, {
+  const message: NewMessage = {
     kind: key,
     customerId: o.customer.id,
     to: o.customer.mobile as string,
@@ -375,8 +443,28 @@ export async function orderMessage(tx: TenantDb, tenantId: string, key: Exclude<
     createdById: options.actorId,
     orderId,
     orderLinkId,
-  });
-  return { ok: true, id };
+  };
+  return addMessage(tx, tenantId, message, options.now);
+}
+
+/**
+ * Writes the order's waiting messages again when a change made them old: the promised date of a
+ * confirmation, the balance of a "ready". One that waits for the shop to send it can wait for days
+ * (decision 342). In the transaction of that change, which holds the order's lock.
+ */
+export async function refreshOrderMessages(tx: TenantDb, tenantId: string, orderId: string, options: { actorId: string | null; now: Date }): Promise<void> {
+  const keys = ['confirmed', 'ready'] as const;
+  const waiting = await tx.outboundMessage.findMany({ where: { orderId, status: 'queued', kind: { in: [...keys] } }, select: { id: true, kind: true, body: true } });
+  if (!waiting.length) return;
+  const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: TOLD_ORDER });
+  for (const key of keys) {
+    const mine = waiting.filter((m) => m.kind === key);
+    if (!mine.length) continue;
+    const body = await orderBody(tx, key, o, await serviceTemplate(tx, key));
+    if (mine.every((m) => m.body === body)) continue;
+    await stopOrderMessages(tx, orderId, [key]);
+    await orderMessage(tx, tenantId, key, orderId, { ...options, manual: true });
+  }
 }
 
 /** A link needs someone at the shop who made it; a message no one caused names the owner. */
@@ -411,7 +499,7 @@ export async function fittingReminder(tx: TenantDb, tenantId: string, orderId: s
     time: formatTime(riyadhTime(fitting.at), lang),
     branch: localName(lang, o.branch.nameAr, o.branch.nameEn),
   });
-  const id = await addMessage(tx, tenantId, {
+  const message: NewMessage = {
     kind: 'fitting_reminder',
     customerId: o.customer.id,
     to: o.customer.mobile as string,
@@ -422,8 +510,8 @@ export async function fittingReminder(tx: TenantDb, tenantId: string, orderId: s
     createdById: options.actorId,
     orderId,
     fittingId: fitting.id,
-  });
-  return { ok: true, id };
+  };
+  return addMessage(tx, tenantId, message, options.now);
 }
 
 /** Stops the order's messages still waiting to go: all of them, or those of some kinds. */
@@ -442,6 +530,77 @@ export async function stopCustomerMessages(tx: TenantDb, customerId: string, kin
   return stopped.count;
 }
 
+/* ---------- a customer's new number (decision 368) ---------- */
+
+/** The links that went to a number that is no longer the customer's, now closed. */
+export interface ClosedLinks {
+  /** How many, of orders and designs */
+  count: number;
+  /** The orders and designs they were about */
+  orderIds: string[];
+  designIds: string[];
+}
+
+/**
+ * Closes the links that went to a number that is no longer the customer's: a number typed wrongly
+ * is someone else's phone, and the links show the order, its pickup code or the design to approve.
+ * Call before the customer's row is changed: every change takes the order's or the design's lock first.
+ */
+export async function closeLinksSentTo(tx: TenantDb, customerId: string, number: string, options: { staffId: string; now: Date }): Promise<ClosedLinks> {
+  const { staffId, now } = options;
+  const open = { revokedAt: null, expiresAt: { gt: now } };
+  const went = { customerId, to: number, status: { in: ['sending', 'sent', 'delivered'] } } satisfies Prisma.OutboundMessageWhereInput;
+  const about = await tx.outboundMessage.findMany({ where: { ...went, OR: [{ orderLink: open }, { designLink: open }] }, select: { orderId: true, designId: true } });
+  const closed: ClosedLinks = { count: 0, orderIds: [], designIds: [] };
+  for (const orderId of [...new Set(about.flatMap((m) => m.orderId ?? []))].sort()) {
+    await lockOrder(tx, orderId);
+    const { count } = await tx.orderLink.updateMany({ where: { orderId, ...open, messages: { some: went } }, data: { revokedAt: now } });
+    if (!count) continue;
+    await tx.orderEvent.create({ data: { orderId, at: now, kind: 'receipt_stopped', staffId } });
+    closed.count += count;
+    closed.orderIds.push(orderId);
+  }
+  for (const designId of [...new Set(about.flatMap((m) => m.designId ?? []))].sort()) {
+    await lockDesign(tx, designId);
+    const { count } = await tx.designLink.updateMany({ where: { designId, ...open, messages: { some: went } }, data: { revokedAt: now } });
+    if (!count) continue;
+    const { version } = await tx.design.update({ where: { id: designId }, data: { revision: { increment: 1 } }, select: { version: true } });
+    await tx.designEvent.create({ data: { designId, version, kind: 'link_stopped', staffId, at: now } });
+    closed.count += count;
+    closed.designIds.push(designId);
+  }
+  return closed;
+}
+
+/**
+ * Writes to the customer's new number about the orders whose link closed: each open one gets a
+ * message with a link of its own, and one still waiting to go keeps its place with a new link.
+ * Returns how many orders have a message for the new number.
+ */
+export async function tellNewNumber(tx: TenantDb, tenantId: string, orderIds: string[], options: { staffId: string; now: Date }): Promise<number> {
+  const { staffId, now } = options;
+  let told = 0;
+  for (const orderId of orderIds) {
+    const o = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { stage: true, promisedOn: true, cancelledAt: true, deliveredAt: true } });
+    if (o.cancelledAt) continue;
+    const waiting = await tx.outboundMessage.findMany({ where: { orderId, status: 'queued', orderLinkId: { not: null } }, select: { id: true } });
+    if (waiting.length) {
+      const until = o.deliveredAt ? receiptLinkExpiry(now) : orderLinkExpiry(now, dayOf(o.promisedOn));
+      const orderLinkId = await orderLinkFor(tx, orderId, staffId, now, until, true);
+      await tx.outboundMessage.updateMany({ where: { id: { in: waiting.map((m) => m.id) } }, data: { orderLinkId } });
+    } else if (o.deliveredAt || (await linksToday(tx, now)) >= RESENDS_PER_DAY) {
+      continue;
+    } else {
+      const kind = o.stage === 'ready' ? 'ready' : 'confirmed';
+      const made = await orderMessage(tx, tenantId, kind, orderId, { actorId: staffId, now, manual: true });
+      if (!made.ok) continue;
+      await tx.orderEvent.create({ data: { orderId, at: now, kind: 'receipt_sent', staffId, data: { message: kind, byHand: made.byHand } } });
+    }
+    told += 1;
+  }
+  return told;
+}
+
 /**
  * The design's approval link (M3), in the customer's language. The caller made the link (its id
  * known before, so its token can be made again) and checked that the customer gets messages.
@@ -455,7 +614,7 @@ export async function approvalMessage(
   const route = messageChannel('approval', recipientOf(design.customer), { enabled: true });
   if (!route.ok) return route;
   const lang = design.customer.language;
-  const id = await addMessage(tx, tenantId, {
+  const message: NewMessage = {
     kind: 'approval',
     customerId: design.customer.id,
     to: design.customer.mobile as string,
@@ -466,8 +625,8 @@ export async function approvalMessage(
     createdById: input.actorId,
     designId: input.designId,
     designLinkId: input.designLinkId,
-  });
-  return { ok: true, id };
+  };
+  return addMessage(tx, tenantId, message, input.now);
 }
 
 /* ---------- marketing ---------- */
@@ -477,7 +636,8 @@ export const MARKETING_MAX = 5000;
 
 export type SendMarketingResult =
   | { ok: true; count: number; sendAt: Date }
-  | { ok: false; reason: 'notFound' | 'nobody' | 'tooMany' }
+  /** noService: no provider is connected, and nobody sends an offer to hundreds of customers by hand */
+  | { ok: false; reason: 'notFound' | 'nobody' | 'tooMany' | 'noService' }
   | { ok: false; reason: 'tooSoon'; hours: number };
 
 /**
@@ -490,11 +650,11 @@ export async function sendMarketing(viewer: Viewer, templateId: string): Promise
   if (!isUuid(templateId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx): Promise<SendMarketingResult> => {
-    // One send at a time per shop, so two offers sent at once can't both pass the day's limit.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`marketing:${viewer.tenantId}`}))`;
+    if (await shopSendsByHand(tx)) return { ok: false, reason: 'noService' };
+    await lockOffers(tx, viewer.tenantId);
     const template = await tx.messageTemplate.findFirst({ where: { id: templateId, purpose: 'marketing' }, select: TEMPLATE_SELECT });
     if (!template) return { ok: false, reason: 'notFound' };
-    const last = await tx.outboundMessage.findFirst({ where: { kind: 'marketing' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
+    const last = await tx.outboundMessage.findFirst({ where: { kind: 'marketing', ...WENT }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
     const waitMs = last ? last.createdAt.getTime() + MARKETING_RESEND_HOURS * 3_600_000 - now.getTime() : 0;
     if (waitMs > 0) return { ok: false, reason: 'tooSoon', hours: Math.ceil(waitMs / 3_600_000) };
     const customers = await tx.customer.findMany({ where: AUDIENCE, select: CUSTOMER, take: MARKETING_MAX + 1 });
@@ -531,6 +691,64 @@ export async function sendMarketing(viewer: Viewer, templateId: string): Promise
   });
 }
 
+/** What each of the customers of a campaign is told, in their own language. */
+export interface OfferTo {
+  customerId: string;
+  body: string;
+}
+
+/**
+ * Offers to chosen customers, each with its own words: a campaign of the marketing section (decision
+ * 474), under the rules of every offer. Only customers who agreed to offers get one, with the link
+ * that stops them; it goes in the day; and `batchId` says which campaign it is of. With no provider
+ * connected, each waits for someone at the shop to send it (HAND_OFFERS_A_DAY). How many were made.
+ */
+export async function addOffers(tx: TenantDb, viewer: Viewer, batchId: string, people: readonly OfferTo[], now: Date): Promise<number> {
+  await lockOffers(tx, viewer.tenantId);
+  const byHand = await shopSendsByHand(tx);
+  const customers = await tx.customer.findMany({ where: { AND: [AUDIENCE, { id: { in: people.map((p) => p.customerId) } }] }, select: CUSTOMER });
+  const sendAt = byHand ? now : sendTime('marketing', now);
+  const rows = people.flatMap(({ customerId, body }) => {
+    const c = customers.find((x) => x.id === customerId);
+    const route = c ? messageChannel('marketing', recipientOf(c), { enabled: true }) : null;
+    if (!c || !route?.ok) return [];
+    const message: NewMessage = { kind: 'marketing', customerId, to: c.mobile as string, channel: route.channel, language: c.language, body, sendAt, createdById: viewer.staffId, batchId };
+    return [{ ...messageRow(message, uuidv7()), byHand }];
+  });
+  await tx.outboundMessage.createMany({ data: rows });
+  if (!byHand) await enqueue(tx, viewer.tenantId, rows.map((r) => ({ messageId: r.id as string, sendAt })));
+  return rows.length;
+}
+
+/** Stops a campaign for the customers it hasn't gone to. How many. */
+export async function stopOffers(tx: TenantDb, viewer: Viewer, batchId: string): Promise<number> {
+  await lockOffers(tx, viewer.tenantId);
+  return (await tx.outboundMessage.updateMany({ where: { batchId, kind: 'marketing', status: 'queued' }, data: { status: 'cancelled', note: 'campaign' satisfies StopNote } })).count;
+}
+
+/** The offers the shop sent by hand today, in Riyadh. */
+export const offersByHandToday = (tx: TenantDb, now: Date) =>
+  tx.outboundMessage.count({ where: { byHand: true, kind: 'marketing', status: 'sent', sentAt: { gte: riyadhMoment(riyadhDay(now)) } } });
+
+/**
+ * The offers of a campaign waiting for someone at the shop to send them, as many as may still go
+ * today, with those sent or put aside a moment ago in their places. None outside the day's hours.
+ */
+export async function offersToSend(tx: TenantDb, batchId: string, now: Date): Promise<HandMessage[]> {
+  const left = Math.max(0, HAND_OFFERS_A_DAY - (await offersByHandToday(tx, now)));
+  const rows = await tx.outboundMessage.findMany({
+    where: { batchId, byHand: true, kind: 'marketing', OR: [{ status: 'queued' }, justHandled(now)] },
+    orderBy: { id: 'asc' },
+    select: { ...ROW_SELECT, customer: { select: { ...CUSTOMER, name: true } } },
+  });
+  let waiting = 0;
+  return rows.flatMap((r) => {
+    const view = rowView(r, now);
+    if (!view.task || !view.hand || (view.task === 'waiting' && ++waiting > left)) return [];
+    return [{ ...view, hand: view.hand, task: view.task, customerName: r.customer.name, order: null, design: null }];
+  });
+}
+
 /* ---------- the order page ---------- */
 
 export interface MessageRowView {
@@ -550,47 +768,75 @@ export interface MessageRowView {
   deliveredAt: Date | null;
   /** When it last changed: for one that failed or was stopped, when that happened */
   updatedAt: Date;
+  /** The shop sends it itself (decision 342) */
+  byHand: boolean;
+  /** Written out, to send or open again: only one the shop sends itself, while it still holds */
+  hand: HandText | null;
+  /**
+   * Its place among the messages to send: it waits for someone at the shop, its time having come,
+   * or was sent or put aside a moment ago, and stays where it was in case that was a slip.
+   */
+  task: 'waiting' | 'sent' | 'dropped' | null;
 }
 
 const ROW_SELECT = {
-  id: true,
-  kind: true,
-  status: true,
+  ...SENDING_SELECT,
   channel: true,
   to: true,
-  language: true,
-  body: true,
-  note: true,
-  attempts: true,
   createdAt: true,
-  sendAt: true,
   sentAt: true,
   deliveredAt: true,
-  updatedAt: true,
 } as const satisfies Prisma.OutboundMessageSelect;
 
-function rowView(r: Prisma.OutboundMessageGetPayload<{ select: typeof ROW_SELECT }>): MessageRowView {
-  const { to, ...rest } = r;
-  return { ...rest, toTail: to.slice(-4) };
+type MessageRow = Prisma.OutboundMessageGetPayload<{ select: typeof ROW_SELECT }>;
+
+/** Before then, a message sent or put aside by hand is no longer among those to send. */
+const undoFrom = (now: Date) => new Date(now.getTime() - HAND_UNDO_MINUTES * 60_000);
+
+/** Those sent or put aside by hand a moment ago, which keep their places among those to send. */
+const justHandled = (now: Date) =>
+  ({ byHand: true, updatedAt: { gt: undoFrom(now) }, OR: [{ status: 'sent' }, { status: 'cancelled', note: 'stopped' satisfies StopNote }] }) satisfies Prisma.OutboundMessageWhereInput;
+
+function rowView(r: MessageRow, now: Date): MessageRowView {
+  const { id, kind, language, body, attempts, createdAt, sendAt, sentAt, deliveredAt, updatedAt, byHand, channel } = r;
+  const hand = handText(r, now);
+  const base = { id, kind, language, body, attempts, createdAt, sendAt, sentAt, deliveredAt, updatedAt, byHand, channel, hand, toTail: r.to.slice(-4) };
+  // One nobody sent by hand in time is closed at night (closeByHand); until then it is shown as it will be.
+  const state = byHand && r.status === 'queued' ? handState(r, now) : null;
+  if (state && state !== 'later' && state !== 'now') return { ...base, status: 'cancelled', note: state, hand: null, task: null };
+  const recent = hand !== null && updatedAt > undoFrom(now);
+  const task = state === 'now' ? 'waiting' : recent && r.status === 'sent' ? 'sent' : recent && droppedByHand(r) ? 'dropped' : null;
+  return { ...base, status: r.status, note: r.note, task };
 }
 
 /** The order's messages, newest first, for its page. */
-export async function orderMessagesOf(tx: TenantDb, orderId: string): Promise<MessageRowView[]> {
+export async function orderMessagesOf(tx: TenantDb, orderId: string, now: Date): Promise<MessageRowView[]> {
   const rows = await tx.outboundMessage.findMany({ where: { orderId }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 30, select: ROW_SELECT });
-  return rows.map(rowView);
+  return rows.map((r) => rowView(r, now));
+}
+
+/** The design's latest approval message, when the shop sends it itself: for the studio (decision 342). */
+export async function approvalByHand(tx: TenantDb, designId: string, now: Date): Promise<MessageRowView | null> {
+  const row = await tx.outboundMessage.findFirst({ where: { designId, kind: 'approval' }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], select: ROW_SELECT });
+  return row?.byHand ? rowView(row, now) : null;
 }
 
 /** Messages the order page may send again in a day, and the wait before the same order's next. */
 export const RESENDS_PER_DAY = 300;
 export const RESEND_AFTER_SECONDS = 60;
+const linksToday = (tx: TenantDb, now: Date) => tx.orderLink.count({ where: { createdAt: { gt: new Date(now.getTime() - 86_400_000) } } });
 
 export type SendLinkResult =
-  | { ok: true; kind: 'confirmed' | 'delivered' }
+  /** byHand: the message waits for the shop to send it */
+  | { ok: true; kind: 'confirmed' | 'delivered'; byHand: boolean }
   | { ok: false; reason: 'notFound' | 'cancelled' | 'noMobile' | 'noMessages' | 'dailyLimit' }
   | { ok: false; reason: 'tooSoon'; seconds: number };
 
+/** Whoever hands orders over sends their messages: the owner, the front desk, the driver. */
+export const sendsLinks = (viewer: Pick<Viewer, 'role'>) => canOpen(viewer.role, 'orders') && can(viewer.role, 'handOver');
+
 function assertSendsLinks(viewer: Viewer): void {
-  if (!canOpen(viewer.role, 'orders') || !can(viewer.role, 'handOver')) throw new PermissionError('This role does not send order links');
+  if (!sendsLinks(viewer)) throw new PermissionError('This role does not send order links');
 }
 
 /**
@@ -613,11 +859,116 @@ export async function sendOrderLink(viewer: Viewer, orderId: string): Promise<Se
     const last = await tx.orderLink.findFirst({ where: { orderId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } });
     const waitMs = last ? last.createdAt.getTime() + RESEND_AFTER_SECONDS * 1000 - now.getTime() : 0;
     if (waitMs > 0) return { ok: false, reason: 'tooSoon', seconds: Math.ceil(waitMs / 1000) };
-    if ((await tx.orderLink.count({ where: { createdAt: { gt: new Date(now.getTime() - 86_400_000) } } })) >= RESENDS_PER_DAY) return { ok: false, reason: 'dailyLimit' };
+    if ((await linksToday(tx, now)) >= RESENDS_PER_DAY) return { ok: false, reason: 'dailyLimit' };
     const made = await orderMessage(tx, viewer.tenantId, kind, orderId, { actorId: viewer.staffId, now, manual: true, freshLink: true });
     if (!made.ok) return { ok: false, reason: made.reason === 'printedReceipt' ? 'noMessages' : 'noMobile' };
-    await tx.orderEvent.create({ data: { orderId, at: now, kind: 'receipt_sent', staffId: viewer.staffId, data: { message: kind } } });
-    return { ok: true, kind };
+    await tx.orderEvent.create({ data: { orderId, at: now, kind: 'receipt_sent', staffId: viewer.staffId, data: { message: kind, byHand: made.byHand } } });
+    return { ok: true, kind, byHand: made.byHand };
+  });
+}
+
+/* ---------- sending by hand (decision 342) ---------- */
+
+/** A message on the list of those to send: whom it is for, and what it is about. */
+export interface HandMessage extends MessageRowView {
+  hand: HandText;
+  task: NonNullable<MessageRowView['task']>;
+  customerName: string;
+  order: { number: number } | null;
+  design: { id: string; number: number } | null;
+}
+
+/** The most messages the list of those to send reads; the others come up as these go. */
+export const TO_SEND_MAX = 100;
+
+/**
+ * The messages waiting for someone at the shop to send them: those whose time has come and that
+ * still hold, what can't wait first; with those sent or put aside a moment ago, in their places.
+ * For whoever hands orders over, like the order page's messages.
+ */
+export async function messagesToSend(tx: TenantDb, now: Date): Promise<HandMessage[]> {
+  const waiting = { status: 'queued', sendAt: { lte: now }, OR: [{ kind: 'ready' }, { sendAt: { gt: new Date(now.getTime() - HAND_WAIT_DAYS * 86_400_000) } }] } satisfies Prisma.OutboundMessageWhereInput;
+  const read = (kinds: readonly MessageKind[], take: number) =>
+    tx.outboundMessage.findMany({
+      where: { byHand: true, kind: { in: [...kinds] }, OR: [waiting, justHandled(now)] },
+      orderBy: [{ sendAt: 'desc' }, { id: 'desc' }],
+      take,
+      select: {
+        ...ROW_SELECT,
+        customer: { select: { ...CUSTOMER, name: true } },
+        order: { select: { ...SENDING_SELECT.order.select, number: true } },
+        design: { select: { ...SENDING_SELECT.design.select, id: true, number: true } },
+      },
+    });
+  const pressing = await read(HAND_PRESSING, TO_SEND_MAX);
+  const rows = pressing.length < TO_SEND_MAX ? [...pressing, ...(await read(HAND_REST, TO_SEND_MAX - pressing.length))] : pressing;
+  return rows
+    .flatMap((r) => {
+      const view = rowView(r, now);
+      if (!view.task || !view.hand) return [];
+      const about = { order: r.order ? { number: r.order.number } : null, design: r.design ? { id: r.design.id, number: r.design.number } : null };
+      return [{ ...view, ...about, hand: view.hand, task: view.task, customerName: r.customer.name }];
+    })
+    .sort(byHandOrder);
+}
+
+/** Those messages for their own page; null while a provider sends them. */
+export async function listMessagesToSend(viewer: Viewer): Promise<HandMessage[] | null> {
+  assertSendsLinks(viewer);
+  return withTenant(viewer.tenantId, async (tx) => ((await shopSendsByHand(tx)) ? messagesToSend(tx, new Date()) : null));
+}
+
+/** The provider kept with a message the shop sent itself. */
+const HAND = 'hand';
+
+/**
+ * What someone at the shop did with a message to send:
+ * - sent: opened it in WhatsApp to send it, or sent it another way;
+ * - back: it wasn't sent after all (WhatsApp didn't open, say), or "Don't send" was a slip;
+ * - drop: it won't be sent, the customer having been told in person, say.
+ */
+export const HAND_CHANGES = ['sent', 'back', 'drop'] as const;
+export type HandChange = (typeof HAND_CHANGES)[number];
+
+/**
+ * Keeps it. Asked twice (a phone that switched to WhatsApp may have cut the first answer off), the
+ * second finds it done. Not ok: the message changed meanwhile, or shouldn't go any more.
+ */
+export async function changeByHand(viewer: Viewer, id: string, change: HandChange): Promise<{ ok: boolean }> {
+  assertSendsLinks(viewer);
+  if (!isUuid(id)) return { ok: false };
+  const now = new Date();
+  return withTenant(viewer.tenantId, async (tx) => {
+    // The order's lock first, as every change to the order takes it, so that the two never wait for each other.
+    const about = await tx.outboundMessage.findFirst({ where: { id, byHand: true }, select: { orderId: true } });
+    if (about?.orderId) await lockOrder(tx, about.orderId);
+    const m = await tx.outboundMessage.findFirst({ where: { id, byHand: true }, select: { ...SENDING_SELECT, orderId: true } });
+    if (!m) return { ok: false };
+    const dropped = droppedByHand(m);
+    switch (change) {
+      case 'sent': {
+        if (m.status === 'sent') return { ok: true };
+        if (m.status !== 'queued' || !handText(m, now)) return { ok: false };
+        if (m.kind === 'marketing' && (await offersByHandToday(tx, now)) >= HAND_OFFERS_A_DAY) return { ok: false };
+        // By the number and channel the customer has now, which the message opened with.
+        const to = { to: m.customer.mobile as string, channel: m.customer.channel as MessageChannel };
+        const done = await tx.outboundMessage.updateMany({ where: { id, status: 'queued' }, data: { ...to, status: 'sent', provider: HAND, sentAt: now, attempts: 1, note: null } });
+        return { ok: done.count > 0 };
+      }
+      case 'back': {
+        if (m.status === 'queued') return { ok: true };
+        if (m.status !== 'sent' && !dropped) return { ok: false };
+        const done = await tx.outboundMessage.updateMany({ where: { id, status: m.status }, data: { status: 'queued', provider: null, sentAt: null, attempts: 0, note: null } });
+        // What it says may have changed while it passed for sent.
+        if (done.count && m.orderId) await refreshOrderMessages(tx, viewer.tenantId, m.orderId, { actorId: viewer.staffId, now });
+        return { ok: done.count > 0 };
+      }
+      case 'drop': {
+        if (dropped) return { ok: true };
+        const done = await tx.outboundMessage.updateMany({ where: { id, status: 'queued' }, data: { status: 'cancelled', note: 'stopped' satisfies StopNote } });
+        return { ok: done.count > 0 };
+      }
+    }
   });
 }
 
@@ -635,6 +986,8 @@ export interface OutboxRow extends MessageRowView {
 }
 
 export interface OutboxView {
+  /** The shop sends its messages itself (decision 342) */
+  byHand: boolean;
   rows: OutboxRow[];
   counts: Record<OutboxFilter, number>;
   /** More match than the page shows */
@@ -651,31 +1004,47 @@ const FILTER_WHERE: Record<OutboxFilter, Prisma.OutboundMessageWhereInput> = {
 
 export async function outbox(viewer: Viewer, filter: OutboxFilter): Promise<OutboxView> {
   assertCanManageShop(viewer);
+  const now = new Date();
   return withTenant(viewer.tenantId, async (tx) => {
+    const byHand = await shopSendsByHand(tx);
+    // Those nobody sent in time are closed at night, or here, so that the counts below are right.
+    if (byHand) await closeByHand(tx, now);
     const rows = await tx.outboundMessage.findMany({
-      where: FILTER_WHERE[filter],
+      where: byHand && filter === 'waiting' ? { OR: [FILTER_WHERE.waiting, justHandled(now)] } : FILTER_WHERE[filter],
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: OUTBOX_PAGE + 1,
       select: {
         ...ROW_SELECT,
         templateId: true,
-        customer: { select: { id: true, name: true, deletedAt: true } },
-        order: { select: { id: true, number: true } },
-        design: { select: { id: true, number: true } },
+        customer: { select: { ...CUSTOMER, name: true } },
+        order: { select: { ...SENDING_SELECT.order.select, id: true, number: true } },
+        design: { select: { ...SENDING_SELECT.design.select, id: true, number: true } },
       },
     });
     const templateIds = [...new Set(rows.map((r) => r.templateId).filter((id): id is string => !!id))];
     const templates = templateIds.length ? await tx.messageTemplate.findMany({ where: { id: { in: templateIds } }, select: { id: true, nameAr: true, nameEn: true } }) : [];
     const counts = { all: 0, waiting: 0, failed: 0 } satisfies Record<OutboxFilter, number>;
     for (const f of OUTBOX_FILTERS) counts[f] = await tx.outboundMessage.count({ where: FILTER_WHERE[f] });
+    // As many offers to open in WhatsApp as may still go today: one opened past them would be sent, and kept as not sent.
+    let offers = byHand ? HAND_OFFERS_A_DAY - (await offersByHandToday(tx, now)) : 0;
+    const tomorrow = riyadhMoment(addDays(riyadhDay(now), 1));
+    const shown = (r: MessageRow): MessageRowView => {
+      const view = rowView(r, now);
+      if (view.kind !== 'marketing' || !view.byHand || view.status !== 'queued') return view;
+      // Outside the hours of offers, or past the day's: when they may go again.
+      if (view.task !== 'waiting') return { ...view, sendAt: sendTime('marketing', now) };
+      return --offers < 0 ? { ...view, hand: null, task: null, sendAt: sendTime('marketing', tomorrow) } : view;
+    };
     return {
-      rows: rows.slice(0, OUTBOX_PAGE).map(({ templateId, customer, order, design, ...r }) => {
+      byHand,
+      rows: rows.slice(0, OUTBOX_PAGE).map((r) => {
+        const { templateId, customer, order, design } = r;
         const template = templates.find((t) => t.id === templateId);
         return {
-          ...rowView(r),
+          ...shown(r),
           customer: { id: customer.id, name: customer.name, deleted: customer.deletedAt !== null },
-          order,
-          design,
+          order: order ? { id: order.id, number: order.number } : null,
+          design: design ? { id: design.id, number: design.number } : null,
           templateName: template ? { nameAr: template.nameAr, nameEn: template.nameEn } : null,
         };
       }),
@@ -698,21 +1067,38 @@ function messageScope(viewer: Viewer, orderId: string | undefined): Prisma.Outbo
   return isUuid(orderId) ? { orderId } : null;
 }
 
-export type RetryResult = { ok: true; sendAt: Date } | { ok: false };
+/** offerOver: its campaign was stopped, or the customer has had a newer offer since */
+export type RetryResult = { ok: true; sendAt: Date; byHand: boolean } | { ok: false; reason: 'changed' | 'offerOver' };
 
-/** Tries a failed message again (Try again): now, its tries starting over; an offer waits for the hours offers go in. */
+/** Whether an offer that failed still holds: nobody stopped its campaign, and none was made for the customer since. */
+async function offerHolds(tx: TenantDb, m: { customerId: string; batchId: string | null; createdAt: Date }): Promise<boolean> {
+  if (m.batchId && (await tx.outboundMessage.count({ where: { batchId: m.batchId, status: 'cancelled', note: 'campaign' satisfies StopNote } }))) return false;
+  return !(await tx.outboundMessage.count({ where: { customerId: m.customerId, kind: 'marketing', ...WENT, createdAt: { gt: m.createdAt } } }));
+}
+
+/**
+ * Tries a failed message again (Try again): now, its tries starting over; an offer waits for the
+ * hours offers go in, and goes only while it holds. A shop that sends its messages itself finds it
+ * among those to send.
+ */
 export async function retryMessage(viewer: Viewer, id: string, orderId?: string): Promise<RetryResult> {
   const scope = messageScope(viewer, orderId);
-  if (!scope || !isUuid(id)) return { ok: false };
+  if (!scope || !isUuid(id)) return { ok: false, reason: 'changed' };
   const now = new Date();
   return withTenant(viewer.tenantId, async (tx): Promise<RetryResult> => {
-    const m = await tx.outboundMessage.findFirst({ where: { id, status: 'failed', ...scope }, select: { kind: true } });
-    if (!m) return { ok: false };
+    const m = await tx.outboundMessage.findFirst({ where: { id, status: 'failed', ...scope }, select: { kind: true, customerId: true, batchId: true, createdAt: true } });
+    if (!m) return { ok: false, reason: 'changed' };
+    const byHand = await shopSendsByHand(tx);
+    if (byHand && m.kind === 'marketing') return { ok: false, reason: 'changed' };
+    if (m.kind === 'marketing') {
+      await lockOffers(tx, viewer.tenantId);
+      if (!(await offerHolds(tx, m))) return { ok: false, reason: 'offerOver' };
+    }
     const sendAt = m.kind === 'marketing' ? sendTime('marketing', now) : now;
-    const again = await tx.outboundMessage.updateMany({ where: { id, status: 'failed' }, data: { status: 'queued', attempts: 0, sendAt, note: null } });
-    if (!again.count) return { ok: false };
-    await enqueue(tx, viewer.tenantId, [{ messageId: id, sendAt }]);
-    return { ok: true, sendAt };
+    const again = await tx.outboundMessage.updateMany({ where: { id, status: 'failed' }, data: { status: 'queued', attempts: 0, sendAt, note: null, byHand } });
+    if (!again.count) return { ok: false, reason: 'changed' };
+    if (!byHand) await enqueue(tx, viewer.tenantId, [{ messageId: id, sendAt }]);
+    return { ok: true, sendAt, byHand };
   });
 }
 

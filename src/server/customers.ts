@@ -1,5 +1,6 @@
 import 'server-only';
-import type { Language, Prisma } from '@/generated/prisma/client';
+import { addressLine, type NationalAddress } from '@/domain/address';
+import { Prisma, type Language } from '@/generated/prisma/client';
 import { contactRules, mobileTail, type Channel, type Relation } from '@/domain/customer';
 import {
   changedMeasures,
@@ -20,13 +21,16 @@ import {
 } from '@/domain/measurements';
 import { normalizeSaudiMobile, toLatinDigits } from '@/domain/phone';
 import { can, canOpen } from '@/domain/roles';
-import { parseCustomerQuery, searchKey, type CustomerQuery } from '@/domain/search';
+import { nameKey, parseCustomerQuery, type CustomerQuery } from '@/domain/search';
 import { riyadhYear } from '@/i18n/format';
 import { logAccess, type AccessAction } from './access-log';
 import { audit } from './audit';
 import { customerApprovalFiles, customerDesignsForExport, deleteFiles, type DesignExport } from './designs';
 import { isUuid } from './ids';
-import { customerMessagesForExport, stopCustomerMessages, type MessageExport } from './messages';
+import { closeLinksSentTo, customerMessagesForExport, shopSendsByHand, stopCustomerMessages, tellNewNumber, type MessageExport } from './messages';
+import { askModule, forgetCustomer, occasionsKept } from './modules/gate';
+import type { CustomerReach, OccasionKept } from './modules/registry';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { customerOrdersForExport, hasOrders, type OrderExport } from './orders';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
@@ -178,6 +182,8 @@ export interface CustomerView {
   address: string | null;
   createdAt: Date;
   profiles: ProfileView[];
+  /** Their loyalty card and the days their family needs thobes by, from the marketing; null in a shop without it */
+  reach: CustomerReach | null;
 }
 
 /** A customer with their profiles and measurement history. Opening it is logged. */
@@ -229,6 +235,7 @@ export async function getCustomer(viewer: Viewer, id: string): Promise<CustomerV
       ...customer,
       homeBranchAr: homeBranch.nameAr,
       homeBranchEn: homeBranch.nameEn,
+      reach: await askModule(tx, 'reach', async (port) => (await port.ofCustomer?.(tx, c.id, now)) ?? null, now),
       profiles: profiles.map(({ measurementSets, ...p }) => {
         const child = childNow(p.birthYear, now);
         const sets = measurementSets.map((s) => ({
@@ -286,12 +293,25 @@ export interface CustomerInput {
   address: string | null;
 }
 
+/** What a changed number did to the links that went to the one before (decision 368). */
+export interface NumberMoved {
+  /** Orders with a message for the new number */
+  orders: number;
+  /** The shop sends those messages itself */
+  byHand: boolean;
+  /** Designs to send for approval again */
+  designs: number;
+}
+
+/** profileId: the person made for a new customer who isn't a company. moved: links that went to the number before were closed. */
+type SavedCustomer = { ok: true; id: string; profileId?: string; moved?: NumberMoved };
+
 export type SaveCustomerResult =
-  /** profileId: the person made for a new customer who isn't a company */
-  | { ok: true; id: string; profileId?: string }
+  | SavedCustomer
   | { ok: false; reason: 'notFound' | 'branchInvalid' }
   /** Another customer of the shop has this number. */
-  | { ok: false; reason: 'mobileTaken'; holderId: string };
+  | { ok: false; reason: 'mobileTaken'; holderId: string }
+  | SavedBefore<SavedCustomer>;
 
 /** Fields whose change is written to the audit log, by name only: the log keeps no personal data. */
 const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'language', 'marketingConsent', 'notes', 'isCompany', 'vatNumber', 'poNumber', 'address'] as const;
@@ -299,16 +319,16 @@ const CUSTOMER_FIELDS = ['name', 'mobile', 'homeBranchId', 'vip', 'channel', 'la
 /**
  * Creates a customer (id null) with a first profile for themselves (a company starts with
  * none: it adds people or standard sizes), or changes one. Giving or withdrawing marketing
- * consent records when.
+ * consent records when. A changed number closes the links that went to the one before.
  */
-export async function saveCustomer(viewer: Viewer, id: string | null, input: CustomerInput): Promise<SaveCustomerResult> {
+export async function saveCustomer(viewer: Viewer, id: string | null, input: CustomerInput, send: Send | null = null): Promise<SaveCustomerResult> {
   assertCustomers(viewer);
   if (id !== null && !isUuid(id)) return { ok: false, reason: 'notFound' };
   if (!isUuid(input.homeBranchId)) return { ok: false, reason: 'branchInvalid' };
   const contact = contactRules(input);
   const now = new Date();
 
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveCustomerResult> => {
+  return saveOnce(viewer.tenantId, send, `customer:${id ?? 'new'}`, async (tx): Promise<SaveCustomerResult> => {
     const existing = id
       ? await tx.customer.findFirst({
           where: { id, deletedAt: null },
@@ -330,7 +350,7 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
 
     const data = {
       name: input.name,
-      nameKey: searchKey(input.name),
+      nameKey: nameKey(input.name),
       mobile: input.mobile,
       homeBranchId: input.homeBranchId,
       vip: input.vip,
@@ -361,7 +381,11 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
 
     const changed = CUSTOMER_FIELDS.filter((f) => existing[f] !== data[f]);
     if (!changed.length) return { ok: true, id };
-    await tx.customer.update({ where: { id }, data: { ...data, ...consent } });
+    // The address in parts says the same as the line: another line, and it is asked for again.
+    const parts = changed.includes('address') || !input.isCompany ? { nationalAddress: Prisma.DbNull, ...(input.isCompany ? {} : { crNumber: null }) } : {};
+    const who = { staffId: viewer.staffId, now };
+    const closed = existing.mobile && data.mobile !== existing.mobile ? await closeLinksSentTo(tx, id, existing.mobile, who) : null;
+    await tx.customer.update({ where: { id }, data: { ...data, ...consent, ...parts } });
     await audit(tx, { actorId: viewer.staffId, action: 'customer.updated', entity: 'customer', entityId: id, after: { changed } });
     // Messages waiting for a customer who can no longer get them, or stopped offers, don't go.
     if (!data.mobile && existing.mobile) await stopCustomerMessages(tx, id, null, 'noMobile');
@@ -375,8 +399,18 @@ export async function saveCustomer(viewer: Viewer, id: string | null, input: Cus
         entityId: id,
       });
     }
-    return { ok: true, id };
+    if (!closed?.count) return { ok: true, id };
+    const moved = { orders: await tellNewNumber(tx, viewer.tenantId, closed.orderIds, who), byHand: await shopSendsByHand(tx), designs: closed.designIds.length };
+    return { ok: true, id, moved };
   });
+}
+
+/** What a company's tax invoice needs in the integration phase, in the transaction of the service that asked for it. */
+export async function setCompanyDetails(tx: TenantDb, viewer: Viewer, id: string, details: { vatNumber: string | null; crNumber: string | null; address: NationalAddress }): Promise<void> {
+  assertCustomers(viewer);
+  const { vatNumber, crNumber, address } = details;
+  await tx.customer.update({ where: { id }, data: { vatNumber, crNumber, nationalAddress: { ...address }, address: addressLine(address) } });
+  await audit(tx, { actorId: viewer.staffId, action: 'customer.updated', entity: 'customer', entityId: id, after: { changed: ['vatNumber', 'address'] } });
 }
 
 /* ---------- profiles ---------- */
@@ -387,15 +421,15 @@ export interface ProfileInput {
   birthYear: number | null;
 }
 
-export type SaveProfileResult = { ok: true; id: string } | { ok: false; reason: 'notFound' | 'tooMany' };
+export type SaveProfileResult = { ok: true; id: string } | { ok: false; reason: 'notFound' | 'tooMany' } | SavedBefore<{ ok: true; id: string }>;
 
 /** Adds a person to a customer (profileId null) or changes one. */
-export async function saveProfile(viewer: Viewer, customerId: string, profileId: string | null, input: ProfileInput): Promise<SaveProfileResult> {
+export async function saveProfile(viewer: Viewer, customerId: string, profileId: string | null, input: ProfileInput, send: Send | null = null): Promise<SaveProfileResult> {
   assertCustomers(viewer);
   if (!isUuid(customerId) || (profileId !== null && !isUuid(profileId))) return { ok: false, reason: 'notFound' };
   const now = new Date();
 
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveProfileResult> => {
+  return saveOnce(viewer.tenantId, send, `person:${profileId ?? customerId}`, async (tx): Promise<SaveProfileResult> => {
     const customer = await tx.customer.findFirst({ where: { id: customerId, deletedAt: null }, select: { _count: { select: { profiles: true } } } });
     if (!customer) return { ok: false, reason: 'notFound' };
 
@@ -449,8 +483,11 @@ export async function removeProfile(viewer: Viewer, customerId: string, profileI
 
 export type MeasureError = 'format' | 'range';
 
+type SavedSet = { ok: true; setId: string; changed: Measure[]; warnings: Warning[]; first: boolean };
+
 export type SaveMeasurementsResult =
-  | { ok: true; setId: string; changed: Measure[]; warnings: Warning[]; first: boolean }
+  | SavedSet
+  | SavedBefore<SavedSet>
   /** Same values and source as the latest set (or any source, with confirmsValid), which is still valid: nothing to save. */
   | { ok: false; reason: 'notFound' | 'unchanged' }
   | { ok: false; reason: 'invalid'; errors: Partial<Record<Measure, MeasureError>> };
@@ -519,12 +556,18 @@ async function addSet(
  * Saves the nine measures, as typed in centimetres or inches, as a new dated set: a set is
  * never changed. The sanity warnings come back with the result; they never block (brief rule 2).
  */
-export async function saveMeasurements(viewer: Viewer, customerId: string, profileId: string, input: MeasurementsInput): Promise<SaveMeasurementsResult> {
+export async function saveMeasurements(
+  viewer: Viewer,
+  customerId: string,
+  profileId: string,
+  input: MeasurementsInput,
+  send: Send | null = null,
+): Promise<SaveMeasurementsResult> {
   assertMeasure(viewer);
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
 
-  return withTenant(viewer.tenantId, async (tx): Promise<SaveMeasurementsResult> => {
+  return saveOnce(viewer.tenantId, send, `measurements:${profileId}`, async (tx): Promise<SaveMeasurementsResult> => {
     const profile = await profileSets(tx, customerId, profileId, input.basedOn);
     if (!profile) return { ok: false, reason: 'notFound' };
     const { latest, shown } = profile;
@@ -550,8 +593,11 @@ export async function saveMeasurements(viewer: Viewer, customerId: string, profi
 
 type QuickMeasure = (typeof QUICK_CHECK.measures)[number];
 
+type SavedCheck = { ok: true; setId: string; bigChange: boolean; warnings: Warning[] };
+
 export type QuickCheckSaveResult =
-  | { ok: true; setId: string; bigChange: boolean; warnings: Warning[] }
+  | SavedCheck
+  | SavedBefore<SavedCheck>
   /** No real measurements to check: take all of them instead. */
   | { ok: false; reason: 'notFound' | 'notMeasured' }
   | { ok: false; reason: 'invalid'; errors: Partial<Record<QuickMeasure, 'format' | 'range'>> };
@@ -565,12 +611,13 @@ export async function saveQuickCheck(
   customerId: string,
   profileId: string,
   typed: Record<QuickMeasure, string>,
+  send: Send | null = null,
 ): Promise<QuickCheckSaveResult> {
   assertMeasure(viewer);
   if (!isUuid(customerId) || !isUuid(profileId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
 
-  return withTenant(viewer.tenantId, async (tx): Promise<QuickCheckSaveResult> => {
+  return saveOnce(viewer.tenantId, send, `check:${profileId}`, async (tx): Promise<QuickCheckSaveResult> => {
     const profile = await profileSets(tx, customerId, profileId, null);
     if (!profile) return { ok: false, reason: 'notFound' };
     const { latest } = profile;
@@ -618,6 +665,8 @@ export interface CustomerExport {
   orders: OrderExport[];
   /** The messages the shop sent them or will send, with their text */
   messages: MessageExport[];
+  /** The occasions written down for their family (decision 478) */
+  occasions: OccasionKept[];
 }
 
 /** A stored file as a data URL, for the export; null when it is gone. */
@@ -677,7 +726,8 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     const designs = await customerDesignsForExport(tx, c.id);
     const orders = await customerOrdersForExport(tx, c.id);
     const messages = await customerMessagesForExport(tx, c.id);
-    const data: Omit<CustomerExport, 'designs' | 'orders' | 'messages'> = {
+    const occasions = await occasionsKept(tx, c.id);
+    const data: Omit<CustomerExport, 'designs' | 'orders' | 'messages' | 'occasions'> = {
       exportedAt: now.toISOString(),
       shop: c.tenant.nameAr,
       customer: {
@@ -705,7 +755,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
         })),
       })),
     };
-    return { data, designs, orders, messages };
+    return { data, designs, orders, messages, occasions };
   });
   if (!found) return null;
 
@@ -718,7 +768,7 @@ export async function exportCustomer(viewer: Viewer, id: string): Promise<Custom
     }
     designs.push({ ...d, approvals });
   }
-  return { ...found.data, designs, orders: found.orders, messages: found.messages };
+  return { ...found.data, designs, orders: found.orders, messages: found.messages, occasions: found.occasions };
 }
 
 /** What deleting a customer would keep, or what stops it, for the page that asks to confirm. */
@@ -769,7 +819,7 @@ export const DELETED_NAME = '—';
  * The shop keeps the orders, payments, invoices and credit notes of a customer who has some
  * (the VAT records, kept six years): they move to a stand-in customer without a name, a number
  * or notes, and their pieces lose their measurements, notes and the designs they came from (the
- * order keeps what was made and its price). A company's tax invoices keep its name, VAT number
+ * order keeps what was made and its price), and whatever a module wrote about the person (decision 426). A company's tax invoices keep its name, VAT number
  * and address, as the law asks. Not while an order is open or anything is owed.
  */
 export async function deleteCustomer(viewer: Viewer, id: string): Promise<DeleteCustomerResult> {
@@ -805,7 +855,7 @@ export async function deleteCustomerTx(tx: TenantDb, id: string, by: DeletionCau
   if (by.reason === 'retention' && !(await by.stillDue(tx))) return { ok: false, reason: 'active' };
   const orders = await tx.order.findMany({
     where: { customerId: id },
-    select: { id: true, total: true, cancelledAt: true, deliveredAt: true, payments: { select: { amount: true } } },
+    select: { id: true, total: true, cancelledAt: true, deliveredAt: true, payments: { select: { amount: true } }, items: { select: { id: true } } },
   });
   const open = orders.filter((o) => !o.cancelledAt && !o.deliveredAt).length;
   if (open) return { ok: false, reason: 'openOrders', count: open };
@@ -821,6 +871,7 @@ export async function deleteCustomerTx(tx: TenantDb, id: string, by: DeletionCau
     });
     const person = await tx.customerProfile.create({ data: { customerId: keeper.id, name: DELETED_NAME, relation: 'self' }, select: { id: true } });
     await tx.$executeRaw`UPDATE order_items SET snapshot = snapshot - 'measurements', design_id = NULL, design_version = NULL, note = NULL WHERE order_id = ANY(${ids}::uuid[])`;
+    await forgetCustomer(tx, orders.flatMap((o) => o.items.map((i) => i.id)));
     await tx.order.updateMany({ where: { id: { in: ids } }, data: { customerId: keeper.id, profileId: person.id, deliveryNote: null } });
     await tx.orderLink.deleteMany({ where: { orderId: { in: ids } } });
   }

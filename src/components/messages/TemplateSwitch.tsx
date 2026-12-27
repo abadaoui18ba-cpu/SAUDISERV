@@ -1,14 +1,14 @@
 'use client';
 
-import { useActionState } from 'react';
 import { IDLE, type FormAction } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 
 /**
  * A message's on/off switch (the prototype's `.sw-t`). It posts the new state, so it also works
  * without JavaScript; the answer (what switching off stopped) shows beside it.
  */
 export function TemplateSwitch({ action, on, label, stateText }: { action: FormAction; on: boolean; label: string; stateText: string }) {
-  const [state, formAction, pending] = useActionState(action, IDLE);
+  const [state, formAction, pending] = useServerAction(action, IDLE);
   return (
     <form action={formAction} className="flex flex-col items-end gap-1">
       <div className="flex items-center gap-1">

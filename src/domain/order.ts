@@ -19,6 +19,11 @@ export function orderNumber(n: number): string {
   return `A-${n}`;
 }
 
+/** A purchase order's number, as the shop and the supplier say it: PO-12. */
+export function purchaseNumber(n: number): string {
+  return `PO-${n}`;
+}
+
 /** A new shop's first order is A-1001. */
 export const FIRST_ORDER_NUMBER = 1001;
 
@@ -73,6 +78,8 @@ export function needsNote(source: OrderSource, kind: GarmentKind): boolean {
 
 /** Where the shop's driver takes the order (an address or directions). */
 export const DELIVERY_NOTE_MAX = 200;
+/** What a customer's own cloth is, in the words of whoever took it in. */
+export const OWN_CLOTH_MAX = 120;
 
 /** Why an order was cancelled. */
 export const CANCEL_REASON_MAX = 200;

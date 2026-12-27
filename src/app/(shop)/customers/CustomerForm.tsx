@@ -21,6 +21,7 @@ export async function CustomerForm({
   customer,
   branches,
   homeBranchId,
+  name,
   mobile,
   cancelHref,
 }: {
@@ -29,7 +30,8 @@ export async function CustomerForm({
   branches: BranchRow[];
   /** For a new customer: the branch of the person at the counter, when it is a showroom. */
   homeBranchId?: string;
-  /** For a new customer: the number typed at the counter. */
+  /** For a new customer: the name, or the number, typed at the counter. */
+  name?: string;
   mobile?: string;
   cancelHref: string;
 }) {
@@ -44,7 +46,7 @@ export async function CustomerForm({
 
   return (
     <ActionForm action={action} className="grid gap-4 wide:grid-cols-2">
-      <TextField name="name" label={t('customers.form.name')} hint={t('customers.form.nameHint')} dir="auto" maxLength={NAME_MAX} defaultValue={customer?.name} />
+      <TextField name="name" label={t('customers.form.name')} hint={t('customers.form.nameHint')} dir="auto" maxLength={NAME_MAX} defaultValue={customer?.name ?? name} />
       <TextField
         name="mobile"
         label={t('customers.form.mobile')}
@@ -62,7 +64,8 @@ export async function CustomerForm({
           name="channel"
           legend={t('customers.form.channel')}
           options={CHANNELS.map((c) => ({ value: c, label: t(`customers.channels.${c}`) }))}
-          defaultValue={customer?.channel ?? 'whatsapp'}
+          // Without a number the customer has the printed receipt, whatever was chosen (contactRules): a number added now starts on WhatsApp.
+          defaultValue={customer?.mobile ? customer.channel : 'whatsapp'}
         />
       </div>
       <div className="wide:col-span-2">

@@ -1,10 +1,11 @@
 'use client';
 
 import { NextIntlClientProvider, useLocale, useTranslations, type AbstractIntlMessages } from 'next-intl';
-import { startTransition, useActionState, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode, type Ref } from 'react';
 import { Wordmark } from '@/components/brand/Wordmark';
 import { COVER, FOCUS } from '@/components/forms/cover';
 import { IDLE } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
 import { Icon } from '@/components/ui/Icon';
@@ -82,7 +83,7 @@ export function CustomerScreen(props: CustomerScreenProps) {
   const pageLocale = useLocale() as Locale;
   const [lang, setLang] = useState<Locale>(pageLocale);
   const dialog = useRef<HTMLDialogElement>(null);
-  const [state, approve, pending] = useActionState(props.approve, IDLE as CounterState);
+  const [state, approve, pending] = useServerAction(props.approve, IDLE as CounterState);
   const approved = state.status === 'success' ? (state.design ?? null) : null;
   const { onClose } = props;
 
@@ -180,6 +181,7 @@ function ScreenBody({
   const look = useMemo(() => lookOf(spec, view), [spec, view]);
   const shopName = lang === 'en' ? (shop.nameEn ?? shop.nameAr) : shop.nameAr;
   const total = price ? formatMoney(price.total, lang) : null;
+  const priceLabel = t(catalog.vat ? 'price' : 'pricePlain');
   const preset = matchingPreset(spec, PRESETS.filter((p) => presetOffered(catalog, p)));
   const listed = <G extends keyof DesignOptions>(group: G, first?: number) => {
     const all = (OPTIONS[group] as unknown as readonly DesignOptions[G][]).filter((o) => offered(catalog, key.option(group, o)));
@@ -267,7 +269,7 @@ function ScreenBody({
             ))}
           </ScreenGroup>
         ))}
-        <PriceRow label={t('price')} total={total} />
+        <PriceRow label={priceLabel} total={total} />
         {price ? null : <ScreenNote>{t('errors.noPrice')}</ScreenNote>}
         <button type="button" disabled={!price} onClick={() => setStep('sign')} className={CTA}>
           {t('like')}
@@ -280,7 +282,7 @@ function ScreenBody({
         <p className="m-0 text-[13px] font-bold text-tape">{t('approval')}</p>
         <Heading ref={heading}>{t('check')}</Heading>
         <SpecRows spec={spec} kid={asKidThobe(catalog, child)} compact />
-        <PriceRow label={t('price')} total={total} />
+        <PriceRow label={priceLabel} total={total} />
         <p id="customer-screen-sign-hint" className="m-0 text-muted">
           {t('signHint')}
         </p>

@@ -10,6 +10,7 @@ import { SIGN_IN_CODE } from '@/domain/signin';
 import { ltr } from '@/i18n/text';
 import { pendingCodeMobile } from '@/server/auth/codes';
 import { sentCodeId } from '@/server/auth/session';
+import { textsOn } from '@/server/provider';
 import { resendCodeAction, verifyCodeAction } from '../../actions';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -17,9 +18,10 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function CodePage() {
+  if (!textsOn()) redirect('/sign-in');
   const codeId = await sentCodeId();
   const mobile = codeId ? await pendingCodeMobile(codeId) : null;
-  if (!mobile) redirect('/sign-in');
+  if (!mobile) redirect('/sign-in/mobile');
 
   const t = await getTranslations('auth.code');
   const lead = t('sentTo', {
@@ -48,7 +50,7 @@ export default async function CodePage() {
           <SubmitButton variant="secondary">{t('resend')}</SubmitButton>
           <FormMessage />
         </ActionForm>
-        <Link href="/sign-in" className="inline-flex min-h-11 items-center px-2 font-semibold text-ink underline-offset-4 hover:underline">
+        <Link href="/sign-in/mobile" className="inline-flex min-h-11 items-center px-2 font-semibold text-ink underline-offset-4 hover:underline">
           {t('changeNumber')}
         </Link>
       </div>

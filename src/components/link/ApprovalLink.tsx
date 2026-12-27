@@ -1,8 +1,9 @@
 'use client';
 
 import { useLocale, useTranslations } from 'next-intl';
-import { startTransition, useActionState, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { startTransition, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { IDLE, type FormAction, type FormState } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import { designPicture } from '@/components/studio/picture';
 import { SignaturePad, type SignaturePadHandle } from '@/components/studio/SignaturePad';
 import { SpecRows } from '@/components/studio/SpecRows';
@@ -26,6 +27,7 @@ type Panel = 'sign' | 'change';
 export function ApprovalLink({
   open,
   design,
+  vat,
   approvedAt,
   expiresAt,
   changeRequest,
@@ -36,6 +38,8 @@ export function ApprovalLink({
   /** Waiting for the customer's answer; otherwise approved */
   open: boolean;
   design: Shown;
+  /** The shop's prices include VAT */
+  vat: boolean;
   approvedAt: Date | null;
   expiresAt: Date;
   changeRequest: LinkPageView['changeRequest'];
@@ -48,8 +52,8 @@ export function ApprovalLink({
   const locale = useLocale();
   const [view, setView] = useState<'front' | 'back'>('front');
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [approval, sendApproval, approving] = useActionState(approve, IDLE);
-  const [change, sendChange, sending] = useActionState(requestChange, IDLE);
+  const [approval, sendApproval, approving] = useServerAction(approve, IDLE);
+  const [change, sendChange, sending] = useServerAction(requestChange, IDLE);
   // The answer to a change request is shown until the customer opens a panel again.
   const [seen, setSeen] = useState<FormState>(IDLE);
   const [signError, setSignError] = useState(false);
@@ -81,9 +85,9 @@ export function ApprovalLink({
     (shownPanel ? panelTitle.current : title.current)?.focus();
   }, [shownPanel, approved]);
 
-  // Refused: the customer signs again, for what the page now shows.
+  // Refused: the customer signs again, for what the page now shows. Without an answer, the signature stays to be sent again.
   useEffect(() => {
-    if (approval.status === 'error') pad.current?.clear();
+    if (approval.status === 'error' && !approval.unanswered) pad.current?.clear();
   }, [approval]);
 
   const confirm = async () => {
@@ -250,6 +254,7 @@ export function ApprovalLink({
       heading={heading}
       lead={lead}
       price={design.price ? formatMoney(design.price.total, locale) : null}
+      vat={vat}
       signature={approved ? signature : null}
       before={waiting ? <Asked request={changeRequest} /> : null}
       after={waiting ? <WorksUntil date={expiresAt} /> : null}
@@ -269,6 +274,7 @@ function Layout({
   heading,
   lead,
   price,
+  vat,
   signature,
   before,
   after,
@@ -282,6 +288,7 @@ function Layout({
   heading: string;
   lead: ReactNode;
   price: string | null;
+  vat: boolean;
   /** Just drawn on this page */
   signature: string | null;
   before: ReactNode;
@@ -329,7 +336,7 @@ function Layout({
         {before}
         <SpecRows spec={design.spec} kid={design.kid} />
         <div className="flex items-baseline justify-between gap-3 border-t border-line pt-3">
-          <span className="text-muted">{ts('screen.price')}</span>
+          <span className="text-muted">{ts(vat ? 'screen.price' : 'screen.pricePlain')}</span>
           <b className="text-[28px] [font-variant-numeric:tabular-nums]">{price ?? '–'}</b>
         </div>
         {children}

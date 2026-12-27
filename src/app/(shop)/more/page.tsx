@@ -2,9 +2,11 @@ import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { signOutAction } from '@/app/(auth)/actions';
-import { menuFor, SECTION_ICON, SECTION_PATH } from '@/components/shell/nav';
+import { menuFor, MODULE_ICON, SECTION_ICON, SECTION_PATH } from '@/components/shell/nav';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { MODULE_HOME } from '@/domain/modules';
+import { openModules } from '@/server/modules/gate';
 import { requireViewer } from '@/server/viewer';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -26,11 +28,11 @@ function Row({ icon, label }: { icon: IconName; label: string }) {
 /** On phones: the whole menu of the role, grouped as in the side menu, then the account. */
 export default async function MorePage() {
   const viewer = await requireViewer();
-  const t = await getTranslations();
+  const [t, modules] = await Promise.all([getTranslations(), openModules(viewer)]);
   return (
     <>
       <PageHeader title={t('nav.more')} />
-      {menuFor(viewer.role).map((group) => (
+      {menuFor(viewer.role, modules).map((group) => (
         <section key={group.key} className="flex flex-col gap-2">
           <h2 className="k-sec m-0 text-[15px] font-bold">{t(`nav.groups.${group.key}`)}</h2>
           <ul className="m-0 flex list-none flex-col overflow-hidden rounded-card border border-line bg-surface p-0">
@@ -38,6 +40,13 @@ export default async function MorePage() {
               <li key={section} className="border-b border-line last:border-b-0">
                 <Link href={SECTION_PATH[section]} className={ROW}>
                   <Row icon={SECTION_ICON[section]} label={t(`nav.sections.${section}`)} />
+                </Link>
+              </li>
+            ))}
+            {group.modules.map((name) => (
+              <li key={name} className="border-b border-line last:border-b-0">
+                <Link href={MODULE_HOME[name]?.href ?? '/more'} className={ROW}>
+                  <Row icon={MODULE_ICON[name]} label={t(`activity.modules.${name}`)} />
                 </Link>
               </li>
             ))}

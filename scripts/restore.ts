@@ -6,10 +6,11 @@
  *
  *   1. checks the database file is the one the backup made (its checksum),
  *   2. loads it with pg_restore, as the owner,
- *   3. gives the app's role its grants again (scripts/db-setup.ts),
- *   4. puts every file back in the bucket the .env names, checking each one,
- *   5. queues again the messages still waiting to go (the backup holds no queue),
- *   6. counts every table's rows and compares them with the backup's counts.
+ *   3. counts every table's rows and compares them with the backup's counts,
+ *   4. brings the tables to this version of Khayt, for a backup made before an update, and gives the
+ *      app's role its grants again (`pnpm db:migrate`),
+ *   5. puts every file back in the bucket the .env names, checking each one,
+ *   6. queues again the messages still waiting to go (the backup holds no queue).
  *
  * Run with the react-server condition (package.json) to load the app's sending module.
  */
@@ -85,10 +86,19 @@ async function main() {
   console.log(`Restoring the backup of ${manifest.createdAt} into "${database}"…`);
   await run(pgRestore, ['--no-owner', '--no-privileges', '--exit-on-error', '--single-transaction', `--dbname=${database}`, dumpFile], pgEnv(ownerUrl));
 
-  // 3. The app's role, its grants and what it may never do (the backup keeps no privileges).
-  await run('pnpm', ['-s', 'db:setup'], process.env);
+  // 3. Every row back.
+  const after = await tableRows(ownerUrl);
+  const names = [...new Set([...Object.keys(manifest.database.rows), ...Object.keys(after.rows)])].sort();
+  const differ = names.filter((t) => manifest.database.rows[t] !== after.rows[t]);
+  if (differ.length) {
+    throw new Error(`Restored, but the row counts differ from the backup's: ${differ.map((t) => `${t} ${after.rows[t] ?? 'missing'} (backup ${manifest.database.rows[t] ?? 'none'})`).join(', ')}.`);
+  }
 
-  // 4. The stored files, each checked against the backup's list.
+  // 4. What this version changed in the database since the backup, if it is older; then the app's
+  // role, its grants and what it may never do (the backup keeps no privileges).
+  await run('pnpm', ['-s', 'db:migrate'], process.env);
+
+  // 5. The stored files, each checked against the backup's list.
   const index = JSON.parse(await readFile(path.join(dir, manifest.files.index), 'utf8')) as FileEntry[];
   for (const f of index) {
     if (!safeKey(f.key)) throw new Error(`files.json names an unexpected file: ${JSON.stringify(f.key)}`);
@@ -97,20 +107,13 @@ async function main() {
     await writeStoredFile(f.key, body, f.contentType);
   }
 
-  // 5. The queue's jobs aren't in the backup; the messages waiting to go are.
+  // 6. The queue's jobs aren't in the backup; the messages waiting to go are.
   const queued = await requeueWaitingMessages();
   await stopJobQueue();
 
-  // 6. Every row back.
-  const after = await tableRows(ownerUrl);
-  const names = [...new Set([...Object.keys(manifest.database.rows), ...Object.keys(after.rows)])].sort();
-  const differ = names.filter((t) => manifest.database.rows[t] !== after.rows[t]);
-  if (differ.length) {
-    throw new Error(`Restored, but the row counts differ from the backup's: ${differ.map((t) => `${t} ${after.rows[t] ?? 'missing'} (backup ${manifest.database.rows[t] ?? 'none'})`).join(', ')}.`);
-  }
   const total = Object.values(after.rows).reduce((sum, n) => sum + n, 0);
   console.log(`Restored ${after.tables} tables and ${total} rows, every count as in the backup; ${index.length} files; ${queued} waiting messages queued again.`);
-  console.log('Start the app and the worker on this database.');
+  console.log('To use it, start the app and the worker on this database (docs/operations.md, "Restoring").');
 }
 
 main().then(

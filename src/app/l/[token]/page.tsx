@@ -5,13 +5,16 @@ import { getMessages, getTranslations } from 'next-intl/server';
 import { ApprovalLink } from '@/components/link/ApprovalLink';
 import { LinkFrame } from '@/components/link/LinkFrame';
 import { APPROVAL_LINK_DAYS } from '@/domain/design';
+import { isRobot } from '@/domain/tracking';
 import { isolate } from '@/i18n/text';
 import { openLink } from '@/server/links';
+import { userAgent } from '@/server/request';
 import { approveLinkAction, requestChangeAction } from './actions';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('customerLink');
-  return { title: t('title'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
+  // The words of the link's preview where it is shared: the shop's customer reads them, so nothing about Khayt.
+  return { title: t('title'), description: t('metaDescription'), robots: { index: false, follow: false }, referrer: 'no-referrer' };
 }
 
 /**
@@ -21,7 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 export default async function ApprovalLinkPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const page = await openLink(token);
+  const page = await openLink(token, !isRobot(await userAgent()));
   if (!page) notFound();
   const t = await getTranslations('customerLink.approval');
   const { design } = page;
@@ -40,6 +43,7 @@ export default async function ApprovalLinkPage({ params }: { params: Promise<{ t
         <ApprovalLink
           open={page.state === 'open'}
           design={design}
+          vat={page.shop.vat}
           approvedAt={page.approvedAt}
           expiresAt={page.expiresAt}
           changeRequest={page.changeRequest}

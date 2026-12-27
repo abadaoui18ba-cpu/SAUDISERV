@@ -32,10 +32,10 @@ describe('content security policy', () => {
   });
 
   it('knows the printed documents from the pages', () => {
-    for (const path of ['/invoices/1001', '/orders/A-1042/tag', '/orders/A-1042/sheet', '/orders/A-1042/receipt', '/r/tok3n/invoice', '/r/tok3n/logo']) {
+    for (const path of ['/invoices/1001', '/orders/A-1042/tag', '/orders/A-1042/sheet', '/orders/A-1042/receipt', '/stock/labels', '/r/tok3n/invoice', '/r/tok3n/logo']) {
       expect(isPrintedDocument(path), path).toBe(true);
     }
-    for (const path of ['/', '/orders', '/orders/A-1042', '/orders/new', '/invoices', '/r/tok3n', '/l/tok3n', '/privacy', '/orders/A-1042/tag/x']) {
+    for (const path of ['/', '/orders', '/orders/A-1042', '/orders/new', '/invoices', '/r/tok3n', '/l/tok3n', '/privacy', '/orders/A-1042/tag/x', '/stock', '/stock/labels/x']) {
       expect(isPrintedDocument(path), path).toBe(false);
     }
   });

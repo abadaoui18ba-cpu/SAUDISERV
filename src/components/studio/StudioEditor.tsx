@@ -3,8 +3,9 @@
 import { useLocale, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useActionState, useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { IDLE, type FormAction } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import type { FigureLabel } from '@/components/thobe/compose';
 import { lookOf } from '@/components/thobe/spec';
 import { CLOSE_UPS, ThobeFigure } from '@/components/thobe/ThobeFigure';
@@ -60,6 +61,8 @@ export interface EditorDesign {
   revision: number;
   /** As saved */
   spec: DesignSpec;
+  /** Its approval link waits for the shop to send it from its own WhatsApp (decision 342) */
+  toSend?: boolean;
 }
 
 export interface EditorPerson {
@@ -121,7 +124,7 @@ export function StudioEditor(props: Props) {
   const ids = useId();
   const formId = `${ids}-design`;
 
-  const [state, formAction, pending] = useActionState(save, IDLE);
+  const [state, formAction, pending] = useServerAction(save, IDLE);
   const [spec, setSpec] = useState(initialSpec);
   const [hexText, setHexText] = useState(isCustomColour(initialSpec.colour) ? initialSpec.colour : '');
   const [cardColour, setCardColour] = useState(isCustomColour(initialSpec.colour) ? null : initialSpec.colour);
@@ -470,7 +473,7 @@ export function StudioEditor(props: Props) {
             {design ? <Chip tone={STATUS_TONE[design.status]}>{tc(`statuses.${design.status}`)}</Chip> : null}
           </div>
           {panelTop}
-          {design && design.status !== 'draft' ? <p className="m-0 text-[12.5px] text-muted">{t(`lock.${design.status}`)}</p> : null}
+          {design && design.status !== 'draft' ? <p className="m-0 text-[12.5px] text-muted">{t(design.toSend ? 'lock.toSend' : `lock.${design.status}`)}</p> : null}
           <div role="group" aria-label={t('panel.label')} className={`${SEG} self-start`}>
             {(['spec', 'sheet'] as const).map((p) => (
               <button key={p} type="button" aria-pressed={panel === p} onClick={() => setPanel(p)} className={SEG_BUTTON}>
@@ -481,7 +484,7 @@ export function StudioEditor(props: Props) {
 
           <div hidden={panel !== 'spec'} className="flex flex-col gap-3">
             <SpecRows spec={spec} kid={asKidThobe(catalog, person.child)} />
-            <PriceList price={price} approved={design?.status === 'approved' && !dirty} canSetPrices={canSetPrices} />
+            <PriceList price={price} vat={catalog.vat} approved={design?.status === 'approved' && !dirty} canSetPrices={canSetPrices} />
             {actions}
           </div>
 

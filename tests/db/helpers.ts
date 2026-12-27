@@ -1,11 +1,26 @@
+import { spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
+import type { ModuleName } from '@/domain/modules';
 import { audit } from '@/server/audit';
 import { nextNumber } from '@/server/counters';
+import { PORTS } from '@/server/modules/registry';
 import type { MessageProvider } from '@/server/provider';
 import { dispatchMessage, type DispatchResult } from '@/server/sending';
 import { withTenant } from '@/server/tenant';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../../scripts/files';
+
+/** Runs one of the package's scripts to its end, as an operator would: its exit code and everything it printed. */
+export function pnpm(args: string[], env: Record<string, string> = {}): Promise<{ code: number | null; out: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('pnpm', ['-s', ...args], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
+    child.stderr.on('data', (chunk: Buffer) => (out += chunk.toString()));
+    child.on('error', reject);
+    child.on('exit', (code) => resolve({ code, out }));
+  });
+}
 
 export interface TestShop {
   tenantId: string;
@@ -134,16 +149,31 @@ export async function createShop(label: string): Promise<TestShop> {
         openingFloat: 0,
         cashIn: 14_000,
         cashOut: 0,
+        paidOut: 1_000,
         mada: 0,
         bank: 0,
-        expected: 14_000,
-        counted: 14_000,
+        expected: 13_000,
+        counted: 13_000,
         difference: 0,
         kept: 0,
         staffId: staff.id,
       },
     });
     await tx.cashClosePayment.create({ data: { closeId: cashClose.id, paymentId: payment.id } });
+    // A supplier paid from the drawer, which that close counted: nothing of it is left for the tests of the next one.
+    const supplier = await tx.buySupplier.create({ data: { nameAr: `مورد ${label}`, active: false } });
+    const purchase = await tx.buyOrder.create({
+      data: { number: await nextNumber(tx, 'purchase'), supplierId: supplier.id, branchId: branch.id, vatPercent: 0, expectedOn: new Date(new Date().toISOString().slice(0, 10)), sentAt: new Date(), doneAt: new Date(), staffId: staff.id },
+    });
+    const line = await tx.buyLine.create({ data: { orderId: purchase.id, position: 0, kind: 'other', nameAr: 'إبر', unit: 'pack', count: 1, price: 1_000 } });
+    const bill = await tx.buyBill.create({
+      data: { supplierId: supplier.id, orderId: purchase.id, kind: 'invoice', number: 'T-1', day: new Date('2026-01-01'), dueOn: new Date('2026-01-01'), total: 1_000, vat: 0, staffId: staff.id },
+    });
+    const receipt = await tx.buyReceipt.create({ data: { orderId: purchase.id, staffId: staff.id, billId: bill.id } });
+    await tx.buyMove.create({ data: { lineId: line.id, receiptId: receipt.id, kind: 'in', count: 1, staffId: staff.id } });
+    const buyPayment = await tx.buyPayment.create({ data: { supplierId: supplier.id, billId: bill.id, amount: 1_000, method: 'cash', branchId: branch.id, paidOn: new Date('2026-01-01'), staffId: staff.id } });
+    const drawerMove = await tx.drawerMove.create({ data: { branchId: branch.id, kind: 'supplier', amount: -1_000, nameAr: supplier.nameAr, entityId: buyPayment.id, staffId: staff.id } });
+    await tx.cashCloseMove.create({ data: { closeId: cashClose.id, moveId: drawerMove.id } });
     const invoice = await tx.invoice.create({
       data: {
         type: 'invoice',
@@ -160,6 +190,65 @@ export async function createShop(label: string): Promise<TestShop> {
         staffId: staff.id,
       },
     });
+    await tx.savedSend.create({ data: { kind: `payment:${order.id}`, key: randomUUID(), print: 'print', result: { ok: true, number: order.number, balance: 14_000 } } });
+    await tx.tenantModule.create({ data: { module: 'test' } });
+    const event = await tx.shopEvent.create({ data: { kind: 'order.taken', entityId: order.id } });
+    await tx.eventTake.create({ data: { eventId: event.id, module: 'test' } });
+    // Connected in ZATCA's real environment, which no test works with: the e-invoicing tests connect units of their own.
+    const unit = await tx.einvUnit.create({
+      data: {
+        branchId: branch.id, environment: 'production', serial: `1-Khayt|2-1.0|3-${randomUUID()}`, seller: {}, keySealed: 'x', secretSealed: 'x', certificate: 'x',
+        expiresAt: new Date(Date.now() + 365 * 86_400_000), connectedAt: new Date(), counter: 1, lastHash: 'x',
+      },
+    });
+    await tx.einvInvoice.create({ data: { invoiceId: invoice.id, unitId: unit.id, kind: 'simplified', issuedAt: invoice.issuedAt, state: 'reported', counter: 1 } });
+    const document = await tx.einvDocument.create({
+      data: { invoiceId: invoice.id, unitId: unit.id, uuid: randomUUID(), counter: 1, hash: 'x', previousHash: 'x', xml: '<x/>', qr: 'x', sellerLine: 'x', stampedAt: new Date() },
+    });
+    await tx.einvAnswer.create({ data: { documentId: document.id, at: new Date(), status: 200, accepted: true } });
+    // A cloth that no design asks for, out of the way of the stock's own tests; the order here takes none of it.
+    const cloth = await tx.stockCloth.create({ data: { nameAr: `قماش ${label}`, active: false } });
+    const roll = await tx.stockRoll.create({ data: { clothId: cloth.id, number: await nextNumber(tx, 'roll'), lengthCm: 2_000 } });
+    await tx.stockMove.create({ data: { rollId: roll.id, kind: 'in', cm: 2_000, staffId: staff.id } });
+    await tx.stockNeed.create({ data: { garmentTypeId: garment.id, cm: 300 } });
+    await tx.stockItem.create({ data: { itemId: item.id, source: 'none' } });
+    const supply = await tx.stockSupply.create({ data: { nameAr: 'أزرار', unit: 'piece', active: false } });
+    await tx.stockSupplyMove.create({ data: { supplyId: supply.id, kind: 'in', quantity: 100_000, staffId: staff.id } });
+    // The tailor's file: they left the shop a year ago, so nobody follows or pays them in the tests of the team.
+    await tx.teamFile.create({ data: { staffId: staff.id, pay: 'month', basic: 200_000, housing: 0, other: 0, insurance: 'none', joinedOn: new Date('2025-01-01'), leftOn: new Date('2025-01-31') } });
+    await tx.teamPaper.create({ data: { staffId: staff.id, kind: 'passport', endsOn: new Date('2030-01-01') } });
+    await tx.teamPlace.create({ data: { branchId: branch.id, radius: 80, hours: [{ from: '08:00', to: '12:00' }], offDays: [5], grace: 10 } });
+    await tx.teamOldHours.create({ data: { branchId: branch.id, untilDay: new Date('2025-01-01'), hours: [{ from: '09:00', to: '12:00' }], offDays: [5], grace: 10 } });
+    await tx.teamOldPay.create({ data: { staffId: staff.id, untilMonth: '2024-12', pay: 'month', basic: 190_000, housing: 0, other: 0, insurance: 'none' } });
+    await tx.teamClosure.create({ data: { kind: 'national', fromDay: new Date('2025-01-06'), toDay: new Date('2025-01-06') } });
+    await tx.teamPhone.create({ data: { staffId: staff.id, tokenHash: createHash('sha256').update(randomUUID()).digest('hex'), revokedAt: new Date() } });
+    await tx.teamMark.create({ data: { staffId: staff.id, branchId: branch.id, kind: 'in', at: new Date('2025-01-01T05:00:00Z'), day: new Date('2025-01-01'), via: 'hand', byId: staff.id, undoneAt: new Date() } });
+    await tx.teamLeave.create({ data: { staffId: staff.id, kind: 'annual', fromDay: new Date('2025-01-05'), toDay: new Date('2025-01-06'), state: 'cancelled', byWorker: false, decidedAt: new Date() } });
+    await tx.teamAsk.create({ data: { staffId: staff.id, amount: 10_000, state: 'refused', decidedAt: new Date() } });
+    await tx.teamAdjust.create({ data: { staffId: staff.id, month: '2025-01', absentDays: 0 } });
+    const payroll = await tx.teamPayroll.create({ data: { month: '2025-01', approvedAt: new Date('2025-02-01'), undoneAt: new Date('2025-02-01'), gross: 200_000, insurance: 0, instalments: 10_000, taken: 0, net: 190_000, shopInsurance: 0 } });
+    const payslip = await tx.teamPayslip.create({
+      data: {
+        payrollId: payroll.id, staffId: staff.id, pay: 'month', days: 30, basic: 200_000, housing: 0, other: 0, pieces: 0, rate: 0, piecePay: 0, overtimeMinutes: 0, overtime: 0, absentDays: 0, absence: 0, unpaidDays: 0, unpaid: 0,
+        added: 0, gross: 200_000, insurance: 0, insuranceRate: 0, instalment: 10_000, taken: 0, net: 190_000, shopInsurance: 0, countedFrom: new Date('2025-01-01'), countedTo: new Date('2025-02-01'),
+      },
+    });
+    const instalment = await tx.teamAdvance.create({ data: { staffId: staff.id, kind: 'instalment', amount: -10_000, day: new Date('2025-02-01'), payslipId: payslip.id, byId: staff.id } });
+    await tx.teamAdvance.create({ data: { staffId: staff.id, kind: 'instalment', amount: 10_000, day: new Date('2025-02-01'), payslipId: payslip.id, correctsId: instalment.id, byId: staff.id } });
+    // An expense and a deposit taken back, and a month opened again: nothing of them is left in the ledger for the tests of the accounts.
+    const expense = await tx.booksExpense.create({ data: { what: 'إيجار', kind: 'rent', amount: 100, vat: 0, method: 'bank_transfer', day: new Date('2025-01-01'), staffId: staff.id, removedAt: new Date() } });
+    await tx.booksLine.createMany({
+      data: [1, -1].flatMap((sign) => [{ account: 'rent', amount: sign * 100 }, { account: 'bank', amount: -sign * 100 }].map((l) => ({ ...l, source: 'expense', sourceId: expense.id, day: new Date('2025-01-01'), nameAr: 'إيجار' }))),
+    });
+    await tx.booksMove.create({ data: { kind: 'deposit', amount: 100, account: 'cash', day: new Date('2025-01-01'), staffId: staff.id, removedAt: new Date() } });
+    await tx.booksClose.create({ data: { month: '2025-01', staffId: staff.id, reopenedAt: new Date() } });
+    await tx.booksReminder.create({ data: { orderId: order.id, staffId: staff.id } });
+    await tx.booksFigures.create({ data: {} });
+    await tx.reachSeason.create({ data: { year: 1440, eid: 'fitr' } });
+    await tx.reachCampaign.create({ data: { group: 'all', name: 'أقمشة جديدة', bodyAr: 'حياك الله {name}', people: 1, createdById: staff.id, createdAt: new Date('2025-01-01') } });
+    const offer = await tx.reachOffer.create({ data: { kind: 'family', nameAr: 'الأب وأولاده', percent: 15, since: new Date('2025-01-01'), active: false }, select: { id: true } });
+    await tx.reachUse.create({ data: { offerId: offer.id, orderId: order.id, pieces: 1, amount: 100 } });
+    await tx.reachOccasion.create({ data: { customerId: customer.id, kind: 'wedding', day: new Date('2025-01-01'), pieces: 2, remind: false, createdById: staff.id } });
     const orderLinkToken = randomBytes(32).toString('base64url');
     const orderLink = await tx.orderLink.create({
       data: {
@@ -283,4 +372,15 @@ export async function sendQueued(tenantId: string, through?: MessageProvider): P
   const results: DispatchResult[] = [];
   for (const m of queued) results.push(await dispatchMessage(tenantId, m.id, through));
   return results;
+}
+
+/** A section as it was before it was built, while this runs: what the next one will be until it comes. */
+export async function notBuilt<T>(module: ModuleName, work: () => Promise<T>): Promise<T> {
+  const { [module]: port } = PORTS;
+  delete PORTS[module];
+  try {
+    return await work();
+  } finally {
+    if (port) Object.assign(PORTS, { [module]: port });
+  }
 }

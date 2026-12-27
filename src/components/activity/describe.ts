@@ -1,7 +1,9 @@
 import type { ActivityEntry, ActivityNames, ShopName } from '@/domain/activity';
+import { riyadhDay } from '@/domain/calendar';
 import { designNumber } from '@/domain/design';
 import { MEASURES } from '@/domain/measurements';
-import { orderNumber } from '@/domain/order';
+import { isModule } from '@/domain/modules';
+import { orderNumber, purchaseNumber } from '@/domain/order';
 import { isolate, localName } from '@/i18n/text';
 
 export type Values = Record<string, string | number>;
@@ -14,8 +16,12 @@ export interface ActivityFormat {
   locale: string;
   money: (halalas: number) => string;
   signedMoney: (halalas: number) => string;
+  /** Cloth, from centimetres */
+  metres: (cm: number) => string;
   /** A calendar day, "2026-12-20" */
   day: (day: string) => string;
+  /** A month, "2026-12" */
+  month: (month: string) => string;
   /** A time of day, "17:00" */
   time: (time: string) => string;
   /** A weekday, 0 for Sunday */
@@ -65,6 +71,7 @@ export function actorOf(entry: ActivityEntry, names: ActivityNames, f: ActivityF
   }
   if (entry.action === 'design.approved' || entry.action === 'customer.marketing_stopped') return f.t('by.customerLink');
   if (entry.action === 'staff.pin_wrong' || entry.action === 'staff.pin_locked' || entry.action === 'staff.pin_stopped') return f.t('by.tablet');
+  if (entry.action === 'team.phone_bound') return f.t('by.phone');
   return f.t('by.system');
 }
 
@@ -107,6 +114,14 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
     return s ? isolate(local(s)) : t('unknownStaff');
   };
   const order = (n: number | null) => ({ text: n === null ? '—' : isolate(orderNumber(n)), href: n === null ? null : `/orders/${n}` });
+  /** The fields of a cloth or a supply, once each: its look is three of them. */
+  const clothFields = (keys: string[]) => {
+    const label: Record<string, string> = {
+      nameAr: 'name', nameEn: 'name', origin: 'origin', supplier: 'supplier', cloth: 'look', colour: 'look', pattern: 'look', rollCm: 'rollLength', minCm: 'minimum', min: 'minimum', perThobe: 'perThobe', active: 'active',
+    };
+    return [...new Set(keys.flatMap((k) => label[k] ?? []))].map((k) => t(`fields.stock.${k}`));
+  };
+  const difference = (cm: number) => (cm ? t('details.cashDifference', { difference: isolate(`${cm > 0 ? '+' : ''}${f.metres(cm)}`) }) : t('stock.same'));
   const offer = () => {
     const known = (id ? names.offers[id] : undefined) ?? shopName(after) ?? shopName(before);
     return known ? quoted(local(known)) : t('deletedOffer');
@@ -124,6 +139,16 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
         o.href,
       );
     }
+    case 'payment.corrected': {
+      const o = order(num(after.number));
+      const money = (v: Record<string, unknown>) => {
+        const method = str(v.method);
+        return `${f.money(num(v.amount) ?? 0)} ${method ? t(`methods.${method}`) : ''}`.trim();
+      };
+      const values = { order: o.text, from: isolate(money(before)) };
+      const nothing = !num(after.amount);
+      return done(nothing ? t('entries.payment.takenBack', values) : t('entries.payment.corrected', { ...values, to: isolate(money(after)) }), o.href, reason(after.reason));
+    }
     case 'invoice.issued':
     case 'invoice.credited': {
       // The entry names the order by its id; the number comes from the order, if it is still there.
@@ -138,6 +163,9 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
         [...ofOrder, ...reason(after.reason)],
       );
     }
+    case 'invoice.left':
+    case 'invoice.asked':
+      return done(t(entry.action === 'invoice.left' ? 'entries.invoice.left' : 'entries.invoice.asked', { count: num(after.orders) ?? 0 }), '/finance');
     case 'cash.closed': {
       const branch = id ? names.branches[id] : undefined;
       const difference = num(after.difference) ?? 0;
@@ -337,13 +365,266 @@ export function describeEntry(entry: ActivityEntry, names: ActivityNames, f: Act
       const fields: string[] = [];
       if (before.nameAr !== after.nameAr || (before.nameEn ?? null) !== (after.nameEn ?? null)) fields.push(t('fields.shop.name'));
       if ((before.crNumber ?? null) !== (after.crNumber ?? null)) fields.push(t('fields.shop.crNumber'));
-      if ((before.vatNumber ?? null) !== (after.vatNumber ?? null)) fields.push(t('fields.shop.vatNumber'));
+      if ((before.vatNumber ?? null) !== (after.vatNumber ?? null) || !!before.noVat !== !!after.noVat) fields.push(t('fields.shop.vatNumber'));
       return done(t('entries.shop.updated'), '/settings/shop', changed(fields));
     }
     case 'shop.logo.changed':
       return done(t('entries.shop.logoChanged'), '/settings/shop');
     case 'shop.logo.removed':
       return done(t('entries.shop.logoRemoved'), '/settings/shop');
+    // Khayt's team (decision 281): the actor is Khayt.
+    case 'shop.paused':
+      return done(t('entries.shop.paused'));
+    case 'shop.resumed':
+      return done(t('entries.shop.resumed'));
+    // The subscription (decisions 297, 298, 315 and 316): Khayt's team confirmed a payment, on a plan,
+    // added free days, or changed the plan.
+    case 'shop.subscribed':
+    case 'shop.trial_extended': {
+      const until = str(after.until);
+      const at = until ? new Date(until) : null;
+      const day = at && !Number.isNaN(at.getTime()) ? f.day(riyadhDay(at)) : '—';
+      const plan = str(after.plan);
+      const details = entry.action === 'shop.subscribed' && plan ? [t('details.plan', { plan: isolate(local({ nameAr: plan, nameEn: str(after.planEn) })) })] : [];
+      return done(t(entry.action === 'shop.subscribed' ? 'entries.shop.subscribed' : 'entries.shop.trialExtended', { date: isolate(day) }), '/settings/shop', details);
+    }
+    case 'shop.plan_changed': {
+      const plan = str(after.plan);
+      return done(t('entries.shop.planChanged', { plan: isolate(plan ? local({ nameAr: plan, nameEn: str(after.planEn) }) : '—') }), '/settings/shop');
+    }
+    case 'module.on':
+    case 'module.off': {
+      const name = isModule(after.module) ? t(`modules.${after.module}`) : '—';
+      return done(t(entry.action === 'module.on' ? 'entries.module.on' : 'entries.module.off', { module: isolate(name) }), null);
+    }
+    case 'einv.connected':
+    case 'einv.renewed': {
+      const known = id ? names.branches[id] : undefined;
+      return done(t(entry.action === 'einv.connected' ? 'entries.einv.connected' : 'entries.einv.renewed', { branch: known ? isolate(local(known)) : '—' }), '/e-invoicing?tab=showrooms');
+    }
+    case 'einv.sentAgain': {
+      const number = str(after.number);
+      return done(t('entries.einv.sentAgain', { number: number ? isolate(number) : '—' }), number ? `/e-invoicing/${number}` : null);
+    }
+    /* ---------- the stock (its own log has every metre) ---------- */
+    case 'stock.cloth_added':
+    case 'stock.cloth_changed':
+    case 'stock.rolls_in':
+    case 'stock.counted': {
+      const cloth = isolate(local(shopName(after) ?? { nameAr: '—', nameEn: null }));
+      const href = id ? `/stock/cloth/${id}` : null;
+      if (entry.action === 'stock.cloth_added') return done(t('entries.stock.clothAdded', { cloth }), href);
+      if (entry.action === 'stock.cloth_changed') return done(t('entries.stock.clothChanged', { cloth }), href, changed(clothFields(strs(after.changed))));
+      const cm = num(after.cm) ?? 0;
+      if (entry.action === 'stock.rolls_in') return done(t('entries.stock.rollsIn', { count: num(after.rolls) ?? 0, cloth, metres: isolate(f.metres(cm)) }), href);
+      return done(t('entries.stock.counted', { cloth }), href, [difference(cm)]);
+    }
+    case 'stock.roll_changed':
+    case 'stock.written_off': {
+      const roll = num(after.number);
+      const href = roll === null ? null : `/stock/rolls/${roll}`;
+      if (entry.action === 'stock.written_off') {
+        const cloth = isolate(local(shopName(after) ?? { nameAr: '—', nameEn: null }));
+        return done(t('entries.stock.writtenOff', { metres: isolate(f.metres(num(after.cm) ?? 0)), number: roll ?? '—', cloth }), href, [t('details.reason', { reason: t('stock.reasons', { reason: str(after.reason) ?? '' }) })]);
+      }
+      const lines: string[] = [];
+      if ((before.lot ?? null) !== (after.lot ?? null)) lines.push(t('details.rule', { rule: t('fields.stock.lot'), change: change(str(before.lot) ?? '—', str(after.lot) ?? '—') }));
+      const [was, is] = [num(before.price), num(after.price)];
+      if (was !== is) lines.push(t('details.price', { change: change(was === null ? '—' : f.money(was), is === null ? '—' : f.money(is)) }));
+      return done(t('entries.stock.rollChanged', { number: roll ?? '—' }), href, lines);
+    }
+    case 'stock.order_cloth':
+    case 'stock.own_back':
+    case 'stock.cut_corrected':
+    case 'stock.cut_undone':
+    case 'stock.cut_let_go': {
+      const o = order(num(after.number));
+      const href = num(after.number) === null ? null : `/stock/orders/${num(after.number)}`;
+      if (entry.action === 'stock.own_back') return done(t('entries.stock.ownBack', { order: o.text, metres: isolate(f.metres(num(after.cm) ?? 0)) }), href);
+      if (entry.action === 'stock.order_cloth') {
+        const cloth = shopName(after);
+        return done(t('entries.stock.orderCloth', { order: o.text, from: cloth ? isolate(local(cloth)) : t('stock.sources', { source: str(after.source) ?? '' }) }), href);
+      }
+      if (entry.action === 'stock.cut_let_go') return done(t('entries.stock.cutLetGo', { order: o.text }), href);
+      const rolls = (v: unknown) => f.list((Array.isArray(v) ? v : []).map((r) => t('stock.fromRoll', { number: num(obj(r).number) ?? '—', metres: f.metres(num(obj(r).cm) ?? 0) })));
+      if (entry.action === 'stock.cut_undone') return done(t('entries.stock.cutUndone', { order: o.text }), href, [rolls(before.rolls)]);
+      return done(t('entries.stock.cutCorrected', { order: o.text }), href, [change(rolls(before.rolls), rolls(after.rolls))]);
+    }
+    case 'stock.supply_added':
+    case 'stock.supply_changed': {
+      const supply = isolate(local(shopName(after) ?? { nameAr: '—', nameEn: null }));
+      if (entry.action === 'stock.supply_added') return done(t('entries.stock.supplyAdded', { supply }), '/stock?tab=supplies');
+      return done(t('entries.stock.supplyChanged', { supply }), '/stock?tab=supplies', changed(clothFields(strs(after.changed))));
+    }
+    case 'stock.supplies_counted':
+      return done(t('entries.stock.suppliesCounted', { count: num(after.supplies) ?? 0 }), '/stock?tab=supplies', [t('stock.differed', { count: num(after.changed) ?? 0 })]);
+    case 'stock.need_changed': {
+      const garment = (id ? names.garments[id] : undefined) ?? shopName(after);
+      const takes = (o: Json) => (num(o.cm) === null ? '—' : f.metres(num(o.cm) ?? 0));
+      const steps = (o: Json) => (Array.isArray(o.steps) ? o.steps.length : 0);
+      return done(t('entries.stock.needChanged', { garment: garment ? isolate(local(garment)) : '—' }), '/stock/needs', [change(takes(before), takes(after)), ...(steps(after) || steps(before) ? [t('stock.steps', { count: steps(after) })] : [])]);
+    }
+    /* ---------- purchasing ---------- */
+    case 'buy.supplier_added':
+    case 'buy.supplier_changed': {
+      const known = id ? names.modules[id] : undefined;
+      const supplier = known ? isolate(local(known)) : t('buy.someone');
+      const href = id ? `/purchasing/suppliers/${id}` : null;
+      if (entry.action === 'buy.supplier_added') return done(t('entries.buy.supplierAdded', { supplier }), href);
+      const label: Record<string, string> = { nameAr: 'name', nameEn: 'name', person: 'contact', mobile: 'contact', place: 'place', sells: 'sells', vatNumber: 'vatNumber', iban: 'iban', creditDays: 'creditDays', language: 'language', notes: 'notes', active: 'active' };
+      return done(t('entries.buy.supplierChanged', { supplier }), href, changed([...new Set(strs(after.changed).flatMap((k) => label[k] ?? []))].map((k) => t(`fields.buy.${k}`))));
+    }
+    case 'buy.order_made':
+    case 'buy.order_changed':
+    case 'buy.order_sent':
+    case 'buy.order_expected':
+    case 'buy.order_ended':
+    case 'buy.order_cancelled':
+    case 'buy.order_reopened':
+    case 'buy.order_priced':
+    case 'buy.goods_in':
+    case 'buy.goods_undone':
+    case 'buy.goods_back':
+    case 'buy.goods_kept': {
+      const number = num(after.number);
+      const known = names.modules[str(after.supplierId) ?? ''];
+      const what = { order: number === null ? '—' : isolate(purchaseNumber(number)), supplier: known ? isolate(local(known)) : t('buy.someone') };
+      const href = number === null ? null : `/purchasing/orders/${number}`;
+      const say = (key: string, details: string[] = [], more: Values = {}) => done(t(`entries.buy.${key}`, { ...what, ...more }), href, details);
+      const total = num(after.total);
+      switch (entry.action) {
+        case 'buy.order_made': return say('orderMade', total ? [t('buy.amount', { amount: f.money(total) })] : []);
+        case 'buy.order_changed': return say('orderChanged', total ? [t('buy.amount', { amount: f.money(total) })] : []);
+        case 'buy.order_sent': return say('orderSent');
+        case 'buy.order_expected': return say('orderExpected', [change(f.day(str(after.from) ?? ''), f.day(str(after.to) ?? ''))]);
+        case 'buy.order_ended': return say('orderEnded');
+        case 'buy.order_cancelled': return say('orderCancelled');
+        case 'buy.order_reopened': return say('orderReopened');
+        case 'buy.order_priced': return say('orderPriced', [t('buy.total', { change: change(f.money(num(before.total) ?? 0), f.money(total ?? 0)) })]);
+        case 'buy.goods_undone': return say('goodsUndone');
+        case 'buy.goods_kept': return say('goodsKept');
+        case 'buy.goods_in': return say('goodsIn', num(after.rolls) ? [t('buy.rolls', { count: num(after.rolls) ?? 0, metres: isolate(f.metres(num(after.cm) ?? 0)) })] : []);
+        default: {
+          const off = num(after.amount);
+          return say('goodsBack', [t('details.reason', { reason: t('buy.reasons', { reason: str(after.reason) ?? 'other' }) }), ...(off ? [t('buy.off', { amount: f.money(off) })] : [])], {
+            way: str(after.way) ?? 'back', goods: isolate(local(shopName(after) ?? { nameAr: '—', nameEn: null })),
+          });
+        }
+      }
+    }
+    case 'buy.bill_added':
+    case 'buy.bill_changed':
+    case 'buy.bill_removed':
+    case 'buy.paid':
+    case 'buy.paid_back':
+    case 'buy.payment_undone': {
+      const supplierId = str(after.supplierId);
+      const known = names.modules[supplierId ?? ''];
+      const what = { supplier: known ? isolate(local(known)) : t('buy.someone'), number: str(after.number) === null ? '' : isolate(str(after.number) ?? ''), kind: str(after.kind) ?? 'invoice', amount: f.money(Math.abs(num(after.total) ?? num(after.amount) ?? 0)) };
+      const page = supplierId ? `/purchasing/suppliers/${supplierId}` : null;
+      // One without a number leaves no gap where it would be.
+      const bill = (key: string) => t(`entries.buy.${key}`, what).replace(/ {2,}/g, ' ');
+      if (entry.action === 'buy.bill_added') return done(bill('billAdded'), id ? `/purchasing/invoices/${id}` : page);
+      if (entry.action === 'buy.bill_changed') return done(bill('billChanged'), id ? `/purchasing/invoices/${id}` : page, [t('buy.amount', { amount: what.amount })]);
+      if (entry.action === 'buy.bill_removed') return done(bill('billRemoved'), page, [t('buy.amount', { amount: what.amount })]);
+      const method = str(after.method);
+      const paid = { ...what, method: method ? t(`methods.${method}`) : '' };
+      if (entry.action === 'buy.paid') return done(t('entries.buy.paid', paid), page);
+      if (entry.action === 'buy.paid_back') return done(t('entries.buy.paidBack', paid), page);
+      return done(t('entries.buy.paymentUndone', paid), page);
+    }
+    /* ---------- people and pay ---------- */
+    case 'team.file_made':
+    case 'team.file_changed':
+    case 'team.link_made':
+    case 'team.link_stopped':
+    case 'team.phone_bound':
+    case 'team.advance_refused':
+    case 'team.leave_agreed':
+    case 'team.leave_refused':
+    case 'team.leave_cancelled': {
+      const keys: Record<string, string> = {
+        'team.file_made': 'fileMade', 'team.file_changed': 'fileChanged', 'team.link_made': 'linkMade', 'team.link_stopped': 'linkStopped', 'team.phone_bound': 'phoneBound', 'team.advance_refused': 'advanceRefused',
+        'team.leave_agreed': 'leaveAgreed', 'team.leave_refused': 'leaveRefused', 'team.leave_cancelled': 'leaveCancelled',
+      };
+      return done(t(`entries.team.${keys[entry.action]}`, { name: staff(id) }), id ? `/people/${id}` : null);
+    }
+    case 'team.marked':
+    case 'team.mark_undone': {
+      const kind = str(after.kind) ?? 'in';
+      if (entry.action === 'team.mark_undone') return done(t('entries.team.markUndone', { name: staff(id), kind }), id ? `/people/${id}` : null, [f.day(str(after.day) ?? '')]);
+      return done(t('entries.team.marked', { name: staff(id), kind }), id ? `/people/${id}` : null, [`${f.day(str(after.day) ?? '')} ${f.time(str(after.time) ?? '')}`]);
+    }
+    case 'team.leave_recorded':
+    case 'team.leave_changed':
+      return done(t(entry.action === 'team.leave_recorded' ? 'entries.team.leaveRecorded' : 'entries.team.leaveChanged', { name: staff(id) }), id ? `/people/${id}` : null, [change(f.day(str(after.from) ?? ''), f.day(str(after.to) ?? ''))]);
+    case 'team.advance_given':
+    case 'team.advance_back':
+    case 'team.advance_undone': {
+      const key = entry.action === 'team.advance_given' ? 'advanceGiven' : entry.action === 'team.advance_back' ? 'advanceBack' : 'advanceUndone', method = str(after.method);
+      return done(t(`entries.team.${key}`, { name: staff(id), amount: f.money(Math.abs(num(after.amount) ?? 0)), method: method ? t(`methods.${method}`) : '' }), '/people?tab=leave');
+    }
+    case 'team.pay_changed':
+      return done(t('entries.team.payChanged', { name: staff(id), month: f.month(str(after.month) ?? '') }), `/people?tab=pay&month=${str(after.month) ?? ''}`, [
+        ...(num(after.added) ? [t('team.added', { amount: f.money(num(after.added) ?? 0) })] : []), ...(num(after.taken) ? [t('team.taken', { amount: f.money(num(after.taken) ?? 0) })] : []),
+      ]);
+    case 'team.pay_approved':
+    case 'team.pay_undone':
+    case 'team.wages_paid':
+    case 'team.wage_undone': {
+      const month = str(after.month), what = { month: month ? f.month(month) : '', count: num(after.people) ?? 0, amount: f.money(num(after.net) ?? num(after.amount) ?? 0), method: str(after.method) ? t(`methods.${str(after.method)}`) : '' };
+      const keys: Record<string, string> = { 'team.pay_approved': 'payApproved', 'team.pay_undone': 'payUndone', 'team.wages_paid': 'wagesPaid', 'team.wage_undone': 'wageUndone' };
+      return done(t(`entries.team.${keys[entry.action]}`, what), month ? `/people?tab=pay&month=${month}` : '/people?tab=pay');
+    }
+    case 'team.closed_said':
+    case 'team.closed_undone': {
+      const branch = names.branches[str(after.branchId) ?? ''], from = f.day(str(after.from) ?? ''), to = f.day(str(after.to) ?? '');
+      return done(t(entry.action === 'team.closed_said' ? 'entries.team.closedSaid' : 'entries.team.closedUndone', { kind: str(after.kind) ?? 'other' }), '/people?tab=hours', [from === to ? from : change(from, to), ...(branch ? [isolate(local(branch))] : [])]);
+    }
+    case 'team.place_saved': {
+      const branch = names.branches[str(after.branchId) ?? ''], zone = num(after.zone);
+      return done(t('entries.team.placeSaved', { branch: branch ? isolate(local(branch)) : '—' }), '/people?tab=hours', [zone === null ? t('team.noZone') : t('team.zone', { metres: isolate(f.metres(zone * 100)) })]);
+    }
+    /* ---------- the accounts ---------- */
+    case 'books.spent':
+    case 'books.spent_undone': {
+      const what = { kind: t(`books.kinds.${str(after.kind) ?? 'other'}`), amount: f.money(num(after.amount) ?? 0), method: str(after.method) ? t(`methods.${str(after.method)}`) : '' };
+      return done(t(entry.action === 'books.spent' ? 'entries.books.spent' : 'entries.books.spentUndone', what), '/accounts?tab=expenses');
+    }
+    case 'books.moved':
+    case 'books.move_undone':
+      return done(t(entry.action === 'books.moved' ? 'entries.books.moved' : 'entries.books.moveUndone', { kind: str(after.kind) ?? 'other', amount: f.money(num(after.amount) ?? 0) }), '/accounts?tab=boxes');
+    case 'books.set_right': {
+      const off = num(after.difference) ?? 0;
+      return done(t('entries.books.setRight', { account: str(after.account) ?? 'bank', amount: f.money(num(after.amount) ?? 0) }), '/accounts?tab=boxes', [after.first === true ? t('books.first') : t('books.difference', { amount: f.money(off) })]);
+    }
+    case 'books.figures':
+      return done(t('entries.books.figures'), '/accounts?tab=orders');
+    case 'books.closed':
+    case 'books.reopened':
+      return done(t(entry.action === 'books.closed' ? 'entries.books.closed' : 'entries.books.reopened', { month: f.month(str(after.month) ?? '') }), '/accounts?tab=files');
+    case 'books.reminded':
+      return done(t('entries.books.reminded', { order: isolate(orderNumber(num(after.number) ?? 0)) }), '/accounts?tab=owed', [t('books.balance', { amount: f.money(num(after.amount) ?? 0) })]);
+    /* ---------- the marketing ---------- */
+    case 'reach.season_saved': {
+      const lastDay = str(after.lastDay), expected = num(after.expected);
+      return done(t('entries.reach.seasonSaved', { eid: str(after.eid) ?? 'fitr' }), '/marketing', [lastDay ? t('reach.lastDay', { day: f.day(lastDay) }) : t('reach.noLastDay'), ...(expected !== null ? [t('reach.expected', { count: expected })] : [])]);
+    }
+    case 'reach.campaign_written':
+    case 'reach.campaign_stopped':
+      return done(t(entry.action === 'reach.campaign_written' ? 'entries.reach.campaignWritten' : 'entries.reach.campaignStopped', { group: str(after.group) ?? 'all', count: num(after.people) ?? 0 }), id ? `/marketing/campaigns/${id}` : '/marketing?tab=campaigns');
+    case 'reach.offer_added':
+    case 'reach.offer_changed':
+    case 'reach.offer_on':
+    case 'reach.offer_off': {
+      const keys: Record<string, string> = { 'reach.offer_added': 'offerAdded', 'reach.offer_changed': 'offerChanged', 'reach.offer_on': 'offerOn', 'reach.offer_off': 'offerOff' }, name = shopName(after), percent = num(after.percent);
+      return done(t(`entries.reach.${keys[entry.action]}`, { name: name ? isolate(local(name)) : '—' }), '/marketing?tab=offers', percent === null ? [] : [t('reach.percent', { percent })]);
+    }
+    case 'reach.occasion_added':
+    case 'reach.occasion_closed': {
+      const customer = (id ? names.customers[id] : undefined) ?? null;
+      return done(t(entry.action === 'reach.occasion_added' ? 'entries.reach.occasionAdded' : 'entries.reach.occasionClosed', { customer: customer ? isolate(customer) : '—' }), '/marketing?tab=family');
+    }
     case 'branch.created':
     case 'branch.updated': {
       const known = (id ? names.branches[id] : undefined) ?? shopName(after);

@@ -7,6 +7,7 @@ import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
+import { newCustomerHref } from '@/domain/customer';
 import { LIST_LIMIT, searchCustomers } from '@/server/customers';
 import { requireSection } from '@/server/viewer';
 
@@ -37,7 +38,7 @@ export default async function CustomersPage({ searchParams }: Props) {
         <Note tone="late">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <b>{t('search.notFound')}</b>
-            <ButtonLink href={`/customers/new?mobile=${encodeURIComponent(query)}`} variant="primary" size="sm">
+            <ButtonLink href={newCustomerHref(query)} variant="primary" size="sm">
               <Icon name="plus" size={16} />
               {t('search.create')}
             </ButtonLink>

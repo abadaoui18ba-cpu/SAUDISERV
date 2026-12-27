@@ -39,8 +39,11 @@ import {
 } from '@/domain/order';
 import { orderLinkExpiry, type InvoiceGap, type InvoiceKind } from '@/domain/invoice';
 import { isDelay } from '@/domain/messages';
-import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot } from '@/domain/order-item';
-import { can, canOpen } from '@/domain/roles';
+import { opensModule } from '@/domain/modules';
+import { discountOf, offerCut, offerPieces, type Discount, type DiscountName, type Offer } from '@/domain/offer';
+import { correctionLimit, drawerDay, isCorrectable, mayCorrect, paidOf, type PaymentKind } from '@/domain/payment';
+import { parseItemSnapshot, type FrozenAddOn, type FrozenGarment, type FrozenMeasurements, type ItemSnapshot, type NewerMeasurements } from '@/domain/order-item';
+import { can, canManageShop, canOpen, delivers } from '@/domain/roles';
 import { parseCustomerQuery } from '@/domain/search';
 import type { OrderSettings } from '@/domain/settings';
 import { logAccess } from './access-log';
@@ -50,9 +53,15 @@ import { CUSTOMER_SELECT, personOf, PROFILE_SELECT, type ApprovalSnapshot, type 
 import { isUuid } from './ids';
 import { creditInvoiceTx, invoiceGapsOf, issueInvoiceTx, orderInvoices, type InvoiceSummary, type IssueResult } from './invoices';
 import { lockOrder } from './locks';
-import { fittingReminder, orderMessage, orderMessagesOf, stopOrderMessages, type MessageRowView } from './messages';
+import { fittingReminder, orderMessage, orderMessagesOf, refreshOrderMessages, shopSendsByHand, stopOrderMessages, type MessageRowView } from './messages';
+import { emit } from './modules/events';
+import { askModule, keptAbout } from './modules/gate';
+import type { ClothChoice, ClothField, ClothOffer, EidOrders, PieceCloth, PieceKept } from './modules/registry';
+import { saveOnce, type SavedBefore, type Send } from './once';
 import { receiptLinkOf, type ReceiptLinkInfo } from './receipts';
+import { latestSets, newerForOrder } from './remeasured';
 import { loadSettings } from './settings';
+import { chargesVat } from './shops';
 import { getFile } from './storage';
 import { withTenant, type TenantDb } from './tenant';
 import { PermissionError, type Viewer } from './permissions';
@@ -189,9 +198,16 @@ export interface NewOrderContext {
   today: Day;
   settings: OrderSettings;
   workload: Workload;
+  /** Its prices include VAT (decision 350) */
+  vat: boolean;
   person: DesignPerson;
   /** The customer's people, to order for another of them */
   profiles: { id: string; name: string }[];
+  /** The cloths each piece may be ordered in, by its design, garment or delivered piece; none while the stock is off (decision 408) */
+  cloths: Map<string, ClothOffer>;
+  /** The offers that hold for this person's order now (decision 476), and the coming Eid's last day; none while the marketing section is off */
+  offers: Offer[];
+  eid: EidOrders | null;
   /** The person's approved designs, the latest first */
   designs: OrderableDesign[];
   /** Other garments and alterations, ordered directly */
@@ -277,6 +293,7 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
         quantity: true,
         snapshot: true,
         designVersion: true,
+        garmentTypeId: true,
         garmentType: { select: { workDays: true } },
         design: { select: { number: true } },
         order: { select: { id: true, number: true, createdAt: true } },
@@ -300,6 +317,21 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
       });
     }
 
+    const lengthMm = profile.measurementSets[0]?.length ?? null;
+    const toCut = [
+      ...designs.map((d) => ({ key: d.id, garmentTypeId: garmentRows.find((g) => g.code === d.garment)?.id ?? '', design: d.spec, lengthMm, rework: false })),
+      ...garments.map((g) => ({ key: g.id, garmentTypeId: g.id, design: null, lengthMm, rework: false })),
+      ...rework.map((r) => {
+        const i = delivered.find((d) => d.id === r.itemId);
+        const snap = parseItemSnapshot(i?.snapshot);
+        return { key: r.itemId, garmentTypeId: i?.garmentTypeId ?? '', design: snap?.kind === 'design' ? snap.spec : null, lengthMm: lengthMm ?? snap?.measurements?.mm.length ?? null, rework: true };
+      }),
+    ];
+    const offers = await askModule(tx, 'stock', (p) => p.clothOffers?.(tx, toCut), now);
+
+    const cuts = await askModule(tx, 'reach', (p) => p.offersFor?.(tx, { customerId, profileId: profile.id }, now), now);
+    const eid = await askModule(tx, 'reach', (p) => p.eidOrders?.(tx, riyadhDay(now)), now);
+
     const branches = await showrooms(tx);
     const settings = (await loadSettings(tx)).orders;
     const workload = await loadWorkload(tx);
@@ -309,8 +341,12 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
       today: riyadhDay(now),
       settings,
       workload,
+      vat: await chargesVat(tx),
       person: personOf(customer, profile, now),
       profiles: customer.profiles,
+      cloths: new Map(toCut.flatMap((c, i) => { const offer = offers?.[i]; return offer ? [[c.key, offer] as const] : []; })),
+      offers: cuts ?? [],
+      eid,
       designs,
       garments,
       addOns,
@@ -341,10 +377,14 @@ export interface NewOrderInput {
   deposit: { amount: number; method: string } | null;
   fitting: { day: string; time: string } | null;
   delivery: { note: string | null } | null;
+  /** What it is made from, where the form asked for it (decision 408) */
+  cloth?: ClothChoice | null;
+  /** The offer it takes, by its id; none otherwise (decision 476) */
+  offer?: string | null;
 }
 
-export type NewOrderField = 'quantity' | 'note' | 'promisedOn' | 'deposit' | 'method' | 'fitting' | 'deliveryNote' | 'branch';
-export type NewOrderProblem = 'invalid' | 'required' | 'tooLong' | 'tooMany' | 'past' | 'far' | 'tooMuch' | 'afterPromised';
+export type NewOrderField = 'quantity' | 'note' | 'promisedOn' | 'deposit' | 'method' | 'fitting' | 'deliveryNote' | 'branch' | ClothField;
+export type NewOrderProblem = 'invalid' | 'required' | 'tooLong' | 'tooMany' | 'past' | 'far' | 'tooMuch' | 'afterPromised' | 'eidClosed';
 
 export type CreateOrderResult =
   | { ok: true; id: string; number: number }
@@ -358,7 +398,8 @@ export type CreateOrderResult =
    * notOffered: the garment or an add-on was switched off; notDelivered: only a delivered
    * piece is made again as rework
    */
-  | { ok: false; reason: 'notFound' | 'notApproved' | 'notOffered' | 'notDelivered' };
+  | { ok: false; reason: 'notFound' | 'notApproved' | 'notOffered' | 'notDelivered' }
+  | SavedBefore<{ ok: true; id: string; number: number }>;
 
 /** What is being ordered, resolved from the source and frozen into the item. */
 interface Piece {
@@ -377,6 +418,9 @@ interface Piece {
   reworkOfId: string | null;
   snapshot: ItemSnapshot;
 }
+
+/** An offer is for what the shop makes to measure: never for an alteration, or a piece made again at no charge. */
+const takesOffers = (piece: Pick<Piece, 'measured' | 'free'>) => piece.measured && !piece.free;
 
 type Resolved = { ok: true; piece: Piece } | Extract<CreateOrderResult, { reason: 'notFound' | 'notApproved' | 'notOffered' | 'notDelivered' }>;
 
@@ -536,9 +580,10 @@ async function resolvePiece(tx: TenantDb, input: NewOrderInput, profile: Profile
 /**
  * Takes an order (rule 5): checks what is ordered, the price the counter showed, the deposit,
  * the promised date and the fitting, then creates the order with its pickup code, the deposit
- * as a payment, the fitting, and the first entries of its timeline.
+ * as a payment, the fitting, and the first entries of its timeline. Sent again for want of an
+ * answer, the same form gives back the order it took (`send`, decision 347).
  */
-export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise<CreateOrderResult> {
+export async function createOrder(viewer: Viewer, input: NewOrderInput, send: Send | null = null): Promise<CreateOrderResult> {
   assertTakeOrders(viewer);
   if (!isUuid(input.customerId) || !isUuid(input.profileId)) return { ok: false, reason: 'notFound' };
   const now = new Date();
@@ -568,7 +613,7 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise
   if (deliveryNote && deliveryNote.length > DELIVERY_NOTE_MAX) problems.deliveryNote = 'tooLong';
   if (!isUuid(input.branchId)) problems.branch = 'invalid';
 
-  return withTenant(viewer.tenantId, async (tx): Promise<CreateOrderResult> => {
+  return saveOnce(viewer.tenantId, send, 'order', async (tx): Promise<CreateOrderResult> => {
     const customer = await tx.customer.findFirst({ where: { id: input.customerId, deletedAt: null }, select: CUSTOMER_SELECT });
     const profile = customer ? await tx.customerProfile.findFirst({ where: { id: input.profileId, customerId: customer.id }, select: PROFILE_SELECT }) : null;
     if (!customer || !profile) return { ok: false, reason: 'notFound' };
@@ -588,12 +633,28 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise
     if (!note && needsNote(piece.source, piece.garmentKind)) problems.note = 'required';
 
     const settings = (await loadSettings(tx)).orders;
-    const price = itemPrice({ base: piece.base, addOns: piece.addOns, quantity: input.quantity, rush: input.rush, rushPercent: settings.rushPercent, free: piece.free });
+    const plain = itemPrice({ base: piece.base, addOns: piece.addOns, quantity: input.quantity, rush: input.rush, rushPercent: settings.rushPercent, free: piece.free });
+    // The offer it takes, if it still holds: worked out here again, so the total says when it doesn't.
+    const holding = input.offer && takesOffers(piece) && quantityOk ? await askModule(tx, 'reach', (p) => p.offersFor?.(tx, { customerId: customer.id, profileId: profile.id }, now, true), now) : null;
+    const offer = holding?.find((o) => o.id === input.offer) ?? null;
+    const cut = offer ? offerCut(offer, plain.unit, input.quantity) : 0;
+    const price = { unit: plain.unit, total: plain.total - cut };
     if (!problems.quantity && price.total !== input.shownTotal) return { ok: false, reason: 'priceChanged', total: price.total };
     if (input.deposit && !problems.quantity) {
       const check = checkDeposit(input.deposit.amount, price.total);
       if (check !== 'ok') problems.deposit = check === 'amount' ? 'invalid' : 'tooMuch';
     }
+    // After the last day for Eid, only the owner promises a day before it (decision 473).
+    if (promisedOk && !problems.promisedOn && viewer.role !== 'owner') {
+      const eid = await askModule(tx, 'reach', (p) => p.eidOrders?.(tx, today), now);
+      if (eid && today > eid.lastDay && input.promisedOn < eid.eid) problems.promisedOn = 'eidClosed';
+    }
+    // The stock's part: a cloth left out is said beside it, and nothing else of it can keep an order from being taken (decision 410).
+    const { snapshot } = piece;
+    const toCut = { garmentTypeId: piece.garmentTypeId, design: snapshot.kind === 'design' ? snapshot.spec : null, lengthMm: snapshot.measurements?.mm.length ?? null, rework: piece.source === 'rework' };
+    const { cloth: choice } = input;
+    const cloth = choice ? await askModule(tx, 'stock', (p) => p.readCloth?.(tx, toCut, choice), now) : null;
+    if (cloth && !cloth.ok) Object.assign(problems, cloth.problems);
     if (Object.keys(problems).length) return { ok: false, reason: 'invalid', problems };
 
     const number = await nextNumber(tx, 'order');
@@ -626,6 +687,8 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise
         designVersion: piece.design?.version ?? null,
         quantity: input.quantity,
         unitPrice: price.unit,
+        discount: cut,
+        discountName: offer && cut > 0 ? ({ ar: offer.nameAr, en: offer.nameEn } satisfies DiscountName) : Prisma.DbNull,
         total: price.total,
         needsEmbroidery: piece.needsEmbroidery,
         note,
@@ -643,9 +706,13 @@ export async function createOrder(viewer: Viewer, input: NewOrderInput): Promise
         data: piece.source === 'design' && piece.design ? { design: piece.design.number, version: piece.design.version } : Prisma.DbNull,
       },
     });
+    if (cloth?.ok) await askModule(tx, 'stock', () => cloth.keep(item.id), now);
+    if (offer && cut > 0) await askModule(tx, 'reach', (p) => p.tookOffer?.(tx, { offerId: offer.id, orderId: order.id, pieces: offerPieces(offer, input.quantity), amount: cut }, now), now);
+    await emit(tx, 'order.taken', order.id, now);
     if (input.deposit) {
       const method = input.deposit.method as PaymentMethod;
-      await tx.payment.create({ data: { orderId: order.id, branchId: input.branchId, at: now, kind: 'deposit', method, amount: input.deposit.amount, staffId: viewer.staffId } });
+      const deposit = await tx.payment.create({ data: { orderId: order.id, branchId: input.branchId, at: now, kind: 'deposit', method, amount: input.deposit.amount, staffId: viewer.staffId }, select: { id: true } });
+      await emit(tx, 'payment.recorded', deposit.id, now);
       await tx.orderEvent.create({ data: { orderId: order.id, at: now, kind: 'deposit', staffId: viewer.staffId, data: { amount: input.deposit.amount, method } } });
       await audit(tx, { actorId: viewer.staffId, action: 'payment.created', entity: 'order', entityId: order.id, after: { number, kind: 'deposit', method, amount: input.deposit.amount } });
     }
@@ -684,6 +751,8 @@ export interface OrderListItem {
   balance: number;
   createdAt: Date;
   delivery: boolean;
+  /** Where to, while a delivery is ready to go */
+  deliveryNote: string | null;
   customerId: string;
   customerName: string;
   /** The person it is for, when not the customer */
@@ -705,6 +774,7 @@ interface ListRow {
   createdAt: Date;
   cancelledAt: Date | null;
   delivery: boolean;
+  deliveryNote: string | null;
   customerId: string;
   customerName: string;
   mobile: string | null;
@@ -727,7 +797,7 @@ interface ListItemJson {
 
 const LIST_SQL = Prisma.sql`
   SELECT o.id, o.number, o.type::text AS type, o.rush, to_char(o.promised_on, 'YYYY-MM-DD') AS "promisedOn", o.stage::text AS stage, o.total,
-         o.created_at AS "createdAt", o.cancelled_at AS "cancelledAt", o.delivery,
+         o.created_at AS "createdAt", o.cancelled_at AS "cancelledAt", o.delivery, o.delivery_note AS "deliveryNote",
          c.id AS "customerId", c.name AS "customerName", c.mobile, p.name AS "profileName", p.relation::text AS relation,
          b.name_ar AS "branchAr", b.name_en AS "branchEn",
          pay.paid, (CASE WHEN o.cancelled_at IS NULL THEN o.total ELSE 0 END - pay.paid) AS balance,
@@ -761,6 +831,7 @@ function listItem(row: ListRow, today: Day): OrderListItem {
     balance: row.balance,
     createdAt: row.createdAt,
     delivery: row.delivery,
+    deliveryNote: row.delivery && row.stage === 'ready' && !row.cancelledAt ? row.deliveryNote : null,
     customerId: row.customerId,
     customerName: row.customerName,
     profileName: row.relation === 'self' ? null : row.profileName,
@@ -859,7 +930,8 @@ export async function listOrders(viewer: Viewer, query: OrderListQuery): Promise
     const branches = await showrooms(tx);
     const branchId = query.branchId && isUuid(query.branchId) ? query.branchId : null;
     const branch = branchId ? Prisma.sql`o.branch_id = ${branchId}::uuid` : Prisma.sql`TRUE`;
-    const items = await selectOrders(tx, [branch, filterSql(query.filter, today), searchSql(query.q)], query.sort, ORDER_LIST_LIMIT + 1, today);
+    const sort = delivers(viewer.role) && query.filter === 'ready' ? Prisma.sql`o.delivery DESC, ${SORT_SQL[query.sort]}` : query.sort;
+    const items = await selectOrders(tx, [branch, filterSql(query.filter, today), searchSql(query.q)], sort, ORDER_LIST_LIMIT + 1, today);
     const [c] = await tx.$queryRaw<Record<OrderFilter, number>[]>`
       SELECT count(*) FILTER (WHERE ${filterSql('open', today)})::int AS open,
              count(*) FILTER (WHERE ${filterSql('late', today)})::int AS late,
@@ -921,12 +993,28 @@ export async function openBalances(viewer: Viewer, branchId: string | null): Pro
   });
 }
 
-/** A customer's orders, the latest first, for their page. */
-export async function customerOrders(viewer: Viewer, customerId: string): Promise<OrderListItem[]> {
+export interface CustomerOrders {
+  items: OrderListItem[];
+  /** Still to pay on all their orders: before the pickup, and on those handed over already (decision 1) */
+  due: number;
+  owed: number;
+}
+
+/** A customer's orders, the latest first, for their page, and what they still have to pay. */
+export async function customerOrders(viewer: Viewer, customerId: string): Promise<CustomerOrders> {
   assertOrders(viewer);
-  if (!isUuid(customerId)) return [];
+  if (!isUuid(customerId)) return { items: [], due: 0, owed: 0 };
   const today = riyadhDay(new Date());
-  return withTenant(viewer.tenantId, (tx) => selectOrders(tx, [Prisma.sql`o.customer_id = ${customerId}::uuid`], 'newest', 50, today));
+  return withTenant(viewer.tenantId, async (tx) => {
+    const items = await selectOrders(tx, [Prisma.sql`o.customer_id = ${customerId}::uuid`], 'newest', 50, today);
+    const [sum] = await tx.$queryRaw<{ due: number; owed: number }[]>`
+      SELECT COALESCE(sum(o.total - pay.paid) FILTER (WHERE o.stage <> 'done'), 0)::int AS due,
+             COALESCE(sum(o.total - pay.paid) FILTER (WHERE o.stage = 'done'), 0)::int AS owed
+        FROM orders o
+        CROSS JOIN LATERAL (SELECT COALESCE(sum(y.amount), 0)::int AS paid FROM payments y WHERE y.tenant_id = o.tenant_id AND y.order_id = o.id) pay
+       WHERE o.tenant_id = app_current_tenant() AND o.customer_id = ${customerId}::uuid AND ${OWES_SQL}`;
+    return { items, due: sum?.due ?? 0, owed: sum?.owed ?? 0 };
+  });
 }
 
 export interface DesignOrder {
@@ -978,6 +1066,7 @@ export type OrderEventKind =
   | 'delivery_changed'
   | 'cancelled'
   | 'refunded'
+  | 'payment_corrected'
   | 'invoiced'
   | 'credited'
   | 'receipt_sent'
@@ -987,7 +1076,8 @@ export type OrderEventKind =
   | 'stage_back'
   | 'rework'
   | 'assigned'
-  | 'problem';
+  | 'problem'
+  | 'measurements_changed';
 
 /** Who an entry is about, by name. */
 export interface NamedPerson {
@@ -995,11 +1085,19 @@ export interface NamedPerson {
   nameEn: string | null;
 }
 
+/** An amount and how it was paid, as an entry of the timeline keeps them. */
+interface EventMoney {
+  amount: number | null;
+  method: PaymentMethod | null;
+}
+
 /** What an entry of the timeline says, read from what was stored with it. `piece` is the item's position when the order has several. */
 export type OrderEventDetail =
   | { kind: 'created' }
   | { kind: 'created_from_design'; design: number | null; version: number | null }
   | { kind: 'deposit' | 'paid' | 'refunded'; amount: number | null; method: PaymentMethod | null }
+  /** to: what was really received; none when nothing was */
+  | { kind: 'payment_corrected'; from: EventMoney; to: EventMoney | null; reason: string | null }
   | { kind: 'handed_over'; owed: number; delivery: boolean }
   | { kind: 'promised_changed'; from: Day | null; to: Day | null }
   | { kind: 'fitting_booked' | 'fitting_cancelled' | 'fitting_done'; at: string | null }
@@ -1009,12 +1107,14 @@ export type OrderEventDetail =
   | { kind: 'invoiced'; number: number | null; invoiceKind: InvoiceKind | null }
   | { kind: 'credited'; number: number | null; invoice: number | null }
   /** message: the customer's link sent again from the order page (M7); before it, delivered: whether the text went */
-  | { kind: 'receipt_sent'; delivered: boolean; message: 'confirmed' | 'delivered' | null }
+  | { kind: 'receipt_sent'; delivered: boolean; message: 'confirmed' | 'delivered' | null; byHand: boolean }
   | { kind: 'receipt_stopped' }
   | { kind: 'stage_done' | 'stage_redone'; stage: Stage | null; worker: NamedPerson | null; piece: number | null }
   | { kind: 'stage_back'; stage: Stage | null; piece: number | null }
   | { kind: 'rework' | 'problem'; stage: Stage | null; note: string | null; piece: number | null }
-  | { kind: 'assigned'; stage: Stage | null; worker: NamedPerson | null; piece: number | null };
+  | { kind: 'assigned'; stage: Stage | null; worker: NamedPerson | null; piece: number | null }
+  /** takenAt: when the person was measured again; use: whether the order is made from those */
+  | { kind: 'measurements_changed'; takenAt: string | null; use: boolean };
 
 export interface OrderEventView {
   id: string;
@@ -1032,9 +1132,11 @@ interface EventAbout {
 }
 
 function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, about: EventAbout): OrderEventDetail {
-  const d = (data && typeof data === 'object' && !Array.isArray(data) ? data : {}) as Record<string, unknown>;
+  const record = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
+  const d = record(data);
   const num = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) ? v : null);
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  const money = (v: Record<string, unknown>): EventMoney => ({ amount: num(v.amount), method: isPaymentMethod(v.method) ? v.method : null });
   switch (kind) {
     case 'created':
       return { kind };
@@ -1043,7 +1145,9 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
     case 'deposit':
     case 'paid':
     case 'refunded':
-      return { kind, amount: num(d.amount), method: isPaymentMethod(d.method) ? d.method : null };
+      return { kind, ...money(d) };
+    case 'payment_corrected':
+      return { kind, from: money(record(d.from)), to: d.to ? money(record(d.to)) : null, reason: note };
     case 'handed_over':
       return { kind, owed: num(d.owed) ?? 0, delivery: d.delivery === true };
     case 'promised_changed':
@@ -1063,7 +1167,7 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
     case 'credited':
       return { kind, number: num(d.number), invoice: num(d.invoice) };
     case 'receipt_sent':
-      return { kind, delivered: d.delivered !== false, message: d.message === 'confirmed' || d.message === 'delivered' ? d.message : null };
+      return { kind, delivered: d.delivered !== false, message: d.message === 'confirmed' || d.message === 'delivered' ? d.message : null, byHand: d.byHand === true };
     case 'receipt_stopped':
       return { kind };
     case 'stage_done':
@@ -1076,6 +1180,8 @@ function eventDetail(kind: OrderEventKind, data: unknown, note: string | null, a
       return { kind, stage: about.stage, note, piece: about.piece };
     case 'assigned':
       return { kind, stage: about.stage, worker: about.worker, piece: about.piece };
+    case 'measurements_changed':
+      return { kind, takenAt: str(d.takenAt), use: d.use === true };
   }
 }
 
@@ -1087,6 +1193,8 @@ export interface ItemMeasurements {
   takenByEn: string | null;
   /** Millimetres */
   values: Measurements;
+  /** What the order was taken with, when the shop has changed them on it since (decision 354), and when */
+  was: { values: Measurements; at: Date } | null;
 }
 
 export interface OrderItemView {
@@ -1094,6 +1202,8 @@ export interface OrderItemView {
   position: number;
   quantity: number;
   unitPrice: number;
+  /** What an offer took off it, and the offer's name (decision 476) */
+  discount: Discount | null;
   total: number;
   needsEmbroidery: boolean;
   stage: Stage;
@@ -1108,16 +1218,25 @@ export interface OrderItemView {
   addOns: FrozenAddOn[];
   /** The measurements it is made from; only for those who open customers */
   measurements: ItemMeasurements | null;
+  /** What the stock knows of its cloth; null while the shop hasn't switched it on, or it has nothing to say */
+  cloth: PieceCloth | null;
 }
 
 export interface PaymentView {
   id: string;
   at: Date;
-  kind: 'deposit' | 'payment' | 'refund';
+  kind: PaymentKind;
   method: PaymentMethod;
+  /** Halalas; negative for a refund and for a correction */
   amount: number;
   staffNameAr: string;
   staffNameEn: string | null;
+  /** Taken back by a correction since (decision 348) */
+  corrected: boolean;
+  /** On a correction, why */
+  note: string | null;
+  /** The viewer may correct it: the most that can have been received instead, and the day of the cash close that counted it */
+  correction: { limit: number; closedOn: Day | null } | null;
 }
 
 export interface FittingView {
@@ -1150,10 +1269,15 @@ export interface OrderView {
   /** Handed over to the customer */
   deliveredAt: Date | null;
   branch: BranchOption;
-  /** notes: the customer's preferences, for those who open customers */
-  customer: { id: string; name: string; mobile: string | null; channel: Channel; notes: string | null; deleted: boolean };
+  /**
+   * notes: the customer's preferences, for those who open customers. call: their number, for the same
+   * people, and for the driver while the order is ready to be delivered.
+   */
+  customer: { id: string; name: string; mobile: string | null; call: string | null; channel: Channel; notes: string | null; deleted: boolean };
   profile: { id: string; name: string; relation: Relation };
   items: OrderItemView[];
+  /** The person was measured again since, and the shop hasn't said whether the order uses it (decision 354); only for those who open customers */
+  newer: NewerMeasurements | null;
   payments: PaymentView[];
   /** The fitting booked, else the last one done */
   fitting: FittingView | null;
@@ -1171,14 +1295,18 @@ export interface OrderView {
   cancellable: boolean;
   /** Pieces delivered: one can be made again at no charge */
   reworkable: boolean;
+  /** Its total includes VAT: the shop is registered for it, or it has an invoice (decision 350) */
+  vat: boolean;
   /** Its invoices and credit notes, oldest first */
   invoices: InvoiceSummary[];
-  /** What stops its invoice, when one is due and it has none (empty: it can be issued now); else null */
+  /** What stops its invoice, when it owes one and has none (empty: it can be issued now); else null */
   invoiceGaps: InvoiceGap[] | null;
   /** The customer's latest link: the order's status, then its receipt */
   receiptLink: ReceiptLinkInfo | null;
   /** The order's messages to the customer, newest first */
   messages: MessageRowView[];
+  /** The shop sends its messages itself (decision 342) */
+  byHand: boolean;
 }
 
 const ORDER_SELECT = {
@@ -1209,6 +1337,8 @@ const ORDER_SELECT = {
       position: true,
       quantity: true,
       unitPrice: true,
+      discount: true,
+      discountName: true,
       total: true,
       needsEmbroidery: true,
       stage: true,
@@ -1217,7 +1347,21 @@ const ORDER_SELECT = {
       garmentType: { select: { code: true, kind: true, nameAr: true, nameEn: true } },
     },
   },
-  payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, method: true, amount: true, staff: { select: { nameAr: true, nameEn: true } } } },
+  payments: {
+    orderBy: [{ at: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      at: true,
+      kind: true,
+      method: true,
+      amount: true,
+      note: true,
+      staffId: true,
+      staff: { select: { nameAr: true, nameEn: true } },
+      correctedBy: { select: { id: true } },
+      closes: { take: 1, select: { close: { select: { day: true } } } },
+    },
+  },
   fittings: { orderBy: [{ at: 'desc' }, { id: 'desc' }], select: { id: true, at: true, status: true } },
   events: {
     orderBy: [{ at: 'desc' }, { id: 'desc' }],
@@ -1248,6 +1392,9 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       ? await tx.measurementSet.findMany({ where: { id: { in: setIds } }, select: { id: true, takenBy: { select: { nameAr: true, nameEn: true } } } })
       : [];
 
+    // A driver opens the order, and nothing of the stock.
+    const cloths = opensModule(viewer.role, 'stock') ? await askModule(tx, 'stock', (p) => p.clothOf?.(tx, o.items.map((i) => i.id)), now) : null;
+
     const items: OrderItemView[] = o.items.map((i, n) => {
       const snap = snapshots[n] ?? null;
       const m = showMeasurements ? (snap?.measurements ?? null) : null;
@@ -1257,6 +1404,7 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         position: i.position,
         quantity: i.quantity,
         unitPrice: i.unitPrice,
+        discount: discountOf(i),
         total: i.total,
         needsEmbroidery: i.needsEmbroidery,
         stage: i.stage,
@@ -1270,21 +1418,35 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         basePrice: snap?.kind === 'garment' ? snap.basePrice : null,
         addOns: snap?.kind === 'garment' ? snap.addOns : [],
         measurements: m
-          ? { setId: m.setId, takenAt: new Date(m.takenAt), source: m.source, takenByAr: by?.nameAr ?? null, takenByEn: by?.nameEn ?? null, values: m.mm }
+          ? {
+              setId: m.setId,
+              takenAt: new Date(m.takenAt),
+              source: m.source,
+              takenByAr: by?.nameAr ?? null,
+              takenByEn: by?.nameEn ?? null,
+              values: m.mm,
+              was: m.was ? { values: m.was.mm, at: new Date(m.was.at) } : null,
+            }
           : null,
+        cloth: cloths?.get(i.id) ?? null,
       };
     });
 
     const promisedOn = dayOf(o.promisedOn);
     const pieces = o.items.map((i) => ({ stage: i.stage, needsEmbroidery: i.needsEmbroidery }));
-    const paid = o.payments.reduce((sum, p) => sum + p.amount, 0);
+    const paid = paidOf(o.payments);
     const seq = stagesFor(pieces.some((p) => p.needsEmbroidery));
     const fitting = o.fittings.find((f) => f.status === 'booked') ?? o.fittings.find((f) => f.status === 'done') ?? null;
     const cancelled = o.cancelledAt !== null;
+    const onItsWay = o.delivery && o.stage === 'ready' && !cancelled;
+    const callsCustomer = showMeasurements || (delivers(viewer.role) && onItsWay);
+    const inWork = !cancelled && o.stage !== 'ready' && o.stage !== 'done';
+    const newer = showMeasurements && inWork ? newerForOrder(o.items, (await latestSets(tx, [o.profile.id])).get(o.profile.id) ?? null) : null;
     const settings = (await loadSettings(tx)).orders;
     const invoices = await orderInvoices(tx, o.id);
-    const invoiceDue = !cancelled && o.total > 0 && !invoices.some((i) => i.type === 'invoice' && !i.creditedBy);
-    const invoiceGaps = invoiceDue ? await invoiceGapsOf(tx, viewer.tenantId, { branchId: o.branch.id, customerId: o.customer.id }) : null;
+    const invoiced = invoices.some((i) => i.type === 'invoice' && !i.creditedBy);
+    const invoiceGaps = invoiced ? null : await invoiceGapsOf(tx, { branchId: o.branch.id, customerId: o.customer.id, total: o.total, cancelled, takenAt: o.createdAt });
+    const vat = invoices.length > 0 || (await chargesVat(tx));
     // The page shows the customer's details and measurements: opening it is logged.
     await logAccess(tx, viewer, o.customer.id, 'customer.view', now);
 
@@ -1315,13 +1477,34 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
         id: o.customer.id,
         name: o.customer.name,
         mobile: o.customer.mobile,
+        call: callsCustomer ? o.customer.mobile : null,
         channel: o.customer.channel,
         notes: showMeasurements ? o.customer.notes : null,
         deleted: o.customer.deletedAt !== null,
       },
       profile: o.profile,
       items,
-      payments: o.payments.map((p) => ({ id: p.id, at: p.at, kind: p.kind, method: p.method, amount: p.amount, staffNameAr: p.staff.nameAr, staffNameEn: p.staff.nameEn })),
+      newer,
+      payments: o.payments.map((p): PaymentView => {
+        const corrected = p.correctedBy !== null;
+        const close = p.closes[0]?.close ?? null;
+        const may =
+          can(viewer.role, 'takePayment') &&
+          isCorrectable({ kind: p.kind, corrected }, { cancelled }) &&
+          mayCorrect({ owner: canManageShop(viewer.role), own: p.staffId === viewer.staffId }, { day: drawerDay(p.at), closed: close !== null }, drawerDay(now));
+        return {
+          id: p.id,
+          at: p.at,
+          kind: p.kind,
+          method: p.method,
+          amount: p.amount,
+          staffNameAr: p.staff.nameAr,
+          staffNameEn: p.staff.nameEn,
+          corrected,
+          note: p.note,
+          correction: may ? { limit: correctionLimit(o.total, paid, p.amount), closedOn: close ? dayOf(close.day) : null } : null,
+        };
+      }),
       fitting,
       fittingDay: fittingDayFor(today, promisedOn, settings.workDays),
       events: o.events.map((e) => ({
@@ -1343,10 +1526,12 @@ export async function getOrder(viewer: Viewer, typedNumber: string): Promise<Ord
       canHandOver: can(viewer.role, 'handOver'),
       cancellable: pieces.length > 0 && canCancel({ cancelled, items: pieces }),
       reworkable: !cancelled && o.items.some((i) => i.stage === 'done'),
+      vat,
       invoices,
       invoiceGaps,
       receiptLink: await receiptLinkOf(tx, o.id, now),
-      messages: await orderMessagesOf(tx, o.id),
+      messages: await orderMessagesOf(tx, o.id, now),
+      byHand: await shopSendsByHand(tx),
     };
   });
 }
@@ -1380,16 +1565,16 @@ const inProgress = (o: Locked) => o.cancelledAt === null && o.stage !== 'ready' 
 
 export type ChangePromisedResult =
   | { ok: true }
-  /** closed: cancelled, ready or delivered; fittingAfter: the booked fitting would come after it */
-  | { ok: false; reason: 'notFound' | 'closed' | 'invalid' | 'past' | 'far' | 'unchanged' | 'fittingAfter' };
+  /** closed: cancelled, ready or delivered; fittingAfter: the booked fitting would come after it; eidClosed: only the owner moves it to before Eid now */
+  | { ok: false; reason: 'notFound' | 'closed' | 'invalid' | 'past' | 'far' | 'unchanged' | 'fittingAfter' | 'eidClosed' };
 
 /** The counter can always change the promised date (rule 6), while the order is in production. */
 export async function changePromisedDate(viewer: Viewer, orderId: string, day: string): Promise<ChangePromisedResult> {
   assertTakeOrders(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
   if (!isDay(day)) return { ok: false, reason: 'invalid' };
-  const now = new Date();
-  const check = checkPromisedDay(day, riyadhDay(now));
+  const now = new Date(), today = riyadhDay(now);
+  const check = checkPromisedDay(day, today);
   if (check !== 'ok') return { ok: false, reason: check };
   return withTenant(viewer.tenantId, async (tx): Promise<ChangePromisedResult> => {
     const o = await lockedOrder(tx, orderId);
@@ -1399,12 +1584,19 @@ export async function changePromisedDate(viewer: Viewer, orderId: string, day: s
     if (from === day) return { ok: false, reason: 'unchanged' };
     const booked = o.fittings[0];
     if (booked && riyadhDay(booked.at) > day) return { ok: false, reason: 'fittingAfter' };
+    // One for after Eid doesn't become one for Eid past its last day (decision 473); one already promised before it may move among those days.
+    if (viewer.role !== 'owner') {
+      const eid = await askModule(tx, 'reach', (p) => p.eidOrders?.(tx, today), now);
+      if (eid && today > eid.lastDay && day < eid.eid && from >= eid.eid) return { ok: false, reason: 'eidClosed' };
+    }
     await tx.order.update({ where: { id: o.id }, data: { promisedOn: dateOf(day) } });
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'promised_changed', staffId: viewer.staffId, data: { from, to: day } } });
     // A later date is a delay, which the customer is told about (the prototype's "Delayed"); a
     // delay message still waiting no longer says the right date. The order's link lasts past the new date.
     await stopOrderMessages(tx, o.id, ['delayed']);
     if (isDelay(from, day)) await orderMessage(tx, viewer.tenantId, 'delayed', o.id, { actorId: viewer.staffId, now });
+    // So does a confirmation nobody sent yet.
+    await refreshOrderMessages(tx, viewer.tenantId, o.id, { actorId: viewer.staffId, now });
     const until = orderLinkExpiry(now, day);
     await tx.orderLink.updateMany({ where: { orderId: o.id, revokedAt: null, expiresAt: { gt: now, lt: until } }, data: { expiresAt: until } });
     return { ok: true };
@@ -1498,7 +1690,8 @@ export type CancelOrderResult =
    * closed: already cancelled; started: a piece went to cutting; method: money was paid and the
    * way to give it back is missing; changed: a payment came in since the page showed the amount
    */
-  | { ok: false; reason: 'notFound' | 'closed' | 'started' | 'reason' | 'method' | 'changed' };
+  | { ok: false; reason: 'notFound' | 'closed' | 'started' | 'reason' | 'method' | 'changed' }
+  | SavedBefore<{ ok: true; refunded: number; creditNote: number | null }>;
 
 /**
  * Cancels an order taken by mistake or that the customer called off, before anything is cut.
@@ -1506,13 +1699,13 @@ export type CancelOrderResult =
  * order's invoice is cancelled with a credit note (rule 10, decision 104). The order stays,
  * marked cancelled, with its timeline; its booked fitting is called off.
  */
-export async function cancelOrder(viewer: Viewer, orderId: string, input: CancelOrderInput): Promise<CancelOrderResult> {
+export async function cancelOrder(viewer: Viewer, orderId: string, input: CancelOrderInput, send: Send | null = null): Promise<CancelOrderResult> {
   assertTakeOrders(viewer);
   if (!isUuid(orderId)) return { ok: false, reason: 'notFound' };
   const reason = input.reason.trim();
   if (!reason || reason.length > CANCEL_REASON_MAX) return { ok: false, reason: 'reason' };
   const now = new Date();
-  return withTenant(viewer.tenantId, async (tx): Promise<CancelOrderResult> => {
+  return saveOnce(viewer.tenantId, send, `cancel:${orderId}`, async (tx): Promise<CancelOrderResult> => {
     const o = await lockedOrder(tx, orderId);
     if (!o) return { ok: false, reason: 'notFound' };
     if (o.cancelledAt) return { ok: false, reason: 'closed' };
@@ -1523,7 +1716,8 @@ export async function cancelOrder(viewer: Viewer, orderId: string, input: Cancel
     if (paid > 0) {
       const method = input.refund?.method;
       if (!isPaymentMethod(method)) return { ok: false, reason: 'method' };
-      await tx.payment.create({ data: { orderId: o.id, branchId: o.branchId, at: now, kind: 'refund', method, amount: -paid, staffId: viewer.staffId } });
+      const refund = await tx.payment.create({ data: { orderId: o.id, branchId: o.branchId, at: now, kind: 'refund', method, amount: -paid, staffId: viewer.staffId }, select: { id: true } });
+      await emit(tx, 'payment.recorded', refund.id, now);
       await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'refunded', staffId: viewer.staffId, data: { amount: paid, method } } });
       await audit(tx, { actorId: viewer.staffId, action: 'payment.refunded', entity: 'order', entityId: o.id, after: { number: o.number, kind: 'refund', method, amount: -paid } });
     }
@@ -1532,6 +1726,7 @@ export async function cancelOrder(viewer: Viewer, orderId: string, input: Cancel
     await tx.fitting.updateMany({ where: { orderId: o.id, status: 'booked' }, data: { status: 'cancelled' } });
     await stopOrderMessages(tx, o.id, null);
     await tx.orderEvent.create({ data: { orderId: o.id, at: now, kind: 'cancelled', staffId: viewer.staffId, note: reason } });
+    await emit(tx, 'order.cancelled', o.id, now);
     await audit(tx, { actorId: viewer.staffId, action: 'order.cancelled', entity: 'order', entityId: o.id, after: { number: o.number, reason } });
     return { ok: true, refunded: Math.max(0, paid), creditNote: credit?.number ?? null };
   });
@@ -1588,6 +1783,8 @@ export interface FittingsWeek {
   today: Day;
   /** Today and the six days after it */
   days: { day: Day; working: boolean; fittings: FittingCard[] }[];
+  /** Booked for a day that has passed, and nobody has said whether they took place: the order is still at the shop */
+  missed: FittingCard[];
   /** Orders in cutting, sewing or embroidery that have no fitting (new garments only) */
   without: WithoutFitting[];
   branches: BranchOption[];
@@ -1651,6 +1848,13 @@ export async function fittingsWeek(viewer: Viewer, branchId: string | null): Pro
       return { day, working: settings.workDays.includes(weekdayOf(day)), fittings };
     });
 
+    const missed = await tx.fitting.findMany({
+      where: { status: 'booked', at: { lt: riyadhMoment(today) }, order: { cancelledAt: null, stage: { not: 'done' }, ...branch } },
+      orderBy: [{ at: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: { at: true, status: true, order: { select: CARD_ORDER_SELECT } },
+    });
+
     const open = await tx.order.findMany({
       where: { cancelledAt: null, type: 'new', stage: { in: ['cut', 'sew', 'emb'] }, fittings: { none: { status: { in: ['booked', 'done'] } } }, ...branch },
       orderBy: [{ promisedOn: 'asc' }, { number: 'asc' }],
@@ -1672,7 +1876,7 @@ export async function fittingsWeek(viewer: Viewer, branchId: string | null): Pro
         branchId: o.branchId,
       };
     });
-    return { today, days, without, branches: await showrooms(tx) };
+    return { today, days, missed: missed.map(fittingCard), without, branches: await showrooms(tx) };
   });
 }
 
@@ -1725,7 +1929,8 @@ export interface OrderExport {
   cancelReason: string | null;
   delivery: boolean;
   deliveryNote: string | null;
-  items: { quantity: number; unitPrice: number; total: number; stage: Stage; note: string | null; snapshot: unknown }[];
+  /** `cloth`: what the stock wrote about it, also while it is off */
+  items: { quantity: number; unitPrice: number; discount: number; discountName: unknown; total: number; stage: Stage; note: string | null; snapshot: unknown; cloth: PieceKept | null }[];
   payments: { at: string; kind: string; method: PaymentMethod; amount: number }[];
   fittings: { at: string; status: string }[];
 }
@@ -1747,11 +1952,12 @@ export async function customerOrdersForExport(tx: TenantDb, customerId: string):
       delivery: true,
       deliveryNote: true,
       profile: { select: { name: true } },
-      items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, stage: true, note: true, snapshot: true } },
+      items: { orderBy: { position: 'asc' }, select: { id: true, quantity: true, unitPrice: true, discount: true, discountName: true, total: true, stage: true, note: true, snapshot: true } },
       payments: { orderBy: { at: 'asc' }, select: { at: true, kind: true, method: true, amount: true } },
       fittings: { orderBy: { at: 'asc' }, select: { at: true, status: true } },
     },
   });
+  const cloths = await keptAbout(tx, rows.flatMap((o) => o.items.map((i) => i.id)));
   return rows.map((o) => ({
     number: orderNumber(o.number),
     person: o.profile.name,
@@ -1764,7 +1970,7 @@ export async function customerOrdersForExport(tx: TenantDb, customerId: string):
     cancelReason: o.cancelReason,
     delivery: o.delivery,
     deliveryNote: o.deliveryNote,
-    items: o.items,
+    items: o.items.map(({ id, ...i }) => ({ ...i, cloth: cloths.get(id) ?? null })),
     payments: o.payments.map((p) => ({ ...p, at: p.at.toISOString() })),
     fittings: o.fittings.map((f) => ({ ...f, at: f.at.toISOString() })),
   }));

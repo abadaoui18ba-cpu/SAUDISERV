@@ -45,6 +45,7 @@ async function viewerAs(s: TestShop, role: Role): Promise<Viewer> {
     userId: randomUUID(),
     sessionId: 'test',
     mobile: '+966500000000',
+    email: null,
     tenantId: s.tenantId,
     staffId: staff.id,
     role,
@@ -137,7 +138,7 @@ afterAll(async () => {
 
 describe("the shop's catalog", () => {
   it('prices the thobe from its garment type and keeps only what the shop changed', async () => {
-    expect(await getShopCatalog(reception)).toEqual({ thobe: 28_000, kidThobe: null, prices: { 'collar.qatari': 2_500 }, off: [] });
+    expect(await getShopCatalog(reception)).toEqual({ vat: false, thobe: 28_000, kidThobe: null, prices: { 'collar.qatari': 2_500 }, off: [] });
     expect((await getCatalogSettings(owner)).garments).toEqual([
       { code: 'thobe', price: 28_000, workDays: 5 },
       { code: 'kid_thobe', price: null, workDays: null },
@@ -386,6 +387,13 @@ describe('the approval link (rule 11)', () => {
     // The person's measurements shape nothing on the link: none are sent.
     expect(shown).not.toContain('1480');
     expect((await designOf(id)).link?.openedAt).toBeInstanceOf(Date);
+  });
+
+  it('a messaging app that fetches the link for its preview hasn’t opened it', async () => {
+    const { id } = await newDesign();
+    const token = await send(id);
+    expect(await openLink(token, false)).toMatchObject({ state: 'open' });
+    expect((await designOf(id)).link?.openedAt).toBeNull();
   });
 
   it("gives the shop's phone, the customer's branch first", async () => {

@@ -3,7 +3,12 @@
 # records point at the server, and sends http:// on to https://. It replaces any X-Forwarded-For
 # the caller sent with the caller's address: the one proxy TRUSTED_PROXY_HOPS=1 counts.
 {$DOMAIN} {
-	reverse_proxy app:3000
+	reverse_proxy app:3000 {
+		# While an update restarts the app, a request waits for it (half a minute at most) instead of
+		# getting an error page.
+		lb_try_duration 30s
+		lb_try_interval 250ms
+	}
 }
 
 # www.<domain> leads to the domain itself.

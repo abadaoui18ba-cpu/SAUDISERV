@@ -8,8 +8,8 @@ import { createCustomer, drawSignature, expectNoSidewaysScroll, signInAsDemoOwne
  * numbers, so the next run removes them and their designs), and the prices of a new shop.
  */
 
-/** The design's total, as the studio shows it under the price lines. */
-const studioTotal = (page: Page) => page.locator('dt', { hasText: 'الإجمالي شامل الضريبة' }).locator('xpath=following-sibling::dd');
+/** The design's total, as the studio shows it under the price lines; only a shop registered for VAT, like the demo shop, says that it includes it. */
+const studioTotal = (page: Page, label = 'الإجمالي شامل الضريبة') => page.locator('dt').filter({ hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd');
 
 /** The studio's choices, by group: the fieldset's legend. */
 const choices = (page: Page, group: string) => page.getByRole('group', { name: group, exact: true });
@@ -41,11 +41,20 @@ test.describe('in the demo shop', () => {
     expect(await lastText(mobile.e164)).toContain(url);
     const link = new URL(url).pathname;
 
+    // WhatsApp opens the link by itself to draw its preview: the customer hasn't seen it yet.
+    const preview = await page.request.get(link, { headers: { 'User-Agent': 'WhatsApp/2.24.20.89 A' } });
+    expect(preview.status()).toBe(200);
+    await page.reload();
+    await expect(page.getByRole('region', { name: 'رابط الاعتماد' })).toContainText('لم يُفتح بعد.');
+
     // The customer, on his own phone: no sign-in, Arabic first, kept out of search engines.
     const customer = await browser.newPage();
     csp.watch(customer.context());
     const opened = await customer.goto(link);
     expect(opened?.headers()).toMatchObject({ 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow' });
+    // The link's preview in WhatsApp speaks of his design, with nothing of Khayt's.
+    await expect(customer.locator('meta[name="description"]')).toHaveAttribute('content', 'راجع التصميم واعتمده بتوقيعك.');
+    await expect(customer.locator('meta[property^="og:"]')).toHaveCount(0);
     await expect(customer.getByRole('heading', { level: 1 })).toHaveText('تصميمك جاهز للمراجعة');
     await expect(customer.getByText('السعر شامل الضريبة', { exact: true }).locator('xpath=following-sibling::b')).toHaveText(total!);
     await expectNoSidewaysScroll(customer);
@@ -61,6 +70,7 @@ test.describe('in the demo shop', () => {
     // The shop sees it beside the design.
     await page.reload();
     await expect(page.getByText('طلب العميل تعديلاً. عدّل واحفظ، ثم أعد الإرسال.')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'رابط الاعتماد' })).toContainText(/ فُتح .+\.$/);
     await expect(page.getByText('أريد الأكمام أطول بسنتيمتر.')).toBeVisible();
 
     // He may still approve this version: a signature is needed.
@@ -176,7 +186,7 @@ test('a new shop sets its prices from the studio’s note, and the studio prices
   // The design is priced now, with the cloth's extra.
   await page.goto(design);
   await choices(page, 'القماش').getByRole('radio', { name: /^قطن سويسري/ }).check();
-  await expect(studioTotal(page)).toHaveText('295 ر.س');
+  await expect(studioTotal(page, 'الإجمالي')).toHaveText('295 ر.س');
 
   await page.goto('/dashboard');
   await expect(step).toContainText('تم');

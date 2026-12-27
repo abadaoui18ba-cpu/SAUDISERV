@@ -315,6 +315,60 @@ export function afterReport(status: MessageStatus, report: DeliveryReport): Mess
 export const MARKETING_RESEND_HOURS = 24;
 
 // ---------------------------------------------------------------------------
+// By hand: with no provider connected, the shop sends each message itself (decision 342)
+
+/** Days a message waits for someone at the shop to send it. After them it is old news, and closes as not sent. */
+export const HAND_WAIT_DAYS = 3;
+/** An offer waits longer: the shop sends so many of them a day, from its own number (decision 475). */
+export const HAND_OFFER_WAIT_DAYS = 14;
+/** Offers a shop sends by hand in a day, at most: a number that writes to everybody at once passes for a nuisance. */
+export const HAND_OFFERS_A_DAY = 50;
+
+/**
+ * Where a message the shop sends itself stands: its time is still to come, it can go now, or
+ * nobody sent it while it was news. "Ready" waits for as long as it is true: the customer has to
+ * come for the order. An offer goes in the day only, as one a provider sends.
+ */
+export function handWait(kind: MessageKind, sendAt: Date, now: Date): 'later' | 'now' | 'over' {
+  const waited = now.getTime() - sendAt.getTime();
+  if (waited < 0) return 'later';
+  if (kind === 'ready') return 'now';
+  if (waited >= (kind === 'marketing' ? HAND_OFFER_WAIT_DAYS : HAND_WAIT_DAYS) * 86_400_000) return 'over';
+  return kind === 'marketing' && sendTime('marketing', now) > now ? 'later' : 'now';
+}
+
+/** Minutes a message just sent, or put aside, stays where it was, to be opened again or put back. */
+export const HAND_UNDO_MINUTES = 10;
+
+/** What can't wait comes first on the list of messages to send: a fitting tomorrow, an order to collect. */
+export const HAND_PRESSING = ['fitting_reminder', 'ready', 'delayed', 'approval'] as const satisfies readonly MessageKind[];
+
+/** Then the rest: a confirmation, a thank-you. */
+export const HAND_REST = ['confirmed', 'delivered'] as const satisfies readonly MessageKind[];
+
+const HAND_ORDER: readonly MessageKind[] = [...HAND_PRESSING, ...HAND_REST];
+
+/** Sorts the messages to send: by kind, then the one waiting longest first. */
+export function byHandOrder(a: { kind: MessageKind; sendAt: Date }, b: { kind: MessageKind; sendAt: Date }): number {
+  return HAND_ORDER.indexOf(a.kind) - HAND_ORDER.indexOf(b.kind) || a.sendAt.getTime() - b.sendAt.getTime();
+}
+
+/** The messages an order's new message makes pointless while they still wait to be sent by hand. */
+export function replacedBy(kind: MessageKind): readonly MessageKind[] {
+  return kind === 'ready' ? ['confirmed', 'fitting_reminder', 'delayed', 'ready'] : [kind];
+}
+
+/**
+ * The address that opens the message, written, to its customer: in WhatsApp (on the phone or on
+ * the computer), or in the phone's own text messages for a customer who gets those.
+ */
+export function handUrl(channel: MessageChannel, mobile: string, text: string): string {
+  const words = encodeURIComponent(text);
+  // iPhones read the words after &, Android after ?: "?&" is read by both.
+  return channel === 'sms' ? `sms:${mobile}?&body=${words}` : `https://wa.me/${mobile.replace(/\D/g, '')}?text=${words}`;
+}
+
+// ---------------------------------------------------------------------------
 // Length
 
 const GSM7 =

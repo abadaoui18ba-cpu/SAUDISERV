@@ -7,7 +7,7 @@ import type { FormState } from '@/components/forms/state';
 import { riyadhTime } from '@/domain/calendar';
 import { formatTime } from '@/i18n/format';
 import { changePiece } from '@/server/production-forms';
-import { currentDevice, deviceActor, lockDevice, unlockWorker } from '@/server/workshop';
+import { clockWorker, currentDevice, deviceActor, lockDevice, unlockWorker } from '@/server/workshop';
 
 /*
  * The workshop tablet's actions. None takes a person from the page: the tablet is the one its
@@ -17,7 +17,7 @@ import { currentDevice, deviceActor, lockDevice, unlockWorker } from '@/server/w
 /** A worker opens their screen with their PIN. */
 export async function unlockAction(_state: FormState, data: FormData): Promise<FormState> {
   const device = await currentDevice();
-  if (!device) redirect('/workshop');
+  if (!device || device.paused || device.locked) redirect('/workshop');
   const result = await unlockWorker(device, String(data.get('staffId') ?? ''), String(data.get('pin') ?? ''));
   if (result.ok) redirect('/workshop');
   const [t, locale] = await Promise.all([getTranslations('production.workshop.answers'), getLocale()]);
@@ -45,6 +45,16 @@ export async function lockAction(): Promise<void> {
   const device = await currentDevice();
   if (device) await lockDevice(device);
   redirect('/workshop');
+}
+
+/** The worker signed in on the tablet comes in, or goes home, when the shop follows it (the People section). */
+export async function clockAction(kind: 'in' | 'out', _state: FormState, _data: FormData): Promise<FormState> {
+  const actor = await deviceActor(await currentDevice());
+  if (!actor) redirect('/workshop?ended=1');
+  const done = await clockWorker(actor, kind === 'out' ? 'out' : 'in');
+  revalidatePath('/workshop');
+  const t = await getTranslations('production.workshop.clock');
+  return done ? { status: 'success', message: t(kind === 'out' ? 'savedOut' : 'savedIn') } : { status: 'error', message: t('already') };
 }
 
 /** A change on a piece by the worker signed in on the tablet. */

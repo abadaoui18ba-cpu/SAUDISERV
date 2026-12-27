@@ -40,7 +40,8 @@ async function findLink(token: string): Promise<FoundLink | null> {
 
 export interface LinkPageView {
   state: ApprovalLinkState;
-  shop: { nameAr: string; nameEn: string | null; hasLogo: boolean };
+  /** `vat`: its prices include VAT (decision 350) */
+  shop: { nameAr: string; nameEn: string | null; hasLogo: boolean; vat: boolean };
   /** A phone number of the shop (E.164): the customer's branch first */
   phone: string | null;
   /**
@@ -67,10 +68,10 @@ export interface LinkPageView {
 }
 
 /**
- * What the link shows. Opening it is noted, so the shop sees that the customer looked
- * (a messaging app that previews the link counts as a look too).
+ * What the link shows. Opening it is noted, so the shop sees that the customer looked, but not when
+ * a messaging app fetches it to draw its preview (`byPerson` false; decision 357).
  */
-export async function openLink(token: string): Promise<LinkPageView | null> {
+export async function openLink(token: string, byPerson = true): Promise<LinkPageView | null> {
   const link = await findLink(token);
   if (!link) return null;
   const now = new Date();
@@ -82,7 +83,7 @@ export async function openLink(token: string): Promise<LinkPageView | null> {
         status: true,
         version: true,
         spec: true,
-        tenant: { select: { nameAr: true, nameEn: true, logoKey: true } },
+        tenant: { select: { nameAr: true, nameEn: true, logoKey: true, vatNumber: true } },
         customer: { select: { homeBranchId: true } },
         profile: { select: { name: true, birthYear: true } },
         approvals: { where: { version: link.version }, select: { approvedAt: true, snapshot: true } },
@@ -90,7 +91,7 @@ export async function openLink(token: string): Promise<LinkPageView | null> {
     });
     const spec = d ? parseSpec(d.spec) : null;
     if (!d || !spec) return null;
-    await tx.designLink.update({ where: { id: link.id }, data: { openedAt: now } });
+    if (byPerson) await tx.designLink.update({ where: { id: link.id }, data: { openedAt: now } });
 
     const state = approvalLinkState(link, d, now);
     const requests = await tx.designEvent.findMany({
@@ -126,7 +127,7 @@ export async function openLink(token: string): Promise<LinkPageView | null> {
     const latest = requests[0];
     return {
       state,
-      shop: { nameAr: d.tenant.nameAr, nameEn: d.tenant.nameEn, hasLogo: !!d.tenant.logoKey },
+      shop: { nameAr: d.tenant.nameAr, nameEn: d.tenant.nameEn, hasLogo: !!d.tenant.logoKey, vat: d.tenant.vatNumber !== null },
       phone,
       design,
       expiresAt: link.expiresAt,

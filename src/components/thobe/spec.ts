@@ -220,18 +220,27 @@ export function luminance(hex: string): number {
 const FIT_SCALE: Record<Fit, number> = { slim: 0.95, regular: 1, loose: 1.06 };
 const clamp = (min: number, max: number, x: number) => Math.max(min, Math.min(max, x));
 
+/** The prototype's reference body, in millimetres: the figure as photographed. */
+const REFERENCE_BODY = { length: 1480, chest: 1120, shoulder: 470, sleeve: 620 } as const;
+
 /**
  * How the figure follows the person: wider for a larger chest and shoulder, shorter for a
- * shorter thobe, longer or shorter sleeves (tphDraw and tphSleeve). The reference body is
- * the prototype's: length 148, chest 112, shoulder 47, sleeve 62 cm.
+ * shorter thobe, longer or shorter sleeves (tphDraw and tphSleeve), against the reference body
+ * (length 148, chest 112, shoulder 47, sleeve 62 cm). Each measure known shapes its part, so
+ * the figure follows a sheet while it is being filled; one not known yet keeps the reference.
  */
-export function bodyShape(m: Measurements | null, o: ThobeOptions): { width: number; height: number; sleeve: number } {
+export function bodyShape(m: Partial<Measurements> | null, o: ThobeOptions): { width: number; height: number; sleeve: number } {
   const fit = FIT_SCALE[o.fit];
-  if (!m) return { width: fit, height: 1, sleeve: 1 };
+  const breadth = (['chest', 'shoulder'] as const).flatMap((k) => {
+    const value = m?.[k];
+    return value === undefined ? [] : [value / REFERENCE_BODY[k]];
+  });
+  const length = m?.length ?? REFERENCE_BODY.length;
+  const sleeve = m?.sleeve;
   return {
-    width: fit * clamp(0.6, 1.12, (m.chest / 1120 + m.shoulder / 470) / 2),
-    height: clamp(0.6, 1.04, m.length / 1480),
-    sleeve: o.cuff === 'wide' ? 1 : clamp(0.85, 1.15, m.sleeve / m.length / (620 / 1480)),
+    width: breadth.length ? fit * clamp(0.6, 1.12, breadth.reduce((a, b) => a + b) / breadth.length) : fit,
+    height: clamp(0.6, 1.04, length / REFERENCE_BODY.length),
+    sleeve: o.cuff === 'wide' || sleeve === undefined ? 1 : clamp(0.85, 1.15, sleeve / length / (REFERENCE_BODY.sleeve / REFERENCE_BODY.length)),
   };
 }
 

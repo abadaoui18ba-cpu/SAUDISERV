@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
-import { FileField, SubmitButton, TextField } from '@/components/forms/fields';
+import { CheckboxField, FileField, SubmitButton, TextField } from '@/components/forms/fields';
+import { PlanCard } from '@/components/subscription/PlanCard';
 import { Card } from '@/components/ui/Card';
 import { IMAGE_MIME, LOGO, logoVersion } from '@/domain/image';
 import { NAME_MAX } from '@/domain/shop';
@@ -14,7 +15,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('setup.tabs'))('shop') };
 }
 
-/** The shop's names, the numbers printed on its tax invoices, and its logo. */
+/** The shop's names, the numbers printed on its tax invoices, its logo, and its subscription. */
 export default async function ShopPage() {
   const viewer = await requireSection('settings');
   const [t, locale, shop] = await Promise.all([getTranslations(), getLocale(), getShopProfile(viewer)]);
@@ -46,6 +47,9 @@ export default async function ShopPage() {
             hint={t('shop.vatHint')}
             optional
           />
+          <div className="wide:col-span-2">
+            <CheckboxField name="noVat" label={t('shop.noVat')} hint={t('shop.noVatHint')} defaultChecked={shop.noVat} />
+          </div>
           <div className="flex flex-col gap-3 wide:col-span-2">
             <FormMessage />
             <SubmitButton className="self-start">{t('forms.save')}</SubmitButton>
@@ -76,7 +80,7 @@ export default async function ShopPage() {
           <FileField
             name="logo"
             label={t('shop.logoFile')}
-            hint={t('shop.logoHint', { mb })}
+            hint={t('shop.logoHint')}
             accept={Object.values(IMAGE_MIME).join(',')}
             maxBytes={LOGO.maxBytes}
             tooBig={t('shop.errors.logoTooBig', { mb })}
@@ -87,6 +91,8 @@ export default async function ShopPage() {
           </SubmitButton>
         </ActionForm>
       </Card>
+
+      <PlanCard />
     </>
   );
 }

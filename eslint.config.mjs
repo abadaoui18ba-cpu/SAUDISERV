@@ -46,6 +46,7 @@ export default defineConfig([
     'build/**',
     'next-env.d.ts',
     'prototype/**',
+    'prototype-modules/**',
     'marketing/**',
     'src/generated/**',
     'playwright-report/**',

@@ -3,6 +3,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { SearchBox } from '@/components/customers/SearchBox';
 import { NewOrderForm, type NewOrderPiece } from '@/components/orders/NewOrderForm';
 import { Tape } from '@/components/orders/Tape';
 import { designName } from '@/components/studio/text';
@@ -10,14 +11,14 @@ import { lookOf } from '@/components/thobe/spec';
 import { ThobeFigure } from '@/components/thobe/ThobeFigure';
 import { Avatar } from '@/components/ui/Avatar';
 import { BackLink } from '@/components/ui/BackLink';
-import { buttonClass, ButtonLink } from '@/components/ui/Button';
+import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Chip, type ChipTone } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
 import { Note } from '@/components/ui/Note';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { SegLinks } from '@/components/ui/SegLinks';
-import { maskedMobile, mobileTail } from '@/domain/customer';
+import { maskedMobile, mobileTail, newCustomerHref } from '@/domain/customer';
 import { designNumber } from '@/domain/design';
 import { needsNote, orderNumber, QUANTITY_MAX } from '@/domain/order';
 import { can, canOpen } from '@/domain/roles';
@@ -49,7 +50,7 @@ function stepHref(customerId: string, profileId: string, source?: { design?: str
 /**
  * A new order, in the prototype wizard's steps: the customer, then the garment (an approved
  * design, another garment or an alteration, or rework of a delivered piece), then the price
- * and date. Fabric is left out: the design carries its cloth (brief section 11).
+ * and date; and the cloth, where the shop keeps its stock in Khayt (decision 408).
  */
 export default async function NewOrderPage({ searchParams }: { searchParams: Promise<Search> }) {
   const viewer = await requireSection('orders');
@@ -77,7 +78,7 @@ export default async function NewOrderPage({ searchParams }: { searchParams: Pro
       ) : (
         <Card title={t(`take.steps.price`)} titleId="price">
           <Chosen context={context} design={design} garment={garment} rework={rework} locale={locale} t={t} />
-          <PriceStep context={context} design={design} garment={garment} rework={rework} locale={locale} t={t} />
+          <PriceStep context={context} design={design} garment={garment} rework={rework} owner={viewer.role === 'owner'} locale={locale} t={t} />
         </Card>
       )}
     </>
@@ -106,26 +107,7 @@ async function ChooseCustomer({ query, t }: { query: string; t: T }) {
       <Header step={0} t={t} />
       <Card title={t('take.customer.title')} titleId="customer">
         <p className="m-0 text-muted">{t('take.customer.lead')}</p>
-        <form action="/orders/new" method="get" role="search" className="flex min-w-0 gap-2">
-          <label className="relative flex min-w-0 flex-1 items-center">
-            <span className="sr-only">{tc('search.label')}</span>
-            <Icon name="search" className="pointer-events-none absolute start-3 text-muted" />
-            <input
-              type="search"
-              name="q"
-              defaultValue={query}
-              placeholder={tc('search.placeholder')}
-              autoComplete="off"
-              enterKeyHint="search"
-              maxLength={100}
-              autoFocus
-              className="min-h-11 w-full min-w-0 rounded-full border border-line bg-surface ps-10 pe-4 text-ink placeholder:text-muted"
-            />
-          </label>
-          <button type="submit" className={buttonClass('secondary')}>
-            {tc('search.submit')}
-          </button>
-        </form>
+        <SearchBox action="/orders/new" query={query} autoFocus />
         <h3 className="m-0 text-[13px] font-bold text-muted">{query ? tc('list.results') : tc('list.recent')}</h3>
         {found.items.length ? (
           <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(100%,260px),1fr))] gap-1 p-0">
@@ -152,7 +134,7 @@ async function ChooseCustomer({ query, t }: { query: string; t: T }) {
         ) : (
           <p className="m-0 text-muted">{query ? tc('list.none') : tc('list.empty')}</p>
         )}
-        <ButtonLink href="/customers/new" size="sm" className="self-start">
+        <ButtonLink href={newCustomerHref(query)} size="sm" className="self-start">
           <Icon name="plus" size={16} />
           {t('take.customer.add')}
         </ButtonLink>
@@ -388,7 +370,7 @@ async function Chosen({ context, design, garment, rework, locale, t }: ChosenPro
   );
 }
 
-async function PriceStep({ context, design, garment, rework, locale, t }: ChosenProps) {
+async function PriceStep({ context, design, garment, rework, owner, locale, t }: ChosenProps & { owner: boolean }) {
   const tc = await getTranslations('customers');
   const { person } = context;
   // Made to measure: an approved design or another garment. Alterations and rework are not (rule 3).
@@ -446,7 +428,11 @@ async function PriceStep({ context, design, garment, rework, locale, t }: Chosen
       today={context.today}
       settings={context.settings}
       workload={context.workload}
+      vat={context.vat}
       piece={piece}
+      cloth={context.cloths.get(design?.id ?? garment?.id ?? rework?.itemId ?? '') ?? null}
+      offers={piece.free || garment?.kind === 'alteration' ? [] : context.offers}
+      eid={context.eid ? { ...context.eid, owner } : null}
       addOns={garment ? context.addOns.map((a) => ({ id: a.id, name: localName(locale, a.nameAr, a.nameEn), price: a.price })) : []}
       forWhom={person.profileName === person.customerName ? [person.customerName] : [person.profileName, person.customerName]}
       branches={context.branches.map((b) => ({ id: b.id, name: localName(locale, b.nameAr, b.nameEn) }))}

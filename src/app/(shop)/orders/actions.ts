@@ -7,7 +7,8 @@ import type { FormState } from '@/components/forms/state';
 import { riyadhTime } from '@/domain/calendar';
 import { parsePrice } from '@/domain/catalog';
 import { invoiceNumber } from '@/domain/invoice';
-import { CANCEL_REASON_MAX, DELIVERY_NOTE_MAX, NOTE_MAX, PAYMENT_METHODS, QUANTITY_MAX } from '@/domain/order';
+import { CANCEL_REASON_MAX, DELIVERY_NOTE_MAX, NOTE_MAX, OWN_CLOTH_MAX, PAYMENT_METHODS, QUANTITY_MAX } from '@/domain/order';
+import { CORRECTION_REASON_MAX } from '@/domain/payment';
 import { can, canOpen } from '@/domain/roles';
 import { formatMoney, formatTime } from '@/i18n/format';
 import { FormReader } from '@/server/form';
@@ -23,9 +24,10 @@ import {
   type NewOrderProblem,
   type OrderSourceInput,
 } from '@/server/orders';
-import { handOver, recordPayment } from '@/server/payments';
+import { correctPayment, handOver, recordPayment } from '@/server/payments';
 import { retryMessage, sendOrderLink, stopMessage } from '@/server/messages';
 import { stopReceipt } from '@/server/receipts';
+import { answerMeasurements } from '@/server/remeasured';
 import { requireViewer, type Viewer } from '@/server/viewer';
 
 /**
@@ -71,6 +73,9 @@ const FIELD: Record<NewOrderField, string> = {
   fitting: 'fittingDay',
   deliveryNote: 'deliveryNote',
   branch: 'branchId',
+  cloth: 'cloth',
+  ownWhat: 'ownWhat',
+  ownMetres: 'ownMetres',
 };
 
 /** Takes the order; on success its page opens with the news. */
@@ -98,6 +103,7 @@ export async function createOrderAction(target: NewOrderTarget, _: FormState, fo
   if (fitting && !fitting.day) form.fail('fittingDay', t('take.errors.day'));
   const delivery = form.checkbox('delivery') ? { note: form.text('deliveryNote', { max: DELIVERY_NOTE_MAX }) } : null;
   const shown = Number(form.raw('shownTotal'));
+  const cloth = formData.has('cloth') ? { from: form.raw('cloth'), ownWhat: form.raw('ownWhat'), ownMetres: form.raw('ownMetres') } : null;
   if (!form.ok || quantity === null) return form.refused();
 
   const addOnIds = [...formData.keys()].filter((k) => k.startsWith('addOn:') && formData.get(k) === 'on').map((k) => k.slice('addOn:'.length));
@@ -115,9 +121,14 @@ export async function createOrderAction(target: NewOrderTarget, _: FormState, fo
     deposit,
     fitting,
     delivery,
-  });
+    cloth,
+    offer: form.raw('offer') || null,
+  }, form.send());
   if (!result.ok) {
     switch (result.reason) {
+      case 'savedBefore':
+        ordersChanged();
+        return form.savedBefore(`/orders/${result.saved.number}`);
       case 'invalid':
         for (const [field, problem] of Object.entries(result.problems) as [NewOrderField, NewOrderProblem][]) {
           form.fail(FIELD[field], problemText(field, problem, t, tf));
@@ -167,7 +178,7 @@ function problemText(field: NewOrderField, problem: NewOrderProblem, t: OrdersT,
     case 'deliveryNote':
       return tf('tooLong', { max: DELIVERY_NOTE_MAX });
     case 'promisedOn':
-      return problem === 'past' ? t('take.errors.promisedPast') : problem === 'far' ? t('take.errors.promisedFar') : t('take.errors.day');
+      return t(problem === 'past' ? 'take.errors.promisedPast' : problem === 'far' ? 'take.errors.promisedFar' : problem === 'eidClosed' ? 'take.errors.eidClosed' : 'take.errors.day');
     case 'deposit':
       return problem === 'tooMuch' ? t('take.errors.depositTooMuch') : t('take.errors.deposit');
     case 'method':
@@ -176,6 +187,12 @@ function problemText(field: NewOrderField, problem: NewOrderProblem, t: OrdersT,
       return problem === 'past' ? t('take.errors.fittingPast') : problem === 'afterPromised' ? t('take.errors.fittingAfter') : t('take.errors.fittingInvalid');
     case 'branch':
       return t('take.errors.branch');
+    case 'cloth':
+      return problem === 'required' ? t('take.cloth.errors.choose') : t('take.cloth.errors.gone');
+    case 'ownWhat':
+      return problem === 'required' ? tf('required') : tf('tooLong', { max: OWN_CLOTH_MAX });
+    case 'ownMetres':
+      return t('take.cloth.errors.metres');
   }
 }
 
@@ -203,6 +220,9 @@ export async function changePromisedAction(orderId: string, _: FormState, formDa
         return form.refused();
       case 'invalid':
         form.fail('promisedOn', t('take.errors.day'));
+        return form.refused();
+      case 'eidClosed':
+        form.fail('promisedOn', t('take.errors.eidClosed'));
         return form.refused();
       case 'unchanged':
         return { status: 'error', message: t('page.changes.promised.unchanged'), values: form.values() };
@@ -262,6 +282,25 @@ export async function closeFittingAction(orderId: string, outcome: 'done' | 'can
   return { status: 'success', message: t(outcome === 'done' ? 'page.changes.fitting.markedDone' : 'page.changes.fitting.cancelled') };
 }
 
+/**
+ * The person was measured again after the order was taken: made from the new measurements, or not
+ * (decision 354). Asked on the order's page and on the customer's; the answer is said there.
+ */
+export async function answerMeasurementsAction(from: 'order' | 'customer', orderId: string, setId: string, use: boolean, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await takesOrders();
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const t = await getTranslations('orders');
+  const result = await answerMeasurements(viewer, orderId, setId, use === true, form.send());
+  ordersChanged();
+  if (!result.ok && result.reason !== 'savedBefore') {
+    return { status: 'error', message: result.reason === 'changed' ? t('remeasured.changed') : t(`page.changes.${result.reason}`) };
+  }
+  const { number, customerId, profileId } = result.ok ? result : result.saved;
+  const done = result.ok ? (use === true ? 'remeasured' : 'measuresKept') : 'before';
+  redirect(from === 'customer' ? `/customers/${customerId}?p=${profileId}&done=${done}&order=${number}` : `/orders/${number}?done=${done}`);
+}
+
 /** Pickup from the showroom, or delivery by the shop's driver with an address. */
 export async function changeDeliveryAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await takesOrders();
@@ -281,7 +320,7 @@ export async function changeDeliveryAction(orderId: string, _: FormState, formDa
   return { status: 'success', message: t('page.changes.delivery.saved') };
 }
 
-/** Cancels an order before anything is cut, when nothing was paid. */
+/** Cancels an order before anything is cut, and gives back what was paid (rule 10). */
 export async function cancelOrderAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await takesOrders();
   if (!isViewer(viewer)) return viewer;
@@ -291,11 +330,20 @@ export async function cancelOrderAction(orderId: string, _: FormState, formData:
   if (!form.ok || !reason) return form.refused();
   const shown = form.raw('refund').trim();
   const refund = shown ? { amount: /^\d{1,10}$/.test(shown) ? Number(shown) : -1, method: form.raw('method') || null } : null;
-  const result = await cancelOrder(viewer, orderId, { reason, refund });
+  const result = await cancelOrder(viewer, orderId, { reason, refund }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') {
+      ordersChanged();
+      return form.savedBefore();
+    }
     if (result.reason === 'reason') return form.refused();
     if (result.reason === 'notFound') return { status: 'error', message: t('page.changes.notFound') };
     if (result.reason === 'method') return { status: 'error', message: t('page.changes.cancel.method'), values: form.values() };
+    if (result.reason === 'changed') {
+      // The page comes back with the new amount; the form keeps the reason, and how the money is given back.
+      ordersChanged();
+      return { status: 'error', message: t('page.changes.cancel.changed'), values: form.values() };
+    }
     return { status: 'error', message: t(`page.changes.cancel.${result.reason}`) };
   }
   ordersChanged();
@@ -336,6 +384,15 @@ export async function bookOfferedFittingAction(orderId: string, day: string, _: 
 
 /* ---------- money ---------- */
 
+/**
+ * The first send was saved, its answer never came, and the form was changed before it was sent
+ * again (src/server/once.ts). The form may be gone from the page by now, so the page says it.
+ */
+function savedBefore(number: number, tab?: 'payments'): never {
+  ordersChanged();
+  redirect(`/orders/${number}?${tab ? `tab=${tab}&` : ''}done=before`);
+}
+
 /** A payment after the deposit, up to the balance; the page then says it was recorded. */
 export async function recordPaymentAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await mayDo('takePayment');
@@ -347,9 +404,11 @@ export async function recordPaymentAction(orderId: string, _: FormState, formDat
   if (amount === null || amount <= 0) form.fail('amount', t('page.payments.errors.amount'));
   const method = form.choice('method', PAYMENT_METHODS);
   if (!form.ok || amount === null || !method) return form.refused();
-  const result = await recordPayment(viewer, orderId, amount, method);
+  const result = await recordPayment(viewer, orderId, amount, method, form.send());
   if (!result.ok) {
     switch (result.reason) {
+      case 'savedBefore':
+        savedBefore(result.saved.number, 'payments');
       case 'amount':
         form.fail('amount', t('page.payments.errors.amount'));
         return form.refused();
@@ -371,6 +430,45 @@ export async function recordPaymentAction(orderId: string, _: FormState, formDat
   redirect(`/orders/${result.number}?tab=payments&done=paid`);
 }
 
+/** What was really received, in place of a payment recorded wrongly (decision 348). */
+export async function correctPaymentAction(orderId: string, paymentId: string, _: FormState, formData: FormData): Promise<FormState> {
+  const viewer = await mayDo('takePayment');
+  if (!isViewer(viewer)) return viewer;
+  const form = await FormReader.from(formData);
+  const [t, locale] = await Promise.all([getTranslations('orders'), getLocale()]);
+  const typed = form.raw('amount').trim();
+  const amount = typed ? parsePrice(typed) : null;
+  if (amount === null) form.fail('amount', t('page.payments.fix.errors.amount'));
+  const method = form.choice('method', PAYMENT_METHODS);
+  const reason = form.text('reason', { required: true, max: CORRECTION_REASON_MAX });
+  if (!form.ok || amount === null || !method || !reason) return form.refused();
+  const result = await correctPayment(viewer, orderId, paymentId, { amount, method, reason }, form.send());
+  if (!result.ok) {
+    switch (result.reason) {
+      case 'savedBefore':
+        savedBefore(result.saved.number, 'payments');
+      case 'amount':
+        form.fail('amount', t('page.payments.fix.errors.amount'));
+        return form.refused();
+      case 'tooMuch':
+        form.fail('amount', t('page.payments.fix.errors.tooMuch', { limit: formatMoney(result.limit, locale) }));
+        return form.refused();
+      case 'method':
+      case 'reason':
+        return form.refused();
+      case 'same':
+        return { status: 'error', message: t('page.payments.fix.errors.same'), values: form.values() };
+      case 'gone':
+      case 'notYours':
+        return { status: 'error', message: t(`page.payments.fix.errors.${result.reason}`) };
+      case 'notFound':
+        return { status: 'error', message: t('page.changes.notFound') };
+    }
+  }
+  ordersChanged();
+  redirect(`/orders/${result.number}?tab=payments&done=corrected`);
+}
+
 /** Hands the order over with its pickup code, the balance paid or owed (rule 9, decision 1). */
 export async function handOverAction(orderId: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await mayDo('handOver');
@@ -385,9 +483,11 @@ export async function handOverAction(orderId: string, _: FormState, formData: Fo
   const owe = form.checkbox('owe');
   const method = paid ? form.choice('method', PAYMENT_METHODS) : null;
   if (!form.ok) return form.refused();
-  const result = await handOver(viewer, orderId, { code, paid, method, owe });
+  const result = await handOver(viewer, orderId, { code, paid, method, owe }, form.send());
   if (!result.ok) {
     switch (result.reason) {
+      case 'savedBefore':
+        savedBefore(result.saved.number);
       case 'code':
         form.fail('code', t('page.handoverForm.errors.wrongCode'));
         return form.refused();
@@ -410,7 +510,7 @@ export async function handOverAction(orderId: string, _: FormState, formData: Fo
     }
   }
   ordersChanged();
-  redirect(`/orders/${result.number}?done=handed${result.receipt === 'none' ? '' : `&receipt=${result.receipt}`}`);
+  redirect(`/orders/${result.number}?done=handed${result.receipt === 'queued' ? '&receipt=queued' : ''}`);
 }
 
 /* ---------- invoice and receipt ---------- */
@@ -438,7 +538,7 @@ export async function sendReceiptAction(orderId: string, _: FormState): Promise<
     if (result.reason === 'tooSoon') return { status: 'error', message: t('page.receipt.errors.tooSoon', { seconds: result.seconds }) };
     return { status: 'error', message: t(`page.receipt.errors.${result.reason}`) };
   }
-  return { status: 'success', message: t('page.receipt.sentNow') };
+  return { status: 'success', message: t(result.byHand ? 'page.receipt.madeNow' : 'page.receipt.sentNow') };
 }
 
 /** Tries one of the order's failed messages again, from its page. */
@@ -448,7 +548,8 @@ export async function retryOrderMessageAction(orderId: string, messageId: string
   const t = await getTranslations('customerMessages.outbox');
   const result = await retryMessage(viewer, messageId, orderId);
   ordersChanged();
-  if (!result.ok) return { status: 'error', message: t('changed') };
+  if (!result.ok) return { status: 'error', message: t(result.reason) };
+  if (result.byHand) return { status: 'success', message: (await getTranslations('customerMessages'))('byHand.retried') };
   const later = result.sendAt.getTime() > Date.now() + 60_000;
   return { status: 'success', message: later ? t('retriedAt', { time: formatTime(riyadhTime(result.sendAt), await getLocale()) }) : t('retried') };
 }

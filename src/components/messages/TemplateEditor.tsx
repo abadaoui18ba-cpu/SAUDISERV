@@ -22,7 +22,7 @@ export interface TemplateExample {
 /**
  * Edits a message's words in Arabic and English. The values it may carry are listed, and a tap
  * puts one where the cursor is. Each language shows how long the message comes out once its values
- * are in, and how many text messages that makes.
+ * are in, and how many text messages that makes (`countParts`: when a provider sends them).
  */
 export function TemplateEditor({
   action,
@@ -32,6 +32,7 @@ export function TemplateEditor({
   examples,
   cancelHref,
   canReset,
+  countParts,
 }: {
   action: FormAction;
   /** A marketing message's names; none for a service message */
@@ -42,6 +43,7 @@ export function TemplateEditor({
   cancelHref: string;
   /** A service message can go back to the original wording */
   canReset: boolean;
+  countParts: boolean;
 }) {
   const t = useTranslations('customerMessages.editor');
   const [text, setText] = useState<Record<Lang, string>>(bodies);
@@ -79,7 +81,7 @@ export function TemplateEditor({
           onChange={(e) => setText((now) => ({ ...now, [lang]: e.target.value }))}
         />
         <p className="m-0 text-[12.5px] text-muted" aria-live="polite">
-          {t('count', { length: c.length, parts: c.parts })}
+          {countParts ? t('count', { length: c.length, parts: c.parts }) : t('length', { length: c.length })}
         </p>
       </div>
     );

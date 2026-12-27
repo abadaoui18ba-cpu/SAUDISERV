@@ -1,13 +1,15 @@
 import '@fontsource/alexandria/800.css';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { Fragment, type ReactNode } from 'react';
-import { requestCodeAction } from '@/app/(auth)/actions';
+import { GoogleChoice } from '@/components/auth/GoogleChoice';
+import { SignUpForm } from '@/components/auth/SignUpForm';
+import { ContactLine } from '@/components/brand/ContactLine';
 import { Wordmark } from '@/components/brand/Wordmark';
-import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
-import { SubmitButton, TextField } from '@/components/forms/fields';
 import { LanguageSwitch } from '@/components/shell/LanguageSwitch';
+import { contactLink } from '@/components/subscription/HowToSubscribe';
 import { addWorkDays, riyadhDay, type Day } from '@/domain/calendar';
 import { APPROVAL_LINK_DAYS } from '@/domain/design';
 import { VALID_DAYS } from '@/domain/measurements';
@@ -16,7 +18,14 @@ import { AT_RISK, promisedDay, STAGES, VAT_PERCENT } from '@/domain/order';
 import { PIN_LENGTH } from '@/domain/production';
 import { DEFAULT_SETTINGS } from '@/domain/settings';
 import { isLocale } from '@/i18n/config';
+import { LOCALE_HEADER, localPath } from '@/i18n/urls';
 import { formatDay, formatMoney, formatTime } from '@/i18n/format';
+import { JsonLd } from '@/components/seo/JsonLd';
+import { env } from '@/server/env';
+import { googleHere } from '@/server/auth/google';
+import { emailsOn } from '@/server/email';
+import { sendsByHand } from '@/server/provider';
+import { contactOf, subscriptionSettings } from '@/server/subscription';
 import { ApprovalDemo } from './ApprovalDemo';
 import { SAMPLE_ORDER, STAGE_OWNER, TAG_COLOURS, TAG_GROUPS, TAG_OPTIONS } from './content';
 import { DesignProvider } from './DesignContext';
@@ -37,26 +46,35 @@ const today = (): Day => riyadhDay(new Date());
 const MARQUEE = [1, 9, 13, 15, 3, 10, 16, 6, 11, 14, 0, 12, 17, 8, 18, 5];
 
 const WHY = ['notebook', 'calls', 'collar', 'eid', 'deposits'] as const;
-const PROMISES = ['arabic', 'noApp', 'devices', 'invoices'] as const;
+const PROMISES = ['trial', 'arabic', 'noApp', 'devices', 'invoices'] as const;
 const POINTS = ['locks', 'change', 'private'] as const;
 const DEVICES = ['counter', 'phone', 'tablet'] as const;
-const QUESTIONS = ['app', 'start', 'devices', 'workers', 'prices', 'privacy'] as const;
+const QUESTIONS = ['app', 'start', 'after', 'devices', 'workers', 'prices', 'privacy'] as const;
 /** The sample conversation: four of the shop's service messages, the ready one marked as in the design. */
 const SAMPLES: readonly { key: ServiceKey; marked?: boolean }[] = [{ key: 'confirmed' }, { key: 'fitting_reminder' }, { key: 'ready', marked: true }, { key: 'delivered' }];
 
 /**
  * The page that presents Khayt to a shop owner who isn't signed in (the approved landing design).
  * Everything on it is the product's: its rules, wording and numbers come from the code, its
- * screens are captures of the demo shop, and signing up is the product's own sign-in by mobile
- * number. Things the product doesn't do yet are not on it.
+ * screens are captures of the demo shop, and signing up is the product's own sign-up form (and
+ * Google, when it is set up). Things the product doesn't do yet are not on it.
  */
 export async function Landing() {
   const requested = await getLocale();
   const locale = isLocale(requested) ? requested : 'ar';
   const [t, ta, messages] = await Promise.all([getTranslations('landing'), getTranslations('auth'), getMessages()]);
   const tr = await getTranslations();
+  const google = (await googleHere()) === 'ready';
+  // The confirmation step only when Khayt sends emails: with them off, nobody is asked to confirm.
+  const confirms = emailsOn();
+  // With no provider connected the shop sends each message itself, and the page says so (decision 342).
+  const byHand = sendsByHand({ isDemo: false });
+  const ask = contactLink(contactOf(await subscriptionSettings()), tr('contact.start.subject'));
 
   const brand = t('nav.label');
+  // At /en the address keeps the page English: switching leaves it for /. At / the page changes in place.
+  const atEnglishAddress = (await headers()).get(LOCALE_HEADER) === 'en';
+  const site = env().APP_URL.replace(/\/$/, '');
   const shop = t('messages.shop');
   const day = today();
   const week = DEFAULT_SETTINGS.orders.workDays;
@@ -100,6 +118,25 @@ export async function Landing() {
     <NextIntlClientProvider messages={client}>
       <DesignProvider>
         <div className={s.page}>
+          <JsonLd
+            data={{
+              '@context': 'https://schema.org',
+              '@graph': [
+                { '@type': 'Organization', '@id': `${site}/#khayt`, name: 'Khayt', alternateName: 'خيط', url: site, logo: `${site}/brand/khayt-icon-ink.svg` },
+                {
+                  '@type': 'SoftwareApplication',
+                  name: brand,
+                  url: `${site}${localPath('/', locale)}`,
+                  description: t('meta.description'),
+                  inLanguage: locale,
+                  applicationCategory: 'BusinessApplication',
+                  operatingSystem: 'Web',
+                  areaServed: 'SA',
+                  publisher: { '@id': `${site}/#khayt` },
+                },
+              ],
+            }}
+          />
           <a href="#main" className={s.skip}>
             {tr('shell.skipToContent')}
           </a>
@@ -120,10 +157,10 @@ export async function Landing() {
                   {ta('signIn.title')}
                 </Link>
                 <div className={s.navLang}>
-                  <LanguageSwitch />
+                  <LanguageSwitch to={atEnglishAddress ? '/' : undefined} />
                 </div>
                 <a href="#start" className={s.btn}>
-                  {ta('signUp.title')}
+                  {t('nav.start')}
                 </a>
               </nav>
             </div>
@@ -140,7 +177,7 @@ export async function Landing() {
                     <p className={s.lede}>{t('hero.lede')}</p>
                     <div className={s.cta}>
                       <a href="#start" className={s.btn}>
-                        {ta('signUp.title')}
+                        {t('cta')}
                       </a>
                       <Link href="/sign-in" className={`${s.btn} ${s.btnGhost}`}>
                         {ta('signIn.title')}
@@ -182,7 +219,7 @@ export async function Landing() {
                       <i aria-hidden="true" />
                       <b>
                         <span className="sr-only">{t('why.with')}: </span>
-                        {t(`why.rows.${key}.after`)}
+                        {key === 'calls' && byHand ? t('byHand.calls') : t(`why.rows.${key}.after`)}
                       </b>
                     </li>
                   ))}
@@ -204,9 +241,13 @@ export async function Landing() {
                       <li key={stage}>
                         <i className={s.knot} data-knot="" />
                         <div className={s.st}>
-                          <span className={s.role}>{owner === 'message' ? t('thread.auto') : tr(`roles.${owner}`)}</span>
+                          <span className={s.role}>{owner === 'message' ? t(byHand ? 'byHand.auto' : 'thread.auto') : tr(`roles.${owner}`)}</span>
                           <h3>{tr(`orders.stages.${stage}`)}</h3>
-                          <p>{t(`thread.stages.${stage}`, { days: AT_RISK.days, stages: AT_RISK.stagesLeft })}</p>
+                          <p>
+                            {byHand && (stage === 'ready' || stage === 'done')
+                              ? t(`byHand.${stage}`)
+                              : t(`thread.stages.${stage}`, { days: AT_RISK.days, stages: AT_RISK.stagesLeft })}
+                          </p>
                         </div>
                       </li>
                     );
@@ -243,7 +284,7 @@ export async function Landing() {
               <div className={s.wrap}>
                 <p>{t('band.text')}</p>
                 <a href="#start" className={s.btn}>
-                  {ta('signUp.title')}
+                  {t('cta')}
                 </a>
               </div>
             </div>
@@ -272,9 +313,9 @@ export async function Landing() {
             <section id="messages" className={`${s.section} ${s.msgs}`} aria-labelledby="messages-title">
               <div className={`${s.wrap} ${s.msgsGrid}`}>
                 <div className={`${s.secHead} ${s.flush}`}>
-                  <span className={s.label}>{t('messages.label')}</span>
+                  <span className={s.label}>{t(byHand ? 'byHand.label' : 'messages.label')}</span>
                   <h2 id="messages-title">{t('messages.title')}</h2>
-                  <p className={s.lede}>{t('messages.lede')}</p>
+                  <p className={s.lede}>{t(byHand ? 'byHand.lede' : 'messages.lede')}</p>
                 </div>
                 <figure className={s.chat} aria-labelledby="messages-chat">
                   <figcaption className={s.chatTop}>
@@ -347,7 +388,7 @@ export async function Landing() {
                   {QUESTIONS.map((key, i) => (
                     <details key={key} open={i === 0}>
                       <summary>{t(`faq.items.${key}.q`)}</summary>
-                      <p>{t(`faq.items.${key}.a`, { digits: PIN_LENGTH })}</p>
+                      <p>{t(`faq.items.${key}.a`, { digits: PIN_LENGTH, google: google ? 'yes' : 'no' })}</p>
                     </details>
                   ))}
                 </div>
@@ -370,25 +411,28 @@ export async function Landing() {
                   <div className={`${s.secHead} ${s.flush}`}>
                     <span className={s.label}>{t('start.label')}</span>
                     <h2 id="start-title">{t('start.title')}</h2>
-                    <p className={s.lede}>{t('start.lede')}</p>
+                    <p className={s.lede}>{t('start.lede', { google: google ? 'yes' : 'no' })}</p>
                   </div>
                   <div className={`${s.formCard} ${s.paper}`}>
-                    <ActionForm action={requestCodeAction} className={s.form}>
-                      <TextField name="mobile" label={ta('signIn.mobile')} type="tel" inputMode="tel" autoComplete="tel" dir="ltr" placeholder="05X XXX XXXX" />
-                      <FormMessage />
-                      <SubmitButton className="justify-self-start">{ta('signIn.submit')}</SubmitButton>
-                    </ActionForm>
+                    <SignUpForm className={s.form} />
+                    {google ? (
+                      <div className={s.form}>
+                        <GoogleChoice />
+                      </div>
+                    ) : null}
                     <div className={s.stepsBox}>
                       <p id="start-steps" className={s.stepsName}>
                         {t('start.steps.label')}
                       </p>
                       <ol className={s.steps} aria-labelledby="start-steps">
-                        <li>{t('start.steps.code')}</li>
+                        {confirms ? <li>{t('start.steps.confirm')}</li> : null}
                         <li>{t('start.steps.shop')}</li>
                         <li>{t('start.steps.setup')}</li>
+                        <li>{t('start.steps.team')}</li>
                       </ol>
                     </div>
                   </div>
+                  <ContactLine about="start" className={s.ask} />
                 </div>
                 <figure className={s.bookPic}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- a photo already sized for the page */}
@@ -403,8 +447,11 @@ export async function Landing() {
               <Wordmark label={brand} />
               <span>{t('footer.tagline')}</span>
               <p className={s.footLinks}>
+                {/* A plain link: the address says the language, which only a whole page load reads. */}
+                <a href={localPath('/knowledge', locale)}>{tr('knowledge.name')}</a>
                 <Link href="/privacy">{tr('privacy.link')}</Link>
                 <Link href="/sign-in">{ta('signIn.title')}</Link>
+                {ask ? <a href={ask}>{tr('contact.us')}</a> : null}
               </p>
             </div>
           </footer>

@@ -7,9 +7,10 @@ import { AutoSelect } from '@/components/ui/AutoSelect';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { riyadhDay } from '@/domain/calendar';
 import { DEFAULT_FITTING_TIME, orderNumber } from '@/domain/order';
 import { can } from '@/domain/roles';
-import { formatDayMonth, formatTime, formatWeekday } from '@/i18n/format';
+import { formatDay, formatDayMonth, formatTime, formatWeekday } from '@/i18n/format';
 import { localName } from '@/i18n/text';
 import { fittingsWeek, type FittingCard, type WithoutFitting } from '@/server/orders';
 import { requireSection } from '@/server/viewer';
@@ -55,6 +56,19 @@ export default async function FittingsPage({ searchParams }: { searchParams: Pro
           ) : null
         }
       />
+      {week.missed.length ? (
+        <section aria-labelledby="missed" className="flex flex-col gap-2 rounded-card border border-line bg-late-bg p-3">
+          <h2 id="missed" className="m-0 text-sm font-bold">
+            {t('missed.title')}
+          </h2>
+          {books ? <p className="m-0 text-[12.5px]">{t('missed.lead')}</p> : null}
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,210px),1fr))] gap-2">
+            {week.missed.map((f) => (
+              <Fitting key={f.orderId} fitting={f} day={riyadhDay(f.at)} books={books} locale={locale} t={t} to={to} />
+            ))}
+          </div>
+        </section>
+      ) : null}
       <section aria-label={t('week')} className="grid grid-cols-1 gap-2.5 wide:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
         {week.days.map((d, n) => (
           <section
@@ -91,12 +105,15 @@ export default async function FittingsPage({ searchParams }: { searchParams: Pro
   );
 }
 
-/** A fitting in its day (the prototype's `.fc`): time, who, what, the stage, open and mark done. */
-function Fitting({ fitting: f, books, locale, t, to }: { fitting: FittingCard; books: boolean; locale: string; t: T; to: OrdersT }) {
+/** A fitting in its day (the prototype's `.fc`): time, who, what, the stage, open and mark done. One that has passed says its day. */
+function Fitting({ fitting: f, day, books, locale, t, to }: { fitting: FittingCard; day?: string; books: boolean; locale: string; t: T; to: OrdersT }) {
   const done = f.status === 'done';
   return (
     <article className={`flex min-w-0 flex-col gap-1 rounded-lg border border-line bg-surface p-2.5 shadow-[0_1px_2px_rgba(0,0,0,.05)] ${done ? 'opacity-60' : ''}`}>
-      <b className="[font-variant-numeric:tabular-nums]">{formatTime(f.time, locale)}</b>
+      <b className="[font-variant-numeric:tabular-nums]">
+        {day ? `${formatDay(day, locale)} · ` : null}
+        {formatTime(f.time, locale)}
+      </b>
       <b className="min-w-0 truncate">
         <bdi>{f.customerName}</bdi>
         {f.profileName ? (

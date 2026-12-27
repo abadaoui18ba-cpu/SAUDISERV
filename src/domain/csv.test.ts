@@ -17,6 +17,9 @@ describe('CSV', () => {
     expect(csvCell('=HYPERLINK("x")')).toBe(`"'=HYPERLINK(""x"")"`);
     // Numbers stay numbers.
     expect(csvCell(-5)).toBe('-5');
+    // A credit note's amounts are written as text, and must stay numbers.
+    expect(csvCell('-360.00')).toBe('-360.00');
+    expect(csvCell('-360.00+1')).toBe("'-360.00+1");
   });
 
   it('writes a byte order mark and CRLF lines', () => {

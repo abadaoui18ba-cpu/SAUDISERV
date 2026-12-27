@@ -86,10 +86,12 @@ export function homeSection(role: Role): Section {
 }
 
 /**
- * Permissions shown in release 1. Stock and reports are outside it (brief section 11), so
- * they stay in the table above for later but out of the screens.
+ * The permissions the Team page shows: the stock's while the shop has that section, or purchasing, switched on. Reports
+ * are outside release 1 (brief section 11), so they stay in the table above for later, out of the screens.
  */
-export const RELEASE_1_PERMISSIONS = PERMISSIONS.filter((p) => p !== 'stock' && p !== 'reports');
+export function shownPermissions(stock: boolean): Exclude<Permission, 'reports'>[] {
+  return PERMISSIONS.filter((p) => p !== 'reports').filter((p) => p !== 'stock' || stock);
+}
 
 /** Setting up the shop (profile, branches, people and their roles) is the owner's job. */
 export function canManageShop(role: Role): boolean {
@@ -117,6 +119,11 @@ export interface TeamSeat {
 export function keepsAnOwner(team: readonly TeamSeat[], change: TeamSeat): boolean {
   const after = team.some((s) => s.id === change.id) ? team.map((s) => (s.id === change.id ? change : s)) : [...team, change];
   return after.some((s) => s.role === 'owner' && s.active && s.joined);
+}
+
+/** Takes the orders out to customers: their list puts the deliveries first, and they can call a customer whose order is ready to go. */
+export function delivers(role: Role): boolean {
+  return role === 'driver';
 }
 
 /** Designs thobes and sends them for approval: the studio section and taking orders. */

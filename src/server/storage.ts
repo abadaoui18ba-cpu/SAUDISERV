@@ -65,6 +65,17 @@ function ensureBucket(): Promise<void> {
   return bucketReady;
 }
 
+/** Whether the storage answers, within a few seconds. A bucket nobody needed yet is an answer too. */
+export async function storageAnswers(): Promise<boolean> {
+  try {
+    const { client, bucket } = s3();
+    await client.send(new HeadBucketCommand({ Bucket: bucket }), { abortSignal: AbortSignal.timeout(3_000) });
+    return true;
+  } catch (err) {
+    return notFound(err);
+  }
+}
+
 /** A new, never reused key for a shop's file, e.g. shops/<tenant>/logo/<uuid>.png. */
 export function newShopFileKey(tenantId: string, kind: 'logo' | 'signature' | 'design', extension: string): string {
   return `shops/${tenantId}/${kind}/${uuidv7()}.${extension}`;

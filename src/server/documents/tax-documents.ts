@@ -1,5 +1,6 @@
 import 'server-only';
 import { riyadhStamp, sar, type InvoiceLine } from '@/domain/invoice';
+import type { Discount } from '@/domain/offer';
 import { orderNumber, VAT_PERCENT } from '@/domain/order';
 import { formatDay } from '@/i18n/format';
 import { documentTexts } from '../i18n';
@@ -107,7 +108,12 @@ function titleKey(doc: InvoiceDocumentData): Key {
 /** A line's name in both languages, its design and whether it was rush work. */
 function lineName(line: InvoiceLine): Html {
   const detail = [line.design, line.rush ? `${AR('rush')} · ${EN('rush')}` : null].filter(Boolean).join(' · ');
-  return html`<span class="item"><b>${line.nameAr}</b>${line.nameEn ? html`<span class="detail" lang="en"><bdi dir="ltr">${line.nameEn}</bdi></span>` : null}${detail ? html`<span class="detail">${detail}</span>` : null}</span>`;
+  return html`<span class="item"><b>${line.nameAr}</b>${line.nameEn ? html`<span class="detail" lang="en"><bdi dir="ltr">${line.nameEn}</bdi></span>` : null}${detail ? html`<span class="detail">${detail}</span>` : null}${line.discount ? discountLine(line.discount) : null}</span>`;
+}
+
+/** What an offer took off the line, under its name: the unit price beside it is the one before it. */
+function discountLine(d: Discount): Html {
+  return html`<span class="detail">${AR('discount')} · ${EN('discount')}: <bdi>${d.nameAr}</bdi>${d.nameEn && d.nameEn !== d.nameAr ? html` · <bdi dir="ltr" lang="en">${d.nameEn}</bdi>` : null} <bdi dir="ltr">−${sar(d.amount)}</bdi></span>`;
 }
 
 /** Label and value on one row. */
@@ -127,6 +133,7 @@ function identity(doc: InvoiceDocumentData): Html {
   return html`${pair(bi(doc.type === 'credit_note' ? 'noteNumber' : 'number'), ltr(doc.number))}
 ${pair(bi('issued'), ltr(date))}
 ${pair(bi('time'), ltr(time))}
+${doc.suppliedAt ? pair(bi('supplied'), ltr(riyadhStamp(doc.suppliedAt).date)) : null}
 ${doc.credits ? pair(bi('original'), html`${ltr(doc.credits.number)} · ${ltr(riyadhStamp(doc.credits.issuedAt).date)}`) : null}
 ${doc.reason ? pair(bi('reason'), html`<bdi>${doc.reason}</bdi>`, true) : null}`;
 }
@@ -155,7 +162,13 @@ function demoMark(demo: boolean): Html | null {
   return demo ? html`<p class="demo">${bi('demo')}</p>` : null;
 }
 
-async function qrImage(doc: InvoiceDocumentData): Promise<Html> {
+/** A company's invoice that ZATCA hasn't cleared isn't a tax invoice yet: it says so, and has no QR code. */
+function unclearedMark(doc: InvoiceDocumentData): Html | null {
+  return doc.uncleared ? html`<p class="demo">${bi('uncleared')}</p>` : null;
+}
+
+async function qrImage(doc: InvoiceDocumentData): Promise<Html | null> {
+  if (doc.uncleared) return null;
   return html`<img class="qr" alt="" src="${await qrDataUrl(doc.qr)}">`;
 }
 
@@ -181,6 +194,7 @@ async function a4Document(doc: InvoiceDocumentData): Promise<string> {
   const buyer = doc.buyer;
   const body = html`<main class="doc">
 ${demoMark(doc.demo)}
+${unclearedMark(doc)}
 <div class="top">
 <div>
 <h1 class="title">${bi(titleKey(doc))}</h1>
@@ -239,7 +253,7 @@ export async function receiptDocument(order: OrderView, shop: { nameAr: string; 
 ${shop.nameEn && shop.nameEn !== shop.nameAr ? html`<p lang="en"><bdi dir="ltr">${shop.nameEn}</bdi></p>` : null}
 <p>${order.branch.nameAr}${order.branch.nameEn ? html` · <bdi dir="ltr">${order.branch.nameEn}</bdi>` : null}</p></header>
 <p class="title">${bi('receipt')}</p>
-${invoice ? html`<p class="center">${AR('invoiceRef', { number: invoice.number })} · <bdi dir="ltr" lang="en">${EN('invoiceRef', { number: invoice.number })}</bdi></p>` : html`<p class="center">${biLine('notInvoice')}</p>`}`;
+${invoice && !invoice.uncleared ? html`<p class="center">${AR('invoiceRef', { number: invoice.number })} · <bdi dir="ltr" lang="en">${EN('invoiceRef', { number: invoice.number })}</bdi></p>` : html`<p class="center">${biLine('notInvoice')}</p>`}`;
 
   const lines = simplified
     ? rollLines(simplified.lines)
@@ -247,7 +261,7 @@ ${invoice ? html`<p class="center">${AR('invoiceRef', { number: invoice.number }
 <thead><tr><th>${bi('item')}</th><th class="n">${bi('qty')}</th><th class="n">${bi('unitPrice')}</th><th class="n">${bi('total')}</th></tr></thead>
 <tbody>${order.items.map(
         (i) =>
-          html`<tr><td><span class="item"><b>${i.garment.nameAr}</b>${i.garment.nameEn ? html`<span class="detail" lang="en"><bdi dir="ltr">${i.garment.nameEn}</bdi></span>` : null}</span></td><td class="n">${i.quantity}</td><td class="n">${sar(i.unitPrice)}</td><td class="n">${i.total === 0 ? bi('free') : sar(i.total)}</td></tr>`,
+          html`<tr><td><span class="item"><b>${i.garment.nameAr}</b>${i.garment.nameEn ? html`<span class="detail" lang="en"><bdi dir="ltr">${i.garment.nameEn}</bdi></span>` : null}${i.discount ? discountLine(i.discount) : null}</span></td><td class="n">${i.quantity}</td><td class="n">${sar(i.unitPrice)}</td><td class="n">${i.total === 0 ? bi('free') : sar(i.total)}</td></tr>`,
       )}</tbody>
 </table>`;
   const sums = invoice ? totals(invoice) : html`<div class="grand">${pair(bi('total'), sar(order.total))}</div>`;

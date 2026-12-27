@@ -1,0 +1,3 @@
+#!/bin/bash
+# A commit of the working copy, as a push to main would bring: new-version <what changes>
+git -C /srv/source -c user.name=ci -c user.email=ci@example.com commit -qam "$1"

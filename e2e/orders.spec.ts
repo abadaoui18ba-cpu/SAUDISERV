@@ -124,6 +124,11 @@ test.describe('in the demo shop', () => {
     await expect(page.getByRole('link', { name: `A-${number}` })).toHaveCount(0);
     await page.goto(`/orders?f=all&q=${mobile.local}`);
     await expect(page.getByRole('link', { name: `A-${number}` }).first()).toBeVisible();
+    // A search from the box looks in every tab, so it is found from the open ones too.
+    await page.goto('/orders');
+    await search.fill(`A-${number}`);
+    await search.press('Enter');
+    await expect(page.getByRole('link', { name: `A-${number}` }).first()).toBeVisible();
 
     // His page lists it. With nothing open and nothing owed he can be deleted: the shop keeps the
     // order and its invoices, without his details.
@@ -192,6 +197,12 @@ test.describe('in the demo shop', () => {
     await expect(form.getByLabel('العربون، ر.س')).not.toHaveValue('');
     await form.getByLabel('طريقة الدفع').selectOption({ label: 'بطاقة (مدى)' });
     await expectNoSidewaysScroll(page);
+    // A form sent back for a mistake keeps everything else as it was chosen, the way he pays too.
+    await form.getByLabel('الكمية').fill('0');
+    await form.getByRole('button', { name: 'إنشاء الطلب' }).click();
+    await expect(form.getByLabel('الكمية')).toBeFocused();
+    await expect(form.getByLabel('طريقة الدفع')).toHaveValue('mada');
+    await form.getByLabel('الكمية').fill('2');
     await form.getByRole('button', { name: 'إنشاء الطلب' }).click();
 
     await expect(page).toHaveURL(/\/orders\/\d+\?done=created$/);

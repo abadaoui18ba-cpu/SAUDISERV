@@ -1,6 +1,7 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { ToSendCard } from '@/components/messages/ToSend';
 import { designName } from '@/components/studio/text';
 import { TakeFoot } from '@/components/take/TakeFoot';
 import { TakeFrame } from '@/components/take/TakeFrame';
@@ -19,7 +20,8 @@ const ON_ITS_WAY = new Set(['queued', 'sending', 'sent', 'delivered']);
 /**
  * The end of an order on the phone (prototype/mobile.js): what was ordered and paid, the
  * customer's signature, and on to the next customer. The confirmation message (M7) replaces the
- * prototype's "Send receipt on WhatsApp"; the printed receipt is for those who take no messages.
+ * prototype's "Send receipt on WhatsApp", or waits here for the shop to send it itself (decision
+ * 342); the printed receipt is for those who take no messages.
  */
 export default async function TakeDonePage({ params }: { params: Promise<{ number: string }> }) {
   const viewer = await requireTaker();
@@ -56,6 +58,9 @@ export default async function TakeDonePage({ params }: { params: Promise<{ numbe
         <p className="m-0 text-muted">{t('created')}</p>
       </div>
 
+      {/* The next thing to do, so before the summary. */}
+      {confirmation?.task ? <ToSendCard message={confirmation} /> : null}
+
       <dl className="m-0 flex flex-col rounded-card border border-line bg-surface px-3.5">
         {rows.map(([term, value]) => (
           <div key={term} className="flex justify-between gap-4 border-b border-line py-2.5 last:border-b-0">
@@ -75,7 +80,7 @@ export default async function TakeDonePage({ params }: { params: Promise<{ numbe
         </figure>
       ) : null}
 
-      {confirmation && ON_ITS_WAY.has(confirmation.status) ? (
+      {confirmation?.task ? null : confirmation && ON_ITS_WAY.has(confirmation.status) ? (
         <Note tone="info" icon="send">
           {t('message', { channel: tm(`channels.${confirmation.channel}`) })}
         </Note>

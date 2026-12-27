@@ -12,8 +12,10 @@
  * credit note.
  */
 import { addDays, riyadhMoment, type Day } from './calendar';
+import type { Discount } from './offer';
 import { vatIncluded } from './order';
 import { toLatinDigits } from './phone';
+import type { VatStatus } from './shop';
 
 export const INVOICE_TYPES = ['invoice', 'credit_note'] as const;
 export type InvoiceType = (typeof INVOICE_TYPES)[number];
@@ -47,7 +49,18 @@ export function invoiceKind(company: boolean): InvoiceKind {
 }
 
 // ---------------------------------------------------------------------------
-// What an invoice needs
+// Which orders owe an invoice, and what it needs
+
+/**
+ * Whether an order owes a tax invoice (decision 351): it charges something and wasn't cancelled; the
+ * shop is registered for VAT, or hasn't said that it isn't; and it was taken since the shop's
+ * invoices start (`invoicesFrom`: the owner left those before without one). The list in Finance asks
+ * the database the same (src/server/invoices.ts).
+ */
+export function owesInvoice(order: { total: number; cancelled: boolean; takenAt: Date }, shop: { vat: VatStatus; invoicesFrom: Date | null }): boolean {
+  if (order.cancelled || order.total <= 0 || shop.vat === 'notRegistered') return false;
+  return shop.invoicesFrom === null || order.takenAt >= shop.invoicesFrom;
+}
 
 /**
  * What the shop has yet to give before it can issue an invoice (Annex 2, fields 4.2, 4.3 and
@@ -77,7 +90,9 @@ export interface InvoiceLineInput {
   quantity: number;
   /** One piece, VAT included */
   unitPrice: number;
-  /** quantity × unitPrice */
+  /** What an offer took off the line, VAT included, and what it is called (decision 476); a line without one doesn't say it */
+  discount?: Discount | null;
+  /** quantity × unitPrice, less the discount */
   total: number;
 }
 

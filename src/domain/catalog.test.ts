@@ -34,6 +34,7 @@ const SAR = (n: number) => n * 100;
 
 /** The prototype's prices (studio.js), as the demo shop has them. */
 const DEMO: ShopCatalog = {
+  vat: true,
   thobe: SAR(280),
   kidThobe: SAR(170),
   prices: {

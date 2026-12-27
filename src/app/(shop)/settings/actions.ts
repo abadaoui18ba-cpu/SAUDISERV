@@ -7,12 +7,13 @@ import type { FormState } from '@/components/forms/state';
 import { WEEK } from '@/domain/calendar';
 import type { OptionGroup } from '@/domain/catalog';
 import { LOGO } from '@/domain/image';
-import { formatSaudiMobile } from '@/domain/phone';
+import { isModule } from '@/domain/modules';
 import { DEVICE_NAME_MAX } from '@/domain/production';
 import { can, canManageShop, hasDailyCapacity, ROLES } from '@/domain/roles';
 import { PERCENT_LIMITS, PERCENT_SETTINGS, type PercentSetting } from '@/domain/settings';
 import { normalizeCrNumber, normalizeVatNumber } from '@/domain/shop';
-import { isolate, localName, ltr } from '@/i18n/text';
+import { formatDate } from '@/i18n/format';
+import { isolate, localName } from '@/i18n/text';
 import { endSession } from '@/server/auth/session';
 import { saveBranch, type BranchKind } from '@/server/branches';
 import {
@@ -30,11 +31,13 @@ import {
   type ItemProblem,
 } from '@/server/catalog';
 import { FormReader } from '@/server/form';
+import { switchModule } from '@/server/modules/gate';
 import { saveOrderSettings } from '@/server/settings';
 import { hideChecklist, removeShopLogo, setShopLogo, updateShopProfile } from '@/server/shops';
 import { getTeamMember, inviteStaff, removeAccess, saveStaff } from '@/server/team';
 import { requireViewer, type Viewer } from '@/server/viewer';
 import { setUpDevice, setWorkerPin, signOutDevice } from '@/server/workshop';
+import type { PlanLimit } from '@/server/limits';
 
 const BRANCH_KINDS: readonly BranchKind[] = ['showroom', 'workshop'];
 const MAX_DAILY_CAPACITY = 500;
@@ -43,6 +46,11 @@ const MAX_DAILY_CAPACITY = 500;
  * Setup actions start here. The services check the owner rule again; this only turns a
  * refusal into a message instead of an error page.
  */
+/** What the shop's plan covers, when it covers no more of something (decision 317). */
+async function planLimitText(limit: PlanLimit): Promise<string> {
+  return (await getTranslations('packs.refused'))(limit.item, { limit: limit.limit });
+}
+
 async function owner(): Promise<Viewer | FormState> {
   const viewer = await requireViewer();
   if (canManageShop(viewer.role)) return viewer;
@@ -70,8 +78,10 @@ export async function savePersonAction(id: string | null, _: FormState, formData
   const active = id === null || form.checkbox('active');
   if (!form.ok || !nameAr || !role) return form.refused();
 
-  const result = await saveStaff(viewer, id, { nameAr, nameEn, mobile, role, branchId, dailyCapacity, active });
+  const result = await saveStaff(viewer, id, { nameAr, nameEn, mobile, role, branchId, dailyCapacity, active }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return form.savedBefore(`/settings/team/${result.saved.id}`);
+    if (result.reason === 'planLimit') return form.refused(await planLimitText(result));
     const t = await getTranslations('team.errors');
     if (result.reason === 'mobileTaken') form.fail('mobile', t('mobileTaken'));
     if (result.reason === 'branchInactive') form.fail('branchId', t('branchInactive'));
@@ -81,6 +91,11 @@ export async function savePersonAction(id: string | null, _: FormState, formData
     revalidatePath('/', 'layout');
     redirect(`/settings/team/${result.id}?added=1`);
   }
+  if (result.released) {
+    revalidatePath('/', 'layout');
+    const [t, locale] = await Promise.all([getTranslations('team.form'), getLocale()]);
+    return { status: 'success', message: t('released', { count: result.released, name: isolate(localName(locale, nameAr, nameEn)) }) };
+  }
   return saved();
 }
 
@@ -88,8 +103,9 @@ export async function savePersonAction(id: string | null, _: FormState, formData
 const ACCESS_INTENTS = ['invite', 'cancel', 'remove'] as const;
 
 /**
- * The "Access to the app" card: send (or send again) the invitation text message, cancel the
- * invitation, or disconnect the person's account. One form, so its message sits under both buttons.
+ * The "Access to the app" card: make (or make again) the person's invitation link, shown once to
+ * copy or send on WhatsApp (decision 257); cancel the invitation; or disconnect the person's
+ * account. One form, so its message sits under every button.
  */
 export async function accessAction(id: string, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await owner();
@@ -101,12 +117,16 @@ export async function accessAction(id: string, _: FormState, formData: FormData)
   if (intent === 'invite') {
     const result = await inviteStaff(viewer, id);
     revalidatePath('/', 'layout');
-    if (result.ok) {
-      return { status: 'success', message: t('team.invite.sent', { mobile: ltr(formatSaudiMobile(result.mobile)) }) };
-    }
+    if (!result.ok) return { status: 'error', message: t(`team.errors.${result.reason}`) };
+    const locale = await getLocale();
+    const person = await getTeamMember(viewer, id);
+    const text = t('team.invite.message', { shop: localName(locale, viewer.shopNameAr, viewer.shopNameEn), url: result.url });
+    // To the person's number when it is known; otherwise WhatsApp asks whom to send it to.
+    const to = person?.mobile ? person.mobile.replace(/^\+/, '') : '';
     return {
-      status: 'error',
-      message: result.reason === 'tooSoon' ? t('team.errors.tooSoon', { minutes: result.minutes }) : t(`team.errors.${result.reason}`),
+      status: 'success',
+      message: t('team.invite.made', { name: person ? localName(locale, person.nameAr, person.nameEn) : '', date: formatDate(result.endsAt, locale) }),
+      share: { url: result.url, whatsapp: `https://wa.me/${to}?text=${encodeURIComponent(text)}` },
     };
   }
 
@@ -128,8 +148,10 @@ export async function saveBranchAction(id: string | null, _: FormState, formData
   const active = id === null || form.checkbox('active');
   if (!form.ok || !nameAr || !kind) return form.refused();
 
-  const result = await saveBranch(viewer, id, { nameAr, nameEn, kind, phone, address, active });
+  const result = await saveBranch(viewer, id, { nameAr, nameEn, kind, phone, address, active }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return form.savedBefore('/settings/branches');
+    if (result.reason === 'planLimit') return form.refused(await planLimitText(result));
     const t = await getTranslations('branches.errors');
     return form.refused(result.reason === 'hasPeople' ? t('hasPeople', { count: result.people }) : t(result.reason));
   }
@@ -155,9 +177,10 @@ export async function saveShopAction(_: FormState, formData: FormData): Promise<
   if (vatInput && !vatNumber) form.fail('vatNumber', t('vatInvalid'));
   if (!form.ok || !nameAr) return form.refused();
 
-  const result = await updateShopProfile(viewer, { nameAr, nameEn, crNumber, vatNumber });
+  const result = await updateShopProfile(viewer, { nameAr, nameEn, crNumber, vatNumber, noVat: form.raw('noVat') === 'on' });
   if (!result.ok) {
-    form.fail(result.field, t('webAddress'));
+    if (result.reason === 'vatBoth') form.fail('noVat', (await getTranslations('shop'))('errors.vatBoth'));
+    else form.fail(result.field, t('webAddress'));
     return form.refused();
   }
   return saved();
@@ -302,6 +325,12 @@ async function itemSaved(added: boolean, changed: boolean): Promise<FormState> {
   return { status: 'success', message: added ? (await getTranslations('orderSetup'))('added') : (await getTranslations('forms'))('saved') };
 }
 
+/** The list on the page then shows what the first send saved. */
+function itemSavedBefore(form: FormReader): FormState {
+  revalidatePath('/', 'layout');
+  return form.savedBefore();
+}
+
 /** Adds a garment ordered without a design (id null), or changes one. */
 export async function saveDirectGarmentAction(id: string | null, _: FormState, formData: FormData): Promise<FormState> {
   const viewer = await pricer();
@@ -316,8 +345,9 @@ export async function saveDirectGarmentAction(id: string | null, _: FormState, f
     price: form.raw('price'),
     workDays: form.raw('workDays'),
     active: id === null || form.checkbox('active'),
-  });
+  }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return itemSavedBefore(form);
     if (result.reason === 'notFound') return { status: 'error', message: (await getTranslations('orderSetup'))('errors.notFound') };
     return itemRefused(form, result.problems);
   }
@@ -335,8 +365,9 @@ export async function saveAddOnAction(id: string | null, _: FormState, formData:
     price: form.raw('price'),
     needsEmbroidery: form.checkbox('needsEmbroidery'),
     active: id === null || form.checkbox('active'),
-  });
+  }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return itemSavedBefore(form);
     if (result.reason === 'notFound') return { status: 'error', message: (await getTranslations('orderSetup'))('errors.notFound') };
     return itemRefused(form, result.problems);
   }
@@ -388,6 +419,7 @@ export async function setUpTabletAction(_: FormState, formData: FormData): Promi
   const typed = String(formData.get('name') ?? '');
   const result = await setUpDevice(viewer, typed);
   if (!result.ok) {
+    if (result.reason === 'planLimit') return { status: 'error', message: await planLimitText(result), values: { name: typed } };
     const message = (await getTranslations('team.tablets'))('nameInvalid', { max: DEVICE_NAME_MAX });
     return { status: 'error', errors: { name: message }, values: { name: typed } };
   }
@@ -400,4 +432,14 @@ export async function signOutTabletAction(id: string): Promise<void> {
   const viewer = await requireViewer();
   await signOutDevice(viewer, id);
   revalidatePath('/settings/team');
+}
+
+/** Switches one of Khayt's sections on or off. */
+export async function switchModuleAction(module: string, on: boolean, _: FormState): Promise<FormState> {
+  const viewer = await owner();
+  if (!isViewer(viewer)) return viewer;
+  if (!isModule(module)) return { status: 'error', message: (await getTranslations('forms'))('invalid') };
+  const result = await switchModule(viewer, module, on);
+  if (!result.ok) return { status: 'error', message: (await getTranslations('sections.errors'))(result.reason) };
+  return saved();
 }

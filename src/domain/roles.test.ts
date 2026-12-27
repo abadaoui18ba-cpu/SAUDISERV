@@ -9,9 +9,9 @@ import {
   isRole,
   keepsAnOwner,
   permissionsOf,
-  RELEASE_1_PERMISSIONS,
   ROLES,
   sectionsFor,
+  shownPermissions,
   WORKSHOP_ROLES,
 } from './roles';
 
@@ -70,10 +70,11 @@ describe('shop management', () => {
     expect(ROLES.filter(canManageShop)).toEqual(['owner']);
   });
 
-  it('leaves stock and reports out of release 1', () => {
-    expect(RELEASE_1_PERMISSIONS).not.toContain('stock');
-    expect(RELEASE_1_PERMISSIONS).not.toContain('reports');
-    expect(RELEASE_1_PERMISSIONS).toHaveLength(8);
+  it('shows the stock’s permission only with that section, and leaves reports out of release 1', () => {
+    expect(shownPermissions(false)).toHaveLength(8);
+    expect(shownPermissions(false)).not.toContain('stock');
+    expect(shownPermissions(true).filter((p) => !shownPermissions(false).includes(p))).toEqual(['stock']);
+    expect(shownPermissions(true)).not.toContain('reports');
   });
 
   it('lets the owner and the front desk take an order on the phone, nobody else', () => {

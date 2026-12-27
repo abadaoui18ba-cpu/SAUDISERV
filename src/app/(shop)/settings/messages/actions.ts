@@ -50,7 +50,7 @@ function problemText(t: T, problem: TemplateFieldProblem): string {
     case 'brace':
       return t('problems.brace', { example: '{no}' });
     case 'missing':
-      return t('problems.missing', { name: `{${problem.name}}` });
+      return t('problems.missing', { name: `{${problem.name}}`, label: t(`placeholders.${problem.name}`) });
     case 'name':
       return problem.problem === 'empty' ? t('problems.nameEmpty') : t('problems.tooLong', { max: TEMPLATE_NAME_MAX });
   }
@@ -85,8 +85,10 @@ export async function toggleTemplateAction(key: string, enabled: boolean, _: For
   const result = await setTemplateEnabled(viewer, key, enabled);
   if (!result.ok) return { status: 'error', message: t('notFound') };
   revalidatePath('/settings/messages');
-  if (enabled) return { status: 'success', message: t('switched.on') };
-  return { status: 'success', message: result.stopped ? t('switched.offStopped', { count: result.stopped }) : t('switched.off') };
+  const words = (word: 'on' | 'off') => t(result.byHand ? `byHand.switched.${word}` : `switched.${word}`);
+  if (enabled) return { status: 'success', message: words('on') };
+  if (!result.stopped) return { status: 'success', message: words('off') };
+  return { status: 'success', message: t(result.byHand ? 'byHand.switched.offStopped' : 'switched.offStopped', { count: result.stopped }) };
 }
 
 /** When the fitting reminder goes, the day before. */
@@ -99,7 +101,7 @@ export async function saveReminderTimeAction(_: FormState, formData: FormData): 
   const result = await saveReminderTime(viewer, time);
   if (!result.ok) return form.refused();
   revalidatePath('/settings/messages');
-  return { status: 'success', message: (await getTranslations('customerMessages'))('reminder.saved') };
+  return { status: 'success', message: (await getTranslations('customerMessages'))(result.byHand ? 'byHand.reminder.saved' : 'reminder.saved') };
 }
 
 /** Adds an offer (id null) or changes one. */
@@ -108,8 +110,18 @@ export async function saveOfferAction(id: string | null, _: FormState, formData:
   if (!isViewer(viewer)) return viewer;
   const t = await getTranslations('customerMessages');
   const form = await FormReader.from(formData);
-  const result = await saveMarketingTemplate(viewer, id, { nameAr: form.raw('nameAr'), nameEn: form.raw('nameEn'), bodyAr: form.raw('bodyAr'), bodyEn: form.raw('bodyEn') });
-  if (!result.ok) return result.reason === 'notFound' ? { status: 'error', message: t('offers.errors.notFound') } : refusedTemplate(form, t, result);
+  const result = await saveMarketingTemplate(
+    viewer,
+    id,
+    { nameAr: form.raw('nameAr'), nameEn: form.raw('nameEn'), bodyAr: form.raw('bodyAr'), bodyEn: form.raw('bodyEn') },
+    form.send(),
+  );
+  if (!result.ok) {
+    if (result.reason === 'notFound') return { status: 'error', message: t('offers.errors.notFound') };
+    if (result.reason === 'invalid') return refusedTemplate(form, t, result);
+    revalidatePath('/settings/messages');
+    return form.savedBefore();
+  }
   revalidatePath('/settings/messages');
   const saved = 'id' in result ? result.id : id;
   redirect(`/settings/messages?saved=offer#offer-${saved}`);
@@ -121,7 +133,7 @@ export async function deleteOfferAction(id: string, _: FormState, __: FormData):
   const result = await deleteMarketingTemplate(viewer, id);
   if (!result.ok) return { status: 'error', message: (await getTranslations('customerMessages'))('offers.errors.notFound') };
   revalidatePath('/settings/messages');
-  redirect('/settings/messages?deleted=offer#offers');
+  redirect(`/settings/messages?deleted=offer${result.stopped ? `&stopped=${result.stopped}` : ''}#offers`);
 }
 
 /** Sends an offer to every customer who agreed to receive offers (rule 12). */
@@ -140,6 +152,8 @@ export async function sendOfferAction(id: string, _: FormState, __: FormData): P
         return { status: 'error', message: t('offers.errors.tooMany', { max: MARKETING_MAX }) };
       case 'tooSoon':
         return { status: 'error', message: t('offers.errors.tooSoon', { hours: result.hours }) };
+      case 'noService':
+        return { status: 'error', message: t('offers.errors.noService') };
     }
   }
   revalidatePath('/settings/messages');
@@ -162,7 +176,8 @@ export async function retryMessageAction(id: string, _: FormState, formData: For
   const t = await getTranslations('customerMessages.outbox');
   const result = await retryMessage(viewer, id);
   revalidatePath(outboxPath(formData));
-  if (!result.ok) return { status: 'error', message: t('changed') };
+  if (!result.ok) return { status: 'error', message: t(result.reason) };
+  if (result.byHand) return { status: 'success', message: (await getTranslations('customerMessages'))('byHand.retried') };
   const later = result.sendAt.getTime() > Date.now() + 60_000;
   return { status: 'success', message: later ? t('retriedAt', { time: formatTime(riyadhTime(result.sendAt), await getLocale()) }) : t('retried') };
 }

@@ -2,11 +2,12 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
+import { SharedLink } from '@/components/forms/SharedLink';
 import { SubmitButton, TextField } from '@/components/forms/fields';
 import { BackLink } from '@/components/ui/BackLink';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
-import { formatSaudiMobile } from '@/domain/phone';
+import { accountName } from '@/domain/accounts';
 import { PIN_LENGTH, stageOfRole } from '@/domain/production';
 import { formatDate } from '@/i18n/format';
 import { localName, ltr } from '@/i18n/text';
@@ -33,7 +34,6 @@ export default async function PersonPage({ params, searchParams }: Props) {
   const [person, branches, t, locale] = await Promise.all([getTeamMember(viewer, id), listBranches(viewer), getTranslations(), getLocale()]);
   if (!person) notFound();
   const added = (await searchParams).added === '1';
-  const mobile = person.mobile ? ltr(formatSaudiMobile(person.mobile)) : null;
   const isSelf = person.id === viewer.staffId;
   const name = localName(locale, person.nameAr, person.nameEn);
 
@@ -53,25 +53,21 @@ export default async function PersonPage({ params, searchParams }: Props) {
         <div className="flex min-w-0 flex-col gap-4">
           <Card title={t('team.invite.title')} titleId="access">
             {person.access === 'joined' ? (
-              <p className="m-0">{t('team.invite.joined', { mobile: mobile ?? '' })}</p>
-            ) : person.access === 'invited' && person.invitedAt ? (
-              <p className="m-0">{t('team.invite.invited', { date: formatDate(person.invitedAt, locale) })}</p>
+              <p className="m-0">{t('team.invite.joined', { account: person.account ? ltr(accountName(person.account)) : '' })}</p>
+            ) : person.access === 'invited' && person.inviteEndsAt ? (
+              <p className="m-0">{t('team.invite.invited', { date: formatDate(person.inviteEndsAt, locale) })}</p>
             ) : (
               <p className="m-0 text-muted">{t('team.invite.none')}</p>
             )}
 
-            {!person.active ? (
-              <p className="m-0 text-[12.5px] text-muted">{t('team.errors.inactive')}</p>
-            ) : !person.mobile ? (
-              <p className="m-0 text-[12.5px] text-muted">{t('team.errors.noMobile')}</p>
-            ) : null}
+            {!person.active ? <p className="m-0 text-[12.5px] text-muted">{t('team.errors.inactive')}</p> : null}
 
             <ActionForm action={accessAction.bind(null, person.id)} className="flex flex-col items-start gap-2">
               <div className="flex flex-wrap gap-2">
-                {person.active && person.mobile && person.access !== 'joined' ? (
+                {person.active && person.access !== 'joined' ? (
                   <SubmitButton name="intent" value="invite" variant={person.access === 'invited' ? 'secondary' : 'primary'}>
-                    <Icon name="send" size={16} />
-                    {person.access === 'invited' ? t('team.invite.resend') : t('team.invite.send')}
+                    <Icon name="link" size={16} />
+                    {person.access === 'invited' ? t('team.invite.remake') : t('team.invite.make')}
                   </SubmitButton>
                 ) : null}
                 {person.access !== 'none' && !isSelf ? (
@@ -81,6 +77,9 @@ export default async function PersonPage({ params, searchParams }: Props) {
                 ) : null}
               </div>
               <FormMessage />
+              <SharedLink
+                labels={{ link: t('team.invite.link'), copy: t('team.invite.copy'), copied: t('team.invite.copied'), whatsapp: t('team.invite.whatsapp') }}
+              />
             </ActionForm>
           </Card>
 

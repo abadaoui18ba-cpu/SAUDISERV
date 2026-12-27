@@ -2,16 +2,20 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
+import { PlanRoom } from '@/components/subscription/PlanRoom';
 import { SubmitButton, TextField } from '@/components/forms/fields';
 import { buttonClass, ButtonLink } from '@/components/ui/Button';
 import { Avatar } from '@/components/ui/Avatar';
 import { Card, CardTable } from '@/components/ui/Card';
 import { Chip } from '@/components/ui/Chip';
 import { Icon } from '@/components/ui/Icon';
+import { roomFor } from '@/domain/packs';
 import { DEVICE_NAME_MAX } from '@/domain/production';
-import { can, hasDailyCapacity, RELEASE_1_PERMISSIONS, ROLES } from '@/domain/roles';
+import { can, hasDailyCapacity, ROLES, shownPermissions } from '@/domain/roles';
 import { formatDate, formatDateTime } from '@/i18n/format';
 import { localName } from '@/i18n/text';
+import { planUse } from '@/server/limits';
+import { openModules } from '@/server/modules/gate';
 import { listTeam, type Access } from '@/server/team';
 import { requireSection } from '@/server/viewer';
 import { currentDevice, listDevices } from '@/server/workshop';
@@ -27,8 +31,10 @@ const ACCESS_LABEL = { joined: 'joined', invited: 'invited', none: 'notInvited' 
 /** Team and roles: the people of the shop, the workshop tablets, then what each role may do. */
 export default async function TeamPage() {
   const viewer = await requireSection('settings');
-  const [t, locale, team, device] = await Promise.all([getTranslations(), getLocale(), listTeam(viewer), currentDevice()]);
+  const [t, locale, team, device, use, sections] = await Promise.all([getTranslations(), getLocale(), listTeam(viewer), currentDevice(), planUse(viewer), openModules(viewer)]);
   const devices = await listDevices(viewer, device?.id ?? null);
+  const tabletLimit = use.limits?.tablets ?? null;
+  const permissions = shownPermissions(sections.includes('stock') || sections.includes('buy'));
 
   return (
     <>
@@ -36,10 +42,12 @@ export default async function TeamPage() {
         title={t('team.people')}
         titleId="people"
         actions={
-          <ButtonLink href="/settings/team/new" variant="primary">
-            <Icon name="plus" />
-            {t('team.add')}
-          </ButtonLink>
+          <PlanRoom use={use} items={['team']}>
+            <ButtonLink href="/settings/team/new" variant="primary">
+              <Icon name="plus" />
+              {t('team.add')}
+            </ButtonLink>
+          </PlanRoom>
         }
       >
         <CardTable label={t('team.people')}>
@@ -129,12 +137,27 @@ export default async function TeamPage() {
         </Card>
 
         <Card title={t('team.tablets.setUp')} titleId="set-up">
-          <ActionForm action={setUpTabletAction} className="flex flex-col items-start gap-2.5">
-            <TextField name="name" label={t('team.tablets.tabletName')} hint={t('team.tablets.tabletHint')} maxLength={DEVICE_NAME_MAX} className="w-full" />
-            <p className="m-0 text-[12.5px] text-muted">{t('team.tablets.setUpHint')}</p>
-            <SubmitButton variant="secondary">{t('team.tablets.setUpButton')}</SubmitButton>
-            <FormMessage />
-          </ActionForm>
+          {tabletLimit !== null && !roomFor(use.limits, 'tablets', use.counts.tablets) ? (
+            // At the plan's number of tablets the form gives way to the plan (decision 317).
+            <div className="flex flex-col items-start gap-2.5">
+              <p className="m-0">{t('packs.refused.tablets', { limit: tabletLimit })}</p>
+              <ButtonLink href="/subscribe" variant="secondary">
+                {t('subscription.setup.change')}
+              </ButtonLink>
+            </div>
+          ) : (
+            <ActionForm action={setUpTabletAction} className="flex flex-col items-start gap-2.5">
+              {tabletLimit !== null ? (
+                <p className="m-0 text-[13px] text-muted">
+                  {t('packs.items.tablets')}: <b className="font-semibold text-ink [font-variant-numeric:tabular-nums]">{t('packs.used', { used: use.counts.tablets, limit: tabletLimit })}</b>
+                </p>
+              ) : null}
+              <TextField name="name" label={t('team.tablets.tabletName')} hint={t('team.tablets.tabletHint')} maxLength={DEVICE_NAME_MAX} className="w-full" />
+              <p className="m-0 text-[12.5px] text-muted">{t('team.tablets.setUpHint')}</p>
+              <SubmitButton variant="secondary">{t('team.tablets.setUpButton')}</SubmitButton>
+              <FormMessage />
+            </ActionForm>
+          )}
         </Card>
       </div>
 
@@ -144,7 +167,7 @@ export default async function TeamPage() {
             <thead>
               <tr>
                 <th scope="col">{t('team.role')}</th>
-                {RELEASE_1_PERMISSIONS.map((p) => (
+                {permissions.map((p) => (
                   <th key={p} scope="col" className="c">
                     {t(`perms.${p}`)}
                   </th>
@@ -155,7 +178,7 @@ export default async function TeamPage() {
               {ROLES.map((role) => (
                 <tr key={role}>
                   <th scope="row">{t(`roles.${role}`)}</th>
-                  {RELEASE_1_PERMISSIONS.map((p) =>
+                  {permissions.map((p) =>
                     can(role, p) ? (
                       <td key={p} className="c text-good">
                         <Icon name="check" size={16} className="inline-block" />

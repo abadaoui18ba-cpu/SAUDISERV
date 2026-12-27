@@ -6,15 +6,18 @@
  * Prototype: pay, payfull, handover and closeday (app.js); the order's pay tab (drawer in
  * app.js); the finance view's open balances and cash close (views.js).
  */
-import type { Day } from './calendar';
-import type { PaymentMethod, PieceStage } from './order';
+import { riyadhDay, type Day } from './calendar';
+import { isPaymentMethod, type PaymentMethod, type PieceStage } from './order';
 import { toLatinDigits } from './phone';
 
 // ---------------------------------------------------------------------------
 // Payments
 
-/** Received when the order is taken, received later, or given back (a negative amount). */
-export const PAYMENT_KINDS = ['deposit', 'payment', 'refund'] as const;
+/**
+ * Received when the order is taken, received later, given back (a negative amount), or a correction:
+ * the opposite of a payment recorded wrongly (decision 348).
+ */
+export const PAYMENT_KINDS = ['deposit', 'payment', 'refund', 'correction'] as const;
 export type PaymentKind = (typeof PAYMENT_KINDS)[number];
 
 /** What is paid: payments less refunds. */
@@ -32,6 +35,74 @@ export function checkPayment(amount: number | null, balance: number): 'ok' | 'am
   if (balance <= 0) return 'nothingDue';
   if (amount === null || !Number.isInteger(amount) || amount <= 0) return 'amount';
   return amount > balance ? 'tooMuch' : 'ok';
+}
+
+// ---------------------------------------------------------------------------
+// A payment recorded wrongly (decision 348)
+
+/** Why a payment is corrected. */
+export const CORRECTION_REASON_MAX = 200;
+
+export interface PaymentEntry {
+  id: string;
+  at: Date;
+  kind: PaymentKind;
+  method: PaymentMethod;
+  amount: number;
+  /** On a correction, the payment it takes back */
+  correctsId: string | null;
+}
+
+/** Money received, once, on an order that isn't cancelled: a refund or a correction is never corrected, nor a payment twice. */
+export function isCorrectable(payment: { kind: PaymentKind; corrected: boolean }, order: { cancelled: boolean }): boolean {
+  return !order.cancelled && !payment.corrected && (payment.kind === 'deposit' || payment.kind === 'payment');
+}
+
+/**
+ * Who may correct it: the owner, at any time; anyone else who takes payments, one they recorded
+ * themselves, on the day they did and before the drawer was closed over it.
+ */
+export function mayCorrect(who: { owner: boolean; own: boolean }, payment: { day: Day; closed: boolean }, today: Day): boolean {
+  return who.owner || (who.own && payment.day === today && !payment.closed);
+}
+
+/** The most that can have been received instead: what the order costs, less everything else paid. */
+export function correctionLimit(total: number, paid: number, wrong: number): number {
+  return Math.max(0, total - (paid - wrong));
+}
+
+/**
+ * What was really received: another amount (0 when nothing was) or another method, and no more than
+ * the order still costs without the wrong payment.
+ */
+export function checkCorrection(
+  wrong: { amount: number; method: PaymentMethod },
+  right: { amount: number | null; method: string },
+  limit: number,
+): 'ok' | 'amount' | 'method' | 'same' | 'tooMuch' {
+  const { amount, method } = right;
+  if (amount === null || !Number.isInteger(amount) || amount < 0) return 'amount';
+  if (amount > 0 && !isPaymentMethod(method)) return 'method';
+  if (amount === wrong.amount && method === wrong.method) return 'same';
+  return amount > limit ? 'tooMuch' : 'ok';
+}
+
+/**
+ * The payments as the customer made them, for their receipt: one recorded wrongly and the entry that
+ * takes it back are left out, and what was recorded in its place keeps the day the money came in.
+ */
+export function receivedPayments<P extends PaymentEntry>(payments: readonly P[]): P[] {
+  const byId = new Map(payments.map((p) => [p.id, p]));
+  const corrected = new Set(payments.flatMap((p) => (p.correctsId ? [p.correctsId] : [])));
+  const cameIn = new Map<string, Date>();
+  const dayOf = (p: P): Date => cameIn.get(p.id) ?? p.at;
+  for (const c of payments) {
+    const wrong = c.correctsId ? byId.get(c.correctsId) : undefined;
+    // Recorded in the same moment as the correction, and of the same kind as the payment it replaces.
+    const right = wrong && payments.find((p) => p.kind === wrong.kind && p.at.getTime() === c.at.getTime());
+    if (wrong && right) cameIn.set(right.id, dayOf(wrong));
+  }
+  return payments.filter((p) => p.kind !== 'correction' && !corrected.has(p.id)).map((p) => ({ ...p, at: dayOf(p) }));
 }
 
 // ---------------------------------------------------------------------------
@@ -73,9 +144,21 @@ export function isOwed(order: { delivered: boolean; balance: number }): boolean 
 // Cash close (the prototype's "Cash close")
 
 export interface DrawerPayment {
+  id?: string;
   method: PaymentMethod;
-  /** Halalas; negative for a refund */
+  /** Halalas; negative for a refund and for a correction */
   amount: number;
+  /** On a correction, the payment it takes back */
+  correctsId?: string | null;
+}
+
+/** Cash that left the drawer for something other than an order, such as a supplier paid from it (decision 441). */
+export interface DrawerMovement {
+  id: string;
+  /** Halalas; negative out of the drawer */
+  amount: number;
+  /** The movement it takes back */
+  correctsId: string | null;
 }
 
 export interface DrawerTotals {
@@ -83,33 +166,53 @@ export interface DrawerTotals {
   cashIn: number;
   /** Cash given back, as a positive amount */
   cashOut: number;
+  /** Cash paid out of the drawer for the shop's own purchases, as a positive amount */
+  paidOut: number;
   /** Paid by mada card, less refunds to a card */
   mada: number;
   /** Paid by bank transfer, less refunds by transfer */
   bank: number;
 }
 
-/** The payments since the drawer was last closed, by method (the prototype's "Today by method"). */
-export function drawerTotals(payments: readonly DrawerPayment[]): DrawerTotals {
-  const totals: DrawerTotals = { cashIn: 0, cashOut: 0, mada: 0, bank: 0 };
+/**
+ * The payments since the drawer was last closed, by method (the prototype's "Today by method"), and what
+ * else left it. A payment corrected before the drawer is closed was never cash in or out; one that an
+ * earlier close counted comes off this one, and so does cash paid out: put back, it is cash in.
+ */
+export function drawerTotals(payments: readonly DrawerPayment[], moves: readonly DrawerMovement[] = []): DrawerTotals {
+  const totals: DrawerTotals = { cashIn: 0, cashOut: 0, paidOut: 0, mada: 0, bank: 0 };
+  const here = new Set(payments.map((p) => p.id));
   for (const p of payments) {
     if (p.method === 'cash') {
-      if (p.amount >= 0) totals.cashIn += p.amount;
+      if (p.amount >= 0 || (p.correctsId && here.has(p.correctsId))) totals.cashIn += p.amount;
       else totals.cashOut -= p.amount;
     } else if (p.method === 'mada') totals.mada += p.amount;
     else totals.bank += p.amount;
+  }
+  const moved = new Set(moves.map((m) => m.id));
+  for (const m of moves) {
+    if (m.amount < 0 || (m.correctsId && moved.has(m.correctsId))) totals.paidOut -= m.amount;
+    else totals.cashIn += m.amount;
   }
   return totals;
 }
 
 /** The cash that should be in the drawer: what was left in it at the last close, plus cash in, less cash out. */
-export function expectedCash(openingFloat: number, totals: Pick<DrawerTotals, 'cashIn' | 'cashOut'>): number {
-  return openingFloat + totals.cashIn - totals.cashOut;
+export function expectedCash(openingFloat: number, totals: Pick<DrawerTotals, 'cashIn' | 'cashOut' | 'paidOut'>): number {
+  return openingFloat + totals.cashIn - totals.cashOut - totals.paidOut;
+}
+
+/** The hour (in Riyadh) a drawer's new day starts: a shop that works past midnight is still closing the evening before. */
+const DRAWER_DAY_STARTS = 5;
+
+/** The day a drawer is closed for, and a payment counts in, at a moment (decision 353). */
+export function drawerDay(at: Date): Day {
+  return riyadhDay(new Date(at.getTime() - DRAWER_DAY_STARTS * 3_600_000));
 }
 
 /** A showroom closes its drawer once a day; what is paid after that goes into the next close. */
 export function closedOn(lastClose: { day: Day } | null, today: Day): boolean {
-  return lastClose?.day === today;
+  return lastClose !== null && lastClose.day >= today;
 }
 
 /** Why the count differs from what was expected. */

@@ -111,10 +111,16 @@ test.describe('in the demo shop', () => {
     await expect(timeline.getByText(`أنهى ${iso('رفيق أحمد')} مرحلة الخياطة`)).toBeVisible();
     await expect(timeline.getByText('أُرجع إلى الخياطة لإعادة العمل: الوسط أضيق من المقاس.')).toBeVisible();
 
-    // Back in Rafiq's queue, marked as rework.
+    // Back in Rafiq's queue, marked as rework, with what the check found; the board says it too.
     await page.goto('/station');
     await page.getByRole('navigation', { name: 'العامل' }).getByRole('link', { name: /رفيق/ }).click();
-    await expect(page.getByRole('region', { name: 'قطعي' }).getByRole('article', { name: `A-${number}`, exact: true })).toContainText('إعادة عمل ×1');
+    const again = page.getByRole('region', { name: 'قطعي' }).getByRole('article', { name: `A-${number}`, exact: true });
+    await expect(again).toContainText('إعادة عمل ×1');
+    await expect(again).toContainText(`أُرجعت إلى الخياطة: ${iso('الوسط أضيق من المقاس.')}`);
+    await expectNoSidewaysScroll(page);
+    await page.goto('/board');
+    await expect(column('الخياطة').getByRole('article', { name: `A-${number}`, exact: true })).toContainText(`أُرجعت إلى الخياطة: ${iso('الوسط أضيق من المقاس.')}`);
+    await expectNoSidewaysScroll(page);
   });
 });
 

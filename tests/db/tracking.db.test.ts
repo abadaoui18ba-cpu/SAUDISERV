@@ -20,7 +20,7 @@ const given = vi.hoisted(() => ({ session: null as Session.CurrentSession | null
 vi.mock('@/server/auth/session', async (original) => ({ ...(await original<typeof Session>()), currentSession: async () => given.session }));
 vi.mock('@/server/workshop', async (original) => ({ ...(await original<typeof Workshop>()), currentDevice: async () => given.device }));
 
-const { newMobile, signIn, newShop, cleanup } = testPeople();
+const { newMobile, signIn, signUp, newShop, cleanup } = testPeople();
 const visitors: string[] = [];
 
 const PERSON = 'Mozilla/5.0 (Linux; Android 15; SM-S921B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36';
@@ -137,14 +137,14 @@ describe('the endpoint', () => {
     await send('/');
     expect((await visitorRow(visitor))?.userId).toBeNull();
 
-    given.session = { id: 's', userId: owner.userId, mobile: owner.mobile, activeTenantId: tenantId, locale: 'ar', theme: null };
+    given.session = { id: 's', userId: owner.userId, mobile: owner.mobile, email: null, signedInAt: new Date(), activeTenantId: tenantId, locale: 'ar', theme: null };
     await send('/dashboard');
     const linked = await visitorRow(visitor);
     expect(linked?.userId).toBe(owner.userId);
     expect(linked?.linkedAt).not.toBeNull();
 
     // Someone else on the same browser later: the browser stays the first account's lead.
-    given.session = { id: 't', userId: other.userId, mobile: other.mobile, activeTenantId: null, locale: 'ar', theme: null };
+    given.session = { id: 't', userId: other.userId, mobile: other.mobile, email: null, signedInAt: new Date(), activeTenantId: null, locale: 'ar', theme: null };
     await send('/sign-in/shop');
     expect(await visitorRow(visitor)).toMatchObject({ userId: owner.userId, linkedAt: linked?.linkedAt });
 
@@ -258,16 +258,29 @@ describe('Khayt’s admins', () => {
       await expect(c.query('SELECT count(*) FROM admins')).resolves.toBeTruthy();
     });
 
-    const account = await signIn(mobile);
-    given.session = { id: 's', userId: account.userId, mobile, activeTenantId: null, locale: 'ar', theme: null };
+    // An account signed in with a code is listed by its number; one with an email address, itself.
+    const byNumber = await signIn(mobile);
+    const byEmail = await signUp();
+    const session = { id: 's', signedInAt: new Date(), activeTenantId: null, locale: 'ar', theme: null } as const;
+    given.session = { ...session, userId: byNumber.userId, mobile, email: null };
     expect(await currentAdmin()).toBeNull();
-    await asOwner((c) => c.query('INSERT INTO admins (mobile) VALUES ($1)', [mobile]));
+    await asOwner(async (c) => {
+      await c.query('INSERT INTO admins (mobile) VALUES ($1)', [mobile]);
+      await c.query('INSERT INTO admins (user_id) VALUES ($1)', [byEmail.userId]);
+    });
     try {
-      expect(await currentAdmin()).toEqual({ userId: account.userId, mobile });
+      expect(await currentAdmin()).toEqual({ userId: byNumber.userId });
+      given.session = { ...session, userId: byEmail.userId, mobile: null, email: byEmail.email };
+      expect(await currentAdmin()).toEqual({ userId: byEmail.userId });
       given.session = null;
       expect(await currentAdmin()).toBeNull();
+      // A number or an account: never neither, never both.
+      await asOwner(async (c) => {
+        await expect(c.query('INSERT INTO admins (mobile, user_id) VALUES (NULL, NULL)')).rejects.toThrow(/admins_who_check/);
+        await expect(c.query('INSERT INTO admins (mobile, user_id) VALUES ($1, $2)', [newMobile(), byNumber.userId])).rejects.toThrow(/admins_who_check/);
+      });
     } finally {
-      await asOwner((c) => c.query('DELETE FROM admins WHERE mobile = $1', [mobile]));
+      await asOwner((c) => c.query('DELETE FROM admins WHERE mobile = $1 OR user_id = $2', [mobile, byEmail.userId]));
     }
   });
 

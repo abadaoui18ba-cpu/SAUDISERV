@@ -1,10 +1,11 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { buttonClass, type ButtonSize, type ButtonVariant } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { useActionForm } from './ActionForm';
+import { shrinkPicture } from './shrinkPicture';
 
 const INPUT =
   'min-h-10 w-full rounded-lg border border-line bg-surface px-2.5 text-ink placeholder:text-muted aria-invalid:border-bad max-wide:min-h-11 max-wide:text-base';
@@ -78,6 +79,74 @@ export function TextField({ name, label, hint, optional, defaultValue, className
         className={INPUT}
         {...input}
       />
+      <Help hint={hint} hintId={f.hintId} error={f.error} errorId={f.errorId} />
+    </div>
+  );
+}
+
+/**
+ * A password, with a button that shows what was typed (easy to mistype on a phone). The server
+ * never sends a password back: when the form is refused for something else, or gets no answer, the
+ * page puts back what was typed from its own memory (decision 326). A password that is itself
+ * refused, or an account's own when what the server refused may be it, is typed again.
+ */
+export function PasswordField({
+  name,
+  label,
+  hint,
+  autoComplete,
+  className,
+  ...input
+}: { name: string; label: ReactNode; hint?: ReactNode; autoComplete: 'current-password' | 'new-password'; className?: string } & Omit<
+  ComponentProps<'input'>,
+  'name' | 'type' | 'defaultValue' | 'value' | 'className' | 'id' | 'autoComplete'
+>) {
+  const t = useTranslations('forms');
+  const f = useField(name);
+  const { state, passwords } = useActionForm();
+  const field = useRef<HTMLInputElement>(null);
+  const [shown, setShown] = useState(false);
+
+  // After React has emptied the form for its answer, before the page is painted.
+  useLayoutEffect(() => {
+    const typed = passwords?.current.get(name);
+    if (state.status !== 'error' || !typed || !field.current) return;
+    const others = Object.keys(state.errors ?? {}).some((e) => e !== name);
+    if (state.unanswered || (!state.errors?.[name] && (autoComplete === 'new-password' || others))) field.current.value = typed;
+  }, [state, passwords, name, autoComplete]);
+
+  return (
+    <div className={`flex flex-col gap-1 ${className ?? ''}`}>
+      <Label htmlFor={f.id} label={label} />
+      {/* Typed left to right, like the email address above it; the button sits at the field's end. */}
+      <div className="relative" dir="ltr">
+        <input
+          ref={field}
+          id={f.id}
+          name={name}
+          data-password=""
+          type={shown ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          aria-invalid={f.error ? true : undefined}
+          aria-describedby={describedBy(f, hint)}
+          className={`${INPUT} pe-11`}
+          {...input}
+        />
+        <button
+          type="button"
+          onClick={() => setShown((s) => !s)}
+          aria-pressed={shown}
+          aria-controls={f.id}
+          title={t('showPassword')}
+          className="absolute inset-y-0 end-0 grid w-11 cursor-pointer place-items-center rounded-e-lg text-muted hover:text-ink"
+        >
+          <Icon name={shown ? 'eyeOff' : 'eye'} />
+          <span className="sr-only">{t('showPassword')}</span>
+        </button>
+      </div>
       <Help hint={hint} hintId={f.hintId} error={f.error} errorId={f.errorId} />
     </div>
   );
@@ -200,7 +269,7 @@ export function FileField({
   hint?: ReactNode;
   accept: string;
   maxBytes: number;
-  /** What to say when the picked file is over the limit */
+  /** What to say when the picked file is over the limit and can't be made smaller */
   tooBig: string;
 }) {
   const t = useTranslations('forms');
@@ -208,6 +277,7 @@ export function FileField({
   const { state } = useActionForm();
   // What was picked since the server last answered (its answer resets the form, file included).
   const [picked, setPicked] = useState<{ fileName: string | null; error: string | null; answer: typeof state } | null>(null);
+  const latest = useRef(0);
   const current = picked && picked.answer === state ? picked : null;
   const error = current ? (current.error ?? undefined) : f.error;
   return (
@@ -231,13 +301,23 @@ export function FileField({
             aria-invalid={error ? true : undefined}
             aria-describedby={describedBy({ ...f, error }, hint)}
             onChange={(e) => {
-              const file = e.currentTarget.files?.[0];
-              if (file && file.size > maxBytes) {
-                e.currentTarget.value = '';
-                setPicked({ fileName: null, error: tooBig, answer: state });
-              } else {
-                setPicked({ fileName: file?.name ?? null, error: null, answer: state });
-              }
+              const input = e.currentTarget;
+              const file = input.files?.[0];
+              const pick = (latest.current += 1);
+              setPicked({ fileName: file?.name ?? null, error: null, answer: state });
+              if (!file || file.size <= maxBytes) return;
+              // Too heavy to send: a smaller copy takes its place, unless the browser can't read it.
+              input.value = '';
+              void shrinkPicture(file, maxBytes).then((small) => {
+                if (pick !== latest.current) return;
+                if (small) {
+                  const files = new DataTransfer();
+                  files.items.add(small);
+                  input.files = files.files;
+                } else {
+                  setPicked({ fileName: null, error: tooBig, answer: state });
+                }
+              });
             }}
             className="sr-only"
           />
@@ -299,6 +379,7 @@ export function SubmitButton({
   className,
   name,
   value,
+  label,
 }: {
   children: ReactNode;
   variant?: ButtonVariant;
@@ -306,10 +387,12 @@ export function SubmitButton({
   className?: string;
   name?: string;
   value?: string;
+  /** Read out in place of its text, in a list where every row has such a button */
+  label?: string;
 }) {
   const { pending } = useActionForm();
   return (
-    <button type="submit" name={name} value={value} disabled={pending} aria-busy={pending || undefined} className={buttonClass(variant, size, className)}>
+    <button type="submit" name={name} value={value} aria-label={label} disabled={pending} aria-busy={pending || undefined} className={buttonClass(variant, size, className)}>
       {children}
     </button>
   );

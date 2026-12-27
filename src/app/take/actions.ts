@@ -70,8 +70,9 @@ export async function addCustomerAction(_: FormState, formData: FormData): Promi
     vatNumber: null,
     poNumber: null,
     address: null,
-  });
+  }, form.send());
   if (!result.ok) {
+    if (result.reason === 'savedBefore') return form.savedBefore(`/take?customer=${result.saved.id}`);
     // Someone added the number meanwhile: this is their customer.
     if (result.reason === 'mobileTaken') redirect(`/take?customer=${result.holderId}`);
     return form.refused(result.reason === 'branchInvalid' ? t('customers.form.branchInvalid') : t('customers.form.notFound'));
@@ -94,7 +95,7 @@ export async function measureAction(customerId: string, profileId: string, desig
   if (!unit) return form.refused();
 
   const typed = Object.fromEntries(MEASURES.map((m) => [m, form.raw(m)])) as Record<Measure, string>;
-  const result = await saveMeasurements(viewer, customerId, profileId, { typed, unit, source: 'body', basedOn: form.raw('basedOn') || null, confirmsValid: true });
+  const result = await saveMeasurements(viewer, customerId, profileId, { typed, unit, source: 'body', basedOn: form.raw('basedOn') || null, confirmsValid: true }, form.send());
   // Step 3 continues the design the staff came from, else the person's open one: named here, the
   // step needs no second trip to find it (it checks the design is the person's).
   const next = async (measured: boolean) => {
@@ -104,6 +105,10 @@ export async function measureAction(customerId: string, profileId: string, desig
   };
   if (!result.ok) {
     if (result.reason === 'unchanged') redirect(await next(false));
+    if (result.reason === 'savedBefore') {
+      revalidatePath('/customers', 'layout');
+      return form.savedBefore();
+    }
     if (result.reason === 'invalid') {
       const mm = { min: MEASURE_LIMITS_CM.min * 10, max: MEASURE_LIMITS_CM.max * 10 };
       const range = t('measurements.range', { min: fromMm(mm.min, unit), max: fromMm(mm.max, unit), unit: t(`units.${unit}`) });

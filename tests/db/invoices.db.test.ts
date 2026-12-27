@@ -48,6 +48,7 @@ async function viewerAs(s: TestShop, role: Role): Promise<Viewer> {
     userId: randomUUID(),
     sessionId: 'test',
     mobile: '+966500000000',
+    email: null,
     tenantId: s.tenantId,
     staffId: staff.id,
     role,
@@ -159,6 +160,7 @@ describe('tax invoices (rule 10)', () => {
         reason: null,
         credits: null,
         creditedBy: null,
+        einv: null,
       },
     ]);
     const number = o.invoices[0]?.number ?? '';
@@ -222,7 +224,7 @@ describe('tax invoices (rule 10)', () => {
     expect(view?.invoiceGaps).toBeNull();
     expect(view?.invoices.map((i) => [i.number, i.type, i.kind])).toEqual([[`INV-${issued.ok ? issued.number : 0}`, 'invoice', 'standard']]);
     const doc = await invoiceDocument(owner, view?.invoices[0]?.number ?? '');
-    expect(doc?.buyer).toEqual({ name: 'شركة الاختبار', vatNumber: '310000000000003', address: COMPANY_ADDRESS, poNumber: 'PO-77' });
+    expect(doc?.buyer).toEqual({ name: 'شركة الاختبار', vatNumber: '310000000000003', address: COMPANY_ADDRESS, poNumber: 'PO-77', crNumber: null, national: null });
     // Issued now, not when the order was taken.
     expect(doc?.issuedAt.getTime()).toBeGreaterThan(o.createdAt.getTime());
   });
@@ -237,7 +239,7 @@ describe('tax invoices (rule 10)', () => {
     await withTenant(shop.tenantId, (tx) => tx.tenant.update({ where: { id: shop.tenantId }, data: { vatNumber: null } }));
     try {
       expect((await getOrder(owner, String(o.number)))?.invoiceGaps).toEqual(['vatNumber', 'address']);
-      expect((await invoiceMonth(owner, null)).hasVatNumber).toBe(false);
+      expect((await invoiceMonth(owner, null)).vat).toBe('unsaid');
     } finally {
       await withTenant(shop.tenantId, (tx) => tx.tenant.update({ where: { id: shop.tenantId }, data: { vatNumber: VAT_NUMBER } }));
     }
@@ -324,7 +326,7 @@ describe('the month’s invoices in Finance', () => {
     await expect(invoiceMonth(reception, null)).rejects.toBeInstanceOf(PermissionError);
     await expect(monthDocuments(reception, today().slice(0, 7))).rejects.toBeInstanceOf(PermissionError);
     const month = await invoiceMonth(owner, null);
-    expect(month).toMatchObject({ month: today().slice(0, 7), hasVatNumber: true });
+    expect(month).toMatchObject({ month: today().slice(0, 7), vat: 'registered' });
     expect(month.months[0]).toBe(month.month);
 
     const invoices = month.rows.filter((r) => r.type === 'invoice');
@@ -401,7 +403,7 @@ describe('the customer’s link (rule 11)', () => {
     await withTenant(shop.tenantId, (tx) => tx.orderLink.updateMany({ where: { orderId: o.id }, data: { createdAt: new Date(Date.now() - 2 * 60_000) } }));
     await expect(sendOrderLink(tailor, o.id)).rejects.toBeInstanceOf(PermissionError);
     expect(await sendOrderLink(foreign, o.id)).toEqual({ ok: false, reason: 'notFound' });
-    expect(await sendOrderLink(driver, o.id)).toEqual({ ok: true, kind: 'delivered' });
+    expect(await sendOrderLink(driver, o.id)).toEqual({ ok: true, kind: 'delivered', byHand: false });
     expect(await sendQueued(shop.tenantId)).toEqual(['sent']);
     const fresh = await tokenSentTo(person.mobile);
     expect(fresh).not.toBe(token);

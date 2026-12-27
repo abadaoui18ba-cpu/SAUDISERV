@@ -7,6 +7,7 @@ import {
   clockTime,
   deviceOf,
   isAutomated,
+  isRobot,
   mayRecord,
   NO_VISITS_VALUE,
   PAGE_NAMES,
@@ -43,7 +44,7 @@ describe('the page an address shows', () => {
   });
 
   it('never records a customer’s private link, the admin screens or the development pages', () => {
-    for (const path of ['/l/abc', '/o/abc', '/r/abc', '/r/abc/receipt', '/admin', '/admin/leads', '/dev/outbox', '/api/track', '/_next/static/x.js']) expect(pageOf(path), path).toBeNull();
+    for (const path of ['/l/abc', '/o/abc', '/r/abc', '/r/abc/receipt', '/w/abc', '/admin', '/admin/leads', '/dev/outbox', '/api/track', '/_next/static/x.js']) expect(pageOf(path), path).toBeNull();
     // Words that only start like them are pages.
     expect(pageOf('/orders')).toBe('/orders');
     expect(pageOf('/rules')).toBe('/rules');
@@ -84,6 +85,15 @@ describe('where a visit came from', () => {
     expect(campaignFrom('?utm_source=%20%20')).toEqual({});
   });
 
+  it('knows an advertising site’s click by the mark it adds, without keeping the mark', () => {
+    expect(campaignFrom('?ttclid=E.C.P.abc123')).toEqual({ source: 'tiktok', medium: 'paid' });
+    expect(campaignFrom('?ScCid=1f0c2b')).toEqual({ source: 'snapchat', medium: 'paid' });
+    expect(campaignFrom('?gclid=Cj0KCQ&utm_campaign=ramadan')).toEqual({ source: 'google', medium: 'paid', campaign: 'ramadan' });
+    expect(campaignFrom('?fbclid=IwAR0x')).toEqual({ source: 'facebook or instagram' });
+    // The link's own tags say more than the mark.
+    expect(campaignFrom('?utm_source=snap-story&ScCid=1f0c2b')).toEqual({ source: 'snap-story' });
+  });
+
   it('cleans a tag: no control characters, trimmed, at most 100 characters', () => {
     expect(cleanTag(' snap\u0000chat\n ')).toBe('snapchat');
     expect(cleanTag('x'.repeat(150))).toHaveLength(100);
@@ -109,6 +119,34 @@ describe('who is followed', () => {
       expect(isAutomated(ua), String(ua)).toBe(true);
     }
     for (const ua of [IPHONE, ANDROID_PHONE, MAC, WINDOWS]) expect(isAutomated(ua), ua).toBe(false);
+  });
+
+  it('a link’s preview in a chat isn’t the customer opening it, nor is a search engine', () => {
+    for (const ua of [
+      'WhatsApp/2.24.20.89 A',
+      'WhatsApp/2.2450.6 W',
+      'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0',
+      'TelegramBot (like TwitterBot)',
+      'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+      'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)',
+      null,
+      '',
+    ]) {
+      expect(isRobot(ua), String(ua)).toBe(true);
+    }
+    // A person's browser, the ones inside WhatsApp's neighbours, a phone made by Cubot, and the browser tests'.
+    for (const ua of [
+      IPHONE,
+      ANDROID_PHONE,
+      MAC,
+      WINDOWS,
+      `${IPHONE} Instagram 361.0.0.35.82 (iPhone15,2; iOS 18_1; ar_SA)`,
+      'Mozilla/5.0 (Linux; Android 13; CUBOT NOTE 40) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36',
+      `${WINDOWS} Playwright`,
+    ]) {
+      expect(isRobot(ua), ua).toBe(false);
+    }
   });
 
   it('respects a browser asking not to be followed', () => {

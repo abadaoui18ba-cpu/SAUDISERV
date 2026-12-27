@@ -5,7 +5,7 @@
 #   docker compose run --rm tools pnpm db:seed       demo shop "Al Noor Tailoring" (optional)
 #   docker compose --profile app up -d               the app on http://localhost:3000 and the job worker
 #   docker compose run --rm -v ./backups:/app/backups tools pnpm backup   back up everything (docs/operations.md)
-#   docker compose run --rm tools pnpm admin add 05XXXXXXXX               let someone from Khayt's team see the visits
+#   docker compose run --rm tools pnpm admin add you@example.com          let someone from Khayt's team see the visits
 # On a server, deploy/setup-server.sh does all of this and puts Caddy (profile "public") in front for HTTPS
 # (docs/operations.md, "The server").
 name: khayt
@@ -26,8 +26,17 @@ x-app-env: &app-env
   APP_URL: ${APP_URL:-http://localhost:3000}
   AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
   TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}
-  SMS_DRIVER: ${SMS_DRIVER:-dev}
+  SMS_DRIVER: ${SMS_DRIVER:-hand}
   DEV_OUTBOX_KEY: ${DEV_OUTBOX_KEY:-}
+  # Signing in with Google, the address people write to, and emails: all optional (.env.example).
+  GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+  GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+  SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+  ZATCA_ENV: ${ZATCA_ENV:-}
+  EINV_KEY_SECRET: ${EINV_KEY_SECRET:-}
+  EMAIL_DRIVER: ${EMAIL_DRIVER:-}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-}
 
 services:
   db:
@@ -66,6 +75,7 @@ services:
   # One-off jobs only: `docker compose run` starts it, `up` never does.
   tools:
     profiles: ["tools"]
+    image: khayt-tools:${KHAYT_TAG:-latest}
     init: true
     build:
       context: .
@@ -78,11 +88,19 @@ services:
       db:
         condition: service_healthy
 
+  # KHAYT_TAG names the images of a version being prepared (deploy/setup-server.sh): until it is ready,
+  # "latest" stays the version that runs.
   app:
     profiles: ["app"]
+    image: khayt-app:${KHAYT_TAG:-latest}
     build:
       context: .
       target: app
+      args:
+        # A form open in a browser while the app is updated still works after it (.env.example).
+        NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: ${NEXT_SERVER_ACTIONS_ENCRYPTION_KEY:-}
+      labels: &version
+        khayt.version: ${KHAYT_VERSION:-}
     init: true
     restart: unless-stopped
     logging: *logging
@@ -99,15 +117,26 @@ services:
 
   worker:
     profiles: ["app"]
+    image: khayt-worker:${KHAYT_TAG:-latest}
     build:
       context: .
       target: tools
-    command: ["pnpm", "worker"]
+      labels: *version
+    # The worker itself, not pnpm around it: told to stop, it finishes the jobs it runs (20 seconds at most).
+    command: ["node", "--conditions=react-server", "--import", "tsx", "src/worker/main.ts"]
+    stop_grace_period: 30s
     init: true
     restart: unless-stopped
     logging: *logging
     environment:
       <<: *app-env
+      WORKER_HEALTH_PORT: "3199"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3199/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     depends_on:
       db:
         condition: service_healthy
@@ -126,7 +155,8 @@ services:
       - "443:443"
       - "443:443/udp"
     volumes:
-      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # The folder, not the file: an update puts a new file in its place, which Caddy then reads.
+      - ./deploy:/etc/caddy:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on:

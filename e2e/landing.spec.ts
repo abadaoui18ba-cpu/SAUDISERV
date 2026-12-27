@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { APIRequestContext, Page } from '@playwright/test';
 import { expectNoSidewaysScroll, drawSignature, signInAsDemoOwner } from './support/flows';
 import { expect, test } from './support/test';
 
@@ -24,7 +24,7 @@ const SECTIONS_AR = [
   'عميلك يعرف قبل أن يسأل.',
   'ما يحفظه أشطر موظف عندك، يطبّقه النظام في كل مرة.',
   'قبل أن تبدأ، الإجابات باختصار.',
-  'شغّل محلك على خيط.',
+  'شغّل محلك على خيط، 7 أيام مجاناً.',
 ];
 
 const SECTIONS_EN = [
@@ -35,7 +35,7 @@ const SECTIONS_EN = [
   'Your customer knows before he asks.',
   'What your best employee knows by heart, the system applies every time.',
   'Before you start, the short answers.',
-  'Run your shop on Khayt.',
+  'Run your shop on Khayt, free for 7 days.',
 ];
 
 test('a visitor gets the landing page in Arabic, with the demo shop’s screens, then in English', async ({ page }, info) => {
@@ -154,22 +154,91 @@ test('the rules can be tried: the VAT in a total, and the Arabic search', async 
   await expectNoSidewaysScroll(page);
 });
 
-test('creating a shop starts on the page, with the mobile number', async ({ page }) => {
+test('creating a shop starts on the page, with the account and the shop’s name', async ({ page }) => {
   await openLanding(page);
-  await page.getByRole('link', { name: 'أنشئ محلك' }).first().click();
+  // The 7 free days (decisions 302 and 380): among the hero's promises, on its button, and in the questions.
+  await expect(page.getByRole('list', { name: 'باختصار' }).getByText('تجربة مجانية 7 أيام', { exact: true })).toBeVisible();
+  await expect(page.getByText('ماذا يحدث بعد الأيام السبعة المجانية؟', { exact: true })).toBeAttached();
+  await page.getByRole('link', { name: 'جرّب 7 أيام مجاناً' }).first().click();
   await expect(page).toHaveURL(/#start$/);
-  const start = page.getByRole('region', { name: 'شغّل محلك على خيط.' });
-  await expect(start.getByLabel('رقم الجوال')).toBeInViewport();
+  const start = page.getByRole('region', { name: 'شغّل محلك على خيط، 7 أيام مجاناً.' });
+  await expect(start.getByLabel('الاسم الكامل')).toBeInViewport();
+  // What comes next: the address confirmed first, as emails are on for these tests.
+  await expect(start.getByRole('list', { name: 'ما يحدث بعدها' }).getByRole('listitem')).toHaveText([
+    'أكّد بريدك الإلكتروني بالرمز أو الزر الذي نرسله',
+    'يُفتح محلك على خيط مجاناً لمدة 7 أيام',
+    'الخطوات الأولى: بيانات محلك وأسعارك وفريقك',
+    'روابط دعوة لمن يعمل معك',
+  ]);
 
-  // The form is sign-in's own (requestCodeAction): the server answers it. A right number goes on to
-  // the code, which the sign-in tests follow; this one sends no code, as the browser tests share the
-  // limit of codes per network address (decision 222).
-  await start.getByLabel('رقم الجوال').fill('12345');
-  await start.getByRole('button', { name: 'أرسل الرمز' }).click();
-  await expect(start.getByText('اكتب رقم جوال سعودي من 10 أرقام يبدأ بـ 05.')).toBeVisible();
-  await expect(start.getByLabel('رقم الجوال')).toHaveValue('12345');
+  // The form is sign-up's own (signUpAction): the server answers it. This one makes no account, as
+  // the browser tests share the limit of new accounts per network address (decision 262); the
+  // sign-up tests make theirs.
+  await start.getByLabel('البريد الإلكتروني').fill('salem@');
+  await start.getByRole('button', { name: 'أنشئ الحساب' }).click();
+  await expect(start.getByText('اكتب بريداً إلكترونياً صحيحاً، مثل name@example.com.')).toBeVisible();
+  await expect(start.getByText('هذه الخانة مطلوبة.')).toHaveCount(4);
+  await expect(start.getByLabel('البريد الإلكتروني')).toHaveValue('salem@');
   await expect(page).toHaveURL(/\/#start$/);
+  // Or Google's account, when Google sign-in is set up (as for these tests).
+  await expect(start.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveAttribute('href', '/api/auth/google');
   await expectNoSidewaysScroll(page);
+});
+
+/** What a page says of itself to WhatsApp, X or a search engine: its <title> and its <meta> tags. */
+async function pageTags(request: APIRequestContext, path: string, lang = 'ar'): Promise<{ title: string; tags: Record<string, string> }> {
+  const html = await (await request.get(path, { headers: { cookie: `khayt_locale=${lang}` } })).text();
+  const text = (s: string) => s.replaceAll('&#x27;', '’').replaceAll('&amp;', '&');
+  const tags = [...html.matchAll(/<meta (?:name|property)="([^"]+)" content="([^"]*)"/g)].map((m): [string, string] => [m[1] ?? '', text(m[2] ?? '')]);
+  return { title: text(/<title>([^<]*)<\/title>/.exec(html)?.[1] ?? ''), tags: Object.fromEntries(tags) };
+}
+
+test('a shared link shows Khayt’s words and picture, and search engines find the pages', async ({ playwright, baseURL }) => {
+  // Without the browser: what a messaging app or a search engine reads is the page as it is sent.
+  const request = await playwright.request.newContext({ baseURL });
+  for (const [path, lang, title] of [
+    ['/', 'ar', 'خيط · نظام محلات الخياطة الرجالية وورشها'],
+    ['/', 'en', 'Khayt · Runs men’s tailoring shops and their workshops'],
+    ['/sign-up', 'ar', 'أنشئ حساب محلك'],
+  ] as const) {
+    const { tags } = await pageTags(request, path, lang);
+    expect(tags['og:title'], `${path} ${lang}`).toBe(title);
+    expect(tags['og:description'], `${path} ${lang}`).toBe(tags.description);
+    expect(tags['twitter:card'], `${path} ${lang}`).toBe('summary_large_image');
+    // The picture's address is whole, as they need it, and changes with the free days it says; the file is this server's.
+    const picture = new URL(tags['og:image'] ?? '');
+    expect(`${picture.pathname}${picture.search}`, `${path} ${lang}`).toBe(`/brand/share-${lang}.jpg?days=7`);
+    const file = await request.get(`${picture.pathname}${picture.search}`);
+    expect(file.headers()['content-type']).toBe('image/jpeg');
+    expect((await file.body()).length).toBeLessThan(300_000);
+  }
+  const robots = await (await request.get('/robots.txt')).text();
+  expect(robots).toMatch(/Allow: \/\n/);
+  const sitemap = /Sitemap: (\S+)/.exec(robots)?.[1] ?? '';
+  expect(await (await request.get(new URL(sitemap).pathname)).text()).toMatch(/<loc>[^<]*\/sign-up<\/loc>/);
+  expect((await request.get('/favicon.ico')).status()).toBe(200);
+
+  await request.dispose();
+});
+
+test.describe('in the browser inside Instagram', () => {
+  // As Instagram's browser describes itself, with the tests' own mark, so the visit isn't recorded.
+  test.use({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 390.0.0.28.85 (iPhone15,2; iOS 18_5; ar_SA) Playwright' });
+
+  test('the page offers the email sign-up only, and the sign-in says where Google works', async ({ page }) => {
+    await openLanding(page);
+    const start = page.getByRole('region', { name: 'شغّل محلك على خيط، 7 أيام مجاناً.' });
+    await expect(start.getByLabel('كلمة المرور')).toBeAttached();
+    await expect(page.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveCount(0);
+    await expect(start.getByText(/^سجّل ببريدك الإلكتروني وكلمة مرور\./)).toBeAttached();
+    await page.goto('/sign-up');
+    await expect(page.getByRole('button', { name: 'أنشئ الحساب' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveCount(0);
+    await page.goto('/sign-in');
+    await expect(page.getByText('لا يسمح Google بالدخول من المتصفح داخل هذا التطبيق.', { exact: false })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'المتابعة باستخدام Google' })).toHaveCount(0);
+    await expectNoSidewaysScroll(page);
+  });
 });
 
 test('someone signed in, and the installed app, skip the landing page', async ({ page, context, baseURL, request }) => {

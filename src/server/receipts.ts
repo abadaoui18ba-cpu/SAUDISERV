@@ -1,8 +1,10 @@
 import 'server-only';
 import { invoiceNumber, parseInvoiceNumber, receiptLinkState, type ReceiptLinkState } from '@/domain/invoice';
 import { riyadhDay, type Day } from '@/domain/calendar';
+import { discountOf, type Discount } from '@/domain/offer';
 import type { PaymentMethod, Stage } from '@/domain/order';
 import { parseItemSnapshot } from '@/domain/order-item';
+import { paidOf, receivedPayments, type PaymentKind } from '@/domain/payment';
 import { can, canOpen } from '@/domain/roles';
 import { db } from './db';
 import { isUuid } from './ids';
@@ -93,19 +95,23 @@ export interface ReceiptPage {
     /** Taken to the customer by the shop's driver */
     delivery: boolean;
     branch: { nameAr: string; nameEn: string | null; phone: string | null; address: string | null };
-    items: { quantity: number; nameAr: string; nameEn: string | null; unitPrice: number; total: number }[];
+    /** `discount`: what an offer took off the line, and its name */
+    items: { quantity: number; nameAr: string; nameEn: string | null; unitPrice: number; discount: Discount | null; total: number }[];
     total: number;
     paid: number;
     /** Still owed by the customer */
     balance: number;
-    payments: { at: Date; kind: 'deposit' | 'payment' | 'refund'; method: PaymentMethod; amount: number }[];
+    /** As the customer made them: one recorded wrongly and its correction are left out (decision 348) */
+    payments: { at: Date; kind: PaymentKind; method: PaymentMethod; amount: number }[];
     documents: InvoiceDocumentData[];
+    /** The prices include VAT: the shop is registered for it, or it has an invoice (decision 350) */
+    vat: boolean;
   } | null;
   expiresAt: Date;
 }
 
-/** What the customer's link shows: the order's status, then its receipt. Opening it is noted, so the shop sees that the customer looked. */
-export async function openReceipt(token: string): Promise<ReceiptPage | null> {
+/** What the customer's link shows: the order's status, then its receipt. Opening it is noted, so the shop sees that the customer looked, but not when a messaging app draws its preview (`byPerson` false). */
+export async function openReceipt(token: string, byPerson = true): Promise<ReceiptPage | null> {
   const link = await findLink(token);
   if (!link) return null;
   const now = new Date();
@@ -122,20 +128,22 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         promisedOn: true,
         pickupCode: true,
         delivery: true,
-        tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true } },
+        tenant: { select: { nameAr: true, nameEn: true, logoKey: true, isDemo: true, vatNumber: true } },
         branch: { select: { nameAr: true, nameEn: true, phone: true, address: true } },
-        items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
-        payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { at: true, kind: true, method: true, amount: true } },
+        items: { orderBy: { position: 'asc' }, select: { quantity: true, unitPrice: true, discount: true, discountName: true, total: true, snapshot: true, garmentType: { select: { nameAr: true, nameEn: true } } } },
+        payments: { orderBy: [{ at: 'asc' }, { id: 'asc' }], select: { id: true, at: true, kind: true, method: true, amount: true, correctsId: true } },
       },
     });
     if (!o) return null;
     const state = receiptLinkState(link, now);
     const shop = { nameAr: o.tenant.nameAr, nameEn: o.tenant.nameEn, hasLogo: !!o.tenant.logoKey, isDemo: o.tenant.isDemo };
     if (state !== 'open') return { state, shop, order: null, expiresAt: link.expiresAt };
-    await tx.orderLink.update({ where: { id: link.id }, data: { openedAt: now } });
-    const paid = o.payments.reduce((sum, p) => sum + p.amount, 0);
+    if (byPerson) await tx.orderLink.update({ where: { id: link.id }, data: { openedAt: now } });
+    const paid = paidOf(o.payments);
     const promisedOn = o.promisedOn.toISOString().slice(0, 10);
     const open = !o.deliveredAt && !o.cancelledAt;
+    // The customer gets no invoice that ZATCA hasn't cleared yet.
+    const documents = (await orderDocuments(tx, link.orderId)).filter((d) => !d.uncleared);
     return {
       state,
       shop,
@@ -153,13 +161,14 @@ export async function openReceipt(token: string): Promise<ReceiptPage | null> {
         branch: o.branch,
         items: o.items.map((i) => {
           const names = parseItemSnapshot(i.snapshot)?.garment ?? i.garmentType;
-          return { quantity: i.quantity, nameAr: names.nameAr, nameEn: names.nameEn, unitPrice: i.unitPrice, total: i.total };
+          return { quantity: i.quantity, nameAr: names.nameAr, nameEn: names.nameEn, unitPrice: i.unitPrice, discount: discountOf(i), total: i.total };
         }),
         total: o.total,
         paid,
         balance: (o.cancelledAt ? 0 : o.total) - paid,
-        payments: o.payments,
-        documents: await orderDocuments(tx, link.orderId),
+        payments: receivedPayments(o.payments).map((p) => ({ at: p.at, kind: p.kind, method: p.method, amount: p.amount })),
+        documents,
+        vat: documents.length > 0 || o.tenant.vatNumber !== null,
       },
     };
   });
@@ -172,7 +181,7 @@ export async function linkDocument(token: string, typed: string): Promise<Invoic
   if (!parsed || !link || receiptLinkState(link, new Date()) !== 'open') return null;
   return withTenant(link.tenantId, async (tx) => {
     const docs = await orderDocuments(tx, link.orderId);
-    return docs.find((d) => d.number === invoiceNumber(parsed.type, parsed.number)) ?? null;
+    return docs.find((d) => !d.uncleared && d.number === invoiceNumber(parsed.type, parsed.number)) ?? null;
   });
 }
 

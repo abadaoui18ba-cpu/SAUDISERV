@@ -1557,6 +1557,10 @@
   align-content: center;
   min-width: 0;
 }
+/* "A question?" under the form, with Khayt's WhatsApp and email. */
+.ask {
+  color: var(--muted);
+}
 .formCard {
   display: grid;
   gap: 18px;

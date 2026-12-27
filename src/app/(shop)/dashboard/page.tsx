@@ -2,10 +2,12 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { hideChecklistAction } from '@/app/(shop)/settings/actions';
+import { AskKhayt } from '@/components/brand/AskKhayt';
 import { Pipeline } from '@/components/dashboard/Pipeline';
 import { Rows, type Row } from '@/components/dashboard/Rows';
 import { SalesChart } from '@/components/dashboard/SalesChart';
 import { Suggestions } from '@/components/dashboard/Suggestions';
+import { ToSendSection } from '@/components/messages/ToSend';
 import { itemsLine, relDay } from '@/components/orders/text';
 import { LoadCard } from '@/components/production/LoadCard';
 import { TAKE_PATH } from '@/components/shell/nav';
@@ -40,13 +42,15 @@ const LIST_MAX = 8;
 /** The owner's first steps, as the prototype's step cards, until done or put away. */
 async function StartHere({ viewer }: { viewer: Viewer }) {
   const progress = await setupProgress(viewer);
+  const { addressesDone } = progress;
   const steps = [
-    { key: 'profile', done: progress.profileDone, href: '/settings/shop' },
-    { key: 'addresses', done: progress.addressesDone, href: '/settings/branches' },
-    { key: 'prices', done: progress.pricesDone, href: '/settings/catalog' },
-    { key: 'team', done: progress.people > 1, href: '/settings/team/new' },
-    { key: 'invite', done: progress.joined > 1, href: '/settings/team' },
-  ] as const;
+    { key: 'profile' as const, done: progress.profileDone, href: '/settings/shop' },
+    ...(addressesDone === null ? [] : [{ key: 'addresses' as const, done: addressesDone, href: '/settings/branches' }]),
+    { key: 'prices' as const, done: progress.pricesDone, href: '/settings/catalog' },
+    { key: 'team' as const, done: progress.people > 1, href: '/settings/team/new' },
+    { key: 'workshop' as const, done: progress.workshopDone, href: '/settings/team#tablets' },
+    { key: 'order' as const, done: progress.orderDone, href: '/take' },
+  ];
   if (progress.hidden || steps.every((s) => s.done)) return null;
   const t = await getTranslations('checklist');
 
@@ -65,7 +69,7 @@ async function StartHere({ viewer }: { viewer: Viewer }) {
           </button>
         </form>
       </div>
-      <ol className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,220px),1fr))] gap-3 p-0">
+      <ol className="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-3 p-0 wide:grid-cols-3">
         {steps.map((step, i) => (
           <li key={step.key} className="relative flex flex-col items-start gap-2 rounded-card border border-line bg-surface p-4">
             <span aria-hidden="true" className="absolute end-3.5 top-3 font-display text-[26px] font-bold text-line">
@@ -250,7 +254,12 @@ export default async function DashboardPage() {
         </Link>
       ) : null}
 
-      {canManageShop(viewer.role) ? <StartHere viewer={viewer} /> : null}
+      {canManageShop(viewer.role) ? (
+        <>
+          <AskKhayt shop={localName(locale, viewer.shopNameAr, viewer.shopNameEn)} />
+          <StartHere viewer={viewer} />
+        </>
+      ) : null}
 
       <KpiList label={t('figures.label')}>
         <Kpi label={t('figures.open')} value={figures.open.orders} sub={t('figures.openSub', { count: figures.open.pieces })} href="/orders" />
@@ -282,14 +291,19 @@ export default async function DashboardPage() {
         ) : null}
       </KpiList>
 
+      {data.toSend ? <ToSendSection messages={data.toSend} /> : null}
+
+      {/* An offer needs a provider to send it (decision 342). */}
       <Suggestions
         locale={locale}
-        may={{ assign: canAssign(viewer.role), offers: canManageShop(viewer.role) }}
+        may={{ assign: canAssign(viewer.role), offers: canManageShop(viewer.role) && !data.toSend }}
         data={{
           overloads: board ? overloads(board.load, assignedPieces(board)) : [],
           uncollected: { orders: uncollected.length, toCollect: uncollected.reduce((sum, o) => sum + Math.max(0, o.balance), 0) },
           designs: data.designs,
           failedMessages: data.failedMessages,
+          owedInvoices: data.owedInvoices,
+          modules: data.modules,
           season: seasonNotice(data.today, data.ramadan),
         }}
       />
@@ -306,7 +320,9 @@ export default async function DashboardPage() {
         {board ? <LoadCard load={board.load} locale={locale} t={tp} tr={tr} /> : null}
         {sales ? (
           <Card title={t('sales.title')} titleId="sales">
-            <p className="m-0 -mt-1.5 text-[12.5px] text-muted">{t('sales.lead')}</p>
+            <p className="m-0 -mt-1.5 text-[12.5px] text-muted">
+              {t('sales.lead')} {data.vat ? t('sales.vat') : null}
+            </p>
             <SalesChart weeks={sales} locale={locale} />
           </Card>
         ) : null}

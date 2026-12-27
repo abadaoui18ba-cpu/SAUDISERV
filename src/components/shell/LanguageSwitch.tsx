@@ -1,13 +1,17 @@
 import { getLocale, getTranslations } from 'next-intl/server';
 import { setLocaleAction } from '@/app/actions/preferences';
 
-/** Switches to the other language with a plain form post, so it works without JavaScript. */
-export async function LanguageSwitch() {
+/**
+ * Switches to the other language with a plain form post, so it works without JavaScript. On a page
+ * whose address says its language, `to` is the other language's address, to go to.
+ */
+export async function LanguageSwitch({ to }: { to?: string }) {
   const t = await getTranslations('shell');
   const other = (await getLocale()) === 'ar' ? 'en' : 'ar';
   return (
     <form action={setLocaleAction}>
       <input type="hidden" name="locale" value={other} />
+      {to ? <input type="hidden" name="to" value={to} /> : null}
       <button
         type="submit"
         lang={other}

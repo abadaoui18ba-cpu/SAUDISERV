@@ -101,6 +101,18 @@ describe('the figure follows the person', () => {
     expect(tiny).toEqual({ width: 0.6, height: 0.6, sleeve: 1.15 });
   });
 
+  it('follows each measure as soon as it is typed, keeping the reference for the others', () => {
+    expect(bodyShape({}, DEFAULT_OPTIONS)).toEqual({ width: 1, height: 1, sleeve: 1 });
+    // The length alone: shorter, the sleeve in proportion.
+    expect(bodyShape({ length: 1180 }, DEFAULT_OPTIONS)).toEqual({ width: 1, height: 1180 / 1480, sleeve: 1 });
+    // The shoulder alone sets the width; the chest then joins it.
+    expect(bodyShape({ length: 1480, shoulder: 517 }, DEFAULT_OPTIONS).width).toBeCloseTo(1.1);
+    expect(bodyShape({ length: 1480, shoulder: 517, chest: 1120 }, DEFAULT_OPTIONS).width).toBeCloseTo(1.05);
+    // The sleeve against the length typed, or the reference length before it.
+    expect(bodyShape({ sleeve: 682 }, DEFAULT_OPTIONS).sleeve).toBeCloseTo(1.1);
+    expect(bodyShape({ length: 1180, sleeve: 480 }, DEFAULT_OPTIONS).sleeve).toBeCloseTo(480 / 1180 / (620 / 1480));
+  });
+
   it('keeps wide sleeves as photographed', () => {
     expect(bodyShape({ ...REFERENCE, sleeve: 700 }, opts({ cuff: 'wide' })).sleeve).toBe(1);
   });

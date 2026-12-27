@@ -1,3 +1,4 @@
+import type { ModuleName } from '@/domain/modules';
 import { canTakeOnPhone, homeSection, sectionsFor, type Role, type Section } from '@/domain/roles';
 import type { IconName } from '@/components/ui/Icon';
 
@@ -38,6 +39,8 @@ export const SECTION_ICON: Record<Section, IconName> = {
   settings: 'setup',
 };
 
+export const MODULE_ICON: Record<ModuleName, IconName> = { einv: 'einv', stock: 'stock', buy: 'buy', books: 'books', team: 'team', reach: 'reach' };
+
 /** Menu groups (NAVG in prototype/ai.js), without what release 1 leaves out. */
 export const NAV_GROUPS = [
   { key: 'daily', sections: ['dashboard', 'orders', 'studio', 'customers', 'fittings'] },
@@ -48,11 +51,14 @@ export const NAV_GROUPS = [
 
 export type NavGroupKey = (typeof NAV_GROUPS)[number]['key'];
 
-/** The side menu for a role: only the groups and sections it may open. */
-export function menuFor(role: Role): { key: NavGroupKey; sections: Section[] }[] {
+/**
+ * The side menu for a role: only the groups and sections it may open. `modules` are Khayt's sections that
+ * work in the shop and that this person opens: they go with the business.
+ */
+export function menuFor(role: Role, modules: readonly ModuleName[] = []): { key: NavGroupKey; sections: Section[]; modules: ModuleName[] }[] {
   const allowed = new Set(sectionsFor(role));
-  return NAV_GROUPS.map((g) => ({ key: g.key, sections: g.sections.filter((s) => allowed.has(s)) })).filter(
-    (g) => g.sections.length > 0,
+  return NAV_GROUPS.map((g) => ({ key: g.key, sections: g.sections.filter((s) => allowed.has(s)), modules: g.key === 'business' ? [...modules] : [] })).filter(
+    (g) => g.sections.length + g.modules.length > 0,
   );
 }
 

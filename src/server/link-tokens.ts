@@ -4,7 +4,7 @@ import { env } from './env';
 
 /**
  * The tokens in the customer's private links (rule 11): the order's status and receipt (/r), the
- * design's approval (/l) and the link that stops offers (/o).
+ * design's approval (/l) and the link that stops offers (/o); and in a worker's to their own page (/w).
  *
  * A token is made from the link's id with a key that comes from AUTH_SECRET, so it can't be
  * guessed, and it can be made again: a message waiting in the queue doesn't keep its link, the
@@ -13,12 +13,12 @@ import { env } from './env';
  * customer messages (M3, M6) have random tokens of the same shape and keep working: a link is
  * found by its hash, however its token was made.
  */
-export type LinkKind = 'order' | 'design' | 'optOut';
+export type LinkKind = 'order' | 'design' | 'optOut' | 'worker';
 
 /** 32 bytes in base64url: the shape of every link token. */
 export const LINK_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 
-const PATHS: Record<LinkKind, string> = { order: '/r/', design: '/l/', optOut: '/o/' };
+const PATHS: Record<LinkKind, string> = { order: '/r/', design: '/l/', optOut: '/o/', worker: '/w/' };
 
 function linkKey(): Buffer {
   return createHmac('sha256', env().AUTH_SECRET).update('khayt customer links v1').digest();

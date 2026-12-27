@@ -112,7 +112,8 @@ test('a payment, the handover with its code and the rest owed, collected from Fi
   const receipt = page.getByRole('region', { name: 'رابط العميل' });
   await expect(receipt.getByText(/^أُرسل في .+، ويُفتح حتى .+\.$/)).toBeVisible();
   await expect(receipt.getByText(/^فتحه العميل في /)).toBeVisible();
-  await expect(receipt.getByText('يعرض الرابط للعميل الإيصال: القطع والمدفوعات والفاتورة الضريبية.')).toBeVisible();
+  // It promises no tax invoice: the shop hasn't said that it is registered for VAT.
+  await expect(receipt.getByText('يعرض الرابط للعميل الإيصال: القطع والمدفوعات.')).toBeVisible();
   const sent = page.getByRole('list', { name: 'الرسائل إلى العميل' }).getByRole('listitem');
   await expect(sent).toHaveCount(2);
   await expect(sent.nth(0)).toContainText('تم التسليم');
@@ -173,8 +174,12 @@ test('a payment, the handover with its code and the rest owed, collected from Fi
   await expect(invoice.getByText('لم تصدر فاتورة ضريبية لهذا الطلب بعد. ينقصها:')).toBeVisible();
   await expect(invoice.getByRole('listitem')).toHaveText(['الرقم الضريبي للمحل · أضفه في الإعداد', 'عنوان هذا المعرض · أضفه في الإعداد']);
   await page.goto('/finance');
-  await expect(page.getByText('تحتاج الفواتير الضريبية إلى الرقم الضريبي للمحل.')).toBeVisible();
+  // Finance counts it among the orders without one, and asks whether the shop is registered for VAT (decision 351).
+  const without = page.getByRole('region', { name: 'طلبات بلا فاتورة ضريبية' });
+  await expect(without.getByText('طلب واحد، قيمته 80 ر.س.')).toBeVisible();
+  await expect(without.getByText(/^هل المحل مسجل في ضريبة القيمة المضافة؟/)).toBeVisible();
   await expect(page.getByText('لا فواتير هذا الشهر.')).toBeVisible();
+  await expectNoSidewaysScroll(page);
 
   // The owner adds them in Setup, from the order.
   await page.goto(`/orders/${number}?tab=payments`);

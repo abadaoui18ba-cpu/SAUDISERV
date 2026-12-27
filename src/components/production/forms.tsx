@@ -1,8 +1,9 @@
 'use client';
 
-import { createContext, Fragment, use, useActionState, useEffect, useId, useRef, type ReactNode } from 'react';
+import { createContext, Fragment, use, useEffect, useId, useRef, type ReactNode } from 'react';
 import { useFormStatus } from 'react-dom';
 import { IDLE, type FormAction, type FormState } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import { buttonClass, iconButtonClass, type ButtonSize, type ButtonVariant } from '@/components/ui/Button';
 import { Icon, type IconName } from '@/components/ui/Icon';
 
@@ -24,7 +25,7 @@ const SharedContext = createContext<Shared | null>(null);
 const FormKey = createContext('');
 
 export function ProductionForms({ action, children }: { action: FormAction; children: ReactNode }) {
-  const [state, dispatch] = useActionState(action, IDLE);
+  const [state, dispatch] = useServerAction(action, IDLE);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -157,6 +158,36 @@ export function PieceText({ name, label, hint, maxLength, rows = 2 }: { name: st
           {hint}
         </p>
       ) : null}
+      {error ? (
+        <p id={`${id}-error`} className="m-0 text-[12.5px] font-semibold text-bad">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** A short value on one line: a number of metres. */
+export function PieceInput({ name, label, maxLength, inputMode, className }: { name: string; label: string; maxLength: number; inputMode?: 'decimal' | 'numeric'; className?: string }) {
+  const id = useId();
+  const { error, echoed } = useField(name);
+  return (
+    <div className={`flex min-w-0 flex-col gap-1 ${className ?? ''}`}>
+      <label htmlFor={id} className={LABEL}>
+        {label}
+      </label>
+      <input
+        id={id}
+        name={name}
+        inputMode={inputMode}
+        maxLength={maxLength}
+        dir="ltr"
+        autoComplete="off"
+        defaultValue={echoed ?? ''}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${id}-error` : undefined}
+        className="min-h-8 w-full min-w-0 rounded-lg border border-line bg-surface px-2 text-[12.5px] text-ink aria-invalid:border-bad max-wide:min-h-11 max-wide:text-base"
+      />
       {error ? (
         <p id={`${id}-error`} className="m-0 text-[12.5px] font-semibold text-bad">
           {error}

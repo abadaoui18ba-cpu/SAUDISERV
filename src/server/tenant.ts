@@ -1,7 +1,7 @@
 import 'server-only';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Prisma, PrismaClient } from '@/generated/prisma/client';
-import { db } from './db';
+import { db, MAX_WAIT_MS } from './db';
 
 /**
  * The scoped data layer. Every read and write of a shop's data runs inside
@@ -41,15 +41,65 @@ export const TENANT_MODELS = [
   'Invoice',
   'OrderLink',
   'OutboundMessage',
+  'SavedSend',
+  'TenantModule',
+  'ShopEvent',
+  'EventTake',
+  'EinvUnit',
+  'EinvInvoice',
+  'EinvDocument',
+  'EinvAnswer',
+  'StockCloth',
+  'StockRoll',
+  'StockItem',
+  'StockMove',
+  'StockNeed',
+  'StockSupply',
+  'StockSupplyMove',
+  'DrawerMove',
+  'CashCloseMove',
+  'BuySupplier',
+  'BuyOrder',
+  'BuyLine',
+  'BuyReceipt',
+  'BuyMove',
+  'BuyBill',
+  'BuyPayment',
+  'TeamFile',
+  'TeamPaper',
+  'TeamPlace',
+  'TeamOldHours',
+  'TeamOldPay',
+  'TeamClosure',
+  'TeamPhone',
+  'TeamMark',
+  'TeamLeave',
+  'TeamAsk',
+  'TeamAdvance',
+  'TeamAdjust',
+  'TeamPayroll',
+  'TeamPayslip',
+  'BooksLine',
+  'BooksExpense',
+  'BooksMove',
+  'BooksClose',
+  'BooksReminder',
+  'BooksFigures',
+  'ReachSeason',
+  'ReachCampaign',
+  'ReachOffer',
+  'ReachUse',
+  'ReachOccasion',
 ] as const satisfies readonly Prisma.ModelName[];
 
 /**
- * Models shared by all shops, with no tenant_id: accounts, sessions, sign-in codes and the
- * development SMS outbox, which only src/server/auth (and the outbox, src/server/sms.ts) reads and
+ * Models shared by all shops, with no tenant_id: accounts, sessions, sign-in codes, the counted
+ * password tries and sign-ups, and the development SMS outbox, which only src/server/auth (and the
+ * outbox, src/server/sms.ts) reads and
  * writes through db(); the Hijri months, which src/server/seasons.ts only reads; and Khayt's own
  * visits data (admins, visitors, page views), which only src/server/tracking.ts and leads.ts use.
  */
-export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'DevOutboxMessage', 'HijriMonth', 'Admin', 'Visitor', 'PageView'] as const satisfies readonly Prisma.ModelName[];
+export const GLOBAL_MODELS = ['User', 'Session', 'SignInCode', 'EmailCode', 'AuthAttempt', 'DevOutboxMessage', 'HijriMonth', 'Admin', 'Visitor', 'PageView', 'AdminNote', 'AdminEvent', 'SubscriptionSettings', 'Pack', 'SystemBeat'] as const satisfies readonly Prisma.ModelName[];
 
 const TENANT_MODEL_SET = new Set<string>(TENANT_MODELS);
 
@@ -164,7 +214,7 @@ export async function runScoped<T>(
         await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
         return fn(tx);
       },
-      { maxWait: 5_000, timeout: options.timeout ?? 10_000 },
+      { maxWait: MAX_WAIT_MS, timeout: options.timeout ?? 10_000 },
     ),
   );
 }

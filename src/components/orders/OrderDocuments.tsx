@@ -7,6 +7,7 @@ import { Note } from '@/components/ui/Note';
 import type { InvoiceGap } from '@/domain/invoice';
 import { formatDate, formatDateTime, formatMoney } from '@/i18n/format';
 import type { OrderView } from '@/server/orders';
+import { EINV_TONE } from './einv';
 import { ButtonForm } from './OrderChanges';
 
 /** Where each missing piece of an invoice is added, for those who may add it. */
@@ -38,6 +39,7 @@ export async function InvoiceCard({ order, issue, may }: { order: OrderView; iss
                   </a>
                   <span>{i.type === 'credit_note' ? t('kinds.credit') : t(`kinds.${i.kind}`)}</span>
                   {i.creditedBy ? <Chip tone="bad">{t('cancelledBy', { number: i.creditedBy })}</Chip> : null}
+                  {i.einv ? <Chip tone={EINV_TONE[i.einv]}>{t(`einv.${i.einv}`)}</Chip> : null}
                 </span>
                 <small className="text-[12.5px] text-muted">{formatDateTime(i.issuedAt, locale)}</small>
                 {i.type === 'credit_note' ? (
@@ -90,8 +92,8 @@ export async function InvoiceCard({ order, issue, may }: { order: OrderView; iss
 
 /**
  * The customer's link to the order (rule 11): the confirmation carries it, the thank-you at the
- * handover carries it again with the receipt; from here it is sent again with a new link, or
- * stopped, e.g. sent to the wrong number.
+ * handover carries it again with the receipt; from here it is sent again with a new link (or
+ * made, for the shop to send), or stopped, e.g. sent to the wrong number.
  */
 export async function CustomerLinkCard({ order, send, stop }: { order: OrderView; send: FormAction | null; stop: FormAction | null }) {
   if (order.cancelledAt) return null;
@@ -102,11 +104,11 @@ export async function CustomerLinkCard({ order, send, stop }: { order: OrderView
   if (!link) status = t('none');
   else if (link.state === 'stopped') status = t('stopped');
   else if (link.state === 'expired') status = t('expired', { date: formatDate(link.expiresAt, locale) });
-  else status = t('open', { date: formatDateTime(link.createdAt, locale), until: formatDate(link.expiresAt, locale) });
+  else status = t(order.byHand ? 'made' : 'open', { date: formatDateTime(link.createdAt, locale), until: formatDate(link.expiresAt, locale) });
   return (
     <Card title={t('title')} titleId="receipt-link-title">
       <p className="m-0">{status}</p>
-      <p className="m-0 text-[12.5px] text-muted">{order.deliveredAt ? t('showsReceipt') : t('shows')}</p>
+      <p className="m-0 text-[12.5px] text-muted">{t(!order.deliveredAt ? 'shows' : order.vat ? 'showsReceipt' : 'showsReceiptPlain')}</p>
       {link?.openedAt && link.state === 'open' ? <p className="m-0 text-[12.5px] text-muted">{t('opened', { date: formatDateTime(link.openedAt, locale) })}</p> : null}
       {!order.customer.mobile ? (
         <p className="m-0 text-[12.5px] text-muted">{t('noMobile')}</p>
@@ -115,7 +117,7 @@ export async function CustomerLinkCard({ order, send, stop }: { order: OrderView
       ) : null}
       {(send && messages) || (stop && link?.state === 'open') ? (
         <div className="flex flex-wrap items-start gap-2">
-          {send && messages ? <ButtonForm action={send} label={link ? t('sendAgain') : t('send')} small /> : null}
+          {send && messages ? <ButtonForm action={send} label={order.byHand ? t(link ? 'makeAgain' : 'make') : t(link ? 'sendAgain' : 'send')} small /> : null}
           {stop && link?.state === 'open' ? <ButtonForm action={stop} label={t('stop')} icon="x" variant="danger" small /> : null}
         </div>
       ) : null}

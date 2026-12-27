@@ -10,7 +10,7 @@ const MARKS = /[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E8\u06EA
 
 /**
  * A name reduced for comparison: no diacritics or tatweel; أ إ آ ٱ → ا; ة → ه; ى → ي;
- * Persian-keyboard ی ک → ي ك; Latin letters in lower case; single spaces.
+ * Persian-keyboard ی ک → ي ك; Latin letters in lower case; hyphens as spaces, and single spaces.
  */
 export function searchKey(text: string): string {
   return toLatinDigits(text)
@@ -21,8 +21,17 @@ export function searchKey(text: string): string {
     .replace(/[ىی]/g, 'ي')
     .replace(/ک/g, 'ك')
     .toLowerCase()
-    .replace(/\s+/g, ' ')
+    .replace(/[\s\u2010-\u2015-]+/g, ' ')
     .trim();
+}
+
+/**
+ * What a customer's name is found by, stored beside it: the name, and the name with its words
+ * joined, since people write عبد الله and عبدالله, Al-Harbi and Alharbi, for the same name.
+ */
+export function nameKey(name: string): string {
+  const key = searchKey(name);
+  return key.includes(' ') ? `${key} ${key.replaceAll(' ', '')}` : key;
 }
 
 export type CustomerQuery =

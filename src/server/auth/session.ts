@@ -1,8 +1,10 @@
 import 'server-only';
 import { cookies } from 'next/headers';
 import { cache } from 'react';
+import { mustConfirmEmail } from '@/domain/email';
 import { isLocale, isTheme, type Locale, type Theme } from '@/i18n/config';
 import { db } from '../db';
+import { emailsOn } from '../email';
 import { secureCookies } from '../env';
 import { isUuid } from '../ids';
 import { newToken, tokenHash } from './crypto';
@@ -21,8 +23,12 @@ const MAX_DAYS = 90;
 export interface CurrentSession {
   id: string;
   userId: string;
-  /** E.164, as verified at sign-in */
-  mobile: string;
+  /** E.164, proven by a code; none for an account made with an email address */
+  mobile: string | null;
+  /** Lowercase; none for an account made with a mobile number */
+  email: string | null;
+  /** When this browser signed in */
+  signedInAt: Date;
   activeTenantId: string | null;
   locale: Locale | null;
   theme: Theme | null;
@@ -32,8 +38,14 @@ function cookieOptions(maxAgeSeconds: number) {
   return { httpOnly: true, sameSite: 'lax' as const, secure: secureCookies(), path: '/', maxAge: maxAgeSeconds };
 }
 
-/** Starts a session for a verified account. Call from a server action. */
+/**
+ * Starts a session for a verified account, in place of this browser's session if it had one.
+ * Call from a server action or a route handler.
+ */
 export async function startSession(input: { userId: string; userAgent: string | null; activeTenantId?: string | null }): Promise<void> {
+  const jar = await cookies();
+  const previous = jar.get(SESSION_COOKIE)?.value;
+  if (previous) await db().session.deleteMany({ where: { tokenHash: tokenHash(previous) } });
   const token = newToken();
   await db().session.create({
     data: {
@@ -44,13 +56,18 @@ export async function startSession(input: { userId: string; userAgent: string | 
       userAgent: input.userAgent?.slice(0, 300) ?? null,
     },
   });
-  const jar = await cookies();
   jar.set(SESSION_COOKIE, token, cookieOptions(MAX_DAYS * 24 * 60 * 60));
   jar.delete(SIGN_IN_COOKIE);
 }
 
-/** The session of this request, if the cookie names a live one. Extends it once a day while in use. */
-export const currentSession = cache(async (): Promise<CurrentSession | null> => {
+interface LoadedSession {
+  session: CurrentSession;
+  /** The account must confirm its email address before anything else (decision 267). */
+  mustConfirm: boolean;
+}
+
+/** The session the cookie names, if it is live, with whether its account must confirm its address. Extends it once a day while in use. */
+const loadSession = cache(async (): Promise<LoadedSession | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const row = await db().session.findUnique({
@@ -62,11 +79,12 @@ export const currentSession = cache(async (): Promise<CurrentSession | null> => 
       createdAt: true,
       lastSeenAt: true,
       expiresAt: true,
-      user: { select: { mobile: true, locale: true, theme: true } },
+      user: { select: { mobile: true, email: true, emailVerifiedAt: true, emailConfirmAfter: true, locale: true, theme: true, disabledAt: true } },
     },
   });
   const now = Date.now();
-  if (!row || row.expiresAt.getTime() <= now) return null;
+  // An account Khayt's team turned off has no session (decision 282): turning it off deleted them anyway.
+  if (!row || row.expiresAt.getTime() <= now || row.user.disabledAt) return null;
 
   if (now - row.lastSeenAt.getTime() > DAY_MS) {
     const latest = row.createdAt.getTime() + MAX_DAYS * DAY_MS;
@@ -76,13 +94,35 @@ export const currentSession = cache(async (): Promise<CurrentSession | null> => 
     });
   }
   return {
-    id: row.id,
-    userId: row.userId,
-    mobile: row.user.mobile,
-    activeTenantId: row.activeTenantId,
-    locale: isLocale(row.user.locale) ? row.user.locale : null,
-    theme: isTheme(row.user.theme) ? row.user.theme : null,
+    session: {
+      id: row.id,
+      userId: row.userId,
+      mobile: row.user.mobile,
+      email: row.user.email,
+      signedInAt: row.createdAt,
+      activeTenantId: row.activeTenantId,
+      locale: isLocale(row.user.locale) ? row.user.locale : null,
+      theme: isTheme(row.user.theme) ? row.user.theme : null,
+    },
+    mustConfirm: mustConfirmEmail(row.user, emailsOn(), new Date(now)),
   };
+});
+
+/**
+ * The session of this request, if the cookie names a live one whose account may use Khayt. One
+ * whose account must confirm its email address first counts as signed out here (decision 267):
+ * only /confirm and its actions see it, through sessionToConfirm().
+ */
+export const currentSession = cache(async (): Promise<CurrentSession | null> => {
+  const loaded = await loadSession();
+  return loaded && !loaded.mustConfirm ? loaded.session : null;
+});
+
+/** The session of this request when its account must confirm its email address before anything else. */
+export const sessionToConfirm = cache(async (): Promise<(CurrentSession & { email: string }) | null> => {
+  const loaded = await loadSession();
+  const email = loaded?.session.email;
+  return loaded?.mustConfirm && email ? { ...loaded.session, email } : null;
 });
 
 /** Chooses the shop this browser works in (after checking the person belongs to it). */

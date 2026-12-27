@@ -1,10 +1,22 @@
 /**
- * Before the browser tests: remove what earlier runs left (their shops, accounts, codes and
- * texts, and the customers they added to the demo shop, all under the test numbers, with their
- * stored files, and the browsers the visit tests recorded), so a run starts clean and the per-address limit on sign-in codes isn't used up
- * by earlier runs. Then check that the demo owner can sign in.
+ * Before the browser tests: remove what earlier runs left (their shops, accounts, codes, texts and
+ * emails, and the customers they added to the demo shop, all under the test numbers and email
+ * addresses, with their stored files, and the browsers the visit tests recorded), so a run starts
+ * clean and the limits per network address (sign-in codes, new accounts, wrong passwords) aren't
+ * used up by earlier runs. Then check that the demo owner can sign in.
  */
-import { asOwner, DEMO_TENANT_ID, demoOwnerMobile, TEST_MOBILE_PREFIX, TEST_USER_AGENT, TEST_VISIT_SOURCE } from './support/db';
+import {
+  asOwner,
+  DEMO_TENANT_ID,
+  demoOwnerMobile,
+  keyedHash,
+  TEST_ADDRESSES,
+  TEST_EMAIL_PATTERN,
+  TEST_MOBILE_PREFIX,
+  TEST_PLAN_PATTERN,
+  TEST_USER_AGENT,
+  TEST_VISIT_SOURCE,
+} from './support/db';
 import { removeStoredFiles, shopFiles, warnFilesLeft } from '../scripts/files';
 
 export default async function globalSetup(): Promise<void> {
@@ -16,8 +28,9 @@ export default async function globalSetup(): Promise<void> {
 
     const prefix = `${TEST_MOBILE_PREFIX}%`;
     const shops = await c.query<{ tenant_id: string }>(
-      `SELECT DISTINCT tenant_id FROM staff WHERE role = 'owner' AND mobile LIKE $1 AND tenant_id <> $2`,
-      [prefix, DEMO_TENANT_ID],
+      `SELECT DISTINCT s.tenant_id FROM staff s LEFT JOIN users u ON u.id = s.user_id
+        WHERE s.role = 'owner' AND (s.mobile LIKE $1 OR u.email LIKE $3) AND s.tenant_id <> $2`,
+      [prefix, DEMO_TENANT_ID, TEST_EMAIL_PATTERN],
     );
     // Their files: everything a test shop stored, and the approvals of the demo shop's test customers.
     const approvals = await c.query<{ key: string }>(
@@ -50,17 +63,39 @@ export default async function globalSetup(): Promise<void> {
     await c.query(`DELETE FROM invoices WHERE tenant_id = $1 AND order_id IN (${orders})`, [DEMO_TENANT_ID, prefix]);
     // Their messages, some of which name an order without its link (a ready message).
     await c.query(`DELETE FROM outbound_messages WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
+    // What was cut for them goes back on its roll or its shelf, then both movements are forgotten: the
+    // demo shop has the cloth and the supplies it was seeded with, and a log without the tests.
+    const pieces = `SELECT id FROM order_items WHERE tenant_id = $1 AND order_id IN (${orders})`;
+    for (const { table, of, amount } of [
+      { table: 'stock_moves', of: 'roll_id', amount: 'cm' },
+      { table: 'stock_supply_moves', of: 'supply_id', amount: 'quantity' },
+    ]) {
+      await c.query(
+        `INSERT INTO ${table} (id, tenant_id, ${of}, kind, ${amount}, item_id)
+         SELECT gen_random_uuid(), tenant_id, ${of}, 'back', -sum(${amount}), item_id FROM ${table}
+          WHERE tenant_id = $1 AND item_id IN (${pieces}) GROUP BY tenant_id, ${of}, item_id HAVING sum(${amount}) < 0`,
+        [DEMO_TENANT_ID, prefix],
+      );
+      await c.query(`DELETE FROM ${table} WHERE tenant_id = $1 AND item_id IN (${pieces})`, [DEMO_TENANT_ID, prefix]);
+    }
+    // The offers they took.
+    await c.query(`DELETE FROM reach_uses WHERE tenant_id = $1 AND order_id IN (${orders})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`UPDATE orders SET rework_of_id = NULL WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM orders WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM access_logs WHERE tenant_id = $1 AND customer_id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
     await c.query(`DELETE FROM customers WHERE id IN (${tested})`, [DEMO_TENANT_ID, prefix]);
-    await c.query('DELETE FROM users WHERE mobile LIKE $1', [prefix]);
+    // What the test admins did in the console (admin.spec.ts): Khayt's own record keeps no test.
+    await c.query('DELETE FROM admin_events WHERE admin_id IN (SELECT id FROM users WHERE mobile LIKE $1 OR email LIKE $2)', [prefix, TEST_EMAIL_PATTERN]);
+    await c.query('DELETE FROM users WHERE mobile LIKE $1 OR email LIKE $2', [prefix, TEST_EMAIL_PATTERN]);
+    await c.query('DELETE FROM auth_attempts WHERE address_hash = ANY($1)', [TEST_ADDRESSES.map((a) => keyedHash('address', a))]);
     await c.query('DELETE FROM sign_in_codes WHERE mobile LIKE $1', [prefix]);
-    await c.query('DELETE FROM dev_outbox WHERE to_number LIKE $1', [prefix]);
+    await c.query('DELETE FROM dev_outbox WHERE to_number LIKE $1 OR to_number LIKE $2', [prefix, TEST_EMAIL_PATTERN]);
     await c.query('DELETE FROM sessions WHERE user_agent = $1', [TEST_USER_AGENT]);
     // The browsers the visit tests recorded (with their pages), and the test accounts they made admins.
     await c.query('DELETE FROM visitors WHERE utm_source = $1', [TEST_VISIT_SOURCE]);
     await c.query('DELETE FROM admins WHERE mobile LIKE $1', [prefix]);
+    // The plans the tests made (subscription.spec.ts), once no shop is on them: the demo shop never is.
+    await c.query('DELETE FROM packs WHERE name_en LIKE $1 AND NOT EXISTS (SELECT 1 FROM tenants t WHERE t.pack_id = packs.id)', [TEST_PLAN_PATTERN]);
 
     const owner = await c.query(
       `SELECT 1 FROM staff s JOIN users u ON u.id = s.user_id

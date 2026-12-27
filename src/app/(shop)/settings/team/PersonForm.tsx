@@ -34,7 +34,7 @@ export async function PersonForm({ action, person, branches }: { action: FormAct
         dir="ltr"
         placeholder="05X XXX XXXX"
         defaultValue={person?.mobile ? formatSaudiMobile(person.mobile) : ''}
-        hint={person?.access === 'joined' ? t('team.form.mobileChange') : t('team.form.mobileHint')}
+        hint={t('team.form.mobileHint')}
         optional
       />
       <SelectField name="role" label={t('team.form.role')} options={roles} defaultValue={person?.role ?? 'reception'} />

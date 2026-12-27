@@ -132,6 +132,12 @@ function Card({ card: c, board, links, locale, t, to }: { card: BoardCard; board
           </>
         ) : null}
       </small>
+      {c.sentBack ? (
+        <p className="m-0 flex items-start gap-1 text-xs font-semibold text-bad">
+          <Icon name="alert" size={14} className="mt-px flex-none" />
+          <span className="min-w-0">{t('sentBack', { stage: c.sentBack.stage ? to(`stages.${c.sentBack.stage}`) : '–', note: isolate(c.sentBack.note) })}</span>
+        </p>
+      ) : null}
       {c.problem ? (
         <p className="m-0 flex items-start gap-1 text-xs font-semibold text-late">
           <Icon name="alert" size={14} className="mt-px flex-none" />

@@ -1,0 +1,13 @@
+#!/bin/bash
+# People on the site while it is updated: visitors <address> <file> asks for the page again and
+# again until <file>.stop is there, and visitors --count <file> says what they were answered.
+if [ "$1" = --count ]; then
+  echo "The site was asked $(wc -l < "$2") times during the update; the slowest answer took $(cut -d' ' -f2 "$2" | sort -n | tail -n 1) seconds. Answers (000: none):"
+  cut -d' ' -f1 "$2" | sort | uniq -c
+  exit
+fi
+until [ -e "$2.stop" ]; do
+  curl -ks --max-time 60 -o /dev/null -w '%{http_code} %{time_total}\n' "$1" >> "$2"
+  sleep 0.2
+done
+exit 0

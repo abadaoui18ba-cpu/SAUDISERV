@@ -2,10 +2,11 @@
 
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
-import { useActionState, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton } from '@/components/forms/fields';
 import { IDLE, type FormAction } from '@/components/forms/state';
+import { useServerAction } from '@/components/forms/useServerAction';
 import { buttonClass } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { useStudioEditor } from './context';
@@ -30,12 +31,12 @@ export function SendForm({
 }) {
   const t = useTranslations('studio');
   const { dirty } = useStudioEditor();
-  const [state, formAction, pending] = useActionState(action, IDLE as SendState);
+  const [state, formAction, pending] = useServerAction(action, IDLE as SendState);
   const [copied, setCopied] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const id = useId();
-  // The answer to a send, with its link, only while that link works; any other answer stays.
-  const shown = linkOpen || !state.url;
+  // The answer to a send, with its link, only while that link works; a refusal stays.
+  const shown = linkOpen || state.status === 'error';
 
   const copy = async () => {
     if (!state.url) return;
