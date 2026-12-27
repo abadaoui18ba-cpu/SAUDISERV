@@ -32,16 +32,16 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | E-invoicing with ZATCA, the integration phase (the owner’s request) | Built, and accepted by ZATCA's sandbox; its code is on the live server, off until the server is set up for it; to try in ZATCA's simulation with one real shop |
 | Stock: cloth by the roll, held for its orders, cut, counted (the owner’s request) | Done; live; to tick in the middle and top plans |
 | Purchasing: suppliers, purchase orders, their invoices, what the shop owes (the owner’s request) | Done; live; to tick in the middle and top plans |
-| People: attendance, pay, leave, advances, papers (the owner’s request) | Done; live; to tick in the top plan. The button that reads where the shop is needs the next update (below) |
+| People: attendance, pay, leave, advances, papers (the owner’s request) | Done; live; to tick in the top plan |
 | Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; live; to tick in the middle and top plans |
 | Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done; live; to tick in the top plan |
 | Products: what a shop sells beside what it makes: prices, counter sales, returns, what is left (the owner’s request) | Built; on the working branch, waits for the owner's yes to go live |
 | The guide: one film of the whole platform, and the way to it from every page (the owner’s request) | The film is made, for the owner to put on YouTube; the way to it is built, on the working branch, and shows once the film's link is typed in the console |
 
-The live server runs `main` as it was on 26 December 2026 (a20b7f9), with all six sections. Checked from outside that day, after its owner updated it:
+The live server runs `main` as it was on 26 December 2026 (c2c52fc), with all six sections: the script it sends a worker's page on 27 December has that version's last change. Checked from outside on the 26th, after its owner updated it (a20b7f9 then):
 - It says that everything behind it is well (`/api/health/all`). Its 35 public pages open on a computer and on a phone, in both languages, without an error; the shop's pages ask for a sign-in, and the console isn't there for a visitor.
 - Its console and its shops can't be opened from here. Instead, a shop made by the version before (17 orders) was updated here in the same way: its five sections were switched on, and the 207 pages that have a link opened without an error. A plan's sections were ticked in the console.
-- **Found**: an owner who clicked through to the page of a branch's place, as everybody does, was told to allow the location however often they had. A browser keeps the Permissions-Policy of the page it loaded last, and the tests opened that page by its address. Its links load it afresh now, and the test clicks through. Until the next update: reload that page, or paste the place from Google Maps. Workers check in from their link, which was never affected.
+- **Found**: an owner who clicked through to the page of a branch's place, as everybody does, was told to allow the location however often they had. A browser keeps the Permissions-Policy of the page it loaded last, and the tests opened that page by its address. Its links load it afresh now, and the test clicks through; live since the update after. Workers check in from their link, which was never affected.
 
 ## The guide
 
@@ -230,7 +230,7 @@ The owner's request (25 December 2026), the second of the six sections. Decision
 - A driver who opened an order, and whoever else assigns the workshop's work, were sent its cloth, against 415.
 - How long a cloth lasts was worked out from the shop's first day with the stock, and not the cloth's own.
 
-**Two faults of the orders found on the way, and fixed.** Both are in the live version until its next update:
+**Two faults of the orders found on the way, and fixed**, live since the update of 26 December 2026:
 - A new order refused for one field put its deposit's payment method back to cash, so a deposit paid by card could be saved as cash, and the drawer's count come out wrong.
 - A cancellation stopped by a payment recorded meanwhile kept the old amount until the page was reloaded, and put the refund's method back to cash. The page now comes back with the new amount and what was typed.
 

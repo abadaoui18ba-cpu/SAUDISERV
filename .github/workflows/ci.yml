@@ -332,7 +332,7 @@ jobs:
     timeout-minutes: 30
     env:
       # The version usekhayt.com runs. Move it on once the server is updated (docs/operations.md, "Updating").
-      LIVE: a20b7f9737ee32d8c3bb3a5c7b3e3acbc78e1225
+      LIVE: c2c52fca178b7403f8d3f607b5ed68dfa51c46b0
       # A name Caddy makes a certificate for by itself, and which leads to this machine.
       DOMAIN: khayt.localhost
       SETUP: sudo KHAYT_REPO=/srv/source KHAYT_BRANCH=ci bash
