@@ -4,7 +4,7 @@
  * links), sign-up, invitation links, the owner rule, branches and the nightly clean-up. Text
  * messages go to the development outbox, where the tests read them.
  */
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { ACCOUNT_LIMITS, INVITE_DAYS, RESET_LINK_MINUTES } from '@/domain/accounts';
 import { MAX_SHOPS_PER_PERSON } from '@/domain/shop';
@@ -133,7 +133,7 @@ describe('sign-in codes', () => {
     }
     expect(await requestSignInCode({ mobile, address: null, locale: 'ar' })).toMatchObject({ ok: false, reason: 'tooMany' });
 
-    const address = `198.51.100.${randomInt(1, 254)}`;
+    const address = newAddress();
     const addressHash = keyedHash('address', address);
     const other = newMobile();
     await db().signInCode.createMany({
@@ -149,7 +149,7 @@ describe('sign-in codes', () => {
   });
 
   it('gives one address its last code of the hour once, however quickly two requests come', async () => {
-    const address = `198.51.100.${randomInt(1, 254)}`;
+    const address = newAddress();
     const other = newMobile();
     await db().signInCode.createMany({
       data: Array.from({ length: SIGN_IN_CODE.perAddressPerHour - 1 }, () => ({
