@@ -18,7 +18,8 @@ export async function NeedTab({ viewer, locale, t }: TabProps & { viewer: Viewer
   const why = (r: NeedRow): string => {
     if (r.need.reason === 'none') return t('need.none');
     const have = amount(r, Math.max(0, r.need.have));
-    if (r.need.reason === 'short') return t('need.short', { missing: amount(r, Math.max(0, -r.need.have)) });
+    if (r.need.reason === 'short') return t('need.short', { missing: amount(r, -r.need.have) });
+    if (r.need.reason === 'rolls') return t('need.rolls', { missing: amount(r, r.need.missing) });
     return t('need.low', { have, min: amount(r, r.min ?? 0) });
   };
   if (!groups.length) {

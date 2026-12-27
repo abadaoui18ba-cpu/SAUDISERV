@@ -18,10 +18,12 @@ export interface Wanted {
 }
 
 export interface Need {
-  /** Orders wait for it; it goes under the minimum; there is none left */
-  reason: 'short' | 'low' | 'none';
+  /** Orders wait for more than there is; there is enough of it, but no roll is long enough for a piece; it goes under the minimum; there is none left */
+  reason: 'short' | 'rolls' | 'low' | 'none';
   /** What there is with what is on its way, less what orders wait for; less than nothing when that isn't enough */
   have: number;
+  /** What orders wait for that neither the shop nor what is on its way can give */
+  missing: number;
   /** How much to order: null when nobody can tell */
   quantity: number | null;
   /** The same in whole rolls or packs */
@@ -37,8 +39,9 @@ export function needOf(good: Wanted, onTheWay: number): Need | null {
   if (!missing && !low && !none) return null;
   const wanted = Math.max(missing, good.min === null ? 0 : 2 * good.min - have);
   return {
-    reason: missing ? 'short' : low ? 'low' : 'none',
+    reason: missing ? (have < 0 ? 'short' : 'rolls') : low ? 'low' : 'none',
     have,
+    missing,
     quantity: wanted || null,
     packs: good.pack ? Math.max(1, Math.ceil(wanted / good.pack)) : null,
   };
