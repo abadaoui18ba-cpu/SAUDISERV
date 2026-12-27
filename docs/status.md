@@ -36,7 +36,7 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; live; to tick in the middle and top plans |
 | Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done; live; to tick in the top plan |
 | Products: what a shop sells beside what it makes: prices, counter sales, returns, what is left (the owner’s request) | Built; on the working branch, waits for the owner's yes to go live |
-| The guide: one film of the whole platform, and the way to it from every page (the owner’s request) | The way to it is built; on the working branch, shows once the film's link is typed in the console |
+| The guide: one film of the whole platform, and the way to it from every page (the owner’s request) | The film is made, for the owner to put on YouTube; the way to it is built, on the working branch, and shows once the film's link is typed in the console |
 
 The live server runs `main` as it was on 26 December 2026 (a20b7f9), with all six sections. Checked from outside that day, after its owner updated it:
 - It says that everything behind it is well (`/api/health/all`). Its 35 public pages open on a computer and on a phone, in both languages, without an error; the shop's pages ask for a sign-in, and the console isn't there for a visitor.
@@ -46,6 +46,11 @@ The live server runs `main` as it was on 26 December 2026 (a20b7f9), with all si
 ## The guide
 
 The owner's request (27 December 2026): one video in Arabic that shows the whole platform, from creating an account to every section, on YouTube, and linked inside the platform, so that shops use Khayt without coming back to its team. Decisions 509 to 513.
+
+**The film** (18 minutes 43 seconds, in Arabic, 17 chapters after the opening)
+- The app itself, at the counter's computer, on phones and on the workshop's tablet, in a made-up shop with a year and a half of orders; the film says in its opening that the names and numbers are made up. The voice is a Saudi one from ElevenLabs' library (Mansour). No plan's price is in it, and e-invoicing is only mentioned, as it isn't on the live server yet.
+- The owner has it with its subtitles in Arabic and English, its picture, and the title, description, chapters and tags to paste in YouTube. It isn't in the repository. A film made again needs its own chapter times in `src/domain/guide.ts` (513).
+- Checked: each sentence beside what is on screen while it is said; the finished film's sound written down by a machine and laid against the script, no word missing; each subtitle within a tenth of a second of its words. How the words are pronounced wants a Saudi ear: the owner's, before it is published.
 
 **Works**
 - **The film's link is pasted in the console** (Subscription, beside the contact). From then on the film shows: on the landing page, on its own page with its chapters (`/guide`), in the knowledge center, on the sign-up page, in a new shop's first steps, and in "Help" above every page of a shop. Without a link nothing of it shows.
