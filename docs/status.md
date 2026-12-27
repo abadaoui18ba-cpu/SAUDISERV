@@ -35,8 +35,9 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | People: attendance, pay, leave, advances, papers (the owner’s request) | Done; live; to tick in the top plan |
 | Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; live; to tick in the middle and top plans |
 | Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done; live; to tick in the top plan |
-| Products: what a shop sells beside what it makes: prices, counter sales, returns, what is left (the owner’s request) | Built; on the working branch, waits for the owner's yes to go live |
-| The guide: one film of the whole platform, and the way to it from every page (the owner’s request) | The film is made, for the owner to put on YouTube; the way to it is built, on the working branch, and shows once the film's link is typed in the console |
+| Products: what a shop sells beside what it makes: prices, counter sales, returns, what is left (the owner’s request) | Done; the owner asked for it to go live on 27 December 2026; to tick in the console, in the plans that should have it |
+| The guide: one film of the whole platform, and the way to it from every page (the owner’s request) | The film is made, for the owner to put on YouTube; the way to it is done, and shows once the film's link is typed in the console |
+| The landing page: everything in Khayt, section by section (the owner's second design) | Done; the owner asked for it to go live on 27 December 2026 |
 
 The live server runs `main` as it was on 26 December 2026 (c2c52fc), with all six sections: the script it sends a worker's page on 27 December has that version's last change. Checked from outside on the 26th, after its owner updated it (a20b7f9 then):
 - It says that everything behind it is well (`/api/health/all`). Its 35 public pages open on a computer and on a phone, in both languages, without an error; the shop's pages ask for a sign-in, and the console isn't there for a visitor.
@@ -588,6 +589,30 @@ The owner's request (December 2026): record each visit to Khayt, every page open
 - The figures with real traffic: so far only test visits. The screens and the export with many thousands of browsers.
 - Whether Saudi law asks for consent before the cookie, and the contact address for requests about this record: for the owner's lawyer (decision 236).
 
+## Landing page: everything in Khayt
+
+The owner's second design for the page (December 2026), after the six sections were built. Decisions 514 to 519.
+
+**Works**
+- A new part, "Everything in Khayt" (`#modules`, "Sections" in the navigation), after the screens: the seven things every shop has, then the sections one at a time. A section's name, what it is for, five things it does, a small drawing, and its own screens of the demo shop in the page's language, which turn by themselves every few seconds; a screen can be chosen and the turning paused, and it stands still when less motion is asked for.
+- The sections shown are those this Khayt has: stock, purchasing, products, people, accounts and marketing always, e-invoicing only where the server is set up for ZATCA. The count in the heading and in the figures follows, and so does the question about Fatoora.
+- Khayt in figures, under the tape: the free days, the stages, the sections, the devices, the VAT and "0 apps for your customers", each from the code's own value.
+- The three photographs are gone (the rail, the needle, the table). In their place: a rail of six thobes drawn by the app's own figure from designs of the hero, each with an order tag; a seam sewn across under the statement; and a ticket beside the sign-up form saying the free days and what comes after them.
+- The words that matter in seven headings are marked; a measure across the top of the page fills as it is read; the band before the approval is dark with a gold button.
+- Two more questions: what the sections are, and whether Khayt issues ZATCA's e-invoices (only where it does).
+- `pnpm landing:shots` takes the sections' screens too (`public/landing/sections`, 40 pictures). E-invoicing's are taken only where its page answers: on a server set up for it, with the section switched on in the demo shop.
+
+**Checks**
+- `pnpm lint`, `pnpm typecheck`: clean. Unit tests: 1106 pass. Database tests: 626 pass.
+- Browser flows for the landing page: 18 pass (9 on desktop, 9 on a 390 px phone), with a new one for the sections; the security and knowledge flows pass. The other flows were not run again: nothing they open changed.
+- Looked at in Arabic and English at 1360 px, 390 px and 320 px: no sideways scroll, no error in the page.
+- Merged with the products and the guide on 27 December 2026, and the products added to it: lint, types and 1,174 unit tests; the page looked at again in Arabic and English at 1360 px and 390 px, with the film's link typed and without. The pictures of the other sections are from before, so their menu has no Products.
+
+**Not checked**
+- Safari, Firefox, a real phone and a screen reader.
+- What the built page now downloads (the figures under "Landing page" below are from before).
+- E-invoicing's two screens show a shop that has not connected a showroom yet: the demo shop has none.
+
 ## Landing page
 
 The owner's design (December 2026), as the page a visitor gets at Khayt's own address. Decisions 223 to 231.
@@ -612,7 +637,7 @@ The owner's design (December 2026), as the page a visitor gets at Khayt's own ad
 **Not checked yet**
 - A real phone, and the page with a screen reader.
 - How fast the page loads on a slow connection: only its weight was measured. A phone gets the same pictures as a computer.
-- Whether Khayt may use the design's three photographs commercially: the owner's to confirm (decision 226).
+- Whether Khayt may use the design's three photographs commercially: the owner's to confirm (decision 226). (No longer asked: the photographs were removed, decision 516.)
 - Search engines: the page has its title and description, but no sitemap or social preview picture yet.
 
 ## M9 Dashboard and hardening
