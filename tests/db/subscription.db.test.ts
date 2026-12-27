@@ -727,6 +727,7 @@ describe('Khayt’s subscription settings', () => {
       iban: 'SA0380000000608010167519',
       contactEmail: 'billing@example.com',
       whatsapp: '+966509000002',
+      guideVideo: 'dQw4w9WgXcQ',
     };
     await saveSubscriptionSettings(admin, settings);
     expect(await subscriptionSettings()).toEqual(settings);
@@ -734,6 +735,11 @@ describe('Khayt’s subscription settings', () => {
     expect(await subscriptionSettings()).toEqual({ ...settings, accountName: null, whatsapp: null });
     const events = (await adminEvents({})).rows.filter((e) => e.action === 'settings.subscription' && e.admin?.id === admin.userId);
     expect(events).toHaveLength(2);
+    // The guide's film is kept by its id alone: no other address gets into a page's frame.
+    await asOwner(async (c) => {
+      for (const film of ['https://youtu.be/dQw4w9WgXcQ', 'dQw4w9WgXc', 'dQw4w9WgXc"', ''])
+        await expect(c.query('UPDATE subscription_settings SET guide_video = $1 WHERE id = 1', [film]), film).rejects.toThrow(/guide_video_check/);
+    });
   });
 
   it('take the contact alone from the command on the server, and keep the rest', async () => {

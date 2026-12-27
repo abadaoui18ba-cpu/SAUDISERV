@@ -10,16 +10,16 @@ import { isUuid } from './ids';
 import type { TenantDb } from './tenant';
 
 /*
- * Khayt's subscription settings and plans (decisions 295, 296 and 312 to 314): the bank account
- * and the contact that Khayt's admins type in the console, and the plans they make, for the
- * subscription page. Global tables: this module reads them, src/server/admin/subscription.ts
- * writes them.
+ * Khayt's subscription settings and plans (decisions 295, 296, 312 to 314 and 509): the bank account,
+ * the contact and the guide's film that Khayt's admins type in the console, and the plans they make,
+ * for the subscription page. Global tables: this module reads them,
+ * src/server/admin/subscription.ts writes them.
  */
 
 export async function subscriptionSettings(): Promise<SubscriptionSettings> {
   const row = await db().subscriptionSettings.findUnique({ where: { id: 1 } });
   if (!row) return NO_SETTINGS;
-  return { bankName: row.bankName, accountName: row.accountName, iban: row.iban, contactEmail: row.contactEmail, whatsapp: row.whatsapp };
+  return { bankName: row.bankName, accountName: row.accountName, iban: row.iban, contactEmail: row.contactEmail, whatsapp: row.whatsapp, guideVideo: row.guideVideo };
 }
 
 /** Where a shop sends its receipt and its questions: the console's address, or SUPPORT_EMAIL; and the WhatsApp number. */
@@ -27,8 +27,14 @@ export function contactOf(settings: SubscriptionSettings): { email: string | nul
   return { email: settings.contactEmail ?? env().SUPPORT_EMAIL ?? null, whatsapp: settings.whatsapp };
 }
 
-/** The same, read once for a page that shows it in more than one place. */
-export const khaytContact = cache(async () => contactOf(await subscriptionSettings()));
+/** The settings, read once for a page that shows them in more than one place. */
+const settingsOfPage = cache(subscriptionSettings);
+
+/** Khayt's contact, for a page. */
+export const khaytContact = cache(async () => contactOf(await settingsOfPage()));
+
+/** The id of the guide's film on YouTube, for a page (decision 509); null until the console has its link. */
+export const guideVideo = async (): Promise<string | null> => (await settingsOfPage()).guideVideo;
 
 /** When Khayt's admins last saved the settings (the console's page); null before the first time. */
 export async function subscriptionSettingsChangedAt(): Promise<Date | null> {

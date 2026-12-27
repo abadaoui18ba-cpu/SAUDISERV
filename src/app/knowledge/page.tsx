@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { GuideLink } from '@/components/guide/GuideLink';
 import { Frame } from '@/components/knowledge/Frame';
 import { ARTICLES } from '@/content/knowledge';
 import { TOPICS } from '@/content/knowledge/types';
@@ -23,6 +24,7 @@ export default async function Knowledge() {
       <div className="flex flex-col gap-2">
         <h1 className="font-display text-3xl font-bold">{t('title')}</h1>
         <p className="text-muted">{t('lede')}</p>
+        <GuideLink says="watch" className="self-start" />
       </div>
       {TOPICS.map((topic) => (
         <section key={topic} aria-labelledby={`topic-${topic}`} className="flex flex-col gap-3">

@@ -2,7 +2,7 @@ import type { Locale } from './config';
 
 /**
  * Public pages that have an address for each language, so that search engines can find both:
- * Arabic as written (/, /knowledge/…) and English under /en. Everywhere else the language is the
+ * Arabic as written (/, /guide, /knowledge/…) and English under /en. Everywhere else the language is the
  * reader's choice (a cookie).
  */
 
@@ -18,7 +18,7 @@ export const localPath = (path: string, locale: Locale): string => (locale === '
  */
 export function localeOfPath(pathname: string): { locale: Locale; path: string } | null {
   if (pathname === '/en') return { locale: 'en', path: '/' };
-  if (/^\/en\/knowledge(\/|$)/.test(pathname)) return { locale: 'en', path: pathname.slice(3) };
-  if (/^\/knowledge(\/|$)/.test(pathname)) return { locale: 'ar', path: pathname };
+  if (/^\/en\/(knowledge|guide)(\/|$)/.test(pathname)) return { locale: 'en', path: pathname.slice(3) };
+  if (/^\/(knowledge|guide)(\/|$)/.test(pathname)) return { locale: 'ar', path: pathname };
   return null;
 }

@@ -1084,6 +1084,43 @@
   font-size: 13px;
 }
 
+/* the guide's film */
+.guide {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.8fr);
+  gap: clamp(20px, 3vw, 44px);
+  align-items: center;
+  margin-block-start: clamp(36px, 5vw, 64px);
+  padding-block-start: clamp(28px, 4vw, 48px);
+  border-block-start: 1.5px dashed var(--line);
+  scroll-margin-block-start: 90px;
+}
+.guideHead {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+}
+.guideHead h3 {
+  font: 800 clamp(1.4rem, 2.8vw, 2.2rem) / 1.35 var(--display-face);
+  text-wrap: balance;
+}
+.guideHead p {
+  color: var(--muted);
+}
+.guideHead a,
+.watch {
+  display: inline-flex;
+  gap: 9px;
+  align-items: center;
+  min-block-size: 44px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.watch svg {
+  color: var(--tape);
+}
+
 /* the call between sections */
 .band {
   padding-block: clamp(36px, 5vw, 60px);
@@ -1741,7 +1778,8 @@
     justify-items: start;
     text-align: start;
   }
-  .devices {
+  .devices,
+  .guide {
     grid-template-columns: 1fr;
   }
   .frame {

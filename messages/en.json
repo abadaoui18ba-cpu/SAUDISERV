@@ -3583,6 +3583,7 @@
         "account": "Once someone signs in, the pages are linked to their account and to the shop they work in.",
         "cookie": "A cookie holding a random number tells one browser’s visits from another’s. It ends {months, plural, one {# month} other {# months}} after it was set.",
         "never": "Never recorded: the private links shops send their customers, and network addresses. Nothing is given to advertisers or anyone else.",
+        "film": "The guide’s video is kept on YouTube: nothing is asked of YouTube until you play it, and then YouTube (Google) deals with your browser under its own privacy policy.",
         "refuse": "A browser set to ask sites not to follow it (Global Privacy Control or Do Not Track) is not recorded."
       },
       "recorded": "This browser’s visits are recorded.",
@@ -4160,7 +4161,8 @@
       "numbers": "{item}: a whole number from {min}.",
       "over": "This shop has more open than the plan covers: {items}. Choose a bigger plan, or more of them.",
       "notPaid": "The shop has no paid time running: confirm a payment instead.",
-      "planNotFound": "This plan was not found."
+      "planNotFound": "This plan was not found.",
+      "video": "Paste the video’s link from YouTube, or leave it empty."
     },
     "overview": {
       "title": "Overview",
@@ -4608,7 +4610,11 @@
       "whatsappHint": "A Saudi mobile number. Empty: no WhatsApp button.",
       "submit": "Save",
       "changed": "Last changed on {date}.",
-      "details": "Bank account and contact"
+      "details": "Bank account, contact and video",
+      "video": "The guide’s video",
+      "videoLead": "The video that explains all of Khayt. Once its link is here, everyone sees it: on the landing page and the guide’s page, and in the Help button inside every shop. Left empty, nothing of it shows.",
+      "guideVideo": "The video’s link on YouTube",
+      "guideVideoHint": "The link that YouTube’s Share button gives. The chapters’ times in Khayt are this video’s alone."
     },
     "packs": {
       "title": "Plans",
@@ -4858,6 +4864,51 @@
     "short": "The short answer",
     "contents": "In this article",
     "faq": "Common questions"
+  },
+  "guide": {
+    "meta": {
+      "title": "Khayt on video, step by step",
+      "description": "One video walks through all of Khayt: creating an account, measurements, designs and orders, the workshop, stock, staff and accounts. Choose the chapter you need."
+    },
+    "title": "Khayt on video",
+    "lead": "One video walks through the whole platform, from creating an account to the accounts. Choose the chapter you need and the video starts there. It is spoken in Arabic.",
+    "chaptersTitle": "Chapters",
+    "play": "Play the video: {chapter}",
+    "youtube": "Open it on YouTube",
+    "page": "This page, on video",
+    "whatsapp": "Ask Khayt’s team on WhatsApp",
+    "close": "Close the video",
+    "links": {
+      "watch": "Khayt on video",
+      "signUp": "See how to create your account",
+      "setUp": "See how to set up your shop"
+    },
+    "home": {
+      "watch": "See how Khayt works",
+      "title": "See all of Khayt, start to finish",
+      "body": "One video from inside the system itself: how to create your account and add your staff, how a thobe goes from measurements to pickup, then stock, wages and accounts. It is spoken in Arabic.",
+      "chapters": "Choose a chapter"
+    },
+    "chapters": {
+      "intro": "Introduction",
+      "account": "Creating an account",
+      "shop": "Shop details and prices",
+      "staff": "Staff and what each may do",
+      "customers": "The customer and their measurements",
+      "design": "The design and its approval",
+      "orders": "The order and the deposit",
+      "workshop": "The workshop",
+      "pickup": "Fitting and pickup",
+      "dashboard": "Dashboard and finance",
+      "retail": "Products",
+      "stock": "Stock",
+      "buy": "Purchasing",
+      "team": "Attendance and wages",
+      "books": "Accounts",
+      "reach": "Customers and marketing",
+      "phone": "Khayt on your phone",
+      "plan": "Subscription and help"
+    }
   },
   "einv": {
     "title": "E-invoicing",

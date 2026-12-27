@@ -173,7 +173,7 @@ describe('the console’s settings', () => {
   });
 
   it('checks the console’s form field by field; empty is nothing to show', () => {
-    const empty = { bankName: '', accountName: '  ', iban: '', contactEmail: '', whatsapp: '' };
+    const empty = { bankName: '', accountName: '  ', iban: '', contactEmail: '', whatsapp: '', guideVideo: ' ' };
     expect(checkSettings(empty)).toEqual({ ok: true, settings: NO_SETTINGS });
     expect(
       checkSettings({
@@ -182,6 +182,7 @@ describe('the console’s settings', () => {
         iban: 'sa03 8000 0000 6080 1016 7519',
         contactEmail: ' Billing@Example.com ',
         whatsapp: '050 900 0001',
+        guideVideo: 'https://youtu.be/dQw4w9WgXcQ?si=AbCdEf123',
       }),
     ).toEqual({
       ok: true,
@@ -191,11 +192,12 @@ describe('the console’s settings', () => {
         iban: 'SA0380000000608010167519',
         contactEmail: 'billing@example.com',
         whatsapp: '+966509000001',
+        guideVideo: 'dQw4w9WgXcQ',
       },
     });
     expect(
-      checkSettings({ ...empty, bankName: 'x'.repeat(121), iban: 'SA04 8000 0000 6080 1016 7519', contactEmail: 'no-at-sign', whatsapp: '011 234 5678' }),
-    ).toEqual({ ok: false, problems: { bankName: 'tooLong', iban: 'iban', contactEmail: 'email', whatsapp: 'whatsapp' } });
+      checkSettings({ bankName: 'x'.repeat(121), accountName: '', iban: 'SA04 8000 0000 6080 1016 7519', contactEmail: 'no-at-sign', whatsapp: '011 234 5678', guideVideo: 'https://vimeo.com/76979871' }),
+    ).toEqual({ ok: false, problems: { bankName: 'tooLong', iban: 'iban', contactEmail: 'email', whatsapp: 'whatsapp', guideVideo: 'video' } });
   });
 });
 

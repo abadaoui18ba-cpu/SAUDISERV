@@ -26,7 +26,7 @@ export async function AppShell({ viewer, children }: { viewer: Viewer; children:
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="contents print:hidden">
-          <TopBar shop={localName(locale, viewer.shopNameAr, viewer.shopNameEn)} isDemo={viewer.isDemo} help={canManageShop(viewer.role)} />
+          <TopBar shop={localName(locale, viewer.shopNameAr, viewer.shopNameEn)} isDemo={viewer.isDemo} owner={canManageShop(viewer.role)} />
           <PlanBar />
         </div>
         <main id="main" tabIndex={-1} className="flex w-full max-w-[1500px] flex-col gap-4 p-5 pb-28 outline-none max-wide:p-4 max-wide:pb-28 wide:pb-5">

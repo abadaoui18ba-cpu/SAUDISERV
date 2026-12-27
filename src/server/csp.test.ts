@@ -13,6 +13,8 @@ describe('content security policy', () => {
       'form-action': "'self'",
       'frame-ancestors': "'none'",
       'connect-src': "'self'",
+      // The guide's film, once played, and nothing else (decision 511).
+      'frame-src': 'https://www.youtube-nocookie.com',
       'img-src': "'self' data: blob:",
       'upgrade-insecure-requests': '',
     });

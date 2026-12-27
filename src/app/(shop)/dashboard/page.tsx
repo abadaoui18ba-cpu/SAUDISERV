@@ -7,6 +7,7 @@ import { Pipeline } from '@/components/dashboard/Pipeline';
 import { Rows, type Row } from '@/components/dashboard/Rows';
 import { SalesChart } from '@/components/dashboard/SalesChart';
 import { Suggestions } from '@/components/dashboard/Suggestions';
+import { GuideLink } from '@/components/guide/GuideLink';
 import { ToSendSection } from '@/components/messages/ToSend';
 import { itemsLine, relDay } from '@/components/orders/text';
 import { LoadCard } from '@/components/production/LoadCard';
@@ -62,6 +63,7 @@ async function StartHere({ viewer }: { viewer: Viewer }) {
             {t('title')}
           </h2>
           <p className="m-0 text-muted">{t('lead')}</p>
+          <GuideLink says="setUp" chapter="shop" className="self-start" />
         </div>
         <form action={hideChecklistAction}>
           <button type="submit" className={buttonClass('quiet', 'sm')}>

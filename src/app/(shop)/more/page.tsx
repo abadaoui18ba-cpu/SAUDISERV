@@ -1,12 +1,16 @@
 import type { Metadata } from 'next';
-import { getTranslations } from 'next-intl/server';
+import { getLocale, getTranslations } from 'next-intl/server';
 import Link from 'next/link';
 import { signOutAction } from '@/app/(auth)/actions';
 import { menuFor, MODULE_ICON, SECTION_ICON, SECTION_PATH } from '@/components/shell/nav';
+import { PlayMark } from '@/components/guide/GuidePlayer';
 import { Icon, type IconName } from '@/components/ui/Icon';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { MODULE_HOME } from '@/domain/modules';
+import { isLocale } from '@/i18n/config';
+import { localPath } from '@/i18n/urls';
 import { openModules } from '@/server/modules/gate';
+import { guideVideo } from '@/server/subscription';
 import { requireViewer } from '@/server/viewer';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -25,10 +29,10 @@ function Row({ icon, label }: { icon: IconName; label: string }) {
   );
 }
 
-/** On phones: the whole menu of the role, grouped as in the side menu, then the account. */
+/** On phones: the whole menu of the role, grouped as in the side menu, then the guide and the account. */
 export default async function MorePage() {
   const viewer = await requireViewer();
-  const [t, modules] = await Promise.all([getTranslations(), openModules(viewer)]);
+  const [t, modules, film, locale] = await Promise.all([getTranslations(), openModules(viewer), guideVideo(), getLocale()]);
   return (
     <>
       <PageHeader title={t('nav.more')} />
@@ -54,6 +58,17 @@ export default async function MorePage() {
         </section>
       ))}
       <ul className="m-0 flex list-none flex-col overflow-hidden rounded-card border border-line bg-surface p-0">
+        {film ? (
+          <li className="border-b border-line">
+            <a href={localPath('/guide', isLocale(locale) ? locale : 'ar')} className={ROW}>
+              <span className="grid size-5 flex-none place-items-center">
+                <PlayMark size={15} />
+              </span>
+              <span className="flex-1 text-start">{t('guide.links.watch')}</span>
+              <Icon name="next" className="text-muted rtl:-scale-x-100" />
+            </a>
+          </li>
+        ) : null}
         <li className="border-b border-line">
           <Link href="/account" className={ROW}>
             <Row icon="user" label={t('shell.account')} />

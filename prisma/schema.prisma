@@ -1726,7 +1726,7 @@ model AdminNote {
   @@map("admin_notes")
 }
 
-/// Khayt's subscription settings (decision 296): the prices, the bank account and the contact, typed in the console. One row.
+/// Khayt's subscription settings (decision 296): the bank account, the contact and the guide's film, typed in the console. One row.
 model SubscriptionSettings {
   /// Always 1: the table has one row
   id           Int      @id @default(1)
@@ -1738,6 +1738,8 @@ model SubscriptionSettings {
   contactEmail String?  @map("contact_email")
   /// E.164
   whatsapp     String?
+  /// Khayt's guide: its film's id on YouTube (decision 509; src/domain/guide.ts)
+  guideVideo   String?  @map("guide_video")
   updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("subscription_settings")

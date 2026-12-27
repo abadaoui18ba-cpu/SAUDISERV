@@ -36,11 +36,27 @@ Release 1 milestones are in `docs/brief.md` section 10. Decisions taken without 
 | Accounts: profit, expenses, VAT figures, cash and bank, the accountant's file (the owner’s request) | Done; live; to tick in the middle and top plans |
 | Marketing: seasons, campaigns, offers, the loyalty card, families (the owner’s request) | Done; live; to tick in the top plan |
 | Products: what a shop sells beside what it makes: prices, counter sales, returns, what is left (the owner’s request) | Built; on the working branch, waits for the owner's yes to go live |
+| The guide: one film of the whole platform, and the way to it from every page (the owner’s request) | The way to it is built; on the working branch, shows once the film's link is typed in the console |
 
 The live server runs `main` as it was on 26 December 2026 (a20b7f9), with all six sections. Checked from outside that day, after its owner updated it:
 - It says that everything behind it is well (`/api/health/all`). Its 35 public pages open on a computer and on a phone, in both languages, without an error; the shop's pages ask for a sign-in, and the console isn't there for a visitor.
 - Its console and its shops can't be opened from here. Instead, a shop made by the version before (17 orders) was updated here in the same way: its five sections were switched on, and the 207 pages that have a link opened without an error. A plan's sections were ticked in the console.
 - **Found**: an owner who clicked through to the page of a branch's place, as everybody does, was told to allow the location however often they had. A browser keeps the Permissions-Policy of the page it loaded last, and the tests opened that page by its address. Its links load it afresh now, and the test clicks through. Until the next update: reload that page, or paste the place from Google Maps. Workers check in from their link, which was never affected.
+
+## The guide
+
+The owner's request (27 December 2026): one video in Arabic that shows the whole platform, from creating an account to every section, on YouTube, and linked inside the platform, so that shops use Khayt without coming back to its team. Decisions 509 to 513.
+
+**Works**
+- **The film's link is pasted in the console** (Subscription, beside the contact). From then on the film shows: on the landing page, on its own page with its chapters (`/guide`), in the knowledge center, on the sign-up page, in a new shop's first steps, and in "Help" above every page of a shop. Without a link nothing of it shows.
+- **"Help" plays the chapter on the very page somebody is on**, over it, for everyone in the shop. The owner has Khayt's WhatsApp below it, as before.
+- **Nothing is asked of YouTube until somebody presses play**, and the privacy notice says so.
+
+**Checked** (27 December 2026)
+- Unit tests of the chapters, of the link in each of the ways YouTube writes it, and of what the app lets into a frame; database tests of the setting.
+- A browser test that follows it from nothing to everywhere it shows: a link that isn't YouTube's is refused; the landing page, the guide in both languages, the sign-up page, a shop on its owner's phone and at the front desk; what is asked of YouTube, and when. YouTube itself is stood in for.
+
+**With it, wording put right**: what a cloth lacks to be bought says whether metres or whole rolls are missing; numbers are followed by the right form of the word in Arabic; and the way to the team's page is named as the menu names it.
 
 ## Products
 

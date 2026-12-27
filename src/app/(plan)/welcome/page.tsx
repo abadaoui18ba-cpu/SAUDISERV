@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { getLocale, getTranslations } from 'next-intl/server';
 import { redirect } from 'next/navigation';
 import { ContactLine } from '@/components/brand/ContactLine';
+import { GuideLink } from '@/components/guide/GuideLink';
 import { TrialTicket } from '@/components/subscription/TrialTicket';
 import { ButtonLink } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -45,6 +46,7 @@ export default async function WelcomePage() {
             {t('how')}
           </ButtonLink>
         </div>
+        <GuideLink says="setUp" chapter="shop" className="self-start" />
         <ContactLine about="shop" shop={shop} />
       </Panel>
     </div>

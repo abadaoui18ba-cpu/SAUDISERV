@@ -1,4 +1,6 @@
 import { getTranslations } from 'next-intl/server';
+import { HelpMenu } from '@/components/guide/HelpMenu';
+import { guideView } from '@/components/guide/view';
 import { mailTo, whatsappTo } from '@/components/subscription/HowToSubscribe';
 import { Icon } from '@/components/ui/Icon';
 import { WhatsAppMark } from '@/components/ui/WhatsAppMark';
@@ -41,10 +43,14 @@ export async function AskKhayt({ shop }: { shop: string }) {
   );
 }
 
-/** In the bar above every page: a question on WhatsApp is one press away, wherever the owner is stuck. */
-export async function HelpLink({ shop }: { shop: string }) {
-  const [t, contact] = await Promise.all([getTranslations('contact'), khaytContact()]);
-  const whatsapp = contact.whatsapp ? whatsappTo(contact.whatsapp, t('shop.text', { shop })) : null;
+/**
+ * In the bar above every page, one press away wherever somebody is stuck: the page's chapter of the guide,
+ * and for the owner a question on WhatsApp (decision 512). While the console has no film, WhatsApp alone.
+ */
+export async function Help({ shop, owner }: { shop: string; owner: boolean }) {
+  const [t, tg, contact, guide] = await Promise.all([getTranslations('contact'), getTranslations('guide'), khaytContact(), guideView()]);
+  const whatsapp = owner && contact.whatsapp ? whatsappTo(contact.whatsapp, t('shop.text', { shop })) : null;
+  if (guide) return <HelpMenu guide={guide} words={{ help: t('shop.help'), page: tg('page'), whatsapp: tg('whatsapp'), close: tg('close') }} whatsapp={whatsapp} />;
   if (!whatsapp) return null;
   return (
     <a

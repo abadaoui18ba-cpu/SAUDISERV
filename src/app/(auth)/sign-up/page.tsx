@@ -6,6 +6,7 @@ import { AUTH_LINK } from '@/components/auth/links';
 import { OwnerMobileField, SignUpForm } from '@/components/auth/SignUpForm';
 import { ActionForm, FormMessage } from '@/components/forms/ActionForm';
 import { SubmitButton, TextField } from '@/components/forms/fields';
+import { GuideLink } from '@/components/guide/GuideLink';
 import { Panel } from '@/components/ui/Panel';
 import { NAME_MAX } from '@/domain/shop';
 import { isLocale } from '@/i18n/config';
@@ -63,6 +64,7 @@ export default async function SignUpPage() {
           {t('signUp.signIn')}
         </Link>
       </div>
+      <GuideLink says="signUp" chapter="account" className="self-start" />
     </Panel>
   );
 }

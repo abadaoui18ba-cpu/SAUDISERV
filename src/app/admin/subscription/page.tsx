@@ -10,6 +10,7 @@ import { ButtonLink } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Icon } from '@/components/ui/Icon';
 import { PageHeader } from '@/components/ui/PageHeader';
+import { guideLink } from '@/domain/guide';
 import { formatSaudiMobile } from '@/domain/phone';
 import { ibanGroups } from '@/domain/iban';
 import { BANK_TEXT_MAX } from '@/domain/subscription';
@@ -30,7 +31,8 @@ const one = (value: Param) => (Array.isArray(value) ? value[0] : value);
 /**
  * What shops see on their subscription page (decisions 296 and 312 to 314): Khayt's plans, each
  * opening on its page, and the bank account and contact. What is left empty doesn't show there,
- * and the shop is asked to write instead: nothing is made up.
+ * and the shop is asked to write instead: nothing is made up. And the film of Khayt's guide
+ * (decision 509), which everyone sees once its link is here.
  */
 export default async function AdminSubscriptionPage({ searchParams }: { searchParams: Promise<{ done?: Param }> }) {
   await requireAdmin();
@@ -105,6 +107,22 @@ export default async function AdminSubscriptionPage({ searchParams }: { searchPa
               dir="ltr"
               maxLength={20}
               defaultValue={settings.whatsapp ? formatSaudiMobile(settings.whatsapp) : ''}
+              optional
+            />
+          </Group>
+          <Group title={t('video')} lead={t('videoLead')}>
+            <TextField
+              name="guideVideo"
+              label={t('guideVideo')}
+              hint={t('guideVideoHint')}
+              inputMode="url"
+              dir="ltr"
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={300}
+              defaultValue={settings.guideVideo ? guideLink(settings.guideVideo) : ''}
+              className="wide:col-span-2"
               optional
             />
           </Group>

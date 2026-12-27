@@ -5,10 +5,12 @@
  * confirms the payment the transfer brought, on a plan, in the console, and the shop opens again;
  * and a flexible plan, the bank account and the contact typed in the console are what a locked
  * shop sees, whose owner chooses the plan, which then holds the shop to what it covers; a new
- * shop's owner finds the contact on the dashboard (decision 378). In Arabic and English, on a
+ * shop's owner finds the contact on the dashboard (decision 378); and the guide's film, whose link is
+ * typed beside them (decisions 509 to 512), shows to everyone from then on. In Arabic and English, on a
  * computer and a 390 px phone.
  */
-import type { BrowserContext, TestInfo } from '@playwright/test';
+import type { Browser, BrowserContext, Page, TestInfo } from '@playwright/test';
+import { clock, GUIDE_CHAPTERS } from '../src/domain/guide';
 import { asOwner, testEmail } from './support/db';
 import { expectNoSidewaysScroll, signInAsAdmin, signInAsColleague, signUpWithEmailAccount } from './support/flows';
 import { expect, test } from './support/test';
@@ -81,6 +83,142 @@ async function endFreeDays(shopId: string): Promise<void> {
   await asOwner((c) =>
     c.query(`UPDATE tenants SET trial_starts_at = now() - interval '7 days 1 minute', trial_ends_at = now() - interval '1 minute' WHERE id = $1`, [shopId]),
   );
+}
+
+/**
+ * The guide (decisions 509 to 512): once its film's link is typed in the console, beside the bank account and
+ * the contact, everyone finds the film: visitors, and a shop's team on the page they are on. Part of the test
+ * below, which alone changes these settings.
+ */
+async function followTheGuide({
+  page,
+  browser,
+  baseURL,
+  csp,
+  info,
+  shopId,
+  phone,
+  small,
+}: {
+  /** Khayt's admin, signed in */
+  page: Page;
+  browser: Browser;
+  baseURL: string | undefined;
+  csp: { watch: (context: BrowserContext) => void };
+  info: TestInfo;
+  shopId: string;
+  /** The shop's owner on their phone, and its page */
+  phone: BrowserContext;
+  small: Page;
+}): Promise<void> {
+  const field = (name: string) => page.getByRole('textbox', { name: `${name} (اختياري)` });
+  // No trace of it before its film's link is in the console.
+  const anyone = await browser.newContext();
+  csp.watch(anyone);
+  const visitor = await anyone.newPage();
+  for (const address of ['/guide', '/en/guide']) expect((await visitor.goto(address))?.status(), address).toBe(404);
+  // The English address made English this browser's language: back to one that never came.
+  await anyone.clearCookies();
+  await visitor.goto('/');
+  await expect(visitor.getByRole('link', { name: 'شاهد كيف يعمل خيط' })).toHaveCount(0);
+  await visitor.goto('/sign-up');
+  await expect(visitor.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(visitor.getByRole('link', { name: 'شاهد كيف تنشئ حسابك' })).toHaveCount(0);
+  expect(await (await visitor.request.get('/sitemap.xml')).text()).not.toContain('/guide<');
+  // A link that isn't YouTube's is refused; the one its page gives is kept, beside the rest.
+  await page.goto('/admin/subscription');
+  await field('رابط الفيديو في يوتيوب').fill('https://example.com/film');
+  await page.getByRole('button', { name: 'احفظ', exact: true }).click();
+  await expect(page.getByText('الصق رابط الفيديو من يوتيوب، أو اتركه فارغاً.')).toBeVisible();
+  await expect(field('رابط الفيديو في يوتيوب')).toHaveValue('https://example.com/film');
+  await field('رابط الفيديو في يوتيوب').fill('https://www.youtube.com/watch?v=e2e_film_01&feature=share');
+  await page.getByRole('button', { name: 'احفظ', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'حُفظت بيانات الاشتراك' })).toBeVisible();
+  await expect(field('رابط الفيديو في يوتيوب')).toHaveValue('https://youtu.be/e2e_film_01');
+  await expect(field('رقم واتساب')).toHaveValue('050 900 0001');
+  await expectNoSidewaysScroll(page);
+
+  // YouTube is stood in for: what each page asks of it, and when.
+  const asked: string[] = [];
+  const film = async (context: BrowserContext) => {
+    await context.route(/youtube|ytimg|google/, async (route) => {
+      asked.push(route.request().url());
+      await route.fulfill({ contentType: 'text/html', body: '<title>film</title>' });
+    });
+  };
+  const startOf = (key: string) => String(GUIDE_CHAPTERS.find((c) => c.key === key)!.at);
+  const played = () => asked.map((address) => new URL(address)).map((u) => [u.host, u.pathname, u.searchParams.get('start'), u.searchParams.get('hl')]);
+  await film(anyone);
+  // On the landing page, a press away from the top; nothing is asked of YouTube before somebody plays it (decision 511).
+  await visitor.goto('/');
+  await expect(visitor.getByRole('link', { name: 'شاهد كيف يعمل خيط' })).toHaveAttribute('href', '#guide');
+  await visitor.getByRole('link', { name: 'شاهد كيف يعمل خيط' }).click();
+  const start = visitor.getByRole('button', { name: 'شغّل الفيديو: البداية' });
+  await expect(start).toBeInViewport();
+  expect(asked).toEqual([]);
+  await start.click();
+  await expect(visitor.getByTitle('شرح خيط بالفيديو')).toBeVisible();
+  await expect.poll(played).toEqual([['www.youtube-nocookie.com', '/embed/e2e_film_01', '0', 'ar']]);
+  await expectNoSidewaysScroll(visitor);
+  // Its own page, for anyone, in each language: every chapter with its time, and one to open at.
+  asked.length = 0;
+  await visitor.goto('/sign-up');
+  await visitor.getByRole('link', { name: 'شاهد كيف تنشئ حسابك' }).click();
+  await expect(visitor).toHaveURL(/\/guide\?c=account$/);
+  await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('شرح خيط بالفيديو');
+  await expect(visitor.getByRole('listitem')).toHaveCount(GUIDE_CHAPTERS.length);
+  await expect(visitor.getByRole('listitem').filter({ hasText: 'المخزون' })).toContainText(clock(Number(startOf('stock'))));
+  await visitor.getByRole('button', { name: 'شغّل الفيديو: إنشاء الحساب' }).first().click();
+  await visitor.getByRole('listitem').getByRole('button', { name: 'شغّل الفيديو: المخزون' }).click();
+  await expect.poll(played).toEqual([
+    ['www.youtube-nocookie.com', '/embed/e2e_film_01', startOf('account'), 'ar'],
+    ['www.youtube-nocookie.com', '/embed/e2e_film_01', startOf('stock'), 'ar'],
+  ]);
+  await expect(visitor.getByRole('link', { name: 'افتحه في يوتيوب' })).toHaveAttribute('href', `https://youtu.be/e2e_film_01?t=${startOf('stock')}`);
+  await visitor.getByRole('button', { name: 'English' }).click();
+  await expect(visitor).toHaveURL(/\/en\/guide$/);
+  await expect(visitor.getByRole('heading', { level: 1 })).toHaveText('Khayt on video');
+  await expect(visitor.getByRole('button', { name: 'Play the video: Stock' })).toBeVisible();
+  expect(await (await visitor.request.get('/sitemap.xml')).text()).toContain('/en/guide<');
+  await visitor.goto('/privacy');
+  await expect(visitor.getByText(/nothing is asked of YouTube until you play it/)).toBeVisible();
+  await anyone.close();
+
+  // Inside a shop, Help is in the bar above every page: the page's own chapter, playing over it, and for the owner Khayt's WhatsApp (decision 512).
+  await asOwner((c) => c.query(`UPDATE tenants SET trial_ends_at = now() + interval '3 days' WHERE id = $1`, [shopId]));
+  asked.length = 0;
+  await film(phone);
+  await small.goto('/customers');
+  const help = small.getByRole('banner').getByRole('button', { name: 'مساعدة' });
+  await help.click();
+  await expect(small.getByRole('link', { name: 'اسأل فريق خيط على واتساب' })).toHaveAttribute('href', /^https:\/\/wa\.me\/966509000001\?text=/);
+  await expectNoSidewaysScroll(small);
+  await small.keyboard.press('Escape');
+  await expect(small.getByRole('link', { name: 'اسأل فريق خيط على واتساب' })).toHaveCount(0);
+  await expect(help).toBeFocused();
+  await help.click();
+  expect(asked).toEqual([]);
+  await small.getByRole('button', { name: /شرح هذه الصفحة بالفيديو.*العميل والمقاسات/ }).click();
+  const shown = small.getByRole('dialog', { name: 'شرح خيط بالفيديو' });
+  await expect(shown).toBeVisible();
+  await expect.poll(played).toEqual([['www.youtube-nocookie.com', '/embed/e2e_film_01', startOf('customers'), 'ar']]);
+  await expectNoSidewaysScroll(small);
+  await shown.getByRole('button', { name: 'إغلاق الفيديو' }).click();
+  await expect(shown).toHaveCount(0);
+  await small.goto('/more');
+  await expect(small.getByRole('main').getByRole('link', { name: 'شرح خيط بالفيديو' })).toHaveAttribute('href', '/guide');
+  await small.goto('/welcome');
+  await expect(small.getByRole('link', { name: 'شاهد كيف تجهّز محلك' })).toHaveAttribute('href', '/guide?c=shop');
+  // The front desk has the film too, and not the owner's way to Khayt's team.
+  const desk = await browser.newContext();
+  csp.watch(desk);
+  await signInAsColleague(desk, baseURL, info, shopId, { name: 'هند', role: 'reception' });
+  const theirDesk = await desk.newPage();
+  await theirDesk.goto('/orders');
+  await theirDesk.getByRole('banner').getByRole('button', { name: 'مساعدة' }).click();
+  await expect(theirDesk.getByRole('button', { name: /شرح هذه الصفحة بالفيديو.*الطلب والعربون/ })).toBeVisible();
+  await expect(theirDesk.getByRole('link', { name: 'اسأل فريق خيط على واتساب' })).toHaveCount(0);
+  await desk.close();
 }
 
 test('the free days end: the shop locks for its whole team; free days, then a payment confirmed by Khayt’s team, open it again', async ({
@@ -235,8 +373,10 @@ test('a plan, the bank account and the contact typed in the console are what a l
   csp,
   isMobile,
 }, info) => {
-  // The bank account and contact are one row for all of Khayt: one browser changes them, and looks at the shop's page on a phone too.
+  // The bank account, the contact and the guide's film are one row for all of Khayt: one browser changes them, and looks at the shop's page on a phone too.
   test.skip(isMobile, 'run once: the computer project also opens the shop on a phone');
+  // It follows the settings everywhere they show: longer than most.
+  test.setTimeout(90_000);
   const before = await asOwner(async (c) => (await c.query<Record<string, unknown>>('SELECT * FROM subscription_settings')).rows[0]);
   try {
     // A locked shop, before anything is typed: it is told that the account isn't there yet. Nothing is made up,
@@ -438,7 +578,7 @@ test('a plan, the bank account and the contact typed in the console are what a l
     const english = owner.page.getByRole('region', { name: 'How to subscribe' });
     await expect(english.getByText('SAR 188', { exact: true })).toBeVisible();
     await expect(english.getByText('Save SAR 376')).toBeVisible();
-    await expect(english.getByText('The price covers what you have open: 2 points of sale.')).toBeVisible();
+    await expect(english.getByRole('link', { name: `e2e Flexible ${owner.account.email.slice(4, 16)}` })).toContainText('The price covers what you have open: 2 points of sale.');
     await expectNoSidewaysScroll(owner.page);
     await owner.page.getByRole('button', { name: 'العربية' }).click();
     await expect(steps.getByText('188 ر.س', { exact: true })).toBeVisible();
@@ -470,6 +610,8 @@ test('a plan, the bank account and the contact typed in the console are what a l
     await expect(small.getByText('1,880 ر.س', { exact: true })).toBeVisible();
     await expect(small.getByText('SA03 8000 0000 6080 1016 7519')).toBeVisible();
     await expectNoSidewaysScroll(small);
+
+    await followTheGuide({ page, browser, baseURL, csp, info, shopId: owner.shopId, phone, small });
     await phone.close();
     await theirs.close();
   } finally {

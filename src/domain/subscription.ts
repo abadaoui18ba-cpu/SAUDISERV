@@ -7,6 +7,7 @@
  */
 import { normalizeEmail } from './accounts';
 import { parsePrice } from './catalog';
+import { youtubeId } from './guide';
 import { normalizeSaudiIban } from './iban';
 import { normalizeSaudiMobile, toLatinDigits } from './phone';
 
@@ -180,9 +181,11 @@ export interface SubscriptionSettings {
   contactEmail: string | null;
   /** A Saudi mobile number, in E.164 (+9665XXXXXXXX) */
   whatsapp: string | null;
+  /** The id of the guide's film on YouTube (src/domain/guide.ts) */
+  guideVideo: string | null;
 }
 
-export const NO_SETTINGS: SubscriptionSettings = { bankName: null, accountName: null, iban: null, contactEmail: null, whatsapp: null };
+export const NO_SETTINGS: SubscriptionSettings = { bankName: null, accountName: null, iban: null, contactEmail: null, whatsapp: null, guideVideo: null };
 
 /** Whether the bank account is complete enough to pay into: the IBAN at least. */
 export function hasBankAccount(settings: SubscriptionSettings): boolean {
@@ -196,17 +199,17 @@ export function planPriceOf(typed: string): { ok: true; value: number | null } |
   return halalas !== null && halalas > 0 && halalas <= PLAN_PRICE_MAX ? { ok: true, value: halalas } : { ok: false };
 }
 
-export const SETTINGS_FIELDS = ['bankName', 'accountName', 'iban', 'contactEmail', 'whatsapp'] as const;
+export const SETTINGS_FIELDS = ['bankName', 'accountName', 'iban', 'contactEmail', 'whatsapp', 'guideVideo'] as const;
 export type SettingsField = (typeof SETTINGS_FIELDS)[number];
 /** Why a field of the console's form was refused, as admin.errors names it. */
-export type SettingsProblem = 'iban' | 'whatsapp' | 'email' | 'tooLong';
+export type SettingsProblem = 'iban' | 'whatsapp' | 'email' | 'video' | 'tooLong';
 
 export type SettingsCheck = { ok: true; settings: SubscriptionSettings } | { ok: false; problems: Partial<Record<SettingsField, SettingsProblem>> };
 
 /**
  * The console's subscription form, checked (decision 296): the bank's and the holder's names, a
- * Saudi IBAN, an email address and a Saudi mobile number for WhatsApp. Each may be left empty, and
- * then nothing shows for it; what is typed must be right. The prices are the plans' (decision 312).
+ * Saudi IBAN, an email address, a Saudi mobile number for WhatsApp and the guide's film on YouTube
+ * (decision 509). Each may be left empty, and then nothing shows for it; what is typed must be right. The prices are the plans' (decision 312).
  */
 export function checkSettings(typed: Record<SettingsField, string>): SettingsCheck {
   const problems: Partial<Record<SettingsField, SettingsProblem>> = {};
@@ -228,6 +231,7 @@ export function checkSettings(typed: Record<SettingsField, string>): SettingsChe
     iban: read('iban', 'iban', normalizeSaudiIban),
     contactEmail: read('contactEmail', 'email', normalizeEmail),
     whatsapp: read('whatsapp', 'whatsapp', normalizeSaudiMobile),
+    guideVideo: read('guideVideo', 'video', youtubeId),
   };
   return Object.keys(problems).length ? { ok: false, problems } : { ok: true, settings };
 }

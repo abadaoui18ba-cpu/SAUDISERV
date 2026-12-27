@@ -53,6 +53,8 @@ Products (decisions 487 to 508) are at `/products`: what a shop sells beside wha
 
 Forms go through `useServerAction()` (decision 333); a `<select>` in one gets its choice as `defaultValue`, never `value`, or React puts the first choice back when the form is refused (`tests/static/forms.test.ts`). A service that saves something from a form is wrapped in `saveOnce()` with the form's `send()` (decisions 347 and 349): pressed again after the connection dropped, it saves once. What a page must still say once its form is gone goes through `?done=`. Prices say "VAT included", and tax invoices exist, only in a shop registered for VAT (`vatStatus()`, decision 350).
 
+The guide (decisions 509 to 513) is one film on YouTube, whose link Khayt's admin types in the console (`subscription_settings.guide_video`, the video's id); while there is none, nothing of it shows: ask with `guideView()` or `GuideLink`. Its chapters, the second each starts at and the pages each explains are in `src/domain/guide.ts`: a new page of the app gets its chapter there. `GuidePlayer` asks nothing of YouTube before somebody plays it, and `src/server/csp.ts` lets no other address into a frame.
+
 The knowledge center (`/knowledge`, `/en/knowledge`) is articles in `src/content/knowledge`, each in both languages: add one to `index.ts` and the sitemap, `/llms.txt` and `/llms-full.txt` have it. Each opens with a short answer and ends with common questions (decision 384). A public page with an address per language is listed in `src/i18n/urls.ts`; link to it with a plain `<a>` (decisions 381 to 383).
 
 Money is integer halalas; dates Gregorian; digits Latin in both languages; time zone Asia/Riyadh. Job data carries ids only; a handler loads what it needs inside `withTenant()`.

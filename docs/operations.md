@@ -486,6 +486,16 @@ days of a paid time. With emails on, a new account confirms its address (a code,
 the email) before its free days' welcome page; with emails off, the welcome page comes straight
 after sign-up.
 
+### The guide's video
+
+One film shows the whole platform (decisions 509 to 513). It is on YouTube; the app has only its link.
+
+1. Put the video on YouTube, as **Public** or **Unlisted**: a private one plays for nobody. Leave "Allow embedding" on. If YouTube asks, it is **not** made for children.
+2. In the console: Subscription, "The guide's video", paste the link its Share button gives, and save.
+3. Open `/guide` on the site and press play.
+
+It shows to everyone at once. To take it away, empty the field and save. The chapters' times in the app are this film's: a new film needs its own in `src/domain/guide.ts` before its link is typed.
+
 ### The visits
 
 Khayt records the pages each browser opens and how long each stays on screen (decisions 232 to

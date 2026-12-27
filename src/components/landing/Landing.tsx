@@ -8,6 +8,8 @@ import { GoogleChoice } from '@/components/auth/GoogleChoice';
 import { SignUpForm } from '@/components/auth/SignUpForm';
 import { ContactLine } from '@/components/brand/ContactLine';
 import { Wordmark } from '@/components/brand/Wordmark';
+import { GuidePlayer, PlayMark } from '@/components/guide/GuidePlayer';
+import { guideView } from '@/components/guide/view';
 import { LanguageSwitch } from '@/components/shell/LanguageSwitch';
 import { contactLink } from '@/components/subscription/HowToSubscribe';
 import { addWorkDays, riyadhDay, type Day } from '@/domain/calendar';
@@ -25,7 +27,7 @@ import { env } from '@/server/env';
 import { googleHere } from '@/server/auth/google';
 import { emailsOn } from '@/server/email';
 import { sendsByHand } from '@/server/provider';
-import { contactOf, subscriptionSettings } from '@/server/subscription';
+import { khaytContact } from '@/server/subscription';
 import { ApprovalDemo } from './ApprovalDemo';
 import { SAMPLE_ORDER, STAGE_OWNER, TAG_COLOURS, TAG_GROUPS, TAG_OPTIONS } from './content';
 import { DesignProvider } from './DesignContext';
@@ -69,7 +71,8 @@ export async function Landing() {
   const confirms = emailsOn();
   // With no provider connected the shop sends each message itself, and the page says so (decision 342).
   const byHand = sendsByHand({ isDemo: false });
-  const ask = contactLink(contactOf(await subscriptionSettings()), tr('contact.start.subject'));
+  const [contact, guide] = await Promise.all([khaytContact(), guideView()]);
+  const ask = contactLink(contact, tr('contact.start.subject'));
 
   const brand = t('nav.label');
   // At /en the address keeps the page English: switching leaves it for /. At / the page changes in place.
@@ -182,6 +185,12 @@ export async function Landing() {
                       <Link href="/sign-in" className={`${s.btn} ${s.btnGhost}`}>
                         {ta('signIn.title')}
                       </Link>
+                      {guide ? (
+                        <a href="#guide" className={s.watch}>
+                          <PlayMark size={15} />
+                          {tr('guide.home.watch')}
+                        </a>
+                      ) : null}
                     </div>
                     <p className={s.hint}>{t('hero.hint')}</p>
                     <ul className={s.promises} aria-label={t('hero.promises.label')}>
@@ -277,6 +286,16 @@ export async function Landing() {
                   ))}
                 </div>
                 <p className={s.demoNote}>{t('screens.note')}</p>
+                {guide ? (
+                  <div id="guide" className={s.guide}>
+                    <div className={s.guideHead}>
+                      <h3>{tr('guide.home.title')}</h3>
+                      <p>{tr('guide.home.body')}</p>
+                      <a href={localPath('/guide', locale)}>{tr('guide.home.chapters')}</a>
+                    </div>
+                    <GuidePlayer guide={guide} list={false} />
+                  </div>
+                ) : null}
               </div>
             </section>
 
