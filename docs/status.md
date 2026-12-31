@@ -56,7 +56,7 @@ The owner's request (27 December 2026): one video in Arabic that shows the whole
 
 **Published** by the owner on 31 December 2026: https://youtu.be/9KgafuFm0lU, on Khayt's own channel, for anyone to see. Read from YouTube that day: the right film (14:55), the chapters in its description at the app's times, and other sites may play it. The console of a copy of the app takes its link, and the guide's page asks YouTube for it at the chapter's second, in both languages. Not seen: the film playing in the page (YouTube takes the build environment for a robot), nor whether it has its subtitles.
 
-**Left, in this order**: these chapter times in `main` (the owner's yes); the server updated; then the link pasted in the live site's console. Before the update, a chapter's button would jump to the longer film's time.
+**Left, in this order**: these chapter times in `main` (the owner's yes), and with them a small fix found by a test that failed by chance: a design ordered more than once now names its orders from the first to the last; the server updated; then the link pasted in the live site's console. Before the update, a chapter's button would jump to the longer film's time.
 
 **Works**
 - **The film's link is pasted in the console** (Subscription, beside the contact). From then on the film shows: on the landing page, on its own page with its chapters (`/guide`), in the knowledge center, on the sign-up page, in a new shop's first steps, and in "Help" above every page of a shop. Without a link nothing of it shows.

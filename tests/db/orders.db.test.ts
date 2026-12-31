@@ -240,6 +240,8 @@ describe('taking an order from an approved design', () => {
       const first = await take(order(person, { kind: 'design', designId: design.id, version: 1 }, { shownTotal: design.total }));
       const second = await take(order(person, { kind: 'design', designId: design.id, version: 1 }, { shownTotal: design.total }));
       expect(second.number).toBeGreaterThan(first.number);
+      // The first order's piece is written again, as at each stage of its making: its row then lies after the second's.
+      await withTenant(shop.tenantId, (tx) => tx.orderItem.updateMany({ where: { order: { number: first.number } }, data: { note: 'كما في المرة الأولى' } }));
       const ctx = await newOrderContext(reception, person.customerId, person.profileId);
       expect(ctx?.designs).toMatchObject([{ id: design.id, price: design.total, orderNumbers: [first.number, second.number] }]);
     } finally {

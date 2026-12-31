@@ -143,7 +143,7 @@ export interface OrderableDesign {
   workDays: number;
   needsEmbroidery: boolean;
   spec: DesignSpec;
-  /** Orders already taken from this version, not cancelled */
+  /** Orders already taken from this version, not cancelled, the first one first */
   orderNumbers: number[];
 }
 
@@ -250,6 +250,7 @@ export async function newOrderContext(viewer: Viewer, customerId: string, profil
     const ordered = designRows.length
       ? await tx.orderItem.findMany({
           where: { designId: { in: designRows.map((d) => d.id) }, order: { cancelledAt: null } },
+          orderBy: { order: { number: 'asc' } },
           select: { designId: true, designVersion: true, order: { select: { number: true } } },
         })
       : [];
