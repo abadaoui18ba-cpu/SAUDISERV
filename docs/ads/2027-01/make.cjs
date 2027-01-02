@@ -1,4 +1,4 @@
-const {chromium}=require('playwright');const fs=require('fs');const R=require('path').resolve(__dirname,'../../..')+'/';const S=__dirname // run: node docs/ads/2027-01/make.js (writes the six pictures beside it);
+const {chromium}=require('playwright');const fs=require('fs');const R=require('path').resolve(__dirname,'../../..')+'/';const S=__dirname // run: node docs/ads/2027-01/make.cjs (writes the six pictures beside it);
 const shot=n=>`file://${R}public/landing/shots/${n}-ar.webp`;
 const font=(p,f,w)=>['arabic','latin'].map(s=>`@font-face{font-family:'${f}';font-weight:${w};src:url(file://${R}node_modules/@fontsource/${p}/files/${p}-${s}-${w}-normal.woff2);unicode-range:${s=='latin'?'U+0000-00FF':'U+0600-06FF,U+200C-200E,U+FB50-FEFF'}}`).join('');
 const css=font('alexandria','Alex',600)+font('alexandria','Alex',700)+font('ibm-plex-sans-arabic','Plex',500)+font('ibm-plex-sans-arabic','Plex',600)+`
